@@ -1,0 +1,61 @@
+id: ISS-0006
+title: 'au pack needs a holiday calendar: Payday Super (business_days_after_event) cannot be computed'
+kind: feature
+milestone: M1
+failing_tests:
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[au/super#5]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[au/super#6]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[au/super#7]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[au/super#8]
+expected: |
+  au.super.payday.due (business_days_after_event: 7) reproduces the ATO worked examples in
+  tests/rules/au/super.yaml: QE day 30 July 2026 -> 11 August (NT Picnic Day, Monday 3 August,
+  not counted), 3 September -> 14 September, 4 September -> 15 September, 10 December -> 21
+  December. packs/README.md defines a business day as not a Saturday, Sunday or whole-state/
+  territory public holiday in any Australian state, and says the pack has no holiday calendar yet.
+actual: |
+  Since ISS-0002 the engine counts business days only against holiday data in the pack. With no
+  calendar file, each of the four cases raises
+  app.rules_engine.HolidayCalendarGap ("no holiday calendar in the au pack covers 2026-07-31",
+  and 2026-09-04, 2026-09-07, 2026-12-11). The engine does not assume that an uncovered day is a
+  business day, because that would turn the first example into 10 August, a wrong due date. So the
+  three cases with no holiday in their window fail too: without a calendar the engine cannot know
+  that those windows are holiday-free.
+suspected_root_cause: |
+  Missing pack data (Team 1). The engine side is implemented: app/rules_engine/schema.py
+  HolidayCalendar, loaded by app/rules_engine/loader.py load_pack. Proposed format, one or more files
+  under packs/au/calendars/ (any file in that folder is read as a calendar, never as a rule; the
+  files count towards the pack version):
+
+    jurisdiction: au
+    title: Whole-state/territory public holidays, all states and territories, 2026-27
+    covers_from: 2026-07-01        # inclusive; the list must be COMPLETE for this range
+    covers_to: 2027-06-30          # calendars may not overlap; a day outside every range is unknown
+    holidays:                      # ISO date -> {name, regions}; only weekdays matter
+      "2026-08-03": { name: Picnic Day, regions: [NT] }
+      # ... every other whole-state/territory public holiday in ANY state or territory in range;
+      # part-state days (e.g. Royal Hobart Show Day) are left out because they are business days
+    source: https://<official .gov.au page(s) listing the holidays>
+    source_excerpt: <under 40 words>
+    checked_on: <date>
+    verified_on: null              # production refuses an unverified calendar, as for rules
+    verified_by: null
+    notes: <substitute days, part-day holidays (e.g. Christmas Eve evening), how each state's list was read>
+
+  Schema: extra keys refused; every holiday date must fall inside covers_from..covers_to;
+  regions is a non-empty list of state/territory codes; verified_on and verified_by go together.
+  Obligation.verified is false when an unverified calendar was used.
+related:
+- ISS-0002
+- ISS-0004
+severity: high
+claimed_by: null
+attempts: []
+notes: |
+  Filed by fixer-2 while fixing ISS-0002 (the one exception to the fixer issues/ rule, authorised
+  by the orchestrator). Team 1 owns packs/; the fixer may not add the data. Coverage must at least
+  span the fixture events (30 July to 21 December 2026). The format is a proposal: if Team 1
+  needs a different shape (e.g. per-region lists so that a future rule can use one state's
+  holidays), raise it on this issue before writing the data. weekend_roll is unchanged and still
+  ignores holidays, as packs/README.md pins; applying the calendar there would be a separate,
+  fixture-backed change.
