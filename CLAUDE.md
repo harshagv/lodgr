@@ -73,7 +73,7 @@ id: in.gst.gstr3b.monthly.due
 jurisdiction: in
 form: GSTR-3B
 frequency: monthly
-due: { day_of_following_month: 20 }
+due: { months_after_period_end: 1, day: 20 }
 applies_if: { turnover_band: above_qrmp_limit }
 effective_from: 2017-07-01
 effective_to: null

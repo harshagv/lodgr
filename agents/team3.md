@@ -39,6 +39,9 @@ fixer starts ahead of you.
   ids or golden-dataset paths, no detecting that code runs under test.
 - **If you believe a test is wrong**, stop and file a `test-dispute` issue for Team 1 citing the
   source that shows it, then release your issue or wait for the ruling.
+- **New issues never go on your fix branch** (the gate rejects any issue file but your own there).
+  File a `test-dispute` or a data request for Team 1 the same way you claimed: one commit on
+  `main` that adds only that issue file, then reference its id in your report.
 - **No tax number from a model.** Figures come from the rules engine and source documents; the model
   adapter may read, classify, extract and draft only.
 - **Unknown means unknown.** Never fill a missing value with a default that looks like data.
