@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Annotated, Any
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Request, status
+from fastapi import Depends, FastAPI, Header, HTTPException, Path, Request, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -18,8 +18,8 @@ from app.config import Mode, Settings, check, load_settings
 from app.connectors import CONNECTORS
 from app.db import init_db, make_engine, make_session_factory
 from app.masking import install_log_masking
-from app.models import Client, Task, Tenant
-from app.schemas import TaskCreate, TaskView
+from app.models import Client, ClientProfile, Task, Tenant
+from app.schemas import ClientProfileUpdate, ClientProfileView, TaskCreate, TaskView
 from app.seed import seed_demo
 from app.task_types import TASK_TYPES, UnknownTaskType
 
@@ -134,6 +134,36 @@ def _routes(app: FastAPI) -> None:
         if task is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "unknown task")
         return TaskView.model_validate(task)
+
+    @app.put("/api/clients/{client_id}/profile")
+    def put_client_profile(
+        client_id: Annotated[str, Path(min_length=1, max_length=64)],
+        body: ClientProfileUpdate,
+        session: SessionDep,
+        tenant_id: TenantDep,
+    ) -> ClientProfileView:
+        client = session.scalar(select(Client).where(Client.id == client_id, Client.tenant_id == tenant_id))
+        if client is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "unknown client")
+        facts = body.facts()
+        row = session.scalar(
+            select(ClientProfile).where(
+                ClientProfile.client_id == client.id, ClientProfile.tenant_id == tenant_id
+            )
+        )
+        if row is None:
+            session.add(ClientProfile(client_id=client.id, tenant_id=tenant_id, facts=facts))
+        else:
+            row.facts = facts
+        audit.append(
+            session,
+            tenant_id=tenant_id,
+            actor="api",
+            action="client.profile_set",
+            subject=client.id,
+            data={"profile": facts},
+        )
+        return ClientProfileView(client_id=client.id, profile=facts)
 
     @app.get("/api/audit/verify")
     def audit_verify(session: SessionDep) -> dict[str, Any]:

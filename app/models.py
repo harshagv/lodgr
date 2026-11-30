@@ -42,6 +42,21 @@ class Client(Base):
     registration_id: Mapped[str | None] = mapped_column(String(32))
 
 
+class ClientProfile(Base):
+    """A client's compliance facts (the keys rule ``applies_if`` conditions read), one row per client.
+
+    A separate table rather than a column on ``clients`` because ``init_db`` only creates missing
+    tables; existing databases pick this up without a migration.
+    """
+
+    __tablename__ = "client_profiles"
+
+    client_id: Mapped[str] = mapped_column(ForeignKey("clients.id"), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    facts: Mapped[dict[str, Any]] = mapped_column(JSON)
+    updated_at: Mapped[datetime] = mapped_column(default=utcnow, onupdate=utcnow)
+
+
 class Task(Base):
     __tablename__ = "tasks"
     __table_args__ = (Index("ix_tasks_claim", "status", "run_after", "created_at"),)

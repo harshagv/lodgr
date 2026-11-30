@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from enum import StrEnum
-from typing import Any
+from typing import Annotated, Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StringConstraints, field_validator
 
 
 class Outcome(StrEnum):
@@ -58,3 +58,67 @@ class TaskView(BaseModel):
     parent_id: str | None
     created_at: datetime
     updated_at: datetime
+
+
+# -- Client profile -------------------------------------------------------------------------------
+# Rule ``applies_if`` compares profile facts by plain equality, so a fact must keep the JSON type it
+# was sent with: the string "true" is not the boolean true and would silently drop a deadline.
+# Strict types reject coercion; nested objects are refused except in ``lodged``.
+
+LODGED_KEY = "lodged"
+
+ProfileKey = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]*$", max_length=64)]
+FactStr = Annotated[str, StringConstraints(strict=True, max_length=200)]
+Fact = FactStr | StrictInt | StrictBool | None
+
+
+class LodgedItem(BaseModel):
+    """An obligation already lodged: the rule id and its ``"<first day>/<last day>"`` period."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    rule_id: Annotated[str, StringConstraints(min_length=1, max_length=128)]
+    period: Annotated[str, StringConstraints(pattern=r"^\d{4}-\d{2}-\d{2}/\d{4}-\d{2}-\d{2}$")]
+
+    @field_validator("period")
+    @classmethod
+    def _period_dates(cls, period: str) -> str:
+        first, last = (date.fromisoformat(part) for part in period.split("/"))
+        if first > last:
+            raise ValueError("period must be '<first day>/<last day>' with first <= last")
+        return period
+
+
+ProfileValue = (
+    Fact | Annotated[list[Fact], Field(max_length=1000)] | Annotated[list[LodgedItem], Field(max_length=1000)]
+)
+
+
+class ClientProfileUpdate(BaseModel):
+    """Body of ``PUT /api/clients/{client_id}/profile``; replaces the whole profile."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    profile: Annotated[dict[ProfileKey, ProfileValue], Field(max_length=100)]
+
+    @field_validator("profile")
+    @classmethod
+    def _objects_only_in_lodged(cls, profile: dict[str, Any]) -> dict[str, Any]:
+        for key, value in profile.items():
+            items = value if isinstance(value, list) else None
+            if key == LODGED_KEY:
+                if items is None or not all(isinstance(item, LodgedItem) for item in items):
+                    raise ValueError(f"profile.{LODGED_KEY} must be a list of {{rule_id, period}} objects")
+            elif items is not None and any(isinstance(item, LodgedItem) for item in items):
+                raise ValueError(f"profile.{key}: facts are JSON scalars or lists of them, not objects")
+        return profile
+
+    def facts(self) -> dict[str, Any]:
+        """The profile as plain JSON, with every value's type exactly as sent."""
+        dumped: dict[str, Any] = self.model_dump(mode="json")["profile"]
+        return dumped
+
+
+class ClientProfileView(BaseModel):
+    client_id: str
+    profile: dict[str, Any]
