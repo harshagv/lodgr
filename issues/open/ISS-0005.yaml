@@ -28,7 +28,7 @@ suspected_root_cause: |
 related:
 - ISS-0002
 severity: medium
-claimed_by: null
+claimed_by: fixer-4
 attempts: []
 notes: |
   Medium: missing workflow; nothing wrong is shown today. The Australia tests
