@@ -20,7 +20,7 @@ suspected_root_cause: |
 related:
 - ISS-0004
 severity: medium
-claimed_by: null
+claimed_by: fixer-3
 attempts: []
 notes: |
   Medium: missing endpoint; no leak today (it 404s for everyone). The fix must scope the
