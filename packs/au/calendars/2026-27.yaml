@@ -1,0 +1,69 @@
+# Whole-state/territory public holidays in any Australian state or territory, 1 July 2026 to
+# 30 June 2027, for business_days_after_event (Payday Super). Only weekdays are listed: weekends
+# are never business days, so a holiday on a Saturday or Sunday changes nothing.
+# Each state/territory list was read from its own government page on 2026-11-30 (see notes).
+jurisdiction: au
+title: Whole-state/territory public holidays, all states and territories, 2026-27
+covers_from: 2026-07-01
+covers_to: 2027-06-30
+holidays:
+  "2026-08-03": { name: Picnic Day, regions: [NT] }
+  "2026-09-25": { name: Friday before the AFL Grand Final, regions: [VIC] }
+  "2026-10-05": { name: "Labour Day (NSW, ACT, SA); King's Birthday (QLD)", regions: [NSW, ACT, SA, QLD] }
+  "2026-12-25": { name: Christmas Day, regions: [NSW, VIC, QLD, WA, SA, TAS, ACT, NT] }
+  "2026-12-28": { name: "Boxing Day additional/substitute day (SA: Proclamation Day additional day)", regions: [NSW, VIC, QLD, WA, SA, TAS, ACT, NT] }
+  "2027-01-01": { name: New Year's Day, regions: [NSW, VIC, QLD, WA, SA, TAS, ACT, NT] }
+  "2027-01-26": { name: Australia Day, regions: [NSW, VIC, QLD, WA, SA, TAS, ACT, NT] }
+  "2027-03-01": { name: Labour Day, regions: [WA] }
+  "2027-03-08": { name: "Labour Day (VIC); Eight Hours Day (TAS); Adelaide Cup Day (SA); Canberra Day (ACT)", regions: [VIC, TAS, SA, ACT] }
+  "2027-03-26": { name: Good Friday, regions: [NSW, VIC, QLD, WA, SA, TAS, ACT, NT] }
+  "2027-03-29": { name: Easter Monday, regions: [NSW, VIC, QLD, WA, SA, TAS, ACT, NT] }
+  "2027-04-26": { name: Anzac Day additional/substitute day (Anzac Day is Sunday 25 April), regions: [NSW, QLD, WA, ACT, NT] }
+  "2027-05-03": { name: "Labour Day (QLD); May Day (NT)", regions: [QLD, NT] }
+  "2027-05-31": { name: Reconciliation Day, regions: [ACT] }
+  "2027-06-07": { name: Western Australia Day, regions: [WA] }
+  "2027-06-14": { name: King's Birthday, regions: [NSW, VIC, SA, TAS, ACT, NT] }
+source: https://www.ato.gov.au/businesses-and-organisations/super-for-employers/paying-super-on-payday/payment-deadlines-for-payday-super
+source_excerpt: "A business day is any day other than: a Saturday or Sunday; a day that is a public holiday for the whole of any Australian state or territory."
+checked_on: 2026-11-30
+verified_on: null
+verified_by: null
+notes: >-
+  Which days count comes from the ATO page in `source` ("Definition of 'business day'"), which also
+  says a holiday in only part of a state or territory (e.g. Royal Hobart Show Day) is still a
+  business day. The dates come from each government's own page, read 2026-11-30:
+  NSW https://www.nsw.gov.au/about-nsw/public-holidays ;
+  VIC https://business.vic.gov.au/business-information/public-holidays/victorian-public-holidays-2026
+  and .../victorian-public-holidays-2027 and .../victorian-non-metropolitan-public-holidays-2026 ;
+  QLD https://www.qld.gov.au/recreation/travel/holidays/public (and .../holidays/special) ;
+  WA https://www.wa.gov.au/service/employment/workplace-arrangements/public-holidays-western-australia ;
+  SA https://www.safework.sa.gov.au/resources/public-holidays ;
+  TAS https://worksafe.tas.gov.au/topics/laws-and-compliance/public-holidays and Statutory Holidays
+  Act 2000 (Tas) ss 4 and 6, https://www.legislation.tas.gov.au/view/whole/html/inforce/current/act-2000-096 ;
+  ACT https://www.act.gov.au/living-in-the-act/public-holidays-school-terms-and-daylight-saving ;
+  NT https://nt.gov.au/nt-public-holidays .
+  Substitute and additional days: each is listed on the day the state's page names (Boxing Day on
+  Saturday 26 December 2026 -> Monday 28 December in every state and territory; Anzac Day on Sunday
+  25 April 2027 -> Monday 26 April in NSW, QLD, WA, ACT and NT only; VIC, SA and TAS state there is
+  no replacement day). Left out as business days, each because the source shows it is not a public
+  holiday for the whole of a state or territory or for the whole day (AWAITING HUMAN VERIFICATION;
+  leaving a day out can only make a computed due date earlier, never later):
+  (1) WA King's Birthday, Monday 28 September 2026: wa.gov.au says the City of Karratha and the
+  Town of Port Hedland held it on 3 August 2026 instead and "The date on which the public holiday is
+  observed in the rest of WA is not a public holiday in these regions".
+  (2) Melbourne Cup, Tuesday 3 November 2026: Business Victoria says it applies across Victoria
+  "unless an alternate local holiday has been arranged by a non-metropolitan municipality", and its
+  2026 non-metropolitan page lists such replacements (e.g. Greater Geelong, Wednesday 21 October).
+  (3) Part-day holidays: Christmas Eve, Thursday 24 December 2026 (QLD 6pm-midnight, SA and NT
+  7pm-midnight) and New Year's Eve, Thursday 31 December 2026 (SA and NT 7pm-midnight).
+  (4) TAS Easter Tuesday, 30 March 2027: listed by WorkSafe Tasmania as "generally Tasmanian Public
+  Service only"; the Act's s 4 (statutory holidays "observed as public holidays generally") omits it
+  and s 6 gives it only to certain persons.
+  Also left out, being part-state, regional or not public holidays: NSW and ACT Bank Holiday (3 August
+  2026; NSW says it "is not a declared public holiday"), QLD Royal Queensland Show (Brisbane area,
+  12 August 2026) and QLD special (bank) holidays, NT regional show days, VIC non-metropolitan
+  holidays, TAS regional holidays (Royal Hobart Show 22 October 2026, Recreation Day 2 November
+  2026, Royal Hobart Regatta 8 February 2027 and the others in WorkSafe Tasmania's Table 2).
+  Weekend holidays (Boxing Day 26 December 2026, Easter Saturday and Sunday, Anzac Day 25 April
+  2027) are omitted because they change nothing. The next calendar must start 2027-07-01; until it
+  exists, a Payday Super window running past 30 June 2027 is unknown (HolidayCalendarGap).

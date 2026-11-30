@@ -4,6 +4,7 @@
 # The payday cases are the ATO's own worked examples (the first spans NT Picnic Day, 3 August 2026).
 # Sources: https://www.ato.gov.au/businesses-and-organisations/super-for-employers/quarterly-super-to-30-june-2026/paying-super-contributions/super-payment-due-dates
 #          https://www.ato.gov.au/businesses-and-organisations/super-for-employers/paying-super-on-payday/payment-deadlines-for-payday-super
+# Holiday cases (#10 on): packs/au/calendars/2026-27.yaml, whose notes cite each state/territory page.
 rules: [au.super.sg.quarterly.due, au.super.payday.due]
 cases:
   - name: quarterly, April-June 2026 is the last quarterly period (28 July 2026)
@@ -47,3 +48,31 @@ cases:
     rule_id: au.super.payday.due
     event_date: 2026-06-30
     expect: { in_effect: false }
+  # Cases pinning the holiday calendar packs/au/calendars/2026-27.yaml (sources in its notes). The
+  # first is an ATO worked example; the others follow the ATO "business day" definition on the
+  # payment-deadlines page above, applied to each state/territory's own published holiday list.
+  # As in the ATO examples, "not counted" = not a business day; "counted" = still a business day.
+  - name: payday, ATO example 6 QE day 2 (23 July 2026 -> 4 August, NT Picnic Day not counted)
+    rule_id: au.super.payday.due
+    event_date: 2026-07-23
+    expect: { due_date: 2026-08-04 }
+  - name: payday, VIC Grand Final Friday 25 Sep not counted; WA King's Birthday 28 Sep counted (not held in Karratha or Port Hedland, wa.gov.au)
+    rule_id: au.super.payday.due
+    event_date: 2026-09-21
+    expect: { due_date: 2026-10-01 }
+  - name: payday, Labour Day (NSW, ACT, SA) and QLD King's Birthday on 5 October 2026 not counted
+    rule_id: au.super.payday.due
+    event_date: 2026-10-01
+    expect: { due_date: 2026-10-13 }
+  - name: payday, Melbourne Cup 3 Nov 2026 counted (replaced by local holidays in non-metro VIC, business.vic.gov.au)
+    rule_id: au.super.payday.due
+    event_date: 2026-10-30
+    expect: { due_date: 2026-11-10 }
+  - name: payday, Christmas and Boxing Day substitute (28 Dec) not counted; part-day Christmas Eve and New Year's Eve counted
+    rule_id: au.super.payday.due
+    event_date: 2026-12-18
+    expect: { due_date: 2026-12-31 }
+  - name: payday, Good Friday and Easter Monday 2027 not counted; TAS Easter Tuesday counted (Statutory Holidays Act 2000 (Tas) ss 4, 6)
+    rule_id: au.super.payday.due
+    event_date: 2027-03-22
+    expect: { due_date: 2027-04-02 }

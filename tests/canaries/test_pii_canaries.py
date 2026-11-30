@@ -15,6 +15,7 @@ sqlite3, as a peer reviewer would read an exported log.
 from __future__ import annotations
 
 import io
+import json
 import logging
 import sqlite3
 from collections.abc import Callable, Iterator
@@ -25,7 +26,7 @@ import pytest
 from app.agents import AGENTS, Agent, AgentContext, AgentInfo
 from app.agents.base import Access
 from app.orchestrator import Orchestrator
-from app.schemas import AgentResult
+from app.schemas import AgentResult, Outcome
 from app.task_types import Payload
 from tests.acceptance_support import Harness
 
@@ -105,9 +106,26 @@ def submit_document_with_pii(h: Harness) -> str:
     return str(r.json()["id"])
 
 
-def run_with_leaky_agent(h: Harness) -> None:
+class SummaryIntake(Agent):
+    """Test double for the intake agent: succeeds with a human-readable summary that quotes the
+    client's identifiers, as a real summary of a Form 16 or bank statement might."""
+
+    info: ClassVar[AgentInfo] = AgentInfo(
+        name="intake",
+        title="Intake (canary double)",
+        job="Returns a summary that quotes personal identifiers.",
+        access=Access.MAILBOX_OR_UPLOAD,
+        pricing="n/a",
+        consumes=("document.received",),
+    )
+
+    def handle(self, ctx: AgentContext, payload: Payload) -> AgentResult:
+        return AgentResult(outcome=Outcome.OK, summary=f"classified statement for {PII_TEXT}")
+
+
+def run_with_leaky_agent(h: Harness, agent: Agent | None = None) -> None:
     worker = Orchestrator(
-        h.factory, h.settings, agents={**AGENTS, "intake": LeakyIntake()}, worker_id="canary"
+        h.factory, h.settings, agents={**AGENTS, "intake": agent or LeakyIntake()}, worker_id="canary"
     )
     assert worker.run_once() is not None
 
@@ -146,3 +164,31 @@ def test_agent_error_shown_through_the_api_is_masked(canary: Harness) -> None:
     assert task["error"], "the failed attempt should be visible"
     assert "could not parse statement" in task["error"]
     assert leaks(task["error"]) == []
+
+
+def test_agent_summary_shown_through_the_api_is_masked_everywhere(canary: Harness) -> None:
+    """Source: CLAUDE.md "Human-in-the-loop and safety", data protection (PAN, Aadhaar, TFN and bank
+    numbers masked in the UI) and "Canary tests". An agent's summary quoting identifiers must not
+    appear unmasked anywhere in GET /api/tasks/{id}, which is what the UI shows: neither in
+    ``summary`` nor in the stored result's copy, ``result.summary``. ``result.data`` is excluded:
+    whether structured data may carry identifiers is a pending human decision."""
+    r = canary.submit(
+        FIRM,
+        "document.received",
+        {
+            "client_id": CLIENT,
+            "source": "email",
+            "filename": "form16.pdf",
+            "content_type": "application/pdf",
+            "sha256": "b" * 64,
+        },
+    )
+    assert r.status_code == 202, r.text
+    run_with_leaky_agent(canary, SummaryIntake())
+    task = canary.task(FIRM, str(r.json()["id"]))
+    assert task["status"] == "done" and task["outcome"] == "ok", task
+    assert "classified statement for" in (task["summary"] or ""), "the summary should still be shown"
+    fields = {k: v for k, v in task.items() if k != "result"}
+    fields |= {f"result.{k}": v for k, v in (task["result"] or {}).items() if k != "data"}
+    found = {name: leaks(json.dumps(value, ensure_ascii=False)) for name, value in fields.items()}
+    assert {name: raw for name, raw in found.items() if raw} == {}, "unmasked identifiers, by field"
