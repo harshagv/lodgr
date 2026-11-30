@@ -10,7 +10,19 @@ import pytest
 import yaml
 from pydantic import ValidationError
 
-from app.rules_engine import PackError, Rule, RuleNotFound, UnverifiedRule, load_pack
+from app.rules_engine import (
+    HolidayCalendar,
+    HolidayCalendarGap,
+    MissingProfileData,
+    Obligation,
+    PackError,
+    PeriodError,
+    Rule,
+    RuleNotFound,
+    RulePack,
+    UnverifiedRule,
+    load_pack,
+)
 from app.rules_engine.lint import lint, main
 
 
@@ -20,7 +32,7 @@ def rule(**overrides: Any) -> dict[str, Any]:
         "jurisdiction": "in",
         "form": "GSTR-3B",
         "frequency": "monthly",
-        "due": {"day_of_following_month": 20},
+        "due": {"months_after_period_end": 1, "day": 20},
         "effective_from": "2017-07-01",
         "effective_to": None,
         "source": "https://www.cbic.gov.in/",
@@ -67,7 +79,7 @@ def test_load_and_query(tmp_path: Path) -> None:
         "v2.yaml",
         rule(
             effective_from="2025-01-01",
-            due={"day_of_following_month": 22},
+            due={"months_after_period_end": 1, "day": 22},
             verified_on="2026-11-01",
             verified_by="A. Partner (ICAI 123456)",
         ),
@@ -75,7 +87,8 @@ def test_load_and_query(tmp_path: Path) -> None:
     pack = load_pack(tmp_path, "in")
     assert len(pack.rules) == 2 and len(pack.version) == 64
     assert pack.active("in.gst.gstr3b.monthly.due", date(2020, 1, 1), production=False).due == {
-        "day_of_following_month": 20
+        "months_after_period_end": 1,
+        "day": 20,
     }
     assert pack.active("in.gst.gstr3b.monthly.due", date(2026, 1, 1), production=True).verified
     with pytest.raises(UnverifiedRule):
@@ -91,7 +104,7 @@ def test_load_and_query(tmp_path: Path) -> None:
 def test_version_changes_with_content(tmp_path: Path) -> None:
     write(tmp_path, "r.yaml", rule())
     before = load_pack(tmp_path, "in").version
-    write(tmp_path, "r.yaml", rule(due={"day_of_following_month": 21}))
+    write(tmp_path, "r.yaml", rule(due={"months_after_period_end": 1, "day": 21}))
     assert load_pack(tmp_path, "in").version != before
 
 
@@ -140,3 +153,300 @@ def test_lint(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.Ca
     (packs / "au" / "broken.yaml").unlink()
     assert main([]) == 0
     assert "rules-check: ok" in capsys.readouterr().out
+
+
+# --- obligation(): due dates, applies_if, holiday calendars -----------------------------------
+
+
+def holidays(**overrides: Any) -> dict[str, Any]:
+    base: dict[str, Any] = {
+        "jurisdiction": "au",
+        "covers_from": "2026-07-01",
+        "covers_to": "2026-12-31",
+        "holidays": {"2026-08-03": {"name": "Picnic Day", "regions": ["NT"]}},
+        "source": "https://www.example.gov.au/holidays",
+    }
+    base.update(overrides)
+    return base
+
+
+def au_rule(**overrides: Any) -> dict[str, Any]:
+    return rule(**{"id": "au.x.due", "jurisdiction": "au", "effective_from": "2025-07-01", **overrides})
+
+
+def au_pack(tmp_path: Path, *rules: dict[str, Any], calendars: tuple[dict[str, Any], ...] = ()) -> RulePack:
+    for i, data in enumerate(rules):
+        write(tmp_path, f"r{i}.yaml", data, "au")
+    for i, data in enumerate(calendars):
+        write(tmp_path, f"c{i}.yaml", data, "au/calendars")
+    return load_pack(tmp_path, "au")
+
+
+def due_on(pack: RulePack, start: str, end: str, **kwargs: Any) -> date | None:
+    found = pack.obligation(
+        "au.x.due", period_start=date.fromisoformat(start), period_end=date.fromisoformat(end), **kwargs
+    )
+    return None if found is None else found.due_date
+
+
+@pytest.mark.parametrize(
+    "due",
+    [
+        {"day_of_following_month": 20},  # undocumented key
+        {"months_after_period_end": 1},  # day missing
+        {"day": 20},  # months_after_period_end missing
+        {"months_after_period_end": 1, "day": 20, "fixed_dates": {"2026-06-30": "2026-08-25"}},
+        {"exceptions": [{"period_end_month": 3, "months_after_period_end": 1, "day": 30}]},
+        {"fixed_dates": {"2026-06-30": "2026-08-25"}, "days_after_event": 0},  # offset without event
+        {"event": "payday"},  # event without offset
+        {"event": "payday", "days_after_event": 0, "business_days_after_event": 7},
+        {"months_after_period_end": 1, "day": 32},
+        {"months_after_period_end": 1, "day": 20, "weekend_roll": "previous_day"},
+    ],
+)
+def test_schema_rejects_bad_due(due: dict[str, Any]) -> None:
+    with pytest.raises(ValidationError):
+        Rule.model_validate(rule(due=due))
+
+
+@pytest.mark.parametrize(
+    ("frequency", "due"),
+    [
+        ("monthly", {"event": "payday", "days_after_event": 0}),  # event keys on a period rule
+        ("event", {"months_after_period_end": 1, "day": 20}),  # event rule without event
+        ("annual", {"months_after_period_end": 1, "day": 20}),  # annual rule without year_end_month
+        ("monthly", {"year_end_month": 3, "months_after_period_end": 1, "day": 20}),
+    ],
+)
+def test_schema_rejects_due_that_does_not_fit_frequency(frequency: str, due: dict[str, Any]) -> None:
+    with pytest.raises(ValidationError, match="event rules only"):
+        Rule.model_validate(rule(frequency=frequency, due=due))
+
+
+def test_schema_accepts_rule_without_due() -> None:
+    assert Rule.model_validate(rule(frequency="annual", due={})).due_spec.day is None
+
+
+@pytest.mark.parametrize(
+    ("overrides", "message"),
+    [
+        ({"covers_to": "2026-06-30"}, "before covers_from"),
+        ({"holidays": {"2027-01-01": {"name": "New Year's Day", "regions": ["NSW"]}}}, "outside"),
+        ({"verified_on": "2026-11-01"}, "set together"),
+        ({"holidays": {"2026-08-03": {"name": "Picnic Day", "regions": []}}}, "at least 1"),
+    ],
+)
+def test_holiday_calendar_schema_rejects(overrides: dict[str, Any], message: str) -> None:
+    with pytest.raises(ValidationError, match=message):
+        HolidayCalendar.model_validate(holidays(**overrides))
+
+
+def test_period_rules(tmp_path: Path) -> None:
+    pack = au_pack(
+        tmp_path,
+        au_rule(
+            frequency="quarterly",
+            due={
+                "months_after_period_end": 1,
+                "day": 28,
+                "exceptions": [{"period_end_month": 12, "months_after_period_end": 2, "day": 28}],
+                "weekend_roll": "next_business_day",
+            },
+        ),
+    )
+    assert due_on(pack, "2026-07-01", "2026-09-30") == date(2026, 10, 28)  # Wednesday
+    assert due_on(pack, "2027-10-01", "2027-12-31") == date(2028, 2, 28)  # exception, Monday
+    assert due_on(pack, "2028-07-01", "2028-09-30") == date(2028, 10, 30)  # Saturday -> Monday
+    assert due_on(pack, "2029-04-01", "2029-06-30") == date(2029, 7, 30)  # Saturday 28 -> Monday 30
+    assert due_on(pack, "2026-01-01", "2026-03-31") == date(2026, 4, 28)
+    found = pack.obligation("au.x.due", period_start=date(2026, 7, 1), period_end=date(2026, 9, 30))
+    assert found == Obligation(
+        rule_id="au.x.due",
+        form="GSTR-3B",
+        due_date=date(2026, 10, 28),
+        effective_from=date(2025, 7, 1),
+        replaces=None,
+        source="https://www.cbic.gov.in/",
+        verified=False,
+    )
+    with pytest.raises(RuleNotFound):
+        due_on(pack, "2025-01-01", "2025-03-31")
+
+
+def test_weekend_roll_moves_sunday_and_only_when_set(tmp_path: Path) -> None:
+    rolled = au_pack(
+        tmp_path / "a",
+        au_rule(due={"months_after_period_end": 1, "day": 21, "weekend_roll": "next_business_day"}),
+    )
+    plain = au_pack(tmp_path / "b", au_rule(due={"months_after_period_end": 1, "day": 21}))
+    assert due_on(rolled, "2027-02-01", "2027-02-28") == date(2027, 3, 22)  # Sunday -> Monday
+    assert due_on(plain, "2027-02-01", "2027-02-28") == date(2027, 3, 21)
+
+
+def test_annual_period_months_and_fixed_dates(tmp_path: Path) -> None:
+    pack = au_pack(
+        tmp_path,
+        au_rule(
+            id="au.annual.due",
+            frequency="annual",
+            due={"year_end_month": 6, "months_after_period_end": 4, "day": 31},
+        ),
+        au_rule(id="au.pmt.due", due={"months_after_period_end": 1, "day": 25, "period_months": [1, 2]}),
+        au_rule(
+            id="au.fixed.due",
+            frequency="quarterly",
+            due={"fixed_dates": {"2026-09-30": "2026-11-25"}, "replaces": "au.x.due"},
+        ),
+    )
+    annual = pack.obligation("au.annual.due", period_start=date(2025, 7, 1), period_end=date(2026, 6, 30))
+    assert annual is not None and annual.due_date == date(2026, 10, 31)
+    pmt = pack.obligation("au.pmt.due", period_start=date(2027, 2, 1), period_end=date(2027, 2, 28))
+    assert pmt is not None and pmt.due_date == date(2027, 3, 25)
+    assert pack.obligation("au.pmt.due", period_start=date(2027, 3, 1), period_end=date(2027, 3, 31)) is None
+    fixed = pack.obligation("au.fixed.due", period_start=date(2026, 7, 1), period_end=date(2026, 9, 30))
+    assert fixed is not None and fixed.due_date == date(2026, 11, 25) and fixed.replaces == "au.x.due"
+    assert (
+        pack.obligation("au.fixed.due", period_start=date(2026, 10, 1), period_end=date(2026, 12, 31)) is None
+    )
+
+
+@pytest.mark.parametrize(
+    ("frequency", "start", "end"),
+    [
+        ("monthly", "2026-09-02", "2026-09-30"),  # does not start on the 1st
+        ("monthly", "2026-09-01", "2026-10-31"),  # two months
+        ("quarterly", "2026-08-01", "2026-10-31"),  # not a calendar quarter
+        ("annual", "2025-04-01", "2026-03-31"),  # year ends in March, rule says June
+        ("half_yearly", "2026-01-01", "2026-06-30"),  # no pinned period
+    ],
+)
+def test_periods_that_do_not_fit_are_refused(tmp_path: Path, frequency: str, start: str, end: str) -> None:
+    due: dict[str, Any] = {"months_after_period_end": 1, "day": 20}
+    if frequency == "annual":
+        due["year_end_month"] = 6
+    pack = au_pack(tmp_path, au_rule(frequency=frequency, due=due))
+    with pytest.raises(PeriodError, match="period"):
+        due_on(pack, start, end)
+
+
+def test_bad_calls_and_rules_without_due_are_refused(tmp_path: Path) -> None:
+    pack = au_pack(
+        tmp_path,
+        au_rule(due={}),
+        au_rule(id="au.day31.due", due={"months_after_period_end": 1, "day": 31}),
+        au_rule(id="au.event.due", frequency="event", due={"event": "payday", "days_after_event": 0}),
+        au_rule(id="au.event_nodue.due", frequency="event", due={}),
+    )
+    with pytest.raises(PeriodError, match="no period due date"):
+        due_on(pack, "2026-09-01", "2026-09-30")
+    with pytest.raises(PeriodError, match="does not exist"):
+        pack.obligation("au.day31.due", period_start=date(2026, 8, 1), period_end=date(2026, 8, 31))
+    with pytest.raises(PeriodError, match="either"):
+        pack.obligation("au.x.due")
+    with pytest.raises(PeriodError, match="either"):
+        pack.obligation("au.event.due", event_date=date(2026, 9, 1), period_end=date(2026, 9, 30))
+    with pytest.raises(PeriodError, match="pass event_date"):
+        pack.obligation("au.event.due", period_start=date(2026, 9, 1), period_end=date(2026, 9, 30))
+    with pytest.raises(PeriodError, match="pass period_start"):
+        pack.obligation("au.x.due", event_date=date(2026, 9, 1))
+    with pytest.raises(PeriodError, match="no event due date"):
+        pack.obligation("au.event_nodue.due", event_date=date(2026, 9, 1))
+    with pytest.raises(UnverifiedRule):
+        due_on(pack, "2026-09-01", "2026-09-30", production=True)
+
+
+def test_applies_if(tmp_path: Path) -> None:
+    pack = au_pack(
+        tmp_path,
+        au_rule(applies_if={"gst_registered": True, "state": ["NSW", "VIC"], "cycle": "monthly"}),
+    )
+    full = {"gst_registered": True, "state": "VIC", "cycle": "monthly"}
+    assert due_on(pack, "2026-09-01", "2026-09-30", profile=full) == date(2026, 10, 20)
+    assert due_on(pack, "2026-09-01", "2026-09-30") == date(2026, 10, 20)  # profile=None skips it
+    assert due_on(pack, "2026-09-01", "2026-09-30", profile={**full, "state": "QLD"}) is None
+    assert due_on(pack, "2026-09-01", "2026-09-30", profile={**full, "cycle": "quarterly"}) is None
+    # a mismatch beats missing facts, wherever the mismatch is
+    assert due_on(pack, "2026-09-01", "2026-09-30", profile={"cycle": "quarterly"}) is None
+    with pytest.raises(MissingProfileData) as missing:
+        due_on(pack, "2026-09-01", "2026-09-30", profile={"gst_registered": True, "cycle": None})
+    assert sorted(missing.value.fields) == ["cycle", "state"]
+    assert "au.x.due" in str(missing.value)
+
+
+def test_event_rules_count_calendar_and_business_days(tmp_path: Path) -> None:
+    pack = au_pack(
+        tmp_path,
+        au_rule(id="au.stp.due", frequency="event", due={"event": "payday", "days_after_event": 0}),
+        au_rule(
+            id="au.super.due",
+            frequency="event",
+            due={"event": "qe_day", "business_days_after_event": 7},
+            verified_on="2026-11-01",
+            verified_by="A. Partner (CPA 123456)",
+        ),
+        calendars=(holidays(),),  # not verified
+    )
+    stp = pack.obligation("au.stp.due", event_date=date(2026, 11, 27))
+    assert stp is not None and stp.due_date == date(2026, 11, 27)
+
+    def business(day: date, *, production: bool = False) -> Obligation | None:
+        return pack.obligation("au.super.due", event_date=day, production=production)
+
+    # Thursday 30 July 2026 -> Tuesday 11 August: two weekends and Monday 3 August skipped
+    super_ = business(date(2026, 7, 30))
+    assert super_ is not None and super_.due_date == date(2026, 8, 11) and not super_.verified
+    later = business(date(2026, 12, 10))
+    assert later is not None and later.due_date == date(2026, 12, 21)
+    with pytest.raises(HolidayCalendarGap, match="2027-01-01"):
+        business(date(2026, 12, 24))  # the count runs past covers_to: unknown, not assumed open
+    with pytest.raises(UnverifiedRule, match="calendar"):
+        business(date(2026, 7, 30), production=True)
+
+
+def test_verified_calendar_keeps_obligation_verified(tmp_path: Path) -> None:
+    signed = {"verified_on": "2026-11-01", "verified_by": "A. Partner (CPA 123456)"}
+    pack = au_pack(
+        tmp_path,
+        au_rule(
+            id="au.super.due",
+            frequency="event",
+            due={"event": "qe_day", "business_days_after_event": 1},
+            **signed,
+        ),
+        calendars=(
+            holidays(**signed),
+            holidays(covers_from="2027-01-01", covers_to="2027-12-31", holidays={}),
+        ),
+    )
+    found = pack.obligation("au.super.due", event_date=date(2026, 7, 31), production=True)  # Friday
+    assert found is not None and found.due_date == date(2026, 8, 4) and found.verified  # Monday is a holiday
+    assert len(pack.calendars) == 2
+
+
+def test_no_calendar_means_business_days_are_unknown(tmp_path: Path) -> None:
+    pack = au_pack(
+        tmp_path, au_rule(frequency="event", due={"event": "qe_day", "business_days_after_event": 7})
+    )
+    with pytest.raises(HolidayCalendarGap):
+        pack.obligation("au.x.due", event_date=date(2026, 9, 3))
+
+
+@pytest.mark.parametrize(
+    ("calendars", "message"),
+    [
+        ((holidays(), holidays(covers_from="2026-12-31", covers_to="2027-06-30", holidays={})), "overlap"),
+        ((holidays(jurisdiction="in"),), "jurisdiction"),
+        ((holidays(surprise=1),), "c0.yaml"),
+    ],
+)
+def test_bad_calendars_are_refused(
+    tmp_path: Path, calendars: tuple[dict[str, Any], ...], message: str
+) -> None:
+    with pytest.raises(PackError, match=message):
+        au_pack(tmp_path, au_rule(), calendars=calendars)
+
+
+def test_calendar_changes_pack_version(tmp_path: Path) -> None:
+    before = au_pack(tmp_path, au_rule(), calendars=(holidays(),)).version
+    write(tmp_path, "c0.yaml", holidays(holidays={}), "au/calendars")
+    assert load_pack(tmp_path, "au").version != before

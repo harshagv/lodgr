@@ -4,14 +4,20 @@ from __future__ import annotations
 
 import hashlib
 import itertools
+from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
+from typing import Any
 
 import yaml
 from pydantic import ValidationError
 
-from app.rules_engine.schema import Rule
+from app.rules_engine.obligation import Obligation, PeriodError, applies, period_due_date, roll_weekend
+from app.rules_engine.schema import HolidayCalendar, Rule
+
+# Files under packs/<jurisdiction>/<CALENDARS_DIR>/ are holiday calendars, every other file a rule.
+CALENDARS_DIR = "calendars"
 
 
 class PackError(ValueError):
@@ -23,14 +29,19 @@ class RuleNotFound(LookupError):
 
 
 class UnverifiedRule(PermissionError):
-    """Production refuses rules no named human has verified."""
+    """Production refuses rules (and holiday calendars) no named human has verified."""
+
+
+class HolidayCalendarGap(LookupError):
+    """Business days were counted over a day that no holiday calendar in the pack covers."""
 
 
 @dataclass(frozen=True)
 class RulePack:
     jurisdiction: str
-    version: str  # sha256 over every rule file's path and bytes
+    version: str  # sha256 over every pack file's path and bytes
     rules: tuple[Rule, ...]
+    calendars: tuple[HolidayCalendar, ...] = ()
 
     def active(self, rule_id: str, on: date, *, production: bool) -> Rule:
         """The version of ``rule_id`` in effect on ``on``."""
@@ -45,6 +56,80 @@ class RulePack:
         """Every rule in effect on ``on``. In production, unverified rules are left out."""
         return [r for r in self.rules if r.in_effect(on) and (r.verified or not production)]
 
+    def obligation(
+        self,
+        rule_id: str,
+        *,
+        period_start: date | None = None,
+        period_end: date | None = None,
+        event_date: date | None = None,
+        profile: Mapping[str, Any] | None = None,
+        production: bool = False,
+    ) -> Obligation | None:
+        """The obligation ``rule_id`` creates for a period (``period_start``..``period_end``) or,
+        for an ``event`` rule, an ``event_date``. The governing version is the one in effect on the
+        period's last day or the event date (RuleNotFound if none). ``profile=None`` skips
+        ``applies_if``; with a profile, a mismatch returns None and absent facts raise
+        MissingProfileData. None also when the rule yields nothing for the period."""
+        on = event_date if event_date is not None else period_end
+        if on is None or (event_date is not None and (period_start, period_end) != (None, None)):
+            raise PeriodError("pass either period_start and period_end, or event_date")
+        rule = self.active(rule_id, on, production=production)
+        if profile is not None and not applies(rule, profile):
+            return None
+        due = rule.due_spec
+        verified = rule.verified
+        if rule.frequency == "event":
+            if event_date is None:
+                raise PeriodError(f"{rule_id} is an event rule: pass event_date")
+            if due.days_after_event is not None:
+                due_date = event_date + timedelta(days=due.days_after_event)
+            elif due.business_days_after_event is not None:
+                due_date, calendars_verified = self._business_days_after(
+                    event_date, due.business_days_after_event, production=production
+                )
+                verified = verified and calendars_verified
+            else:
+                raise PeriodError(f"{rule_id} has no event due date")
+        else:
+            if period_start is None or period_end is None:
+                raise PeriodError(f"{rule_id} is a {rule.frequency} rule: pass period_start and period_end")
+            found = period_due_date(rule, period_start, period_end)
+            if found is None:
+                return None
+            due_date = found
+        if due.weekend_roll is not None:
+            due_date = roll_weekend(due_date)
+        return Obligation(
+            rule_id=rule.id,
+            form=rule.form,
+            due_date=due_date,
+            effective_from=rule.effective_from,
+            replaces=due.replaces,
+            source=rule.source,
+            verified=verified,
+        )
+
+    def _business_days_after(self, start: date, count: int, *, production: bool) -> tuple[date, bool]:
+        """The ``count``-th business day after ``start``: not a Saturday or Sunday and not a holiday
+        in the pack's calendars. Returns the day and whether every calendar used is verified."""
+        day, verified = start, True
+        while count:
+            day += timedelta(days=1)
+            if day.weekday() >= 5:
+                continue
+            cal = next((c for c in self.calendars if c.covers(day)), None)
+            if cal is None:
+                raise HolidayCalendarGap(
+                    f"no holiday calendar in the {self.jurisdiction} pack covers {day.isoformat()}"
+                )
+            if production and not cal.verified:
+                raise UnverifiedRule(f"holiday calendar from {cal.covers_from} is not verified")
+            verified = verified and cal.verified
+            if day not in cal.holidays:
+                count -= 1
+        return day, verified
+
 
 def load_pack(packs_dir: Path, jurisdiction: str) -> RulePack:
     pack_dir = packs_dir / jurisdiction
@@ -52,21 +137,28 @@ def load_pack(packs_dir: Path, jurisdiction: str) -> RulePack:
         raise PackError(f"pack directory not found: {pack_dir}")
     digest = hashlib.sha256()
     rules: list[Rule] = []
+    calendars: list[HolidayCalendar] = []
     for path in sorted(pack_dir.rglob("*.y*ml")):
         rel = path.relative_to(packs_dir).as_posix()
         raw = path.read_bytes()
         digest.update(rel.encode() + b"\0" + raw + b"\0")
+        model = HolidayCalendar if path.relative_to(pack_dir).parts[0] == CALENDARS_DIR else Rule
         try:
-            data = yaml.safe_load(raw)
-            rule = Rule.model_validate(data)
+            item = model.model_validate(yaml.safe_load(raw))
         except (yaml.YAMLError, ValidationError) as exc:
             raise PackError(f"{rel}: {exc}") from exc
-        if rule.jurisdiction != jurisdiction:
-            raise PackError(f"{rel}: jurisdiction {rule.jurisdiction!r} in the {jurisdiction!r} pack")
-        rules.append(rule)
+        if item.jurisdiction != jurisdiction:
+            raise PackError(f"{rel}: jurisdiction {item.jurisdiction!r} in the {jurisdiction!r} pack")
+        if isinstance(item, HolidayCalendar):
+            calendars.append(item)
+        else:
+            rules.append(item)
     _check_overlaps(rules)
+    _check_calendar_overlaps(calendars)
     rules.sort(key=lambda r: (r.id, r.effective_from))
-    return RulePack(jurisdiction=jurisdiction, version=digest.hexdigest(), rules=tuple(rules))
+    return RulePack(
+        jurisdiction=jurisdiction, version=digest.hexdigest(), rules=tuple(rules), calendars=tuple(calendars)
+    )
 
 
 def _check_overlaps(rules: list[Rule]) -> None:
@@ -81,3 +173,11 @@ def _check_overlaps(rules: list[Rule]) -> None:
                     f"{rule_id}: versions effective {earlier.effective_from} and "
                     f"{later.effective_from} overlap"
                 )
+
+
+def _check_calendar_overlaps(calendars: list[HolidayCalendar]) -> None:
+    """Each day has at most one calendar, so a day's holidays never depend on file order."""
+    calendars.sort(key=lambda c: c.covers_from)
+    for earlier, later in itertools.pairwise(calendars):
+        if earlier.covers_to >= later.covers_from:
+            raise PackError(f"holiday calendars from {earlier.covers_from} and {later.covers_from} overlap")
