@@ -170,7 +170,16 @@ related:
 - ISS-0005
 severity: high
 claimed_by: fixer-2
-attempts: []
+attempts:
+- by: fixer-2
+  branch: fix/ISS-0002-rulepack-obligation
+  result: gate-failed
+  notes: |
+    Stale base, not the fix: main gained c46b16c (ISS-0001 masking) after the branch was cut, so
+    tests/canaries/test_pii_canaries.py::test_agent_error_shown_through_the_api_is_masked passed on
+    main but not on the branch. Rebased onto main (no overlapping files) and re-ran the gate.
+    Everything else passed: build, 100% rules-engine branch coverage, 137 newly passing, no other
+    regression.
 notes: |
   High: deadline computation (missed/wrong deadline) and foundation for M1.
   ISS-0004 (Watchdog calendar/digest) and the India half of ISS-0005 (Health Check
