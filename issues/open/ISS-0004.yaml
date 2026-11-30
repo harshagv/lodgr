@@ -1,0 +1,66 @@
+id: ISS-0004
+title: Build a first version of the Compliance Watchdog calendar and daily digest (in and au packs)
+kind: feature
+milestone: M1
+failing_tests:
+- tests/scenarios/au/test_calendar_au.py::test_agent_program_date_replaces_standard_quarterly_bas
+- tests/scenarios/au/test_calendar_au.py::test_australia_calendar_matches_golden[calendar_banksia_2026-07-20.json]
+- tests/scenarios/au/test_calendar_au.py::test_australia_calendar_matches_golden[calendar_banksia_2026-10-26.json]
+- tests/scenarios/au/test_calendar_au.py::test_australia_calendar_matches_golden[calendar_ironbark_2026-10-26.json]
+- tests/scenarios/au/test_calendar_au.py::test_australia_calendar_matches_golden[calendar_jarrah_2026-10-26.json]
+- tests/scenarios/au/test_calendar_au.py::test_australia_calendar_matches_golden[calendar_mallee_2026-10-26.json]
+- tests/scenarios/au/test_calendar_au.py::test_australia_calendar_matches_golden[calendar_waratah_2026-10-26.json]
+- tests/scenarios/au/test_calendar_au.py::test_australia_calendar_matches_golden[calendar_wattle_2026-08-20.json]
+- tests/scenarios/au/test_calendar_au.py::test_australia_calendar_matches_golden[calendar_wattle_2026-10-24.json]
+- tests/scenarios/au/test_calendar_au.py::test_australia_calendar_matches_golden[calendar_wattle_2026-10-25.json]
+- tests/scenarios/au/test_calendar_au.py::test_australia_calendar_matches_golden[calendar_wattle_2026-10-26.json]
+- tests/scenarios/au/test_calendar_au.py::test_no_quarterly_super_for_earnings_paid_from_1_july_2026
+- tests/scenarios/au/test_digest_au.py::test_australia_digest_lists_overdue_and_due_within_3_days
+- tests/scenarios/in/test_calendar_in.py::test_calendar_entries_cite_rule_source_and_pack_version
+- tests/scenarios/in/test_calendar_in.py::test_calendar_is_sorted_by_due_date_then_rule_id
+- tests/scenarios/in/test_calendar_in.py::test_india_calendar_matches_golden[calendar_godavari_2026-12-20.json]
+- tests/scenarios/in/test_calendar_in.py::test_india_calendar_matches_golden[calendar_kaveri_2026-12-20.json]
+- tests/scenarios/in/test_calendar_in.py::test_india_calendar_matches_golden[calendar_kaveri_itr_2026-09-20.json]
+- tests/scenarios/in/test_calendar_in.py::test_india_calendar_matches_golden[calendar_kaveri_tds_statements_2026-05-20.json]
+- tests/scenarios/in/test_calendar_in.py::test_india_calendar_matches_golden[calendar_sahyadri_2026-12-20.json]
+- tests/scenarios/in/test_calendar_in.py::test_india_calendar_matches_golden[calendar_sahyadri_itr_2026-07-20.json]
+- tests/scenarios/in/test_calendar_in.py::test_india_calendar_matches_golden[calendar_salaried_2026-12-20.json]
+- tests/scenarios/in/test_calendar_in.py::test_india_calendar_matches_golden[calendar_yamuna_2026-12-20.json]
+- tests/scenarios/in/test_calendar_in.py::test_itr_due_date_follows_finance_act_2026_not_31_july
+- tests/scenarios/in/test_digest_in.py::test_india_digest_lists_overdue_and_due_within_3_days
+expected: |
+  calendar.build_requested {client_id, as_of, horizon_days} completes with
+  data.calendar entries {rule_id, form, period, due_date, status, source, pack_version,
+  verified} for every obligation with as_of-30d <= due_date <= as_of+horizon, sorted by
+  (due_date, rule_id, period), statuses lodged/overdue/due_soon/upcoming, `replaces`
+  applied per period before windowing, weekend roll, absent profile facts reported as
+  outcome unknown with "profile.<key>" in missing. digest.requested {as_of} returns
+  data.urgent (overdue + due_soon, lodged excluded, calling firm only, sorted by
+  (due_date, client_id, rule_id)) with outcome unknown and missing naming clients whose
+  facts are missing. Matches goldens in-calendar-2026 and au-calendar-2026 (interfaces in
+  the docstrings of tests/scenarios/{in,au}/test_calendar_*.py and test_digest_*.py).
+actual: |
+  Today all 25 tests stop earlier, at seeding: PUT /api/clients/<id>/profile -> 404
+  (ISS-0003). Past that, the Watchdog agent returns outcome not_implemented with no
+  result.data, so no calendar or digest is produced.
+suspected_root_cause: |
+  app/agents/watchdog.py WatchdogAgent subclasses NotImplementedAgent
+  (app/agents/base.py) and consumes calendar.build_requested and digest.requested
+  (payloads CalendarBuildRequested / DigestRequested in app/task_types.py) without
+  handling them. It needs to read the client's profile (ISS-0003), compute obligations
+  from the client's jurisdiction pack via RulePack.obligation (ISS-0002), and build the
+  calendar and digest described above.
+related:
+- ISS-0002
+- ISS-0003
+severity: high
+claimed_by: null
+attempts: []
+notes: |
+  Depends on ISS-0002 (obligation computation) and ISS-0003 (profile endpoint); claim
+  it only after both are merged. High: the calendar and digest are how a practice
+  learns a deadline is due, and the tests pin exact due dates (ITR 31 Aug 2026 under
+  the Finance Act 2026, BAS agent concession 25 Nov 2026 replacing 28 Oct, no quarterly
+  super after 30 Jun 2026). M1 gate: 100% of calendar scenarios pass. Kept as one issue
+  for both packs and both task types because they share one agent and the digest is
+  built from the calendar; split later if a fixer releases it.

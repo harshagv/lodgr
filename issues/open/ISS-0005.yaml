@@ -1,0 +1,37 @@
+id: ISS-0005
+title: Build a first version of the Health Check agent (GSTIN and ABN bulk check)
+kind: feature
+milestone: M1
+failing_tests:
+- tests/scenarios/au/test_health_check_au.py::test_abn_health_check_matches_golden
+- tests/scenarios/au/test_health_check_au.py::test_abn_not_found_is_unknown_never_active
+- tests/scenarios/in/test_health_check_in.py::test_gstin_health_check_matches_golden
+- tests/scenarios/in/test_health_check_in.py::test_gstin_not_found_is_unknown_never_active
+expected: |
+  health_check.requested {jurisdiction, identifiers} completes with outcome ok and
+  data.results, one per identifier in input order, {identifier, status, late_filings}:
+  invalid for a bad GSTIN format/check character or ABN checksum (no lookup), unknown
+  when the lookup finds nothing or fails (never active), inactive for
+  Cancelled/Suspended, active for Active. India late_filings lists filings after the
+  monthly GSTR-1/GSTR-3B pack due dates ([] when none, null when unknown); Australia
+  late_filings is always null. Golden: health-check-2026 (expected/in.json, au.json).
+actual: |
+  The task completes with outcome not_implemented ("Health Check is not implemented
+  yet. Nothing was prepared.") and no result.data.results. The simulator harness tests
+  for both datasets pass, so the golden sim data is served correctly.
+suspected_root_cause: |
+  app/agents/health_check.py HealthCheckAgent subclasses NotImplementedAgent
+  (app/agents/base.py) and never handles health_check.requested. It needs to validate
+  identifiers, call the gst_lookup / abn_lookup connectors declared in
+  app/connectors/__init__.py (demo/test: simulator at LODGR_SIM_URL), and for India
+  compute late filings from the pack rules via RulePack.obligation (ISS-0002).
+related:
+- ISS-0002
+severity: medium
+claimed_by: null
+attempts: []
+notes: |
+  Medium: missing workflow; nothing wrong is shown today. The Australia tests
+  (test_abn_*) do not depend on the rules engine and can be worked now; the India
+  golden test needs ISS-0002 for the GSTR-1/GSTR-3B due dates. Independent of
+  ISS-0003/ISS-0004 (different agent file).

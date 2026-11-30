@@ -1,0 +1,31 @@
+id: ISS-0003
+title: 'No client-profile endpoint: PUT /api/clients/{id}/profile is 404'
+kind: feature
+milestone: M1
+failing_tests:
+- tests/canaries/test_tenancy.py::test_firm_cannot_set_another_firms_client_profile
+expected: |
+  PUT /api/clients/{client_id}/profile with body {"profile": {...}} stores the client's
+  compliance facts for the calling firm (X-Lodgr-Tenant) and returns 200
+  {"client_id", "profile"}; an unknown client or another firm's client is 404
+  (tests/README.md "Harness", tests/acceptance_support.py Harness.put_profile).
+actual: |
+  404 Not Found for every call, including firm B setting its own client's profile
+  ("firm B must be able to set its own client's profile: 404"). The route does not exist.
+suspected_root_cause: |
+  app/api.py _routes() registers only /healthz, /api/agents, /api/task-types,
+  POST /api/tasks, GET /api/tasks/{task_id}, /api/audit/verify and /api/trust; there is no
+  client-profile route. app/models.py Client has no column to hold a profile (id,
+  tenant_id, name, jurisdiction, registration_id), so storage is missing too.
+related:
+- ISS-0004
+severity: medium
+claimed_by: null
+attempts: []
+notes: |
+  Medium: missing endpoint; no leak today (it 404s for everyone). The fix must scope the
+  lookup by tenant_id (another firm's client -> 404) or it becomes a high-severity
+  tenancy breach. All 25 calendar/digest scenarios (filed under ISS-0004) currently
+  fail first at this endpoint while seeding profiles, so fixing this unblocks them;
+  they stay listed under ISS-0004 because they need the Watchdog to pass. Independent
+  of ISS-0002, can be worked in parallel.

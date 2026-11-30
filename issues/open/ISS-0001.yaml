@@ -1,0 +1,33 @@
+id: ISS-0001
+title: Agent error returned unmasked by GET /api/tasks/{id} (PAN/Aadhaar/TFN/bank number leak)
+kind: bug
+milestone: M0
+failing_tests:
+- tests/canaries/test_pii_canaries.py::test_agent_error_shown_through_the_api_is_masked
+expected: |
+  GET /api/tasks/{id} shows the failed attempt's error with PAN, Aadhaar, TFN and bank
+  numbers masked (as the audit log and log output already are), e.g. "could not parse
+  statement for PAN ••••••234Q ...".
+actual: |
+  The task's `error` field carries the raw identifiers: leaks(task["error"]) returns
+  ['ZZZPK1234Q', ... '001234567890'] (4 canary values). The audit event and the logged
+  warning for the same failure are masked, so only the stored/returned task.error leaks.
+suspected_root_cause: |
+  app/queue.py fail() stores the agent error verbatim (`task.error = error[:4000]`); the
+  orchestrator (app/orchestrator.py run_once) passes f"{type(exc).__name__}: {exc}"
+  straight through. app/audit.py append() runs mask_data() on its data, and the log
+  filter from app/masking.py install_log_masking() masks the warning, but nothing masks
+  the Task row, and app/schemas.py TaskView (returned by GET /api/tasks/{id} in
+  app/api.py) exposes `error` as stored. Likely fix: mask with app.masking.mask_text
+  before storing in queue.fail() (so the DB column never holds the raw value either).
+related: []
+severity: high
+needs_human: true
+claimed_by: null
+attempts: []
+notes: |
+  Data leak (canary): high severity, needs a human security look per agents/team2.md.
+  Not covered by a test yet but worth the reviewer checking in the same fix: TaskView
+  also returns `summary` and `result` as stored, and the raw error is persisted in the
+  tasks table (masking only on read would still keep PII at rest in that column).
+  Independent of ISS-0002..ISS-0005; can be fixed in parallel.

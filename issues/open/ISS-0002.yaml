@@ -1,0 +1,180 @@
+id: ISS-0002
+title: 'Rules engine has no RulePack.obligation: no due date can be computed from the packs'
+kind: feature
+milestone: M1
+failing_tests:
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[au/bas#0]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[au/bas#10]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[au/bas#11]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[au/bas#12]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[au/bas#13]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[au/bas#14]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[au/bas#15]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[au/bas#16]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[au/bas#17]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[au/bas#18]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[au/bas#19]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[au/bas#1]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[au/bas#20]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[au/bas#21]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[au/bas#22]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[au/bas#2]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[au/bas#3]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[au/bas#4]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[au/bas#5]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[au/bas#6]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[au/bas#7]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[au/bas#8]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[au/bas#9]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[au/fbt#0]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[au/fbt#1]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[au/fbt#2]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[au/fbt#3]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[au/fbt#4]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[au/fbt#5]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[au/fbt#6]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[au/fbt#7]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[au/ias#0]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[au/ias#1]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[au/ias#2]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[au/ias#3]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[au/ias#4]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[au/individual_return#0]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[au/individual_return#1]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[au/individual_return#2]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[au/individual_return#3]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[au/individual_return#4]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[au/stp#0]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[au/stp#1]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[au/stp#2]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[au/super#0]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[au/super#1]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[au/super#2]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[au/super#3]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[au/super#4]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[au/super#5]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[au/super#6]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[au/super#7]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[au/super#8]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[au/super#9]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[au/tpar#0]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[au/tpar#1]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[au/tpar#2]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[au/tpar#3]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[au/tpar#4]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/advance_tax#0]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/advance_tax#1]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/advance_tax#2]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/advance_tax#3]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/advance_tax#4]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/advance_tax#5]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/advance_tax#6]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/advance_tax#7]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/advance_tax#8]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/advance_tax#9]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/gstr1#0]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/gstr1#10]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/gstr1#11]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/gstr1#12]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/gstr1#13]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/gstr1#1]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/gstr1#2]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/gstr1#3]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/gstr1#4]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/gstr1#5]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/gstr1#6]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/gstr1#7]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/gstr1#8]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/gstr1#9]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/gstr3b#0]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/gstr3b#10]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/gstr3b#11]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/gstr3b#12]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/gstr3b#1]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/gstr3b#2]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/gstr3b#3]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/gstr3b#4]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/gstr3b#5]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/gstr3b#6]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/gstr3b#7]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/gstr3b#8]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/gstr3b#9]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/gstr9#0]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/gstr9#1]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/gstr9#2]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/gstr9#3]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/gstr9#4]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/gstr9#5]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/itr#0]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/itr#10]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/itr#1]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/itr#2]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/itr#3]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/itr#4]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/itr#5]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/itr#6]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/itr#7]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/itr#8]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/itr#9]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/pmt06#0]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/pmt06#1]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/pmt06#2]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/pmt06#3]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/pmt06#4]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/pmt06#5]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/tax_audit_report#0]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/tax_audit_report#1]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/tax_audit_report#2]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/tds_deposit#0]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/tds_deposit#1]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/tds_deposit#2]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/tds_deposit#3]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/tds_deposit#4]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/tds_deposit#5]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/tds_deposit#6]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/tds_statements#0]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/tds_statements#10]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/tds_statements#11]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/tds_statements#1]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/tds_statements#2]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/tds_statements#3]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/tds_statements#4]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/tds_statements#5]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/tds_statements#6]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/tds_statements#7]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/tds_statements#8]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/tds_statements#9]
+expected: |
+  RulePack.obligation(rule_id, *, period_start=None, period_end=None, event_date=None,
+  profile=None, production=False) -> Obligation | None reproduces every case in the
+  rule fixtures (tests/rules/in/*.yaml, tests/rules/au/*.yaml): the governing version is
+  the one in effect on period_end (event_date for event rules), RuleNotFound when none,
+  None when the rule yields nothing for the period or applies_if does not match, an
+  exception carrying `.fields` for absent profile facts, and an Obligation with rule_id,
+  form, due_date, effective_from, replaces, source, verified. Due-key semantics
+  (months_after_period_end, day, exceptions, period_months, year_end_month,
+  weekend_roll, fixed_dates, replaces, event, days_after_event,
+  business_days_after_event) are pinned in packs/README.md.
+actual: |
+  All 141 parametrized fixture cases (82 in, 59 au) fail at the first assertion:
+  hasattr(RulePack, 'obligation') is False ("the rules engine needs
+  RulePack.obligation(...) to compute due dates").
+suspected_root_cause: |
+  app/rules_engine/loader.py RulePack only has active(rule_id, on, production=) and
+  in_effect(on, production=); there is no obligation() method, no Obligation type and no
+  MissingProfileData-style exception carrying `fields`. The due-key arithmetic described
+  in packs/README.md ("Due keys") is not implemented anywhere in app/rules_engine/.
+  app/rules_engine/__init__.py would also need to export the new names.
+related:
+- ISS-0004
+- ISS-0005
+severity: high
+claimed_by: null
+attempts: []
+notes: |
+  High: deadline computation (missed/wrong deadline) and foundation for M1.
+  ISS-0004 (Watchdog calendar/digest) and the India half of ISS-0005 (Health Check
+  late filings against in.gst.gstr1.monthly.due / in.gst.gstr3b.monthly.due) depend on
+  this; fix it first. Rules engine requires 100% branch coverage at the gate, so the fix
+  needs unit tests under unit/ as well. Should a fixer believe a fixture case is wrong,
+  file a test-dispute rather than special-casing it.
