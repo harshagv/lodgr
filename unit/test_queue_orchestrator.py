@@ -45,7 +45,12 @@ def test_registry_is_consistent() -> None:
             assert emitted in TASK_TYPES
 
 
-@pytest.mark.parametrize("task_type", sorted(TASK_TYPES))
+# Task types whose agent has been built since M0, with the issue that built it. Their own behaviour
+# is tested elsewhere (health_check: unit/test_health_check.py); the rest must still say so.
+IMPLEMENTED = {"health_check.requested": "ISS-0005"}
+
+
+@pytest.mark.parametrize("task_type", sorted(set(TASK_TYPES) - set(IMPLEMENTED)))
 def test_every_agent_returns_not_implemented(
     factory: sessionmaker[Session], settings: Settings, task_type: str
 ) -> None:

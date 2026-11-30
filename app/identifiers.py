@@ -1,0 +1,49 @@
+"""Format and check-digit validation for registration identifiers. Pure functions, no lookups.
+
+- GSTIN: 15 characters, a 2-digit state code, 12 alphanumerics (PAN, entity number, default ``Z``)
+  and a check character computed with the GSTN mod-36 scheme (a Luhn variant over base 36).
+- ABN: 11 digits; subtract 1 from the first digit, weight the digits 10, 1, 3, 5, ..., 19 and the
+  sum must be divisible by 89 (ABR, "Format of the ABN").
+"""
+
+from __future__ import annotations
+
+import re
+
+_BASE36 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+_GSTIN = re.compile(r"^[0-9]{2}[0-9A-Z]{13}$")
+_ABN = re.compile(r"^[0-9]{11}$")
+_ABN_WEIGHTS = (10, 1, 3, 5, 7, 9, 11, 13, 15, 17, 19)
+
+
+def normalize_gstin(raw: str) -> str:
+    """Upper-case and trim; GSTINs are case-insensitive on the portal."""
+    return raw.strip().upper()
+
+
+def gstin_check_char(first14: str) -> str:
+    """The check character for the first 14 characters of a GSTIN (all in ``0-9A-Z``)."""
+    total = 0
+    for i, ch in enumerate(first14):
+        product = _BASE36.index(ch) * (2 if i % 2 else 1)
+        total += product // 36 + product % 36
+    return _BASE36[(36 - total % 36) % 36]
+
+
+def gstin_is_valid(raw: str) -> bool:
+    gstin = normalize_gstin(raw)
+    return bool(_GSTIN.match(gstin)) and gstin_check_char(gstin[:14]) == gstin[14]
+
+
+def normalize_abn(raw: str) -> str:
+    """Drop spaces, the way ABNs are commonly written (``51 824 753 556``)."""
+    return raw.replace(" ", "")
+
+
+def abn_is_valid(raw: str) -> bool:
+    abn = normalize_abn(raw)
+    if not _ABN.match(abn):
+        return False
+    digits = [int(d) for d in abn]
+    digits[0] -= 1
+    return sum(w * d for w, d in zip(_ABN_WEIGHTS, digits, strict=True)) % 89 == 0
