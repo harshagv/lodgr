@@ -65,7 +65,7 @@ related:
 - ISS-0002
 - ISS-0003
 severity: high
-claimed_by: null
+claimed_by: fixer-5
 attempts: []
 notes: |
   Depends on ISS-0003 (profile endpoint, claimed by fixer-3); claim it only after that
