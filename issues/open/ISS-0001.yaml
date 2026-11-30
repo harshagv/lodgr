@@ -23,7 +23,7 @@ suspected_root_cause: |
 related: []
 severity: high
 needs_human: true
-claimed_by: null
+claimed_by: fixer-1
 attempts: []
 notes: |
   Data leak (canary): high severity, needs a human security look per agents/team2.md.
