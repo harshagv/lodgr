@@ -1,0 +1,19 @@
+id: in.it.itr.non_audit_business.due
+jurisdiction: in
+title: Return of income, business or profession without audit (1961 Act, before Finance Act 2026)
+form: ITR
+frequency: annual
+due: { year_end_month: 3, months_after_period_end: 4, day: 31 }
+applies_if: { itr_category: non_audit_business }
+effective_from: 2021-04-01
+effective_to: 2026-02-28
+source: https://wm.incometaxindia.gov.in/w/section-139-93
+source_excerpt: "(c) in the case of any other assessee, the 31st day of July of the assessment year."
+checked_on: 2026-11-30
+verified_on: null
+verified_by: null
+fixtures: tests/rules/in/itr.yaml
+notes: >-
+  Before Act No. 4 of 2026, non-audit business cases fell under clause (c) "any other assessee"
+  (footnote 54 of the source page). Superseded from 1-3-2026 by the 31 August date. CBDT
+  extensions by circular (for example for AY 2025-26) are not encoded.

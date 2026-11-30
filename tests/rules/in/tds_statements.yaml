@@ -1,0 +1,56 @@
+# Fixture for the quarterly TDS statement rules, including the 24Q/26Q -> Form 138/140 change.
+# Sources: https://wm.incometaxindia.gov.in/web/guest/w/rule-219-1 (Income-tax Rules, 2026)
+#          https://wm.incometaxindia.gov.in/w/rule-31a (Income-tax Rules, 1962)
+rules: [in.it.tds.statement.salary.due, in.it.tds.statement.non_salary.due]
+cases:
+  - name: salary, Q1 of tax year 2026-27 uses Form 138
+    rule_id: in.it.tds.statement.salary.due
+    period: [2026-04-01, 2026-06-30]
+    expect: { due_date: 2026-07-31, form: Form 138, version_effective_from: 2026-04-01 }
+  - name: salary, Q2
+    rule_id: in.it.tds.statement.salary.due
+    period: [2026-07-01, 2026-09-30]
+    expect: { due_date: 2026-10-31 }
+  - name: salary, Q3 due 31 January
+    rule_id: in.it.tds.statement.salary.due
+    period: [2026-10-01, 2026-12-31]
+    expect: { due_date: 2027-01-31 }
+  - name: salary, Q4 uses the exception (31 May)
+    rule_id: in.it.tds.statement.salary.due
+    period: [2027-01-01, 2027-03-31]
+    expect: { due_date: 2027-05-31, form: Form 138 }
+  - name: salary, Q4 of FY 2025-26 is the superseded Form 24Q version
+    rule_id: in.it.tds.statement.salary.due
+    period: [2026-01-01, 2026-03-31]
+    expect: { due_date: 2026-05-31, form: 24Q, version_effective_from: 2025-04-01 }
+  - name: salary, Q1 of FY 2025-26 under rule 31A
+    rule_id: in.it.tds.statement.salary.due
+    period: [2025-04-01, 2025-06-30]
+    expect: { due_date: 2025-07-31, form: 24Q }
+  - name: salary, quarters before FY 2025-26 are not encoded
+    rule_id: in.it.tds.statement.salary.due
+    period: [2025-01-01, 2025-03-31]
+    expect: { in_effect: false }
+  - name: salary, deductor without salary TDS
+    rule_id: in.it.tds.statement.salary.due
+    period: [2026-10-01, 2026-12-31]
+    profile: { tds_deductor: true, deducts_salary_tds: false }
+    expect: { none: true }
+  - name: salary, deductor with unknown salary status is missing data
+    rule_id: in.it.tds.statement.salary.due
+    period: [2026-10-01, 2026-12-31]
+    profile: { tds_deductor: true }
+    expect: { missing: [deducts_salary_tds] }
+  - name: salary, non-deductor short-circuits
+    rule_id: in.it.tds.statement.salary.due
+    period: [2026-10-01, 2026-12-31]
+    profile: { tds_deductor: false }
+    expect: { none: true }
+  - name: non-salary, Q3 of tax year 2026-27 uses Form 140
+    rule_id: in.it.tds.statement.non_salary.due
+    period: [2026-10-01, 2026-12-31]
+    expect: { due_date: 2027-01-31, form: Form 140, version_effective_from: 2026-04-01 }
+  - name: non-salary, Q4 of FY 2025-26 is the superseded Form 26Q version
+    rule_id: in.it.tds.statement.non_salary.due
+    period: [2026-01-01, 2026-03-31]
+    expect: { due_date: 2026-05-31, form: 26Q, version_effective_from: 2025-04-01 }

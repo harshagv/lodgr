@@ -1,0 +1,5 @@
+{
+  "19900000021": {"entity_name": "Golden Active Cafe Pty Ltd", "abn_status": "Active", "abn_status_from": "2018-08-01", "entity_type": "Australian Private Company", "gst_registered_from": "2018-08-01", "state": "NSW"},
+  "89900000022": {"entity_name": "Golden Spaced Plumbing Trust", "abn_status": "Active", "abn_status_from": "2019-01-10", "entity_type": "Discretionary Trading Trust", "gst_registered_from": "2019-01-10", "state": "VIC"},
+  "70900000023": {"entity_name": "Golden Cancelled Haulage Pty Ltd", "abn_status": "Cancelled", "abn_status_from": "2025-12-31", "entity_type": "Australian Private Company", "gst_registered_from": null, "state": "SA"}
+}

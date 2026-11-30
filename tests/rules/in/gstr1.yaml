@@ -1,0 +1,65 @@
+# Fixture for the GSTR-1 rules. Format and due-key meanings: packs/README.md ("Rule fixtures").
+# Source: https://gstcouncil.gov.in/sites/default/files/2024-05/notfctn-83-central-tax-english-2020.pdf
+rules: [in.gst.gstr1.monthly.due, in.gst.gstr1.qrmp.due]
+cases:
+  - name: monthly, ordinary month (months_after_period_end 1, day 11)
+    rule_id: in.gst.gstr1.monthly.due
+    period: [2026-09-01, 2026-09-30]
+    expect: { due_date: 2026-10-11, form: GSTR-1, version_effective_from: 2021-01-01 }
+  - name: monthly, December rolls into the next calendar year
+    rule_id: in.gst.gstr1.monthly.due
+    period: [2026-12-01, 2026-12-31]
+    expect: { due_date: 2027-01-11 }
+  - name: monthly, leap-year February ending on the 29th; due on a Saturday, not moved
+    rule_id: in.gst.gstr1.monthly.due
+    period: [2028-02-01, 2028-02-29]
+    expect: { due_date: 2028-03-11 }
+  - name: monthly, first period in effect (notification in force from 1 January 2021)
+    rule_id: in.gst.gstr1.monthly.due
+    period: [2021-01-01, 2021-01-31]
+    expect: { due_date: 2021-02-11, version_effective_from: 2021-01-01 }
+  - name: monthly, period ending before effective_from has no version
+    rule_id: in.gst.gstr1.monthly.due
+    period: [2020-12-01, 2020-12-31]
+    expect: { in_effect: false }
+  - name: monthly, applies to a monthly filer
+    rule_id: in.gst.gstr1.monthly.due
+    period: [2026-09-01, 2026-09-30]
+    profile: { gst_registered: true, gst_scheme: monthly }
+    expect: { due_date: 2026-10-11 }
+  - name: monthly, does not apply to a QRMP filer
+    rule_id: in.gst.gstr1.monthly.due
+    period: [2026-09-01, 2026-09-30]
+    profile: { gst_registered: true, gst_scheme: qrmp }
+    expect: { none: true }
+  - name: monthly, not registered short-circuits even though gst_scheme is absent
+    rule_id: in.gst.gstr1.monthly.due
+    period: [2026-09-01, 2026-09-30]
+    profile: { gst_registered: false }
+    expect: { none: true }
+  - name: monthly, registered but scheme unknown is reported missing, never guessed
+    rule_id: in.gst.gstr1.monthly.due
+    period: [2026-09-01, 2026-09-30]
+    profile: { gst_registered: true }
+    expect: { missing: [gst_scheme] }
+  - name: quarterly (QRMP), October-December quarter
+    rule_id: in.gst.gstr1.qrmp.due
+    period: [2026-10-01, 2026-12-31]
+    expect: { due_date: 2027-01-13, form: GSTR-1 }
+  - name: quarterly (QRMP), January-March quarter of a leap year
+    rule_id: in.gst.gstr1.qrmp.due
+    period: [2028-01-01, 2028-03-31]
+    expect: { due_date: 2028-04-13 }
+  - name: quarterly (QRMP), first quarter in effect
+    rule_id: in.gst.gstr1.qrmp.due
+    period: [2021-01-01, 2021-03-31]
+    expect: { due_date: 2021-04-13, version_effective_from: 2021-01-01 }
+  - name: quarterly (QRMP), quarter ending 31 December 2020 has no version
+    rule_id: in.gst.gstr1.qrmp.due
+    period: [2020-10-01, 2020-12-31]
+    expect: { in_effect: false }
+  - name: quarterly (QRMP), does not apply to a monthly filer
+    rule_id: in.gst.gstr1.qrmp.due
+    period: [2026-10-01, 2026-12-31]
+    profile: { gst_registered: true, gst_scheme: monthly }
+    expect: { none: true }

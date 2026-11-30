@@ -1,0 +1,31 @@
+# Fixture for in.gst.gstr9.annual.due. Shows year_end_month: annual periods end on 31 March.
+# Source: https://taxinformation.cbic.gov.in/content/html/tax_repository/gst/rules/cgst_rules/active/chapter8/rule80_v1.00.html
+rules: [in.gst.gstr9.annual.due]
+cases:
+  - name: FY 2025-26 (months_after_period_end 9, day 31)
+    rule_id: in.gst.gstr9.annual.due
+    period: [2025-04-01, 2026-03-31]
+    expect: { due_date: 2026-12-31, form: GSTR-9, version_effective_from: 2021-07-30 }
+  - name: FY 2021-22, first year covered by the substituted rule 80
+    rule_id: in.gst.gstr9.annual.due
+    period: [2021-04-01, 2022-03-31]
+    expect: { due_date: 2022-12-31 }
+  - name: FY 2020-21 ended before the substituted rule (special date not encoded)
+    rule_id: in.gst.gstr9.annual.due
+    period: [2020-04-01, 2021-03-31]
+    expect: { in_effect: false }
+  - name: exempt taxpayer
+    rule_id: in.gst.gstr9.annual.due
+    period: [2025-04-01, 2026-03-31]
+    profile: { gst_registered: true, gstr9_exempt: true }
+    expect: { none: true }
+  - name: unregistered person
+    rule_id: in.gst.gstr9.annual.due
+    period: [2025-04-01, 2026-03-31]
+    profile: { gst_registered: false }
+    expect: { none: true }
+  - name: registered, not exempt
+    rule_id: in.gst.gstr9.annual.due
+    period: [2025-04-01, 2026-03-31]
+    profile: { gst_registered: true, gstr9_exempt: false }
+    expect: { due_date: 2026-12-31 }

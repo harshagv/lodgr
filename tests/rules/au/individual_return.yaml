@@ -1,0 +1,26 @@
+# Fixture for au.income_tax.individual.self_lodger.due (income year ends 30 June).
+# Source: https://www.ato.gov.au/individuals-and-families/your-tax-return/before-you-prepare-your-tax-return/preparing-your-tax-return
+rules: [au.income_tax.individual.self_lodger.due]
+cases:
+  - name: 2025-26 income year, 31 October 2026 is a Saturday and rolls to Monday 2 November
+    rule_id: au.income_tax.individual.self_lodger.due
+    period: [2025-07-01, 2026-06-30]
+    expect: { due_date: 2026-11-02, form: Individual tax return }
+  - name: 2026-27 income year, 31 October 2027 is a Sunday and rolls to Monday 1 November
+    rule_id: au.income_tax.individual.self_lodger.due
+    period: [2026-07-01, 2027-06-30]
+    expect: { due_date: 2027-11-01 }
+  - name: 2027-28 income year, 31 October 2028 is a Tuesday
+    rule_id: au.income_tax.individual.self_lodger.due
+    period: [2027-07-01, 2028-06-30]
+    expect: { due_date: 2028-10-31 }
+  - name: a company is not an individual
+    rule_id: au.income_tax.individual.self_lodger.due
+    period: [2025-07-01, 2026-06-30]
+    profile: { entity_type: company }
+    expect: { none: true }
+  - name: an individual using a registered agent follows the agent program (not encoded)
+    rule_id: au.income_tax.individual.self_lodger.due
+    period: [2025-07-01, 2026-06-30]
+    profile: { entity_type: individual, lodges_via_agent: true }
+    expect: { none: true }

@@ -1,0 +1,24 @@
+id: au.super.payday.due
+jurisdiction: au
+title: Payday Super, super guarantee contribution for each QE day (payday)
+form: Super guarantee
+frequency: event
+due: { event: qe_day, business_days_after_event: 7 }
+applies_if: { employer: true }
+effective_from: 2026-07-01
+effective_to: null
+source: https://www.ato.gov.au/businesses-and-organisations/super-for-employers/paying-super-on-payday/payment-deadlines-for-payday-super
+source_excerpt: "Your super guarantee contribution is on time if it is received by your employee's super fund ... within 7 business days after paying your employee."
+checked_on: 2026-11-30
+verified_on: null
+verified_by: null
+fixtures: tests/rules/au/super.yaml
+notes: >-
+  For employee earnings paid from 1 July 2026 (the event date decides the version). A business day
+  excludes Saturdays, Sundays and any day that is a public holiday for the whole of any Australian
+  state or territory (part-state holidays such as Royal Hobart Show Day still count as business
+  days). The pack has no holiday calendar yet, so the engine cannot compute this rule for windows
+  that contain a whole-state public holiday; the fixture uses the ATO's own worked examples,
+  including one across the NT Picnic Day holiday. Longer periods (20 business days for a new
+  employee or fund, exceptional circumstances), out-of-cycle payments and the bunching rule are not
+  encoded.

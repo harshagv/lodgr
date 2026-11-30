@@ -1,0 +1,16 @@
+id: in.it.itr.other.due
+jurisdiction: in
+title: Return of income, any other assessee (Income-tax Act, 2025, section 263)
+form: ITR
+frequency: annual
+due: { year_end_month: 3, months_after_period_end: 4, day: 31 }
+applies_if: { itr_category: other }
+effective_from: 2026-04-01
+effective_to: null
+source: https://wm.incometaxindia.gov.in/web/guest/w/section-263-74
+source_excerpt: "4. Any other assessee. | 31st July."
+checked_on: 2026-11-30
+verified_on: null
+verified_by: null
+fixtures: tests/rules/in/itr.yaml
+notes: Section 263(1)(c) Table Sl. No. 4.

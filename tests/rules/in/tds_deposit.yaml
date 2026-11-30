@@ -1,0 +1,33 @@
+# Fixture for in.it.tds.deposit.due. Shows exceptions: March deposits are due 30 April.
+# Source: https://wm.incometaxindia.gov.in/web/guest/w/rule-218-1 (rule 218(2))
+rules: [in.it.tds.deposit.due]
+cases:
+  - name: November deduction, seventh of the next month
+    rule_id: in.it.tds.deposit.due
+    period: [2026-11-01, 2026-11-30]
+    expect: { due_date: 2026-12-07, form: TDS deposit, version_effective_from: 2026-04-01 }
+  - name: December deduction crosses the calendar year
+    rule_id: in.it.tds.deposit.due
+    period: [2026-12-01, 2026-12-31]
+    expect: { due_date: 2027-01-07 }
+  - name: March deduction uses the exception (30 April)
+    rule_id: in.it.tds.deposit.due
+    period: [2027-03-01, 2027-03-31]
+    expect: { due_date: 2027-04-30 }
+  - name: leap-year February deduction
+    rule_id: in.it.tds.deposit.due
+    period: [2028-02-01, 2028-02-29]
+    expect: { due_date: 2028-03-07 }
+  - name: April 2026, first month under the Income-tax Rules, 2026
+    rule_id: in.it.tds.deposit.due
+    period: [2026-04-01, 2026-04-30]
+    expect: { due_date: 2026-05-07, version_effective_from: 2026-04-01 }
+  - name: March 2026 falls under rule 30 of the 1962 Rules, not encoded
+    rule_id: in.it.tds.deposit.due
+    period: [2026-03-01, 2026-03-31]
+    expect: { in_effect: false }
+  - name: not a deductor
+    rule_id: in.it.tds.deposit.due
+    period: [2026-11-01, 2026-11-30]
+    profile: { tds_deductor: false }
+    expect: { none: true }

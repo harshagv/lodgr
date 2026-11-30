@@ -1,0 +1,19 @@
+id: au.fbt.return.agent.due
+jurisdiction: au
+title: FBT return, lodged electronically by a tax agent (lodge and pay)
+form: FBT return
+frequency: annual
+due: { year_end_month: 3, months_after_period_end: 3, day: 25, weekend_roll: next_business_day }
+applies_if: { fbt_registered: true, lodges_via_agent: true }
+effective_from: 2026-03-31
+effective_to: null
+source: https://www.ato.gov.au/businesses-and-organisations/hiring-and-paying-your-workers/fringe-benefits-tax/fbt-registration-lodgment-payment-and-reporting/lodging-your-fbt-return-and-paying
+source_excerpt: "your tax agent lodges your return electronically – in this case the due date is generally 25 June (you must be an FBT client of the tax agent by 21 May)"
+checked_on: 2026-11-30
+verified_on: null
+verified_by: null
+fixtures: tests/rules/au/fbt.yaml
+notes: >-
+  "Generally": the client must be on the agent's FBT client list by 21 May and the return lodged
+  electronically, otherwise the 21 May date applies. lodges_via_agent records that a human has
+  confirmed both. Public holidays are not encoded (the pack has no holiday calendar yet); a due date that lands on a public holiday after the weekend roll is shown unadjusted and a human must check it.

@@ -1,0 +1,53 @@
+# Fixture for the return-of-income rules: three versions across the Finance Act 2026 amendment
+# (w.e.f. 1-3-2026) and the Income-tax Act, 2025 (from 1-4-2026). A version governs the period
+# whose last day falls within its effective range.
+# Sources: https://wm.incometaxindia.gov.in/w/section-139-93 and
+#          https://wm.incometaxindia.gov.in/web/guest/w/section-263-74
+rules: [in.it.itr.audit.due, in.it.itr.non_audit_business.due, in.it.itr.other.due]
+cases:
+  - name: audit, FY 2024-25 under the old Explanation 2
+    rule_id: in.it.itr.audit.due
+    period: [2024-04-01, 2025-03-31]
+    expect: { due_date: 2025-10-31, form: ITR, version_effective_from: 2021-04-01 }
+  - name: audit, FY 2025-26 under the substituted Explanation 2
+    rule_id: in.it.itr.audit.due
+    period: [2025-04-01, 2026-03-31]
+    expect: { due_date: 2026-10-31, version_effective_from: 2026-03-01 }
+  - name: audit, tax year 2026-27 under section 263
+    rule_id: in.it.itr.audit.due
+    period: [2026-04-01, 2027-03-31]
+    expect: { due_date: 2027-10-31, version_effective_from: 2026-04-01 }
+  - name: audit, FY 2020-21 ends before the earliest encoded version
+    rule_id: in.it.itr.audit.due
+    period: [2020-04-01, 2021-03-31]
+    expect: { in_effect: false }
+  - name: non-audit business, FY 2024-25 was 31 July (old clause (c))
+    rule_id: in.it.itr.non_audit_business.due
+    period: [2024-04-01, 2025-03-31]
+    expect: { due_date: 2025-07-31, version_effective_from: 2021-04-01 }
+  - name: non-audit business, FY 2025-26 moves to 31 August (superseded mid-year by Finance Act 2026)
+    rule_id: in.it.itr.non_audit_business.due
+    period: [2025-04-01, 2026-03-31]
+    expect: { due_date: 2026-08-31, version_effective_from: 2026-03-01 }
+  - name: non-audit business, tax year 2026-27 under section 263
+    rule_id: in.it.itr.non_audit_business.due
+    period: [2026-04-01, 2027-03-31]
+    expect: { due_date: 2027-08-31, version_effective_from: 2026-04-01 }
+  - name: other assessee, FY 2025-26
+    rule_id: in.it.itr.other.due
+    period: [2025-04-01, 2026-03-31]
+    expect: { due_date: 2026-07-31, version_effective_from: 2021-04-01 }
+  - name: other assessee, tax year 2026-27
+    rule_id: in.it.itr.other.due
+    period: [2026-04-01, 2027-03-31]
+    expect: { due_date: 2027-07-31, version_effective_from: 2026-04-01 }
+  - name: audit rule does not apply to an "other" assessee
+    rule_id: in.it.itr.audit.due
+    period: [2026-04-01, 2027-03-31]
+    profile: { itr_category: other }
+    expect: { none: true }
+  - name: unknown category is missing data
+    rule_id: in.it.itr.non_audit_business.due
+    period: [2026-04-01, 2027-03-31]
+    profile: {}
+    expect: { missing: [itr_category] }

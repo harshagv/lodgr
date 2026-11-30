@@ -1,0 +1,17 @@
+id: au.fbt.return.self.due
+jurisdiction: au
+title: FBT return, lodged by the employer (lodge and pay)
+form: FBT return
+frequency: annual
+due: { year_end_month: 3, months_after_period_end: 2, day: 21, weekend_roll: next_business_day }
+applies_if: { fbt_registered: true, lodges_via_agent: false }
+effective_from: 2026-03-31
+effective_to: null
+source: https://www.ato.gov.au/businesses-and-organisations/hiring-and-paying-your-workers/fringe-benefits-tax/fbt-registration-lodgment-payment-and-reporting/lodging-your-fbt-return-and-paying
+source_excerpt: "You must lodge your return and pay the FBT you owe by 21 May ... If the due date falls on a weekend or public holiday, the due date is the next business day."
+checked_on: 2026-11-30
+verified_on: null
+verified_by: null
+fixtures: tests/rules/au/fbt.yaml
+notes: >-
+  FBT year is 1 April to 31 March. Public holidays are not encoded (the pack has no holiday calendar yet); a due date that lands on a public holiday after the weekend roll is shown unadjusted and a human must check it. Extensions granted on request are not encoded.

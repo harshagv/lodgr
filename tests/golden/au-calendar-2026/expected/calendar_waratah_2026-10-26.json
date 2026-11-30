@@ -1,0 +1,8 @@
+{
+  "client_id": "au-cal-waratah",
+  "as_of": "2026-10-26",
+  "horizon_days": 45,
+  "outcome": "unknown",
+  "missing_includes": ["profile.bas_cycle"],
+  "calendar": []
+}

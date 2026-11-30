@@ -1,0 +1,49 @@
+# Fixture for the super guarantee rules across the Payday Super change (1 July 2026).
+# event_date + business_days_after_event: count 7 business days after the QE day (payday); a
+# business day is not a Saturday, Sunday or a whole-state/territory public holiday in any state.
+# The payday cases are the ATO's own worked examples (the first spans NT Picnic Day, 3 August 2026).
+# Sources: https://www.ato.gov.au/businesses-and-organisations/super-for-employers/quarterly-super-to-30-june-2026/paying-super-contributions/super-payment-due-dates
+#          https://www.ato.gov.au/businesses-and-organisations/super-for-employers/paying-super-on-payday/payment-deadlines-for-payday-super
+rules: [au.super.sg.quarterly.due, au.super.payday.due]
+cases:
+  - name: quarterly, April-June 2026 is the last quarterly period (28 July 2026)
+    rule_id: au.super.sg.quarterly.due
+    period: [2026-04-01, 2026-06-30]
+    expect: { due_date: 2026-07-28, form: Super guarantee, version_effective_from: 2025-07-01 }
+  - name: quarterly, October-December 2025 due 28 January
+    rule_id: au.super.sg.quarterly.due
+    period: [2025-10-01, 2025-12-31]
+    expect: { due_date: 2026-01-28 }
+  - name: quarterly, July-September 2025 due 28 October
+    rule_id: au.super.sg.quarterly.due
+    period: [2025-07-01, 2025-09-30]
+    expect: { due_date: 2025-10-28 }
+  - name: quarterly, July-September 2026 is after the effective_to date (Payday Super applies)
+    rule_id: au.super.sg.quarterly.due
+    period: [2026-07-01, 2026-09-30]
+    expect: { in_effect: false }
+  - name: quarterly rule does not apply to a non-employer
+    rule_id: au.super.sg.quarterly.due
+    period: [2026-04-01, 2026-06-30]
+    profile: { employer: false }
+    expect: { none: true }
+  - name: payday, ATO example 1 QE day 2 (30 July 2026 -> 11 August, NT Picnic Day not counted)
+    rule_id: au.super.payday.due
+    event_date: 2026-07-30
+    expect: { due_date: 2026-08-11, form: Super guarantee, version_effective_from: 2026-07-01 }
+  - name: payday, ATO example 4 (3 September 2026 -> 14 September)
+    rule_id: au.super.payday.due
+    event_date: 2026-09-03
+    expect: { due_date: 2026-09-14 }
+  - name: payday, ATO example 2 QE day 2 (4 September 2026 -> 15 September)
+    rule_id: au.super.payday.due
+    event_date: 2026-09-04
+    expect: { due_date: 2026-09-15 }
+  - name: payday, ATO example 3 (10 December 2026 -> 21 December)
+    rule_id: au.super.payday.due
+    event_date: 2026-12-10
+    expect: { due_date: 2026-12-21 }
+  - name: payday, earnings paid on 30 June 2026 are still quarterly
+    rule_id: au.super.payday.due
+    event_date: 2026-06-30
+    expect: { in_effect: false }

@@ -1,0 +1,48 @@
+# Fixture for the advance tax rules. Shows months_after_period_end 0 (due inside the quarter).
+# Sources: https://www.incometaxindia.gov.in/w/section-408-6 (Income-tax Act, 2025)
+#          https://wm.incometaxindia.gov.in/w/what-are-the-due-dates-for-payment-of-advance-tax- (1961 Act)
+rules: [in.it.advance_tax.instalment.due, in.it.advance_tax.presumptive.due]
+cases:
+  - name: first instalment of tax year 2026-27 (15 June)
+    rule_id: in.it.advance_tax.instalment.due
+    period: [2026-04-01, 2026-06-30]
+    expect: { due_date: 2026-06-15, form: Advance tax, version_effective_from: 2026-04-01 }
+  - name: second instalment (15 September)
+    rule_id: in.it.advance_tax.instalment.due
+    period: [2026-07-01, 2026-09-30]
+    expect: { due_date: 2026-09-15 }
+  - name: third instalment (15 December)
+    rule_id: in.it.advance_tax.instalment.due
+    period: [2026-10-01, 2026-12-31]
+    expect: { due_date: 2026-12-15 }
+  - name: fourth instalment (15 March)
+    rule_id: in.it.advance_tax.instalment.due
+    period: [2027-01-01, 2027-03-31]
+    expect: { due_date: 2027-03-15 }
+  - name: fourth instalment of FY 2025-26 under the 1961 Act version
+    rule_id: in.it.advance_tax.instalment.due
+    period: [2026-01-01, 2026-03-31]
+    expect: { due_date: 2026-03-15, version_effective_from: 2025-04-01 }
+  - name: presumptive taxpayer is excluded from quarterly instalments
+    rule_id: in.it.advance_tax.instalment.due
+    period: [2026-10-01, 2026-12-31]
+    profile: { advance_tax_liable: true, presumptive_taxation: true }
+    expect: { none: true }
+  - name: not liable to advance tax
+    rule_id: in.it.advance_tax.instalment.due
+    period: [2026-10-01, 2026-12-31]
+    profile: { advance_tax_liable: false }
+    expect: { none: true }
+  - name: presumptive, single instalment by 15 March of the tax year
+    rule_id: in.it.advance_tax.presumptive.due
+    period: [2026-04-01, 2027-03-31]
+    expect: { due_date: 2027-03-15, form: Advance tax }
+  - name: presumptive, FY 2025-26 (1961 Act section 211 not encoded)
+    rule_id: in.it.advance_tax.presumptive.due
+    period: [2025-04-01, 2026-03-31]
+    expect: { in_effect: false }
+  - name: presumptive rule does not apply to a regular assessee
+    rule_id: in.it.advance_tax.presumptive.due
+    period: [2026-04-01, 2027-03-31]
+    profile: { advance_tax_liable: true, presumptive_taxation: false }
+    expect: { none: true }

@@ -1,0 +1,9 @@
+{
+  "client_id": "au-cal-mallee",
+  "as_of": "2026-10-26",
+  "horizon_days": 20,
+  "outcome": "ok",
+  "calendar": [
+    {"due_date": "2026-10-21", "rule_id": "au.payg.instalment.monthly.due", "form": "IAS", "period": "2026-09-01/2026-09-30", "status": "overdue"}
+  ]
+}

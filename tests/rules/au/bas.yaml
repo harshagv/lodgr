@@ -1,0 +1,104 @@
+# Fixture for the BAS rules. Shows exceptions (Q2 due 28 February), weekend_roll, fixed_dates
+# and replaces. Weekend roll moves a Saturday or Sunday to the following Monday; public holidays
+# are not applied (cases avoid them).
+# Sources: https://www.ato.gov.au/businesses-and-organisations/preparing-lodging-and-paying/business-activity-statements-bas/due-dates-for-lodging-and-paying-your-bas
+#          https://www.ato.gov.au/tax-and-super-professionals/for-tax-professionals/prepare-and-lodge/bas-agent-lodgment-program-2026-27
+rules: [au.gst.bas.quarterly.due, au.gst.bas.quarterly.agent_concession.due, au.gst.bas.monthly.due]
+cases:
+  - name: quarterly, Q1 (July-September) due 28 October
+    rule_id: au.gst.bas.quarterly.due
+    period: [2026-07-01, 2026-09-30]
+    expect: { due_date: 2026-10-28, form: BAS, version_effective_from: 2025-07-01 }
+  - name: quarterly, Q2 uses the exception (28 February, leap year 2028, a Monday)
+    rule_id: au.gst.bas.quarterly.due
+    period: [2027-10-01, 2027-12-31]
+    expect: { due_date: 2028-02-28 }
+  - name: quarterly, Q3 due 28 April
+    rule_id: au.gst.bas.quarterly.due
+    period: [2027-01-01, 2027-03-31]
+    expect: { due_date: 2027-04-28 }
+  - name: quarterly, Q4 due 28 July
+    rule_id: au.gst.bas.quarterly.due
+    period: [2026-04-01, 2026-06-30]
+    expect: { due_date: 2026-07-28 }
+  - name: quarterly, 28 October 2028 is a Saturday and rolls to Monday 30 October
+    rule_id: au.gst.bas.quarterly.due
+    period: [2028-07-01, 2028-09-30]
+    expect: { due_date: 2028-10-30 }
+  - name: quarterly, periods ending before FY 2025-26 are not encoded
+    rule_id: au.gst.bas.quarterly.due
+    period: [2025-04-01, 2025-06-30]
+    expect: { in_effect: false }
+  - name: quarterly rule does not apply to a monthly reporter
+    rule_id: au.gst.bas.quarterly.due
+    period: [2026-07-01, 2026-09-30]
+    profile: { gst_registered: true, bas_cycle: monthly }
+    expect: { none: true }
+  - name: quarterly rule does not apply when not registered for GST
+    rule_id: au.gst.bas.quarterly.due
+    period: [2026-07-01, 2026-09-30]
+    profile: { gst_registered: false }
+    expect: { none: true }
+  - name: registered but reporting cycle unknown is missing data
+    rule_id: au.gst.bas.quarterly.due
+    period: [2026-07-01, 2026-09-30]
+    profile: { gst_registered: true }
+    expect: { missing: [bas_cycle] }
+  - name: agent concession, Q1 2026-27 (fixed date; replaces the standard rule for this period)
+    rule_id: au.gst.bas.quarterly.agent_concession.due
+    period: [2026-07-01, 2026-09-30]
+    expect: { due_date: 2026-11-25, form: BAS, replaces: au.gst.bas.quarterly.due }
+  - name: agent concession, Q4 2025-26
+    rule_id: au.gst.bas.quarterly.agent_concession.due
+    period: [2026-04-01, 2026-06-30]
+    expect: { due_date: 2026-08-25 }
+  - name: agent concession, Q3 2026-27
+    rule_id: au.gst.bas.quarterly.agent_concession.due
+    period: [2027-01-01, 2027-03-31]
+    expect: { due_date: 2027-05-26 }
+  - name: agent concession, Q4 2026-27
+    rule_id: au.gst.bas.quarterly.agent_concession.due
+    period: [2027-04-01, 2027-06-30]
+    expect: { due_date: 2027-08-25 }
+  - name: agent concession, Q2 2026-27 is "Not applicable" (no fixed date; standard rule applies)
+    rule_id: au.gst.bas.quarterly.agent_concession.due
+    period: [2026-10-01, 2026-12-31]
+    expect: { none: true }
+  - name: agent concession, Q3 2025-26 is outside the 2026-27 program
+    rule_id: au.gst.bas.quarterly.agent_concession.due
+    period: [2026-01-01, 2026-03-31]
+    expect: { in_effect: false }
+  - name: agent concession, Q1 2027-28 is outside the 2026-27 program
+    rule_id: au.gst.bas.quarterly.agent_concession.due
+    period: [2027-07-01, 2027-09-30]
+    expect: { in_effect: false }
+  - name: agent concession does not apply to a self-lodger
+    rule_id: au.gst.bas.quarterly.agent_concession.due
+    period: [2026-07-01, 2026-09-30]
+    profile: { gst_registered: true, bas_cycle: quarterly, lodges_via_agent: false }
+    expect: { none: true }
+  - name: monthly, July due 21 August
+    rule_id: au.gst.bas.monthly.due
+    period: [2026-07-01, 2026-07-31]
+    expect: { due_date: 2026-08-21, form: BAS }
+  - name: monthly, 21 November 2026 is a Saturday and rolls to Monday 23 November
+    rule_id: au.gst.bas.monthly.due
+    period: [2026-10-01, 2026-10-31]
+    expect: { due_date: 2026-11-23 }
+  - name: monthly, 21 March 2027 is a Sunday and rolls to Monday 22 March
+    rule_id: au.gst.bas.monthly.due
+    period: [2027-02-01, 2027-02-28]
+    expect: { due_date: 2027-03-22 }
+  - name: monthly, December (agent December concession not encoded)
+    rule_id: au.gst.bas.monthly.due
+    period: [2026-12-01, 2026-12-31]
+    expect: { due_date: 2027-01-21 }
+  - name: monthly, January in a leap year
+    rule_id: au.gst.bas.monthly.due
+    period: [2028-01-01, 2028-01-31]
+    expect: { due_date: 2028-02-21 }
+  - name: monthly rule does not apply to a quarterly reporter
+    rule_id: au.gst.bas.monthly.due
+    period: [2026-07-01, 2026-07-31]
+    profile: { gst_registered: true, bas_cycle: quarterly }
+    expect: { none: true }

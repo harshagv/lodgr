@@ -1,0 +1,62 @@
+# Fixture for the GSTR-3B rules. Format: packs/README.md ("Rule fixtures").
+# Source: https://taxinformation.cbic.gov.in/content/html/tax_repository/gst/rules/cgst_rules/active/chapter8/rule61_v1.00.html
+rules: [in.gst.gstr3b.monthly.due, in.gst.gstr3b.qrmp.group_22.due, in.gst.gstr3b.qrmp.group_24.due]
+cases:
+  - name: monthly, October
+    rule_id: in.gst.gstr3b.monthly.due
+    period: [2026-10-01, 2026-10-31]
+    expect: { due_date: 2026-11-20, form: GSTR-3B, version_effective_from: 2021-01-01 }
+  - name: monthly, due on a Sunday stays on the Sunday (no shift in rule 61)
+    rule_id: in.gst.gstr3b.monthly.due
+    period: [2026-11-01, 2026-11-30]
+    expect: { due_date: 2026-12-20 }
+  - name: monthly, leap-year February
+    rule_id: in.gst.gstr3b.monthly.due
+    period: [2028-02-01, 2028-02-29]
+    expect: { due_date: 2028-03-20 }
+  - name: monthly, December 2020 is before the substituted rule 61
+    rule_id: in.gst.gstr3b.monthly.due
+    period: [2020-12-01, 2020-12-31]
+    expect: { in_effect: false }
+  - name: QRMP 22nd-day group, October-December quarter
+    rule_id: in.gst.gstr3b.qrmp.group_22.due
+    period: [2026-10-01, 2026-12-31]
+    expect: { due_date: 2027-01-22 }
+  - name: QRMP 22nd-day group, January-March quarter
+    rule_id: in.gst.gstr3b.qrmp.group_22.due
+    period: [2027-01-01, 2027-03-31]
+    expect: { due_date: 2027-04-22 }
+  - name: QRMP 22nd-day group applies to Karnataka (list value means membership)
+    rule_id: in.gst.gstr3b.qrmp.group_22.due
+    period: [2026-10-01, 2026-12-31]
+    profile: { gst_registered: true, gst_scheme: qrmp, principal_place_of_business_state: Karnataka }
+    expect: { due_date: 2027-01-22 }
+  - name: QRMP 22nd-day group does not apply to Delhi
+    rule_id: in.gst.gstr3b.qrmp.group_22.due
+    period: [2026-10-01, 2026-12-31]
+    profile: { gst_registered: true, gst_scheme: qrmp, principal_place_of_business_state: Delhi }
+    expect: { none: true }
+  - name: QRMP 22nd-day group does not apply to a monthly filer in Karnataka
+    rule_id: in.gst.gstr3b.qrmp.group_22.due
+    period: [2026-10-01, 2026-12-31]
+    profile: { gst_registered: true, gst_scheme: monthly, principal_place_of_business_state: Karnataka }
+    expect: { none: true }
+  - name: QRMP filer with no recorded state is missing data, not assigned a group
+    rule_id: in.gst.gstr3b.qrmp.group_22.due
+    period: [2026-10-01, 2026-12-31]
+    profile: { gst_registered: true, gst_scheme: qrmp }
+    expect: { missing: [principal_place_of_business_state] }
+  - name: QRMP 24th-day group, due on a Sunday stays on the Sunday
+    rule_id: in.gst.gstr3b.qrmp.group_24.due
+    period: [2026-10-01, 2026-12-31]
+    expect: { due_date: 2027-01-24 }
+  - name: QRMP 24th-day group applies to Delhi
+    rule_id: in.gst.gstr3b.qrmp.group_24.due
+    period: [2026-10-01, 2026-12-31]
+    profile: { gst_registered: true, gst_scheme: qrmp, principal_place_of_business_state: Delhi }
+    expect: { due_date: 2027-01-24 }
+  - name: QRMP 24th-day group does not apply to Karnataka
+    rule_id: in.gst.gstr3b.qrmp.group_24.due
+    period: [2026-10-01, 2026-12-31]
+    profile: { gst_registered: true, gst_scheme: qrmp, principal_place_of_business_state: Karnataka }
+    expect: { none: true }

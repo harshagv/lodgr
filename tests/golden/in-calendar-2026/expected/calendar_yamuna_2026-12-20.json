@@ -1,0 +1,13 @@
+{
+  "client_id": "in-cal-yamuna",
+  "as_of": "2026-12-20",
+  "horizon_days": 45,
+  "outcome": "ok",
+  "calendar": [
+    {"due_date": "2026-11-25", "rule_id": "in.gst.pmt06.qrmp.due", "form": "GST PMT-06", "period": "2026-10-01/2026-10-31", "status": "overdue"},
+    {"due_date": "2026-12-25", "rule_id": "in.gst.pmt06.qrmp.due", "form": "GST PMT-06", "period": "2026-11-01/2026-11-30", "status": "upcoming"},
+    {"due_date": "2026-12-31", "rule_id": "in.gst.gstr9.annual.due", "form": "GSTR-9", "period": "2025-04-01/2026-03-31", "status": "upcoming"},
+    {"due_date": "2027-01-13", "rule_id": "in.gst.gstr1.qrmp.due", "form": "GSTR-1", "period": "2026-10-01/2026-12-31", "status": "upcoming"},
+    {"due_date": "2027-01-24", "rule_id": "in.gst.gstr3b.qrmp.group_24.due", "form": "GSTR-3B", "period": "2026-10-01/2026-12-31", "status": "upcoming"}
+  ]
+}

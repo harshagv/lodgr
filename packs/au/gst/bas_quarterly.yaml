@@ -1,0 +1,26 @@
+id: au.gst.bas.quarterly.due
+jurisdiction: au
+title: Quarterly BAS (lodge and pay)
+form: BAS
+frequency: quarterly
+due:
+  months_after_period_end: 1
+  day: 28
+  exceptions:
+    - { period_end_month: 12, months_after_period_end: 2, day: 28 }
+  weekend_roll: next_business_day
+applies_if: { gst_registered: true, bas_cycle: quarterly }
+effective_from: 2025-07-01
+effective_to: null
+source: https://www.ato.gov.au/businesses-and-organisations/preparing-lodging-and-paying/business-activity-statements-bas/due-dates-for-lodging-and-paying-your-bas
+source_excerpt: "1. July, August and September | 28 October | 2. October, November and December | 28 February | 3. January, February and March | 28 April | 4. April, May and June | 28 July"
+checked_on: 2026-11-30
+verified_on: null
+verified_by: null
+fixtures: tests/rules/au/bas.yaml
+notes: >-
+  Same page: "If the due date is on a weekend or public holiday, you have until the next business
+  day to lodge and pay." Only the weekend part is encoded. Public holidays are not encoded (the pack has no holiday calendar yet); a due date that lands on a public holiday after the weekend roll is shown unadjusted and a human must check it. The possible extra 2 weeks for
+  online self-lodgers is not encoded; registered-agent dates are in
+  au.gst.bas.quarterly.agent_concession.due. effective_from covers periods ending from FY 2025-26;
+  earlier periods were not checked.

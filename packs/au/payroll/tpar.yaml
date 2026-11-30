@@ -1,0 +1,20 @@
+id: au.tpar.annual.due
+jurisdiction: au
+title: Taxable payments annual report (TPAR)
+form: TPAR
+frequency: annual
+due: { year_end_month: 6, months_after_period_end: 2, day: 28 }
+applies_if: { tpar_required: true }
+effective_from: 2025-06-30
+effective_to: null
+source: https://www.ato.gov.au/businesses-and-organisations/preparing-lodging-and-paying/reports-and-returns/taxable-payments-annual-report/lodge-your-tpar
+source_excerpt: "The TPAR is due by 28 August each year."
+checked_on: 2026-11-30
+verified_on: null
+verified_by: null
+fixtures: tests/rules/au/tpar.yaml
+notes: >-
+  The report covers payments in the financial year ending 30 June. The source does not mention
+  weekends or public holidays, so no roll is encoded (28 August 2027 is a Saturday and is shown
+  as is). Whether a business must lodge (TPRS services, 10% test) is a human decision recorded as
+  tpar_required.

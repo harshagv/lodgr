@@ -1,0 +1,101 @@
+{
+  "dataset": "au-calendar-2026",
+  "tenant": {"id": "firm-au-cal", "name": "Synthetic CPA practice (golden au-calendar-2026)"},
+  "clients": [
+    {
+      "id": "au-cal-banksia",
+      "name": "Banksia Golden Cafe Pty Ltd",
+      "jurisdiction": "au",
+      "registration_id": "36900000011",
+      "profile": {
+        "entity_type": "company",
+        "state": "NSW",
+        "gst_registered": true,
+        "bas_cycle": "quarterly",
+        "lodges_via_agent": true,
+        "employer": true,
+        "tpar_required": false,
+        "fbt_registered": true
+      }
+    },
+    {
+      "id": "au-cal-wattle",
+      "name": "Wattle Golden Plumbing Trust",
+      "jurisdiction": "au",
+      "registration_id": "17900000012",
+      "profile": {
+        "entity_type": "trust",
+        "state": "VIC",
+        "gst_registered": true,
+        "bas_cycle": "quarterly",
+        "lodges_via_agent": false,
+        "employer": false,
+        "tpar_required": true,
+        "fbt_registered": false
+      }
+    },
+    {
+      "id": "au-cal-jarrah",
+      "name": "Jarrah Golden Logistics Pty Ltd",
+      "jurisdiction": "au",
+      "registration_id": "87900000013",
+      "profile": {
+        "entity_type": "company",
+        "state": "WA",
+        "gst_registered": true,
+        "bas_cycle": "monthly",
+        "lodges_via_agent": true,
+        "employer": true,
+        "tpar_required": false,
+        "fbt_registered": false
+      }
+    },
+    {
+      "id": "au-cal-ironbark",
+      "name": "Golden Individual Self-lodger",
+      "jurisdiction": "au",
+      "registration_id": null,
+      "profile": {
+        "entity_type": "individual",
+        "state": "NSW",
+        "gst_registered": false,
+        "payg_instalments": "none",
+        "lodges_via_agent": false,
+        "employer": false,
+        "tpar_required": false,
+        "fbt_registered": false
+      }
+    },
+    {
+      "id": "au-cal-mallee",
+      "name": "Mallee Golden Investments Pty Ltd (not registered for GST)",
+      "jurisdiction": "au",
+      "registration_id": "68900000014",
+      "profile": {
+        "entity_type": "company",
+        "state": "SA",
+        "gst_registered": false,
+        "payg_instalments": "monthly",
+        "lodges_via_agent": false,
+        "employer": false,
+        "tpar_required": false,
+        "fbt_registered": false
+      }
+    },
+    {
+      "id": "au-cal-waratah",
+      "name": "Waratah Golden Studio Pty Ltd (BAS cycle not yet recorded)",
+      "jurisdiction": "au",
+      "registration_id": "49900000015",
+      "profile": {
+        "entity_type": "company",
+        "state": "NSW",
+        "gst_registered": true,
+        "lodges_via_agent": false,
+        "employer": false,
+        "tpar_required": false,
+        "fbt_registered": false
+      }
+    }
+  ]
+}

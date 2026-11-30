@@ -1,0 +1,9 @@
+{
+  "client_id": "au-cal-wattle",
+  "as_of": "2026-10-26",
+  "horizon_days": 45,
+  "outcome": "ok",
+  "calendar": [
+    {"due_date": "2026-10-28", "rule_id": "au.gst.bas.quarterly.due", "form": "BAS", "period": "2026-07-01/2026-09-30", "status": "due_soon"}
+  ]
+}

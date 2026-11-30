@@ -1,0 +1,11 @@
+{
+  "client_id": "in-cal-kaveri",
+  "as_of": "2026-05-20",
+  "horizon_days": 30,
+  "rule_id_prefix": "in.it.tds.statement.",
+  "outcome": "ok",
+  "calendar": [
+    {"due_date": "2026-05-31", "rule_id": "in.it.tds.statement.non_salary.due", "form": "26Q", "period": "2026-01-01/2026-03-31", "status": "upcoming"},
+    {"due_date": "2026-05-31", "rule_id": "in.it.tds.statement.salary.due", "form": "24Q", "period": "2026-01-01/2026-03-31", "status": "upcoming"}
+  ]
+}

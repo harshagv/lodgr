@@ -1,0 +1,27 @@
+# Fixture for au.payg.instalment.monthly.due. No weekend_roll: the source names none.
+# Source: https://www.ato.gov.au/businesses-and-organisations/income-deductions-and-concessions/payg-instalments/when-are-payg-instalments-due/monthly-payg-instalments
+rules: [au.payg.instalment.monthly.due]
+cases:
+  - name: September instalment due 21 October
+    rule_id: au.payg.instalment.monthly.due
+    period: [2026-09-01, 2026-09-30]
+    expect: { due_date: 2026-10-21, form: IAS }
+  - name: 21 November 2026 is a Saturday and is not moved (no roll in the source)
+    rule_id: au.payg.instalment.monthly.due
+    period: [2026-10-01, 2026-10-31]
+    expect: { due_date: 2026-11-21 }
+  - name: GST-registered entities report instalments on the BAS instead
+    rule_id: au.payg.instalment.monthly.due
+    period: [2026-09-01, 2026-09-30]
+    profile: { gst_registered: true, payg_instalments: monthly }
+    expect: { none: true }
+  - name: quarterly instalment payer
+    rule_id: au.payg.instalment.monthly.due
+    period: [2026-09-01, 2026-09-30]
+    profile: { gst_registered: false, payg_instalments: quarterly }
+    expect: { none: true }
+  - name: instalment cycle unknown is missing data
+    rule_id: au.payg.instalment.monthly.due
+    period: [2026-09-01, 2026-09-30]
+    profile: { gst_registered: false }
+    expect: { missing: [payg_instalments] }

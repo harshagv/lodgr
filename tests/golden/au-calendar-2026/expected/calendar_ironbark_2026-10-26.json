@@ -1,0 +1,9 @@
+{
+  "client_id": "au-cal-ironbark",
+  "as_of": "2026-10-26",
+  "horizon_days": 45,
+  "outcome": "ok",
+  "calendar": [
+    {"due_date": "2026-11-02", "rule_id": "au.income_tax.individual.self_lodger.due", "form": "Individual tax return", "period": "2025-07-01/2026-06-30", "status": "upcoming"}
+  ]
+}

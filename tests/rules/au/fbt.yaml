@@ -1,0 +1,38 @@
+# Fixture for the FBT return rules. FBT year is 1 April to 31 March (year_end_month 3).
+# Source: https://www.ato.gov.au/businesses-and-organisations/hiring-and-paying-your-workers/fringe-benefits-tax/fbt-registration-lodgment-payment-and-reporting/lodging-your-fbt-return-and-paying
+rules: [au.fbt.return.self.due, au.fbt.return.agent.due]
+cases:
+  - name: self-lodger, FBT year ending 31 March 2026
+    rule_id: au.fbt.return.self.due
+    period: [2025-04-01, 2026-03-31]
+    expect: { due_date: 2026-05-21, form: FBT return, version_effective_from: 2026-03-31 }
+  - name: self-lodger, FBT year ending 31 March 2027
+    rule_id: au.fbt.return.self.due
+    period: [2026-04-01, 2027-03-31]
+    expect: { due_date: 2027-05-21 }
+  - name: self-lodger, 21 May 2028 is a Sunday and rolls to Monday 22 May
+    rule_id: au.fbt.return.self.due
+    period: [2027-04-01, 2028-03-31]
+    expect: { due_date: 2028-05-22 }
+  - name: self-lodger, FBT year ending 2025 is not encoded
+    rule_id: au.fbt.return.self.due
+    period: [2024-04-01, 2025-03-31]
+    expect: { in_effect: false }
+  - name: agent, FBT year ending 31 March 2026 (25 June)
+    rule_id: au.fbt.return.agent.due
+    period: [2025-04-01, 2026-03-31]
+    expect: { due_date: 2026-06-25, form: FBT return }
+  - name: agent, 25 June 2028 is a Sunday and rolls to Monday 26 June
+    rule_id: au.fbt.return.agent.due
+    period: [2027-04-01, 2028-03-31]
+    expect: { due_date: 2028-06-26 }
+  - name: agent rule does not apply to a self-lodger
+    rule_id: au.fbt.return.agent.due
+    period: [2025-04-01, 2026-03-31]
+    profile: { fbt_registered: true, lodges_via_agent: false }
+    expect: { none: true }
+  - name: self rule does not apply to an employer not registered for FBT
+    rule_id: au.fbt.return.self.due
+    period: [2025-04-01, 2026-03-31]
+    profile: { fbt_registered: false }
+    expect: { none: true }

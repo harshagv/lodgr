@@ -1,0 +1,16 @@
+{
+  "client_id": "in-cal-sahyadri",
+  "as_of": "2026-12-20",
+  "horizon_days": 45,
+  "outcome": "ok",
+  "calendar": [
+    {"due_date": "2026-11-25", "rule_id": "in.gst.pmt06.qrmp.due", "form": "GST PMT-06", "period": "2026-10-01/2026-10-31", "status": "overdue"},
+    {"due_date": "2026-12-07", "rule_id": "in.it.tds.deposit.due", "form": "TDS deposit", "period": "2026-11-01/2026-11-30", "status": "overdue"},
+    {"due_date": "2026-12-15", "rule_id": "in.it.advance_tax.instalment.due", "form": "Advance tax", "period": "2026-10-01/2026-12-31", "status": "overdue"},
+    {"due_date": "2026-12-25", "rule_id": "in.gst.pmt06.qrmp.due", "form": "GST PMT-06", "period": "2026-11-01/2026-11-30", "status": "upcoming"},
+    {"due_date": "2027-01-07", "rule_id": "in.it.tds.deposit.due", "form": "TDS deposit", "period": "2026-12-01/2026-12-31", "status": "upcoming"},
+    {"due_date": "2027-01-13", "rule_id": "in.gst.gstr1.qrmp.due", "form": "GSTR-1", "period": "2026-10-01/2026-12-31", "status": "upcoming"},
+    {"due_date": "2027-01-22", "rule_id": "in.gst.gstr3b.qrmp.group_22.due", "form": "GSTR-3B", "period": "2026-10-01/2026-12-31", "status": "upcoming"},
+    {"due_date": "2027-01-31", "rule_id": "in.it.tds.statement.non_salary.due", "form": "Form 140", "period": "2026-10-01/2026-12-31", "status": "upcoming"}
+  ]
+}

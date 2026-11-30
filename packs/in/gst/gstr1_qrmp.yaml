@@ -1,0 +1,19 @@
+id: in.gst.gstr1.qrmp.due
+jurisdiction: in
+title: GSTR-1 (quarterly filers under QRMP)
+form: GSTR-1
+frequency: quarterly
+due: { months_after_period_end: 1, day: 13 }
+applies_if: { gst_registered: true, gst_scheme: qrmp }
+effective_from: 2021-01-01
+effective_to: null
+source: https://gstcouncil.gov.in/sites/default/files/2024-05/notfctn-83-central-tax-english-2020.pdf
+source_excerpt: "for the class of registered persons required to furnish return for every quarter under proviso to sub-section (1) of section 39 ... shall be extended till the thirteenth day of the month succeeding such tax period."
+checked_on: 2026-11-30
+verified_on: null
+verified_by: null
+fixtures: tests/rules/in/gstr1.yaml
+notes: >-
+  Proviso to para 1 of Notification No. 83/2020-Central Tax, in force from 1 January 2021. The
+  optional invoice furnishing facility (IFF) for months 1 and 2 of a quarter (rule 59(2)) is not an
+  obligation and is not encoded. No weekend or holiday shift in the source.

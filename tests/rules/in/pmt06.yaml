@@ -1,0 +1,29 @@
+# Fixture for in.gst.pmt06.qrmp.due. Shows period_months: only months 1 and 2 of a quarter.
+# Source: https://taxinformation.cbic.gov.in/content/html/tax_repository/gst/rules/cgst_rules/active/chapter8/rule61_v1.00.html (rule 61(3))
+rules: [in.gst.pmt06.qrmp.due]
+cases:
+  - name: first month of the October-December quarter
+    rule_id: in.gst.pmt06.qrmp.due
+    period: [2026-10-01, 2026-10-31]
+    expect: { due_date: 2026-11-25, form: GST PMT-06 }
+  - name: second month of the quarter
+    rule_id: in.gst.pmt06.qrmp.due
+    period: [2026-11-01, 2026-11-30]
+    expect: { due_date: 2026-12-25 }
+  - name: third month of the quarter has no PMT-06 (paid with the quarterly GSTR-3B)
+    rule_id: in.gst.pmt06.qrmp.due
+    period: [2026-12-01, 2026-12-31]
+    expect: { none: true }
+  - name: first month of the January-March quarter
+    rule_id: in.gst.pmt06.qrmp.due
+    period: [2027-01-01, 2027-01-31]
+    expect: { due_date: 2027-02-25 }
+  - name: March is a quarter-end month
+    rule_id: in.gst.pmt06.qrmp.due
+    period: [2027-03-01, 2027-03-31]
+    expect: { none: true }
+  - name: does not apply to a monthly filer
+    rule_id: in.gst.pmt06.qrmp.due
+    period: [2026-10-01, 2026-10-31]
+    profile: { gst_registered: true, gst_scheme: monthly }
+    expect: { none: true }

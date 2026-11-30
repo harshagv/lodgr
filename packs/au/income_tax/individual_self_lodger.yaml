@@ -1,0 +1,18 @@
+id: au.income_tax.individual.self_lodger.due
+jurisdiction: au
+title: Individual income tax return, self-lodger
+form: Individual tax return
+frequency: annual
+due: { year_end_month: 6, months_after_period_end: 4, day: 31, weekend_roll: next_business_day }
+applies_if: { entity_type: individual, lodges_via_agent: false }
+effective_from: 2025-06-30
+effective_to: null
+source: https://www.ato.gov.au/individuals-and-families/your-tax-return/before-you-prepare-your-tax-return/preparing-your-tax-return
+source_excerpt: "you need to lodge it by 31 October each year. If 31 October falls on a weekend, the due date to lodge your tax return is the next business day after 31 October."
+checked_on: 2026-11-30
+verified_on: null
+verified_by: null
+fixtures: tests/rules/au/individual_return.yaml
+notes: >-
+  The income year is 1 July to 30 June. The source names only weekends, so the weekend roll is the
+  whole adjustment. Agent clients follow the registered agent lodgment program (not encoded).

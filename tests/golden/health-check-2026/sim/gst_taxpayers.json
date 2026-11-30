@@ -1,0 +1,10 @@
+{
+  "29ZZZCH2101A1ZO": {"legal_name": "Golden Active Traders Pvt Ltd", "status": "Active", "registration_date": "2019-04-01", "taxpayer_type": "Regular",
+    "filings": [{"return": "GSTR-1", "period": "2026-09", "filed_on": "2026-10-10"}, {"return": "GSTR-3B", "period": "2026-09", "filed_on": "2026-10-19"}]},
+  "07ZZZFH2102B1ZL": {"legal_name": "Golden Late Filers (partnership firm)", "status": "Active", "registration_date": "2020-07-01", "taxpayer_type": "Regular",
+    "filings": [{"return": "GSTR-1", "period": "2026-09", "filed_on": "2026-10-11"}, {"return": "GSTR-3B", "period": "2026-09", "filed_on": "2026-10-27"}]},
+  "29ZZZPH2103C1ZR": {"legal_name": "Golden Closed Foods", "status": "Cancelled", "registration_date": "2020-02-01", "cancellation_date": "2026-03-31", "taxpayer_type": "Regular",
+    "filings": [{"return": "GSTR-3B", "period": "2026-02", "filed_on": "2026-03-20"}]},
+  "27ZZZCH2104D1ZJ": {"legal_name": "Golden Suspended Engineering Pvt Ltd", "status": "Suspended", "registration_date": "2021-10-01", "taxpayer_type": "Regular",
+    "filings": [{"return": "GSTR-1", "period": "2026-08", "filed_on": "2026-09-15"}]}
+}

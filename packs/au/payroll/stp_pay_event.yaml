@@ -1,0 +1,18 @@
+id: au.stp.pay_event.due
+jurisdiction: au
+title: Single Touch Payroll pay event
+form: STP pay event
+frequency: event
+due: { event: payday, days_after_event: 0 }
+applies_if: { employer: true }
+effective_from: 2025-07-01
+effective_to: null
+source: https://www.ato.gov.au/businesses-and-organisations/hiring-and-paying-your-workers/single-touch-payroll/rules-of-reporting-through-stp
+source_excerpt: "Your STP report is due on or before pay day."
+checked_on: 2026-11-30
+verified_on: null
+verified_by: null
+fixtures: tests/rules/au/stp.yaml
+notes: >-
+  Quarterly reporting concessions for closely held payees of small employers are not encoded.
+  effective_from covers the current page only.

@@ -1,0 +1,19 @@
+id: in.it.advance_tax.instalment.due
+jurisdiction: in
+title: Advance tax instalments (Income-tax Act, 1961)
+form: Advance tax
+frequency: quarterly
+due: { months_after_period_end: 0, day: 15 }
+applies_if: { advance_tax_liable: true, presumptive_taxation: false }
+effective_from: 2025-04-01
+effective_to: 2026-03-31
+source: https://wm.incometaxindia.gov.in/w/what-are-the-due-dates-for-payment-of-advance-tax-
+source_excerpt: "On or before June 15 of the previous year | At least 15% of advance tax ... On or before March 15 of the previous year | 100% of advance tax"
+checked_on: 2026-11-30
+verified_on: null
+verified_by: null
+fixtures: tests/rules/in/advance_tax.yaml
+notes: >-
+  CBDT FAQ on interest under sections 234A-234D (Income-tax Act, 1961). Encoded for FY 2025-26
+  quarters only. Superseded by section 408 of the Income-tax Act, 2025 for quarters ending on or
+  after 1 April 2026 (same dates).

@@ -1,0 +1,16 @@
+{
+  "jurisdiction": "in",
+  "results": [
+    {"identifier": "29ZZZCH2101A1ZO", "status": "active", "late_filings": []},
+    {"identifier": "07ZZZFH2102B1ZL", "status": "active", "late_filings": [
+      {"return": "GSTR-3B", "period": "2026-09", "due_date": "2026-10-20", "filed_on": "2026-10-27", "days_late": 7}
+    ]},
+    {"identifier": "29ZZZPH2103C1ZR", "status": "inactive", "late_filings": []},
+    {"identifier": "27ZZZCH2104D1ZJ", "status": "inactive", "late_filings": [
+      {"return": "GSTR-1", "period": "2026-08", "due_date": "2026-09-11", "filed_on": "2026-09-15", "days_late": 4}
+    ]},
+    {"identifier": "33ZZZCH2105E1ZN", "status": "unknown", "late_filings": null},
+    {"identifier": "27ZZZCH2104D1ZX", "status": "invalid", "late_filings": null},
+    {"identifier": "NOT-A-GSTIN", "status": "invalid", "late_filings": null}
+  ]
+}

@@ -1,0 +1,21 @@
+id: in.it.tds.statement.non_salary.due
+jurisdiction: in
+title: Quarterly TDS statement, residents other than salary, Form 26Q (Income-tax Rules, 1962)
+form: 26Q
+frequency: quarterly
+due:
+  months_after_period_end: 1
+  day: 31
+  exceptions:
+    - { period_end_month: 3, months_after_period_end: 2, day: 31 }
+applies_if: { tds_deductor: true }
+effective_from: 2025-04-01
+effective_to: 2026-03-31
+source: https://wm.incometaxindia.gov.in/w/rule-31a
+source_excerpt: "30th June | 31st July of the financial year | 30th September | 31st October ... | 31st December | 31st January ... | 31st March | 31st May of the financial year immediately following"
+checked_on: 2026-11-30
+verified_on: null
+verified_by: null
+fixtures: tests/rules/in/tds_statements.yaml
+notes: >-
+  Rule 31A(2) Table, Income-tax Rules, 1962. Covers FY 2025-26 quarters only (see the 24Q version).

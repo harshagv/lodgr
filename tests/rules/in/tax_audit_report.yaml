@@ -1,0 +1,17 @@
+# Fixture for in.it.tax_audit_report.due.
+# Source: https://www.incometaxindia.gov.in/w/section-63-130 (section 63(5)(a))
+rules: [in.it.tax_audit_report.due]
+cases:
+  - name: tax year 2026-27, one month before 31 October
+    rule_id: in.it.tax_audit_report.due
+    period: [2026-04-01, 2027-03-31]
+    expect: { due_date: 2027-09-30, form: Form 26, version_effective_from: 2026-04-01 }
+  - name: FY 2025-26 (1961 Act section 44AB, not verified) has no version
+    rule_id: in.it.tax_audit_report.due
+    period: [2025-04-01, 2026-03-31]
+    expect: { in_effect: false }
+  - name: audit not required
+    rule_id: in.it.tax_audit_report.due
+    period: [2026-04-01, 2027-03-31]
+    profile: { tax_audit_required: false }
+    expect: { none: true }

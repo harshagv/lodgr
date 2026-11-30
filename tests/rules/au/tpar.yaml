@@ -1,0 +1,25 @@
+# Fixture for au.tpar.annual.due. Annual period ends 30 June (year_end_month 6); no weekend roll.
+# Source: https://www.ato.gov.au/businesses-and-organisations/preparing-lodging-and-paying/reports-and-returns/taxable-payments-annual-report/lodge-your-tpar
+rules: [au.tpar.annual.due]
+cases:
+  - name: FY 2025-26 due 28 August 2026
+    rule_id: au.tpar.annual.due
+    period: [2025-07-01, 2026-06-30]
+    expect: { due_date: 2026-08-28, form: TPAR }
+  - name: FY 2026-27, 28 August 2027 is a Saturday and is not moved (source names no roll)
+    rule_id: au.tpar.annual.due
+    period: [2026-07-01, 2027-06-30]
+    expect: { due_date: 2027-08-28 }
+  - name: FY 2024-25 ends on effective_from (inclusive boundary)
+    rule_id: au.tpar.annual.due
+    period: [2024-07-01, 2025-06-30]
+    expect: { due_date: 2025-08-28, version_effective_from: 2025-06-30 }
+  - name: FY 2023-24 ends before effective_from
+    rule_id: au.tpar.annual.due
+    period: [2023-07-01, 2024-06-30]
+    expect: { in_effect: false }
+  - name: business not required to lodge
+    rule_id: au.tpar.annual.due
+    period: [2025-07-01, 2026-06-30]
+    profile: { tpar_required: false }
+    expect: { none: true }

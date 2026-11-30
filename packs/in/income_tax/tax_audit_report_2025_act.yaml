@@ -1,0 +1,20 @@
+id: in.it.tax_audit_report.due
+jurisdiction: in
+title: Tax audit report, Form No. 26 (Income-tax Act, 2025, section 63)
+form: Form 26
+frequency: annual
+due: { year_end_month: 3, months_after_period_end: 6, day: 30 }
+applies_if: { tax_audit_required: true }
+effective_from: 2026-04-01
+effective_to: null
+source: https://www.incometaxindia.gov.in/w/section-63-130
+source_excerpt: "\"specified date\" in relation to the accounts of the assessee of the tax year, means the date one month prior to the due date for furnishing the return of income under section 263(1)."
+checked_on: 2026-11-30
+verified_on: null
+verified_by: null
+fixtures: tests/rules/in/tax_audit_report.yaml
+notes: >-
+  One month before the 31 October return due date (section 263(1)(c) Table Sl. No. 2), i.e. 30
+  September. Transfer-pricing cases (return due 30 November) are not encoded. The 1961 Act
+  equivalent for FY 2025-26 (section 44AB, Form 3CA/3CB/3CD) could not be verified: the official
+  page found showed a superseded 2001 text, so FY 2025-26 tax audit reports are not encoded.

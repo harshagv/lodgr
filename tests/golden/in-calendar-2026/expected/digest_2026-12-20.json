@@ -1,0 +1,14 @@
+{
+  "as_of": "2026-12-20",
+  "urgent": [
+    {"due_date": "2026-11-20", "client_id": "in-cal-kaveri", "rule_id": "in.gst.gstr3b.monthly.due", "form": "GSTR-3B", "period": "2026-10-01/2026-10-31", "status": "overdue"},
+    {"due_date": "2026-11-25", "client_id": "in-cal-sahyadri", "rule_id": "in.gst.pmt06.qrmp.due", "form": "GST PMT-06", "period": "2026-10-01/2026-10-31", "status": "overdue"},
+    {"due_date": "2026-11-25", "client_id": "in-cal-yamuna", "rule_id": "in.gst.pmt06.qrmp.due", "form": "GST PMT-06", "period": "2026-10-01/2026-10-31", "status": "overdue"},
+    {"due_date": "2026-12-07", "client_id": "in-cal-kaveri", "rule_id": "in.it.tds.deposit.due", "form": "TDS deposit", "period": "2026-11-01/2026-11-30", "status": "overdue"},
+    {"due_date": "2026-12-07", "client_id": "in-cal-sahyadri", "rule_id": "in.it.tds.deposit.due", "form": "TDS deposit", "period": "2026-11-01/2026-11-30", "status": "overdue"},
+    {"due_date": "2026-12-15", "client_id": "in-cal-kaveri", "rule_id": "in.it.advance_tax.instalment.due", "form": "Advance tax", "period": "2026-10-01/2026-12-31", "status": "overdue"},
+    {"due_date": "2026-12-15", "client_id": "in-cal-sahyadri", "rule_id": "in.it.advance_tax.instalment.due", "form": "Advance tax", "period": "2026-10-01/2026-12-31", "status": "overdue"},
+    {"due_date": "2026-12-20", "client_id": "in-cal-kaveri", "rule_id": "in.gst.gstr3b.monthly.due", "form": "GSTR-3B", "period": "2026-11-01/2026-11-30", "status": "due_soon"}
+  ],
+  "missing_mentions": ["in-cal-godavari", "in-cal-thamarai"]
+}

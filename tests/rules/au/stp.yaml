@@ -1,0 +1,17 @@
+# Fixture for au.stp.pay_event.due. Shows days_after_event 0: due on the payday itself.
+# Source: https://www.ato.gov.au/businesses-and-organisations/hiring-and-paying-your-workers/single-touch-payroll/rules-of-reporting-through-stp
+rules: [au.stp.pay_event.due]
+cases:
+  - name: pay event due on payday
+    rule_id: au.stp.pay_event.due
+    event_date: 2026-11-27
+    expect: { due_date: 2026-11-27, form: STP pay event }
+  - name: payday in the first week of Payday Super
+    rule_id: au.stp.pay_event.due
+    event_date: 2026-07-02
+    expect: { due_date: 2026-07-02 }
+  - name: not an employer
+    rule_id: au.stp.pay_event.due
+    event_date: 2026-11-27
+    profile: { employer: false }
+    expect: { none: true }

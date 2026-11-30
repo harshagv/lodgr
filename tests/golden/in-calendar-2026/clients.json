@@ -1,0 +1,94 @@
+{
+  "dataset": "in-calendar-2026",
+  "tenant": {"id": "firm-in-cal", "name": "Synthetic CA firm (golden in-calendar-2026)"},
+  "clients": [
+    {
+      "id": "in-cal-kaveri",
+      "name": "Kaveri Golden Traders Pvt Ltd",
+      "jurisdiction": "in",
+      "registration_id": "29ZZZCK1101A1ZN",
+      "profile": {
+        "gst_registered": true,
+        "gst_scheme": "monthly",
+        "principal_place_of_business_state": "Karnataka",
+        "gstr9_exempt": false,
+        "tds_deductor": true,
+        "deducts_salary_tds": true,
+        "advance_tax_liable": true,
+        "presumptive_taxation": false,
+        "itr_category": "audit_or_company",
+        "tax_audit_required": true,
+        "lodged": [{"rule_id": "in.gst.gstr1.monthly.due", "period": "2026-11-01/2026-11-30"}]
+      }
+    },
+    {
+      "id": "in-cal-sahyadri",
+      "name": "Sahyadri Golden Textiles (proprietorship)",
+      "jurisdiction": "in",
+      "registration_id": "29ZZZPK1103C1ZQ",
+      "profile": {
+        "gst_registered": true,
+        "gst_scheme": "qrmp",
+        "principal_place_of_business_state": "Karnataka",
+        "gstr9_exempt": true,
+        "tds_deductor": true,
+        "deducts_salary_tds": false,
+        "advance_tax_liable": true,
+        "presumptive_taxation": false,
+        "itr_category": "non_audit_business",
+        "tax_audit_required": false
+      }
+    },
+    {
+      "id": "in-cal-yamuna",
+      "name": "Yamuna Golden Foods (partnership firm)",
+      "jurisdiction": "in",
+      "registration_id": "07ZZZFD1102B1ZR",
+      "profile": {
+        "gst_registered": true,
+        "gst_scheme": "qrmp",
+        "principal_place_of_business_state": "Delhi",
+        "gstr9_exempt": false,
+        "tds_deductor": false,
+        "advance_tax_liable": true,
+        "presumptive_taxation": true,
+        "itr_category": "non_audit_business",
+        "tax_audit_required": false
+      }
+    },
+    {
+      "id": "in-cal-salaried",
+      "name": "Golden Salaried Individual",
+      "jurisdiction": "in",
+      "registration_id": null,
+      "profile": {
+        "gst_registered": false,
+        "tds_deductor": false,
+        "advance_tax_liable": false,
+        "itr_category": "other",
+        "tax_audit_required": false
+      }
+    },
+    {
+      "id": "in-cal-godavari",
+      "name": "Godavari Golden Engineering Pvt Ltd (GST scheme not yet recorded)",
+      "jurisdiction": "in",
+      "registration_id": "27ZZZCM1105E1ZD",
+      "profile": {
+        "gst_registered": true,
+        "gstr9_exempt": false,
+        "tds_deductor": false,
+        "advance_tax_liable": false,
+        "itr_category": "other",
+        "tax_audit_required": false
+      }
+    },
+    {
+      "id": "in-cal-thamarai",
+      "name": "Thamarai Golden Exports (no profile recorded)",
+      "jurisdiction": "in",
+      "registration_id": "33ZZZCT1104D1ZG",
+      "profile": null
+    }
+  ]
+}

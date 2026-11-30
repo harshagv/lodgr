@@ -1,0 +1,24 @@
+id: in.it.tds.statement.non_salary.due
+jurisdiction: in
+title: Quarterly TDS statement, residents other than salary, Form No. 140 (earlier Form 26Q)
+form: Form 140
+frequency: quarterly
+due:
+  months_after_period_end: 1
+  day: 31
+  exceptions:
+    - { period_end_month: 3, months_after_period_end: 2, day: 31 }
+applies_if: { tds_deductor: true }
+effective_from: 2026-04-01
+effective_to: null
+source: https://wm.incometaxindia.gov.in/web/guest/w/rule-219-1
+source_excerpt: "30th June. 31st July of the financial year. | 30th September. 31st October ... | 31st December. 31st January ... | 31st March. 31st May of the financial year immediately following the tax year"
+checked_on: 2026-11-30
+verified_on: null
+verified_by: null
+fixtures: tests/rules/in/tds_statements.yaml
+notes: >-
+  Rule 219(1) Table Sl. No. 3 (Form 140) and rule 219(4), Income-tax Rules, 2026. Assumes every
+  TDS deductor in the profile deducts on some non-salary resident payment; a deductor that deducts
+  only on salary needs a human to suppress this entry. Form 144 (non-residents) and Form 143 (TCS)
+  are not encoded.

@@ -1,0 +1,11 @@
+{
+  "jurisdiction": "au",
+  "results": [
+    {"identifier": "19900000021", "status": "active", "late_filings": null},
+    {"identifier": "89 900 000 022", "status": "active", "late_filings": null},
+    {"identifier": "70900000023", "status": "inactive", "late_filings": null},
+    {"identifier": "51900000024", "status": "unknown", "late_filings": null},
+    {"identifier": "51900000025", "status": "invalid", "late_filings": null},
+    {"identifier": "12 345", "status": "invalid", "late_filings": null}
+  ]
+}

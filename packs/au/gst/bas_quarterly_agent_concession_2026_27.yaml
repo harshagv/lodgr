@@ -1,0 +1,27 @@
+id: au.gst.bas.quarterly.agent_concession.due
+jurisdiction: au
+title: Quarterly BAS lodged electronically by a registered agent (BAS agent lodgment program 2026-27)
+form: BAS
+frequency: quarterly
+due:
+  fixed_dates:
+    "2026-06-30": "2026-08-25"
+    "2026-09-30": "2026-11-25"
+    "2027-03-31": "2027-05-26"
+    "2027-06-30": "2027-08-25"
+  replaces: au.gst.bas.quarterly.due
+applies_if: { gst_registered: true, bas_cycle: quarterly, lodges_via_agent: true }
+effective_from: 2026-06-30
+effective_to: 2027-06-30
+source: https://www.ato.gov.au/tax-and-super-professionals/for-tax-professionals/prepare-and-lodge/bas-agent-lodgment-program-2026-27
+source_excerpt: "Quarter 4, 2025–26 | 28 July 2026 | 25 August 2026 ... Quarter 1, 2026–27 | 28 October 2026 | 25 November 2026 | Quarter 2, 2026–27 | 28 February 2027 | Not applicable"
+checked_on: 2026-11-30
+verified_on: null
+verified_by: null
+fixtures: tests/rules/au/bas.yaml
+notes: >-
+  Table 2 of the 2026-27 program. Quarter 2 has no concession, so it is absent from fixed_dates and
+  the standard rule's date applies. The concession applies only when the client's previous
+  activity statement was lodged electronically; the practice records that as lodges_via_agent.
+  Quarter 4 2026-27 is "to be confirmed when the 2027-28 program is developed". The December
+  monthly concession (21 February for monthly GST clients up to $10 million) is not encoded.

@@ -1,0 +1,22 @@
+id: in.gst.gstr9.annual.due
+jurisdiction: in
+title: GSTR-9 annual return
+form: GSTR-9
+frequency: annual
+due: { year_end_month: 3, months_after_period_end: 9, day: 31 }
+applies_if: { gst_registered: true, gstr9_exempt: false }
+effective_from: 2021-07-30
+effective_to: null
+source: https://taxinformation.cbic.gov.in/content/html/tax_repository/gst/rules/cgst_rules/active/chapter8/rule80_v1.00.html
+source_excerpt: "shall furnish an annual return for every financial year ... electronically in FORM GSTR-9 on or before the thirty-first day of December following the end of such financial year"
+checked_on: 2026-11-30
+verified_on: null
+verified_by: null
+fixtures: tests/rules/in/gstr9.yaml
+notes: >-
+  Rule 80(1) as substituted by Notification No. 30/2021-CT dated 30.07.2021. effective_from is the
+  notification date, so the first financial year covered is 2021-22 (FY 2020-21 had a special date
+  under rule 80(1A), not encoded). Persons exempted under the second proviso to section 44 (by
+  separate notification, e.g. small taxpayers) are marked gstr9_exempt in the client profile; that
+  exemption is a human decision per year and is not computed here. GSTR-9C (rule 80(3)) is not
+  encoded separately.

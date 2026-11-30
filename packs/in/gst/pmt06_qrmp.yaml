@@ -1,0 +1,19 @@
+id: in.gst.pmt06.qrmp.due
+jurisdiction: in
+title: GST PMT-06 monthly tax deposit (QRMP, months 1 and 2 of each quarter)
+form: GST PMT-06
+frequency: monthly
+due: { months_after_period_end: 1, day: 25, period_months: [1, 2, 4, 5, 7, 8, 10, 11] }
+applies_if: { gst_registered: true, gst_scheme: qrmp }
+effective_from: 2021-01-01
+effective_to: null
+source: https://taxinformation.cbic.gov.in/content/html/tax_repository/gst/rules/cgst_rules/active/chapter8/rule61_v1.00.html
+source_excerpt: "shall pay the tax due ... for each of the first two months of the quarter, by depositing the said amount in FORM GST PMT-06, by the twenty fifth day of the month succeeding such month"
+checked_on: 2026-11-30
+verified_on: null
+verified_by: null
+fixtures: tests/rules/in/pmt06.yaml
+notes: >-
+  Rule 61(3). period_months lists the calendar months that are the first or second month of a
+  quarter; the third month's tax is paid with the quarterly GSTR-3B. Extensions by the Commissioner
+  under the first proviso are notified separately and not encoded.
