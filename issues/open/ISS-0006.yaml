@@ -49,7 +49,7 @@ related:
 - ISS-0002
 - ISS-0004
 severity: high
-claimed_by: null
+claimed_by: team1
 attempts: []
 notes: |
   Filed by fixer-2 while fixing ISS-0002 (the one exception to the fixer issues/ rule, authorised
