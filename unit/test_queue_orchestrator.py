@@ -105,6 +105,42 @@ def test_failure_retries_then_fails_and_masks(factory: sessionmaker[Session], se
     assert "ZZZPK1234Z" not in str([e.data for e in events])
 
 
+def test_failure_stores_a_masked_error(factory: sessionmaker[Session], settings: Settings) -> None:
+    task_id = _enqueue(factory, "digest.requested")
+    Orchestrator(factory, settings, agents={**AGENTS, "watchdog": _Boom()}).run_once()
+    task = _task(factory, task_id)
+    assert task.error == "RuntimeError: PAN ••••••234Z leaked into an error"
+
+
+def test_fail_masks_before_truncating(factory: sessionmaker[Session]) -> None:
+    task_id = _enqueue(factory, "digest.requested")
+    assert queue.claim(factory, "w1") is not None
+    # The cut at 4000 falls after the 8th digit; truncating first would store "••••3456".
+    error = "x" * 3983 + " A/c No. 001234567890"
+    with factory.begin() as s:
+        queue.fail(s, s.get_one(Task, task_id), error, actor="test")
+    task = _task(factory, task_id)
+    assert task.error is not None and len(task.error) == 4000
+    assert task.error.endswith(" A/c No. ••••••••")
+
+
+class _LeakySummary(Agent):
+    info: ClassVar[AgentInfo] = AgentInfo(
+        "watchdog", "Leaky", "leaks", Access.NONE, "n/a", ("digest.requested",)
+    )
+
+    def handle(self, ctx: AgentContext, payload: Payload) -> AgentResult:
+        return AgentResult(outcome=Outcome.OK, summary="digest for PAN ZZZPK1234Z, A/c No. 001234567890")
+
+
+def test_completed_summary_is_stored_masked(factory: sessionmaker[Session], settings: Settings) -> None:
+    task_id = _enqueue(factory, "digest.requested")
+    Orchestrator(factory, settings, agents={**AGENTS, "watchdog": _LeakySummary()}).run_once()
+    task = _task(factory, task_id)
+    assert task.status == "done"
+    assert task.summary == "digest for PAN ••••••234Z, A/c No. ••••••••7890"
+
+
 class _Emitter(Agent):
     info: ClassVar[AgentInfo] = AgentInfo(
         "intake", "Emitter", "emits", Access.NONE, "n/a", ("document.received",), ("document.classified",)

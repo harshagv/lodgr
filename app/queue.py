@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app import audit
 from app.db import is_postgres
+from app.masking import mask_text
 from app.models import Task, Tenant, utcnow
 from app.schemas import AgentResult
 from app.task_types import spec_for
@@ -113,7 +114,7 @@ def claim(
 def complete(session: Session, task: Task, result: AgentResult, *, actor: str) -> None:
     task.status = "done"
     task.outcome = result.outcome.value
-    task.summary = result.summary
+    task.summary = mask_text(result.summary)
     task.result = result.model_dump(mode="json")
     task.error = None
     task.locked_by = None
@@ -129,9 +130,13 @@ def complete(session: Session, task: Task, result: AgentResult, *, actor: str) -
 
 
 def fail(session: Session, task: Task, error: str, *, actor: str, now: datetime | None = None) -> None:
-    """Record a failed attempt: retry later, or fail for good after max_attempts."""
+    """Record a failed attempt: retry later, or fail for good after max_attempts.
+
+    The error is masked before it is stored, so the tasks table never holds a raw identifier.
+    Masking runs before truncation so a cut cannot split an identifier out of the pattern.
+    """
     now = now or utcnow()
-    task.error = error[:4000]
+    task.error = mask_text(error)[:4000]
     task.locked_by = None
     task.locked_at = None
     final = task.attempts >= task.max_attempts
