@@ -169,7 +169,7 @@ related:
 - ISS-0004
 - ISS-0005
 severity: high
-claimed_by: null
+claimed_by: fixer-2
 attempts: []
 notes: |
   High: deadline computation (missed/wrong deadline) and foundation for M1.
