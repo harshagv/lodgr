@@ -30,7 +30,15 @@ related:
 - ISS-0002
 severity: medium
 claimed_by: fixer-4
-attempts: []
+attempts:
+- by: fixer-4
+  branch: fix/ISS-0005-health-check
+  result: gate-failed
+  notes: |
+    Not a code failure: the branch was cut at 21318d8 and main had since gained the
+    ISS-0003 client-profile endpoint, so the accuracy step saw
+    tests/canaries/test_tenancy.py::test_firm_cannot_set_another_firms_client_profile
+    pass on main and fail on the stale branch. Rebased onto main (91bca5f), no code change.
 notes: |
   Medium: missing workflow; nothing wrong is shown today. The Australia tests
   (test_abn_*) do not depend on the rules engine; the India golden test needs
