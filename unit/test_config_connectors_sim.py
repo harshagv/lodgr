@@ -1,0 +1,133 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import httpx
+import pytest
+from conftest import make_settings
+from fastapi.testclient import TestClient
+
+from app.api import StartupRefused, create_app
+from app.config import ConfigError, Mode, check, load_settings, read_env_file
+from app.connectors import CONNECTORS, Connector, ConnectorNotVerified
+from app.model_adapter import ModelRequest, ModelResponse, ModelUnavailable, get_adapter
+from sim.server import create_sim_app
+
+
+def test_demo_needs_no_configuration() -> None:
+    settings = load_settings({})
+    assert settings.mode is Mode.DEMO
+    assert settings.host == "127.0.0.1" and settings.port == 8000
+    assert len(settings.secret_key) >= 32
+    assert check(settings) == []
+
+
+def test_production_is_refused_at_m0(tmp_path: Path) -> None:
+    settings = make_settings(
+        tmp_path, LODGR_MODE="production", LODGR_HOST="0.0.0.0", LODGR_MODEL_PROVIDER="recorded"
+    )
+    problems = " ".join(check(settings))
+    for expected in ("PostgreSQL", "LODGR_SECRET_KEY", "loopback", "recorded", "not available at M0"):
+        assert expected in problems
+    with pytest.raises(StartupRefused):
+        create_app(settings)
+
+
+@pytest.mark.parametrize(
+    ("env", "message"),
+    [
+        ({"LODGR_MODEL_PROVIDER": "openai"}, "LODGR_MODEL_PROVIDER"),
+        ({"LODGR_MODEL_PROVIDER": "anthropic"}, "not available yet"),
+        ({"LODGR_PORT": "0"}, "LODGR_PORT"),
+        ({"LODGR_PACKS_DIR": "/nonexistent/packs"}, "LODGR_PACKS_DIR"),
+    ],
+)
+def test_config_problems(tmp_path: Path, env: dict[str, str], message: str) -> None:
+    assert message in " ".join(check(make_settings(tmp_path, **env)))
+
+
+def test_config_parse_errors(tmp_path: Path) -> None:
+    with pytest.raises(ConfigError):
+        load_settings({"LODGR_MODE": "staging"})
+    with pytest.raises(ConfigError):
+        load_settings({"LODGR_PORT": "eighty"})
+    env = tmp_path / ".env"
+    env.write_text("# comment\n\nA=1\nB='two'\n", encoding="utf-8")
+    assert read_env_file(env) == {"A": "1", "B": "two"}
+    assert read_env_file(tmp_path / "missing") == {}
+    env.write_text("not a pair\n", encoding="utf-8")
+    with pytest.raises(ConfigError):
+        read_env_file(env)
+
+
+def test_outbound_hosts_follow_configuration(tmp_path: Path) -> None:
+    assert make_settings(tmp_path).outbound_hosts() == ["127.0.0.1:8100"]
+    prod = make_settings(tmp_path, LODGR_MODE="production", LODGR_MODEL_PROVIDER="anthropic")
+    # No connector is verified, so production may only reach the model endpoint.
+    assert prod.outbound_hosts() == ["api.anthropic.com"]
+
+
+def test_connectors_refuse_in_production(tmp_path: Path) -> None:
+    prod = make_settings(tmp_path, LODGR_MODE="production")
+    for name in CONNECTORS:
+        assert not CONNECTORS[name].verified_live
+        with pytest.raises(ConnectorNotVerified):
+            Connector(name, prod).base_url()
+
+
+def test_connector_uses_simulator_in_demo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    sim = TestClient(create_sim_app())
+    monkeypatch.setattr(httpx, "get", lambda url, **_: sim.get(url.replace("http://127.0.0.1:8100", "")))
+    gst = Connector("gst_lookup", make_settings(tmp_path))
+    body = gst.get_json("/taxpayers/29ZZZCK0001A1ZQ")
+    assert body["simulated"] is True and body["status"] == "Active"
+
+
+def test_connector_rejects_non_simulator_in_demo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    fake = httpx.Response(200, json={"status": "Active"}, request=httpx.Request("GET", "http://x"))
+    monkeypatch.setattr(httpx, "get", lambda url, **_: fake)
+    with pytest.raises(ConnectorNotVerified, match="simulator"):
+        Connector("abn_lookup", make_settings(tmp_path)).get_json("/53900000001")
+
+
+def test_simulator_endpoints() -> None:
+    sim = TestClient(create_sim_app())
+    for path in (
+        "/healthz",
+        "/gst/taxpayers/29zzzck0001a1zq",
+        "/abn/53 900 000 001",
+        "/ato/clients/au-wattle/lodgments",
+        "/xero/organisations/au-banksia/bank-transactions",
+        "/tally/companies/in-kaveri/ledgers",
+    ):
+        r = sim.get(path)
+        assert r.status_code == 200, path
+        assert r.json()["simulated"] is True and r.headers["X-Lodgr-Simulator"] == "1"
+    assert sim.get("/gst/taxpayers/09ZZZPG0003C1ZZ").json()["status"] == "Cancelled"
+    missing = sim.get("/abn/11111111111")
+    assert missing.status_code == 404 and missing.headers["X-Lodgr-Simulator"] == "1"
+
+
+def test_simulator_takes_a_dataset(tmp_path: Path) -> None:
+    (tmp_path / "abn_records.json").write_text('{"85900000004": {"abn_status": "Cancelled"}}')
+    sim = TestClient(create_sim_app(tmp_path))
+    assert sim.get("/abn/85900000004").json()["abn_status"] == "Cancelled"
+    assert sim.get("/abn/53900000001").status_code == 404
+
+
+def test_model_adapters(tmp_path: Path) -> None:
+    request = ModelRequest(task="intake.classify", system="s", prompt="p")
+    with pytest.raises(ModelUnavailable, match="none"):
+        get_adapter(make_settings(tmp_path)).complete(request)
+
+    recorded = get_adapter(
+        make_settings(tmp_path, LODGR_MODEL_PROVIDER="recorded", LODGR_MODEL_FIXTURES=str(tmp_path))
+    )
+    with pytest.raises(ModelUnavailable, match="no recorded response"):
+        recorded.complete(request)
+    reply = ModelResponse(text="bank_statement", model="claude-opus-5-5", input_tokens=10, output_tokens=2)
+    (tmp_path / f"{request.fingerprint()}.json").write_text(reply.model_dump_json())
+    assert recorded.complete(request) == reply
+
+    with pytest.raises(ModelUnavailable):
+        get_adapter(make_settings(tmp_path, LODGR_MODEL_PROVIDER="anthropic"))

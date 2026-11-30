@@ -1,0 +1,41 @@
+[project]
+name = "lodgr"
+version = "0.0.1"
+description = "Agents prepare. You sign. Self-hosted agents for CA and CPA practices."
+requires-python = ">=3.12"
+
+[tool.pytest.ini_options]
+testpaths = ["unit", "tests"]
+# Queue tests marked `postgres` run only in CI's PostgreSQL job (make test-postgres).
+addopts = "-ra --strict-markers -m 'not postgres and not nightly'"
+markers = [
+  "postgres: needs LODGR_TEST_DATABASE_URL pointing at a PostgreSQL database",
+  "nightly: live-model evaluation, excluded from the merge gate",
+]
+xfail_strict = true
+filterwarnings = ["error::pytest.PytestUnraisableExceptionWarning"]
+
+[tool.coverage.run]
+branch = true
+
+[tool.coverage.report]
+exclude_also = ['if __name__ == "__main__":']
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+extend-exclude = ["web", "site"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "SIM", "RUF", "BLE"]
+ignore = ["E501", "RUF001", "RUF002", "RUF003"]
+
+[tool.ruff.lint.per-file-ignores]
+"unit/**" = ["S101", "S104", "S105", "S106"]
+"tests/**" = ["S101", "S105", "S106"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+files = ["app", "sim", "scripts"]
+plugins = ["pydantic.mypy"]

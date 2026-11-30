@@ -1,0 +1,161 @@
+"""Command line: python -m app {serve,worker,dev,check-config,seed}."""
+
+from __future__ import annotations
+
+import argparse
+import logging
+import signal
+import subprocess
+import sys
+import threading
+import time
+from types import FrameType
+
+from app.config import ROOT, ConfigError, Mode, check, load_settings
+
+log = logging.getLogger("lodgr")
+
+
+def _check_config() -> int:
+    try:
+        settings = load_settings()
+    except ConfigError as exc:
+        print(f"config error: {exc}", file=sys.stderr)
+        return 1
+    problems = check(settings)
+    print(f"mode: {settings.mode.value}")
+    print(f"database: {settings.database_url.split('@')[-1]}")  # never print credentials
+    print(f"listen: {settings.host}:{settings.port}")
+    print(f"model provider: {settings.model_provider}")
+    print(f"outbound hosts: {', '.join(settings.outbound_hosts()) or '(none)'}")
+    for problem in problems:
+        print(f"PROBLEM: {problem}", file=sys.stderr)
+    print("config ok" if not problems else f"{len(problems)} problem(s)")
+    return 1 if problems else 0
+
+
+def _serve(reload: bool) -> int:
+    import uvicorn
+
+    settings = load_settings()
+    uvicorn.run(
+        "app.api:create_app",
+        factory=True,
+        host=settings.host,
+        port=settings.port,
+        reload=reload,
+        reload_dirs=[str(ROOT / "app")] if reload else None,
+        proxy_headers=True,
+        forwarded_allow_ips="127.0.0.1",
+    )
+    return 0
+
+
+def _worker() -> int:
+    from app.db import init_db, make_engine, make_session_factory
+    from app.masking import install_log_masking
+    from app.orchestrator import Orchestrator
+
+    settings = load_settings()
+    problems = check(settings)
+    if problems:
+        print("\n".join(f"PROBLEM: {p}" for p in problems), file=sys.stderr)
+        return 1
+    install_log_masking()
+    engine = make_engine(settings.database_url)
+    init_db(engine)
+    stop = threading.Event()
+
+    def _stop(_sig: int, _frame: FrameType | None) -> None:
+        stop.set()
+
+    signal.signal(signal.SIGTERM, _stop)
+    signal.signal(signal.SIGINT, _stop)
+    Orchestrator(make_session_factory(engine), settings).run_forever(stop)
+    return 0
+
+
+def _seed() -> int:
+    from app.db import init_db, make_engine, make_session_factory
+    from app.seed import seed_demo
+
+    settings = load_settings()
+    if settings.mode is not Mode.DEMO:
+        print("seed only runs in demo mode", file=sys.stderr)
+        return 1
+    engine = make_engine(settings.database_url)
+    init_db(engine)
+    print(f"seeded {seed_demo(make_session_factory(engine))} client(s)")
+    return 0
+
+
+def _dev() -> int:
+    """Demo mode: API on :8000, simulators on :8100, one worker. Ctrl-C stops everything."""
+    settings = load_settings()
+    if settings.mode is not Mode.DEMO:
+        print("make dev runs in demo mode only (unset LODGR_MODE or set it to demo)", file=sys.stderr)
+        return 1
+    if _check_config() != 0:
+        return 1
+
+    def _sigterm(_sig: int, _frame: FrameType | None) -> None:
+        raise KeyboardInterrupt  # same clean shutdown as Ctrl-C
+
+    signal.signal(signal.SIGTERM, _sigterm)
+    py = sys.executable
+    sim_cmd = [py, "-m", "uvicorn", "sim.server:app", "--host", "127.0.0.1", "--port", "8100"]
+    procs = [
+        subprocess.Popen([*sim_cmd, "--log-level", "warning"], cwd=ROOT),  # noqa: S603
+        subprocess.Popen([py, "-m", "app", "serve"], cwd=ROOT),  # noqa: S603
+    ]
+    time.sleep(1.5)  # let the API create tables before the worker starts polling
+    procs.append(subprocess.Popen([py, "-m", "app", "worker"], cwd=ROOT))  # noqa: S603
+    print(
+        f"\nLodgr demo: http://{settings.host}:{settings.port}/api/docs"
+        "   simulators: http://127.0.0.1:8100/docs   (Ctrl-C to stop)\n",
+        flush=True,
+    )
+    try:
+        while all(p.poll() is None for p in procs):
+            time.sleep(0.5)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        for p in procs:
+            if p.poll() is None:
+                p.terminate()
+        for p in procs:
+            try:
+                p.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                p.kill()
+    failed = [p.args for p in procs if p.returncode not in (0, -signal.SIGTERM, -signal.SIGINT)]
+    return 1 if failed else 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    parser = argparse.ArgumentParser(prog="python -m app", description="Lodgr")
+    sub = parser.add_subparsers(dest="command", required=True)
+    serve = sub.add_parser("serve", help="run the API")
+    serve.add_argument("--reload", action="store_true")
+    sub.add_parser("worker", help="run the orchestrator worker loop")
+    sub.add_parser("dev", help="demo mode: API + simulators + worker")
+    sub.add_parser("check-config", help="validate settings without starting")
+    sub.add_parser("seed", help="seed the demo firm and clients")
+    args = parser.parse_args(argv)
+    match args.command:
+        case "serve":
+            return _serve(args.reload)
+        case "worker":
+            return _worker()
+        case "dev":
+            return _dev()
+        case "seed":
+            return _seed()
+        case _:
+            return _check_config()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,97 @@
+from __future__ import annotations
+
+import logging
+
+import pytest
+from sqlalchemy import text
+from sqlalchemy.exc import DatabaseError
+from sqlalchemy.orm import Session, sessionmaker
+
+from app import audit
+from app.masking import MaskingFilter, is_aadhaar, is_tfn, mask_data, mask_text, verhoeff_valid
+
+PAN = "ZZZPK1234Z"
+AADHAAR = "4991 2345 6783"  # synthetic, valid Verhoeff check digit
+TFN = "123 456 782"  # the ATO's published example format, valid check digit
+
+
+def test_check_digit_algorithms() -> None:
+    assert verhoeff_valid("2363")  # textbook example: 236 -> check digit 3
+    assert not verhoeff_valid("2364")
+    assert is_aadhaar(AADHAAR) and not is_aadhaar("4991 2345 6784")
+    assert not is_aadhaar("0991 2345 6783")  # Aadhaar never starts with 0 or 1
+    assert is_tfn(TFN) and not is_tfn("123 456 789")
+
+
+@pytest.mark.parametrize(
+    ("raw", "secret"),
+    [
+        (f"PAN {PAN} on Form 16", PAN),
+        (f"Aadhaar {AADHAAR}", AADHAAR.replace(" ", "")),
+        (f"TFN: {TFN}", TFN.replace(" ", "")),
+        ("HDFC A/c No: 50100123456789", "50100123456789"),
+        ("BSB 062-000 account number 1234 5678", "12345678"),
+    ],
+)
+def test_identifiers_are_masked(raw: str, secret: str) -> None:
+    masked = mask_text(raw)
+    assert secret not in masked.replace(" ", "").replace("-", "")
+    assert masked != raw
+
+
+def test_ordinary_figures_survive() -> None:
+    text_ = "GSTR-3B for 2026-09: tax 18,240.00 on invoice 123456789; GSTIN 29ZZZCK0001A1ZQ"
+    assert mask_text(text_) == text_
+
+
+def test_mask_data_recurses() -> None:
+    masked = mask_data({"a": [PAN, {"b": (TFN,)}], "n": 5})
+    assert PAN not in str(masked) and "456 782" not in str(masked) and masked["n"] == 5
+
+
+def test_logging_filter_masks_args_and_exceptions(caplog: pytest.LogCaptureFixture) -> None:
+    logger = logging.getLogger("lodgr.test.masking")
+    caplog.handler.addFilter(MaskingFilter())
+    try:
+        raise ValueError(f"bad TFN {TFN}")
+    except ValueError:
+        logger.exception("client %s failed", PAN)
+    assert PAN not in caplog.text
+    assert "456 782" not in caplog.text
+
+
+def test_chain_verifies_and_masks(factory: sessionmaker[Session]) -> None:
+    with factory.begin() as s:
+        audit.append(s, tenant_id="firm-a", actor="test", action="x", subject="s1", data={"pan": PAN})
+        audit.append(s, tenant_id="firm-a", actor="test", action="y", subject="s2")
+    with factory() as s:
+        report = audit.verify(s)
+        assert report.ok and report.events >= 2
+        assert PAN not in str(s.execute(text("SELECT data FROM audit_events")).all())
+
+
+def test_audit_rows_cannot_be_updated_or_deleted(factory: sessionmaker[Session]) -> None:
+    with factory.begin() as s:
+        audit.append(s, tenant_id="firm-a", actor="test", action="x", subject="s1")
+    for stmt in ("UPDATE audit_events SET actor = 'forged'", "DELETE FROM audit_events"):
+        with pytest.raises(DatabaseError, match="append-only"), factory.begin() as s:
+            s.execute(text(stmt))
+
+
+@pytest.mark.parametrize(
+    ("tamper", "reason"),
+    [
+        ("UPDATE audit_events SET actor = 'forged' WHERE seq = 1", "content"),
+        ("UPDATE audit_events SET prev_hash = '" + "f" * 64 + "' WHERE seq = 2", "prev_hash"),
+    ],
+)
+def test_tampering_is_detected(factory: sessionmaker[Session], tamper: str, reason: str) -> None:
+    with factory.begin() as s:
+        for i in range(3):
+            audit.append(s, tenant_id="firm-a", actor="test", action=f"a{i}", subject="s")
+    with factory.begin() as s:  # an attacker with raw DB access drops the guard first
+        s.execute(text("DROP TRIGGER audit_events_no_update"))
+        s.execute(text(tamper))
+    with factory() as s:
+        report = audit.verify(s)
+    assert not report.ok and report.reason and reason in report.reason

@@ -1,0 +1,143 @@
+"""The typed task queue's contract: every task type, the agent that consumes it, its payload schema.
+
+Agents communicate only by emitting tasks of these types. Adding a task type means adding it here,
+to the consuming agent's ``consumes`` and to the emitting agent's ``emits``.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import date
+from enum import StrEnum
+from typing import Annotated, Literal, Self
+
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+
+
+class Jurisdiction(StrEnum):
+    IN = "in"
+    AU = "au"
+
+
+Id = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_.:-]+$")
+]
+Identifier = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=32)]
+
+
+class Payload(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class _Period(Payload):
+    period_start: date
+    period_end: date
+
+    @model_validator(mode="after")
+    def _ordered(self) -> Self:
+        if self.period_end < self.period_start:
+            raise ValueError("period_end is before period_start")
+        return self
+
+
+class HealthCheckRequested(Payload):
+    jurisdiction: Jurisdiction
+    identifiers: list[Identifier] = Field(min_length=1, max_length=1000)
+
+
+class DocumentReceived(Payload):
+    client_id: Id
+    source: Literal["email", "portal", "whatsapp"]
+    filename: Annotated[str, StringConstraints(min_length=1, max_length=255)]
+    content_type: Annotated[str, StringConstraints(min_length=1, max_length=100)]
+    sha256: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
+
+
+DocType = Literal[
+    "invoice",
+    "bank_statement",
+    "form16",
+    "ais",
+    "26as",
+    "ato_income_statement",
+    "receipt",
+    "notice",
+    "ledger_export",
+    "unknown",
+]
+
+
+class DocumentClassified(Payload):
+    client_id: Id
+    document_id: Id
+    doc_type: DocType
+
+
+class ReconcileRequested(_Period):
+    client_id: Id
+    kind: Literal["bank", "gstr2b_itc", "ais_26as", "ledger_vs_feed"]
+
+
+class ReturnDraftRequested(_Period):
+    client_id: Id
+    jurisdiction: Jurisdiction
+    form: Annotated[str, StringConstraints(min_length=1, max_length=32)]
+
+
+class CalendarBuildRequested(Payload):
+    client_id: Id
+    as_of: date
+    horizon_days: int = Field(default=90, ge=1, le=400)
+
+
+class DigestRequested(Payload):
+    as_of: date
+
+
+class NoticeReceived(Payload):
+    client_id: Id
+    document_id: Id
+
+
+class EngagementPrepareRequested(_Period):
+    client_id: Id
+    engagement: Literal["tax_audit_3cd", "statutory_audit_caro", "smsf_audit", "ledger_scrutiny"]
+
+
+class PracticeReportRequested(_Period):
+    report: Literal["timesheets", "wip", "engagement_letters", "kyc_aml", "fee_invoices", "profitability"]
+
+
+@dataclass(frozen=True)
+class TaskSpec:
+    task_type: str
+    agent: str
+    payload: type[Payload]
+
+
+TASK_TYPES: dict[str, TaskSpec] = {
+    spec.task_type: spec
+    for spec in (
+        TaskSpec("health_check.requested", "health_check", HealthCheckRequested),
+        TaskSpec("document.received", "intake", DocumentReceived),
+        TaskSpec("document.classified", "reconcile", DocumentClassified),
+        TaskSpec("reconcile.requested", "reconcile", ReconcileRequested),
+        TaskSpec("return.draft_requested", "returns_prep", ReturnDraftRequested),
+        TaskSpec("calendar.build_requested", "watchdog", CalendarBuildRequested),
+        TaskSpec("digest.requested", "watchdog", DigestRequested),
+        TaskSpec("notice.received", "notice_desk", NoticeReceived),
+        TaskSpec("engagement.prepare_requested", "audit_assist", EngagementPrepareRequested),
+        TaskSpec("practice.report_requested", "practice_desk", PracticeReportRequested),
+    )
+}
+
+
+class UnknownTaskType(KeyError):
+    pass
+
+
+def spec_for(task_type: str) -> TaskSpec:
+    try:
+        return TASK_TYPES[task_type]
+    except KeyError:
+        raise UnknownTaskType(task_type) from None

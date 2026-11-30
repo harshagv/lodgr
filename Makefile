@@ -1,0 +1,77 @@
+# Lodgr. Needs Python 3.12 (brew install python@3.12). Docker only for `make up`.
+PYTHON ?= python3.12
+VENV   := .venv
+BIN    := $(VENV)/bin
+BASE   ?=
+
+.PHONY: help install env check-config dev up down test test-unit test-acceptance test-postgres \
+        lint typecheck rules-check issues-lint gate clean
+
+help:
+	@echo "make dev             demo mode: API :8000, simulators :8100, worker (SQLite, no accounts)"
+	@echo "make env             create .env from .env.example with generated secrets"
+	@echo "make check-config    validate settings without starting anything"
+	@echo "make up / down       full stack in Docker with PostgreSQL (demo data)"
+	@echo "make test            unit + acceptance tests (offline)"
+	@echo "make test-unit       developer unit tests (unit/)"
+	@echo "make test-acceptance Team 1's suite (tests/), junit to results/acceptance.xml"
+	@echo "make test-postgres   queue tests against LODGR_TEST_DATABASE_URL (PostgreSQL)"
+	@echo "make gate [BASE=main] the deterministic merge gate"
+	@echo "make issues-lint     check issue YAML files"
+
+$(BIN)/python: requirements.txt requirements-dev.txt
+	$(PYTHON) -m venv $(VENV)
+	$(BIN)/pip install -q --upgrade pip
+	$(BIN)/pip install -q -r requirements-dev.txt
+	@touch $(BIN)/python
+
+install: $(BIN)/python
+
+env:
+	@$(PYTHON) scripts/make_env.py
+
+check-config: install
+	$(BIN)/python -m app check-config
+
+dev: install
+	LODGR_MODE=demo $(BIN)/python -m app dev
+
+up:
+	@test -f .env || $(PYTHON) scripts/make_env.py
+	docker compose up --build
+
+down:
+	docker compose down
+
+test: test-unit test-acceptance
+
+test-unit: install
+	$(BIN)/python -m pytest unit -q
+
+test-acceptance: install
+	@mkdir -p results
+	LODGR_MODE=test $(BIN)/python -m pytest tests -q --continue-on-collection-errors --junitxml=results/acceptance.xml; \
+	  code=$$?; if [ $$code -eq 5 ]; then echo "no acceptance tests yet"; exit 0; fi; exit $$code
+
+test-postgres: install
+	@test -n "$$LODGR_TEST_DATABASE_URL" || (echo "set LODGR_TEST_DATABASE_URL=postgresql+psycopg://..." && exit 1)
+	$(BIN)/python -m pytest unit -q -m postgres
+
+lint: install
+	$(BIN)/python -m ruff check .
+	$(BIN)/python -m ruff format --check .
+
+typecheck: install
+	$(BIN)/python -m mypy
+
+rules-check: install
+	$(BIN)/python -m app.rules_engine.lint
+
+issues-lint: install
+	$(BIN)/python scripts/issues_lint.py
+
+gate: install
+	$(BIN)/python scripts/gate.py $(if $(BASE),--base $(BASE)) $(GATE_FLAGS)
+
+clean:
+	rm -rf var results/*.xml results/*.json .pytest_cache .ruff_cache .mypy_cache

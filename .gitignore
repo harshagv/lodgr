@@ -170,7 +170,7 @@ conda-meta/
 .ropeproject
 
 # mkdocs/Zensical documentation
-/site
+# /site is the mkdocs default output; in Lodgr, site/ is the marketing site and is tracked
 
 # mypy
 .mypy_cache/
@@ -221,3 +221,11 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Lodgr
+var/
+results/*.xml
+results/*.json
+.ruff_cache/
+.mypy_cache/
+node_modules/

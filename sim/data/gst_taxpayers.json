@@ -1,0 +1,10 @@
+{
+  "29ZZZCK0001A1ZQ": {"legal_name": "Kaveri Demo Traders Pvt Ltd", "status": "Active", "registration_date": "2018-04-01", "taxpayer_type": "Regular",
+    "filings": [{"return": "GSTR-1", "period": "2026-09", "filed_on": "2026-10-10"}, {"return": "GSTR-3B", "period": "2026-09", "filed_on": "2026-10-19"}]},
+  "27ZZZFS0002B1ZD": {"legal_name": "Sahyadri Demo Textiles LLP", "status": "Active", "registration_date": "2019-07-15", "taxpayer_type": "Regular",
+    "filings": [{"return": "GSTR-1", "period": "2026-09", "filed_on": "2026-10-11"}, {"return": "GSTR-3B", "period": "2026-09", "filed_on": "2026-11-04"}]},
+  "09ZZZPG0003C1ZZ": {"legal_name": "Ganga Demo Foods", "status": "Cancelled", "registration_date": "2020-02-01", "cancellation_date": "2026-03-31", "taxpayer_type": "Regular",
+    "filings": [{"return": "GSTR-3B", "period": "2026-02", "filed_on": "2026-03-20"}]},
+  "33ZZZCT0004D1ZJ": {"legal_name": "Thamarai Demo Exports (prospect)", "status": "Active", "registration_date": "2021-10-01", "taxpayer_type": "Regular",
+    "filings": []}
+}

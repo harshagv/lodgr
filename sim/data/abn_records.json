@@ -1,0 +1,6 @@
+{
+  "53900000001": {"entity_name": "Banksia Demo Cafe Pty Ltd", "abn_status": "Active", "abn_status_from": "2017-08-01", "entity_type": "Australian Private Company", "gst_registered_from": "2017-08-01", "state": "NSW"},
+  "34900000002": {"entity_name": "Wattle Demo Plumbing Trust", "abn_status": "Active", "abn_status_from": "2019-01-10", "entity_type": "Discretionary Trading Trust", "gst_registered_from": "2019-01-10", "state": "VIC"},
+  "15900000003": {"entity_name": "Jarrah Demo Consulting", "abn_status": "Active", "abn_status_from": "2022-05-03", "entity_type": "Individual/Sole Trader", "gst_registered_from": null, "state": "WA"},
+  "85900000004": {"entity_name": "Mallee Demo Haulage Pty Ltd (prospect)", "abn_status": "Cancelled", "abn_status_from": "2025-12-31", "entity_type": "Australian Private Company", "gst_registered_from": null, "state": "SA"}
+}

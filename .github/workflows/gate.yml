@@ -1,0 +1,55 @@
+# The merge gate (CLAUDE.md -> Merge gate). Branch protection on main should require both jobs.
+name: gate
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements-dev.txt
+      - name: Merge gate (roles, build, issues, rules, deps, accuracy)
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            python scripts/gate.py --base "origin/${{ github.base_ref }}"
+          elif [ "${{ github.event.before }}" != "0000000000000000000000000000000000000000" ]; then
+            python scripts/gate.py --base "${{ github.event.before }}"
+          else
+            python scripts/gate.py
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gate-results
+          path: results/
+
+  postgres-queue:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: lodgr
+          POSTGRES_PASSWORD: lodgr-ci
+          POSTGRES_DB: lodgr_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U lodgr" --health-interval 3s --health-retries 20
+    env:
+      LODGR_TEST_DATABASE_URL: postgresql+psycopg://lodgr:lodgr-ci@localhost:5432/lodgr_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements-dev.txt
+      - run: python -m pytest unit -q -m postgres

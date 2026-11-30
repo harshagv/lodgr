@@ -1,0 +1,8 @@
+{
+  "in-kaveri": {"ledgers": [
+    {"name": "HDFC Bank Current A/c", "group": "Bank Accounts", "closing_balance": "482910.00"},
+    {"name": "Input CGST", "group": "Duties & Taxes", "closing_balance": "18240.00"},
+    {"name": "Input SGST", "group": "Duties & Taxes", "closing_balance": "18240.00"},
+    {"name": "Sundry Creditors - Demo Steel Co", "group": "Sundry Creditors", "closing_balance": "-119480.00"}
+  ]}
+}

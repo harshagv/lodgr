@@ -1,0 +1,45 @@
+# `make up`: demo data on PostgreSQL. The API is published on loopback only; put an HTTPS
+# reverse proxy in front for anything beyond this machine. Production mode is refused at M0.
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: lodgr
+      POSTGRES_USER: lodgr
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run make env first}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lodgr -d lodgr"]
+      interval: 3s
+      retries: 20
+
+  sim:
+    build: .
+    command: ["python", "-m", "uvicorn", "sim.server:app", "--host", "0.0.0.0", "--port", "8100"]
+    read_only: true
+
+  api:
+    build: .
+    depends_on:
+      db: { condition: service_healthy }
+      sim: { condition: service_started }
+    environment: &appenv
+      LODGR_MODE: demo
+      LODGR_HOST: 0.0.0.0  # inside the container; published on 127.0.0.1 below
+      DATABASE_URL: postgresql+psycopg://lodgr:${POSTGRES_PASSWORD}@db:5432/lodgr
+      LODGR_SECRET_KEY: ${LODGR_SECRET_KEY:?run make env first}
+      LODGR_SIM_URL: http://sim:8100
+      LODGR_MODEL_PROVIDER: none
+    ports:
+      - "127.0.0.1:8000:8000"
+
+  worker:
+    build: .
+    command: ["python", "-m", "app", "worker"]
+    depends_on:
+      api: { condition: service_started }
+    environment: *appenv
+
+volumes:
+  pgdata:

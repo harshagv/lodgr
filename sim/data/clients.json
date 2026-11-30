@@ -1,0 +1,8 @@
+[
+  {"id": "in-kaveri", "name": "Kaveri Demo Traders Pvt Ltd", "jurisdiction": "in", "registration_id": "29ZZZCK0001A1ZQ"},
+  {"id": "in-sahyadri", "name": "Sahyadri Demo Textiles LLP", "jurisdiction": "in", "registration_id": "27ZZZFS0002B1ZD"},
+  {"id": "in-ganga", "name": "Ganga Demo Foods (proprietorship)", "jurisdiction": "in", "registration_id": "09ZZZPG0003C1ZZ"},
+  {"id": "au-banksia", "name": "Banksia Demo Cafe Pty Ltd", "jurisdiction": "au", "registration_id": "53900000001"},
+  {"id": "au-wattle", "name": "Wattle Demo Plumbing Trust", "jurisdiction": "au", "registration_id": "34900000002"},
+  {"id": "au-jarrah", "name": "Jarrah Demo Consulting", "jurisdiction": "au", "registration_id": "15900000003"}
+]

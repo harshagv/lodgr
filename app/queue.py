@@ -1,0 +1,162 @@
+"""Task queue on the application database.
+
+PostgreSQL: ``SELECT … FOR UPDATE SKIP LOCKED`` lets many workers claim different tasks at once.
+SQLite: every transaction is BEGIN IMMEDIATE (see app.db), so a claim is already exclusive.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta
+from typing import Any
+
+from pydantic import ValidationError
+from sqlalchemy import select
+from sqlalchemy.orm import Session, sessionmaker
+
+from app import audit
+from app.db import is_postgres
+from app.models import Task, Tenant, utcnow
+from app.schemas import AgentResult
+from app.task_types import spec_for
+
+RETRY_DELAY = timedelta(seconds=30)
+
+
+class InvalidPayload(ValueError):
+    def __init__(self, task_type: str, error: ValidationError) -> None:
+        super().__init__(f"invalid payload for {task_type}")
+        self.task_type = task_type
+        self.errors = error.errors(include_url=False, include_input=False, include_context=False)
+
+
+class UnknownTenant(LookupError):
+    pass
+
+
+def enqueue(
+    session: Session,
+    *,
+    tenant_id: str,
+    task_type: str,
+    payload: dict[str, Any],
+    actor: str,
+    parent_id: str | None = None,
+) -> Task:
+    """Validate and add a task in the caller's transaction. Raises UnknownTaskType/InvalidPayload."""
+    spec = spec_for(task_type)
+    try:
+        validated = spec.payload.model_validate(payload)
+    except ValidationError as exc:
+        raise InvalidPayload(task_type, exc) from exc
+    if session.get(Tenant, tenant_id) is None:
+        raise UnknownTenant(tenant_id)
+    task = Task(
+        tenant_id=tenant_id,
+        task_type=task_type,
+        agent=spec.agent,
+        payload=validated.model_dump(mode="json"),
+        parent_id=parent_id,
+    )
+    session.add(task)
+    session.flush()
+    audit.append(
+        session,
+        tenant_id=tenant_id,
+        actor=actor,
+        action="task.enqueued",
+        subject=task.id,
+        data={"task_type": task_type, "agent": spec.agent, "parent_id": parent_id},
+    )
+    return task
+
+
+def claim(
+    factory: sessionmaker[Session],
+    worker_id: str,
+    *,
+    agents: frozenset[str] | None = None,
+    now: datetime | None = None,
+) -> Task | None:
+    """Atomically move the oldest runnable task to ``running`` and return it (detached)."""
+    now = now or utcnow()
+    with factory.begin() as session:
+        stmt = (
+            select(Task)
+            .where(Task.status == "queued", Task.run_after <= now)
+            .order_by(Task.created_at, Task.id)
+            .limit(1)
+        )
+        if agents is not None:
+            stmt = stmt.where(Task.agent.in_(sorted(agents)))
+        if is_postgres(session):
+            stmt = stmt.with_for_update(skip_locked=True)
+        task = session.scalars(stmt).first()
+        if task is None:
+            return None
+        task.status = "running"
+        task.locked_by = worker_id
+        task.locked_at = now
+        task.attempts += 1
+        audit.append(
+            session,
+            tenant_id=task.tenant_id,
+            actor=f"worker:{worker_id}",
+            action="task.claimed",
+            subject=task.id,
+            data={"agent": task.agent, "attempt": task.attempts},
+        )
+        session.flush()
+        session.expunge(task)
+        return task
+
+
+def complete(session: Session, task: Task, result: AgentResult, *, actor: str) -> None:
+    task.status = "done"
+    task.outcome = result.outcome.value
+    task.summary = result.summary
+    task.result = result.model_dump(mode="json")
+    task.error = None
+    task.locked_by = None
+    task.locked_at = None
+    audit.append(
+        session,
+        tenant_id=task.tenant_id,
+        actor=actor,
+        action="task.completed",
+        subject=task.id,
+        data={"outcome": result.outcome.value, "summary": result.summary, "missing": result.missing},
+    )
+
+
+def fail(session: Session, task: Task, error: str, *, actor: str, now: datetime | None = None) -> None:
+    """Record a failed attempt: retry later, or fail for good after max_attempts."""
+    now = now or utcnow()
+    task.error = error[:4000]
+    task.locked_by = None
+    task.locked_at = None
+    final = task.attempts >= task.max_attempts
+    task.status = "failed" if final else "queued"
+    if not final:
+        task.run_after = now + RETRY_DELAY * task.attempts
+    audit.append(
+        session,
+        tenant_id=task.tenant_id,
+        actor=actor,
+        action="task.failed" if final else "task.retry_scheduled",
+        subject=task.id,
+        data={"attempt": task.attempts, "error": task.error},
+    )
+
+
+def requeue_stale(factory: sessionmaker[Session], *, lease: timedelta, now: datetime | None = None) -> int:
+    """Return tasks whose worker died mid-run to the queue (or fail them if out of attempts)."""
+    now = now or utcnow()
+    count = 0
+    with factory.begin() as session:
+        stmt = select(Task).where(Task.status == "running", Task.locked_at < now - lease)
+        if is_postgres(session):
+            stmt = stmt.with_for_update(skip_locked=True)
+        for task in session.scalars(stmt):
+            fail(session, task, f"lease expired (worker {task.locked_by})", actor="system:reaper", now=now)
+            count += 1
+    return count

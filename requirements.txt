@@ -1,0 +1,8 @@
+# Runtime dependencies (Python 3.12), pinned. New ones need the security reviewer's sign-off.
+fastapi==0.165.0
+uvicorn[standard]==0.55.0
+pydantic==2.14.4
+sqlalchemy==2.1.9
+psycopg[binary]==3.3.9
+httpx==0.29.0
+pyyaml==6.0.4

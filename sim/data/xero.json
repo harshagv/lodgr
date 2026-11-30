@@ -1,0 +1,7 @@
+{
+  "au-banksia": {"bank_transactions": [
+    {"id": "bt-0001", "date": "2026-10-03", "description": "SQUARE SETTLEMENT", "amount": "1842.50", "account_code": "200", "tax_type": "OUTPUT"},
+    {"id": "bt-0002", "date": "2026-10-05", "description": "BIDFOOD SUPPLIES", "amount": "-612.30", "account_code": "310", "tax_type": "INPUT"},
+    {"id": "bt-0003", "date": "2026-10-09", "description": "UNKNOWN TRANSFER", "amount": "-250.00", "account_code": null, "tax_type": null}
+  ]}
+}
