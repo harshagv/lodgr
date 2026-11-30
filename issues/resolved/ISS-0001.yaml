@@ -31,3 +31,18 @@ notes: |
   also returns `summary` and `result` as stored, and the raw error is persisted in the
   tasks table (masking only on read would still keep PII at rest in that column).
   Independent of ISS-0002..ISS-0005; can be fixed in parallel.
+resolved_on: 2026-11-30
+resolved_by_commit: c46b16c0dcfe808a17afce9427adbcd7def33618
+resolution: |
+  Fixed by c46b16c (fix(ISS-0001): mask task.error and task.summary before storing):
+  app/queue.py masks the error with app.masking.mask_text before storing (and before the
+  4000-char cut), and complete() masks task.summary the same way, so the tasks table no
+  longer holds the raw values either. Resolve pass on main 21318d8:
+  tests/canaries/test_pii_canaries.py::test_agent_error_shown_through_the_api_is_masked
+  passes (acceptance 195 passed / 34 failed, none of the failures is a canary); unit 126
+  passed. Residual, untested: complete() still stores task.result =
+  result.model_dump(mode="json") unmasked (read in the c46b16c diff of app/queue.py), and
+  that dump carries the agent's own copy of `summary`, so GET /api/tasks/{id} can still
+  return a raw identifier through `result` if an agent puts one there. No acceptance test
+  fails on it, so no issue is filed; flagged for the human security look (needs_human)
+  and for Team 1 to consider a canary covering task.result.

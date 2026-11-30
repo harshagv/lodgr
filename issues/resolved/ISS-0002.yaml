@@ -187,3 +187,20 @@ notes: |
   this; fix it first. Rules engine requires 100% branch coverage at the gate, so the fix
   needs unit tests under unit/ as well. Should a fixer believe a fixture case is wrong,
   file a test-dispute rather than special-casing it.
+resolved_on: 2026-11-30
+resolved_by_commit: 71c992a5a4de1f16315e853f69af1ad442038eae
+resolution: |
+  Root cause fixed by 71c992a (fix(ISS-0002): RulePack.obligation computes due dates from
+  the packs): RulePack.obligation, Obligation, MissingProfileData(.fields), PeriodError and
+  every due key in packs/README.md, exported from app/rules_engine/__init__.py. Resolve
+  pass on main 21318d8: 137 of the 141 failing_tests pass. The other 4
+  (test_rules_engine_computes_fixture_due_date[au/super#5], [au/super#6], [au/super#7],
+  [au/super#8]) no longer fail on this issue's cause (no obligation method); each now
+  raises app.rules_engine.loader.HolidayCalendarGap ("no holiday calendar in the au pack
+  covers 2026-07-31" / 2026-09-04 / 2026-09-07 / 2026-12-11) because the au pack has no
+  holiday calendar for business_days_after_event. That is missing pack data, a different
+  root cause owned by Team 1, and all 4 are listed in open issue ISS-0006 (claimed by
+  team1). They were handed over to ISS-0006 rather than trimmed into a still-open
+  ISS-0002, so each failing test stays tracked by exactly one open issue. failing_tests
+  above is kept as the original 141 for the record. If ISS-0006's data lands and any of
+  the 4 still fails, file a new issue against app/rules_engine/loader.py and relate it here.

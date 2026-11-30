@@ -40,16 +40,27 @@ expected: |
   facts are missing. Matches goldens in-calendar-2026 and au-calendar-2026 (interfaces in
   the docstrings of tests/scenarios/{in,au}/test_calendar_*.py and test_digest_*.py).
 actual: |
-  Today all 25 tests stop earlier, at seeding: PUT /api/clients/<id>/profile -> 404
-  (ISS-0003). Past that, the Watchdog agent returns outcome not_implemented with no
-  result.data, so no calendar or digest is produced.
+  Re-checked on main 21318d8 (after ISS-0002 landed): unchanged. All 25 tests still stop
+  at seeding with "PUT /api/clients/<id>/profile -> 404: the client-profile endpoint is
+  needed to record the facts rules depend on" (in-cal-kaveri for the India tests,
+  au-cal-banksia for the Australia tests) (ISS-0003). Past that, the Watchdog agent
+  returns outcome not_implemented with no result.data, so no calendar or digest is
+  produced. None of the 25 fails on the rules engine any more.
 suspected_root_cause: |
-  app/agents/watchdog.py WatchdogAgent subclasses NotImplementedAgent
-  (app/agents/base.py) and consumes calendar.build_requested and digest.requested
-  (payloads CalendarBuildRequested / DigestRequested in app/task_types.py) without
-  handling them. It needs to read the client's profile (ISS-0003), compute obligations
-  from the client's jurisdiction pack via RulePack.obligation (ISS-0002), and build the
-  calendar and digest described above.
+  app/agents/watchdog.py WatchdogAgent is still the M0 stub: it subclasses
+  NotImplementedAgent (app/agents/base.py) and consumes calendar.build_requested and
+  digest.requested (payloads CalendarBuildRequested / DigestRequested in
+  app/task_types.py) without handling them. It needs to read the client's profile
+  (ISS-0003, still open), and compute obligations from the client's jurisdiction pack
+  with the engine merged in 71c992a: RulePack.obligation(rule_id, period_start=,
+  period_end=, profile=) returning Obligation | None, raising MissingProfileData whose
+  `.fields` become "profile.<key>" in missing (all exported from app/rules_engine).
+  Payday Super (au.super.payday.due, an event rule) is not part of the calendar:
+  tests/golden/au-calendar-2026/README.md says Payday Super dates depend on paydays,
+  which the calendar does not list yet, and au-cal-banksia as of 26 Oct 2026 has no super
+  entry. So these tests do not need ISS-0006's holiday data; the agent should not call
+  obligation() for event rules without an event date (that would raise
+  HolidayCalendarGap for business_days_after_event).
 related:
 - ISS-0002
 - ISS-0003
@@ -57,8 +68,9 @@ severity: high
 claimed_by: null
 attempts: []
 notes: |
-  Depends on ISS-0002 (obligation computation) and ISS-0003 (profile endpoint); claim
-  it only after both are merged. High: the calendar and digest are how a practice
+  Depends on ISS-0003 (profile endpoint, claimed by fixer-3); claim it only after that
+  is merged. ISS-0002 (obligation computation) was resolved on 2026-11-30 by 71c992a,
+  and ISS-0006 (holiday calendar) is not a dependency (see suspected_root_cause). High: the calendar and digest are how a practice
   learns a deadline is due, and the tests pin exact due dates (ITR 31 Aug 2026 under
   the Finance Act 2026, BAS agent concession 25 Nov 2026 replacing 28 Oct, no quarterly
   super after 30 Jun 2026). M1 gate: 100% of calendar scenarios pass. Kept as one issue

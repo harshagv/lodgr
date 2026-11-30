@@ -24,7 +24,8 @@ suspected_root_cause: |
   (app/agents/base.py) and never handles health_check.requested. It needs to validate
   identifiers, call the gst_lookup / abn_lookup connectors declared in
   app/connectors/__init__.py (demo/test: simulator at LODGR_SIM_URL), and for India
-  compute late filings from the pack rules via RulePack.obligation (ISS-0002).
+  compute late filings from the pack rules via RulePack.obligation (ISS-0002, resolved:
+  merged on main in 71c992a and exported from app/rules_engine).
 related:
 - ISS-0002
 severity: medium
@@ -32,6 +33,7 @@ claimed_by: fixer-4
 attempts: []
 notes: |
   Medium: missing workflow; nothing wrong is shown today. The Australia tests
-  (test_abn_*) do not depend on the rules engine and can be worked now; the India
-  golden test needs ISS-0002 for the GSTR-1/GSTR-3B due dates. Independent of
+  (test_abn_*) do not depend on the rules engine; the India golden test needs
+  RulePack.obligation for the GSTR-1/GSTR-3B due dates, which is now on main
+  (ISS-0002 resolved 2026-11-30), so all 4 tests can be worked now. Independent of
   ISS-0003/ISS-0004 (different agent file).
