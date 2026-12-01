@@ -151,6 +151,33 @@ def test_completed_summary_is_stored_masked(factory: sessionmaker[Session], sett
     assert task.summary == "digest for PAN ••••••234Z, A/c No. ••••••••7890"
 
 
+class _LeakyResult(Agent):
+    info: ClassVar[AgentInfo] = AgentInfo(
+        "watchdog", "Leaky", "leaks", Access.NONE, "n/a", ("digest.requested",)
+    )
+
+    def handle(self, ctx: AgentContext, payload: Payload) -> AgentResult:
+        return AgentResult(
+            outcome=Outcome.UNKNOWN,
+            summary="digest for PAN ZZZPK1234Z, A/c No. 001234567890",
+            data={"pan": "ZZZPK1234Z"},
+            missing=["Form 16 for PAN ZZZPK1234Z", "bank statement"],
+        )
+
+
+def test_completed_result_is_stored_masked_except_data(
+    factory: sessionmaker[Session], settings: Settings
+) -> None:
+    task_id = _enqueue(factory, "digest.requested")
+    Orchestrator(factory, settings, agents={**AGENTS, "watchdog": _LeakyResult()}).run_once()
+    task = _task(factory, task_id)
+    assert task.status == "done" and task.result is not None
+    assert task.result["summary"] == task.summary == "digest for PAN ••••••234Z, A/c No. ••••••••7890"
+    assert task.result["missing"] == ["Form 16 for PAN ••••••234Z", "bank statement"]
+    # Structured data is stored as returned until a human decides whether it may carry identifiers.
+    assert task.result["data"] == {"pan": "ZZZPK1234Z"}
+
+
 class _Emitter(Agent):
     info: ClassVar[AgentInfo] = AgentInfo(
         "intake", "Emitter", "emits", Access.NONE, "n/a", ("document.received",), ("document.classified",)
@@ -170,6 +197,16 @@ def test_emitted_tasks_are_enqueued_with_parent(factory: sessionmaker[Session], 
     with factory() as s:
         child = s.scalars(select(Task).where(Task.parent_id == parent)).one()
     assert (child.task_type, child.agent, child.status) == ("document.classified", "reconcile", "queued")
+
+
+def test_emitted_payloads_are_not_masked(factory: sessionmaker[Session], settings: Settings) -> None:
+    payload = {**VALID_PAYLOADS["document.classified"], "client_id": "ZZZPK1234Z"}
+    _Emitter.emit = [EmittedTask(task_type="document.classified", payload=payload)]
+    parent = _enqueue(factory, "document.received")
+    Orchestrator(factory, settings, agents={**AGENTS, "intake": _Emitter()}).run_once()
+    task = _task(factory, parent)
+    assert task.result is not None
+    assert task.result["emits"] == [{"task_type": "document.classified", "payload": payload}]
 
 
 @pytest.mark.parametrize(

@@ -112,10 +112,18 @@ def claim(
 
 
 def complete(session: Session, task: Task, result: AgentResult, *, actor: str) -> None:
+    """Store a finished task with its free-text fields (summary, missing) masked, in the summary
+    column and in the stored result alike, so the tasks table never holds a raw identifier.
+
+    ``data`` and ``emits`` are stored as returned: whether structured data may carry identifiers
+    is a pending human decision.
+    """
+    summary = mask_text(result.summary)
+    stored = result.model_copy(update={"summary": summary, "missing": [mask_text(m) for m in result.missing]})
     task.status = "done"
     task.outcome = result.outcome.value
-    task.summary = mask_text(result.summary)
-    task.result = result.model_dump(mode="json")
+    task.summary = summary
+    task.result = stored.model_dump(mode="json")
     task.error = None
     task.locked_by = None
     task.locked_at = None
