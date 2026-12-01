@@ -10,6 +10,7 @@ from typing import ClassVar
 from app.config import Settings
 from app.schemas import AgentResult, Outcome
 from app.task_types import Payload
+from app.tenant_data import TenantReader
 
 
 class Access(StrEnum):
@@ -38,6 +39,7 @@ class AgentContext:
     tenant_id: str
     task_id: str
     settings: Settings
+    data: TenantReader  # read-only, bound to ``tenant_id``; agents read firm rows only through it
 
 
 class Agent(ABC):

@@ -21,6 +21,7 @@ from app.orchestrator import Orchestrator
 from app.rules_engine import RulePack, load_pack
 from app.schemas import AgentResult, Outcome
 from app.task_types import DigestRequested, HealthCheckRequested
+from app.tenant_data import TenantReader
 from sim.server import create_sim_app
 
 # Synthetic identifiers only (ZZZ PAN prefix, 9000000xx ABN tail).
@@ -69,9 +70,14 @@ def sim(tmp_path: Path, settings: Settings, monkeypatch: pytest.MonkeyPatch) -> 
     return requested
 
 
+def context(settings: Settings) -> AgentContext:
+    """The Health Check reads no firm rows, so its reader has no database behind it."""
+    return AgentContext("firm-a", "t1", settings, TenantReader(sessionmaker(), "firm-a"))
+
+
 def run(settings: Settings, jurisdiction: str, ids: list[str]) -> AgentResult:
     payload = HealthCheckRequested.model_validate({"jurisdiction": jurisdiction, "identifiers": ids})
-    return HealthCheckAgent().handle(AgentContext("firm-a", "t1", settings), payload)
+    return HealthCheckAgent().handle(context(settings), payload)
 
 
 def results(result: AgentResult) -> list[dict[str, Any]]:
@@ -228,9 +234,7 @@ def test_month_bounds() -> None:
 
 def test_rejects_other_payloads(settings: Settings) -> None:
     with pytest.raises(TypeError):
-        HealthCheckAgent().handle(
-            AgentContext("firm-a", "t1", settings), DigestRequested.model_validate({"as_of": "2026-12-20"})
-        )
+        HealthCheckAgent().handle(context(settings), DigestRequested.model_validate({"as_of": "2026-12-20"}))
 
 
 def test_through_the_queue_without_a_simulator(factory: sessionmaker[Session], settings: Settings) -> None:

@@ -46,8 +46,13 @@ def test_registry_is_consistent() -> None:
 
 
 # Task types whose agent has been built since M0, with the issue that built it. Their own behaviour
-# is tested elsewhere (health_check: unit/test_health_check.py); the rest must still say so.
-IMPLEMENTED = {"health_check.requested": "ISS-0005"}
+# is tested elsewhere (health_check: unit/test_health_check.py; watchdog: unit/test_watchdog.py); the
+# rest must still say so.
+IMPLEMENTED = {
+    "health_check.requested": "ISS-0005",
+    "calendar.build_requested": "ISS-0004",
+    "digest.requested": "ISS-0004",
+}
 
 
 @pytest.mark.parametrize("task_type", sorted(set(TASK_TYPES) - set(IMPLEMENTED)))

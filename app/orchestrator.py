@@ -17,6 +17,7 @@ from app.config import Settings
 from app.models import Task
 from app.schemas import AgentResult
 from app.task_types import spec_for
+from app.tenant_data import TenantReader
 
 log = logging.getLogger("lodgr.orchestrator")
 
@@ -80,7 +81,12 @@ class Orchestrator:
         if agent is None:
             raise AgentContractError(f"no agent registered for {spec.agent!r}")
         payload = spec.payload.model_validate(task.payload)
-        ctx = AgentContext(tenant_id=task.tenant_id, task_id=task.id, settings=self.settings)
+        ctx = AgentContext(
+            tenant_id=task.tenant_id,
+            task_id=task.id,
+            settings=self.settings,
+            data=TenantReader(self.factory, task.tenant_id),
+        )
         raw = agent.handle(ctx, payload)
         try:
             # Re-validate even typed results: an agent may have built one with model_construct.
