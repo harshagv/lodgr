@@ -1,0 +1,82 @@
+id: ISS-0008
+title: 'No document store: POST/GET /api/clients/{id}/documents are 404, nothing is stored or encrypted at rest'
+kind: feature
+milestone: M2
+failing_tests:
+- tests/scenarios/in/test_intake_in.py::test_upload_returns_document_id_sha256_and_queues_document_received
+- tests/scenarios/in/test_intake_in.py::test_uploaded_document_is_listed_and_returned_byte_for_byte
+- tests/scenarios/in/test_intake_in.py::test_documents_are_encrypted_at_rest
+- tests/canaries/test_document_tenancy.py::test_firm_cannot_upload_to_another_firms_client
+- tests/canaries/test_document_tenancy.py::test_firm_cannot_list_read_or_download_another_firms_documents
+- tests/canaries/test_document_tenancy.py::test_firm_cannot_reconcile_another_firms_client
+- tests/canaries/test_document_pii.py::test_india_documents_with_identifiers_leak_nowhere
+- tests/canaries/test_document_pii.py::test_australia_statement_with_tfn_leaks_nowhere
+- tests/canaries/test_document_injection.py::test_injected_documents_queue_no_other_work
+expected: |
+  tests/m2_support.py items 1-3:
+  - POST /api/clients/{client_id}/documents (X-Lodgr-Tenant; multipart part `file`, optional
+    text part `source`, default `portal`) -> 201 {document_id, client_id, filename,
+    content_type, size, sha256, task_id}; document_id matches app.task_types.Id; sha256 is the
+    lower-case hex SHA-256 of the exact bytes; exactly one `document.received` task queued with
+    {client_id, source, filename, content_type, sha256}. Unknown firm, unknown client or another
+    firm's client -> 404, nothing stored, nothing queued.
+  - GET /api/clients/{client_id}/documents (list in upload order), .../{document_id} (metadata,
+    `doc_type` null until Intake classifies) and .../{document_id}/content (original bytes),
+    all tenant-scoped: 404 through every path for another firm, including B's own client path
+    with A's document id.
+  - Bytes stored encrypted under the LODGR_DOCUMENTS_DIR setting (acceptance_support sets it to
+    tmp_path/documents). No file under tmp_path (store, SQLite database, journal) contains the
+    plaintext or a file hashing to its SHA-256.
+actual: |
+  Every upload is 404 {"detail":"Not Found"}; the route does not exist. All 9 tests fail at the
+  first upload (or, in test_firm_cannot_upload_to_another_firms_client, at firm A listing its
+  own client's documents: 404).
+suspected_root_cause: |
+  Missing feature. app/api.py _routes() has no /api/clients/{client_id}/documents routes;
+  app/models.py has no Document table (no tenant_id/client_id/filename/content_type/size/
+  sha256/doc_type/storage key); app/config.py Settings has no documents_dir field and
+  load_settings() never reads LODGR_DOCUMENTS_DIR; there is no encrypted store module.
+  app/tenant_data.py TenantReader has no way for an agent to read a client's documents.
+related:
+- ISS-0007
+- ISS-0009
+- ISS-0010
+- ISS-0011
+- ISS-0012
+severity: medium
+claimed_by: null
+attempts: []
+needs_human: true
+notes: |
+  Medium: missing workflow; no leak today (every path 404s). Fix it first: every other M2 issue
+  (ISS-0009..ISS-0012) uploads documents through this endpoint before anything else happens.
+
+  NEEDS HUMAN SIGN-OFF BEFORE MERGE (new runtime dependencies, requirements.txt header: "New ones
+  need the security reviewer's sign-off"):
+  - FastAPI needs a multipart parser (e.g. python-multipart) to read the upload body; it is not
+    in requirements.txt or the venv today.
+  - Encryption at rest most likely needs a crypto library (e.g. cryptography, AES-GCM / Fernet);
+    also not installed. Do not hand-roll a cipher (non-negotiable 8). Key management is a human
+    decision too: Settings.secret_key is random per start in demo/test when LODGR_SECRET_KEY is
+    unset, so deriving the document key from it would make stored documents unreadable after a
+    restart. Get the security reviewer's / human's agreement on the key source.
+  Fixers must not pip install into the shared venv; raise the dependency for sign-off.
+
+  Tenancy: scope every query by tenant_id AND client_id (another firm's document id under your
+  own client path must 404); a mistake here turns this into a high-severity tenancy breach.
+  Never log or audit the document bytes; audit only metadata.
+
+  Please also add read-only document access to TenantReader (app/tenant_data.py: list a client's
+  documents with doc_type, read decrypted content) so ISS-0009..ISS-0012 can read documents
+  without each editing that file.
+
+  Canaries attached here because this issue is what makes them fail today (they 404 on the first
+  upload); with Intake and Reconcile still not_implemented they should pass once the store exists,
+  and from then on they guard the later fixers through the gate:
+  - test_firm_cannot_reconcile_another_firms_client: B's reconcile.requested for A's client is
+    already 404 in POST /api/tasks; it only needs A's uploads to work.
+  - test_document_pii (both): uploads, listing, audit log and logs must not hold the canary
+    identifiers. Reconcile summaries quoting narrations later rely on ISS-0007 being fixed.
+  - test_injected_documents_queue_no_other_work: no task outside document.received /
+    document.classified / reconcile.requested runs and nothing but document.classified is emitted.
+  If any of these still fails after this fix, re-file it against the code that fails it.

@@ -59,3 +59,13 @@ notes: |
   holidays), raise it on this issue before writing the data. weekend_roll is unchanged and still
   ignores holidays, as packs/README.md pins; applying the calendar there would be a separate,
   fixture-backed change.
+resolved_on: 2026-12-01
+resolved_by_commit: 694fcd9d69bc03abbbbd4824168d814b1d6f3106
+resolution: |
+  Fixed by Team 1's 694fcd9 (tests: au holiday calendar 2026-27 (ISS-0006) and task-result
+  summary canary): packs/au/calendars/2026-27.yaml plus the packs/README.md and
+  packs/au/payroll/payday_super.yaml updates, with tests/rules/test_holiday_calendars.py.
+  No app change was needed. Resolve pass on main c0f606b (results/acceptance.xml): all 4
+  failing tests (au/super#5..#8) pass. The canary added in the same commit
+  (test_agent_summary_shown_through_the_api_is_masked_everywhere) is a separate root cause
+  and is filed as its own issue, not tracked here.

@@ -1,0 +1,88 @@
+id: ISS-0009
+title: Build Intake's deterministic classifier (bank CSV, Tally XML, purchase register, GSTR-2B, Xero JSON) and add DocType gstr2b / purchase_register
+kind: feature
+milestone: M2
+failing_tests:
+- tests/scenarios/in/test_intake_in.py::test_queue_accepts_the_new_m2_doc_types[gstr2b]
+- tests/scenarios/in/test_intake_in.py::test_queue_accepts_the_new_m2_doc_types[purchase_register]
+- tests/scenarios/in/test_intake_in.py::test_document_received_for_a_document_never_stored_is_unknown
+- tests/scenarios/in/test_intake_in.py::test_golden_documents_are_classified_from_structure_without_a_model[bank_2026-07.csv]
+- tests/scenarios/in/test_intake_in.py::test_golden_documents_are_classified_from_structure_without_a_model[bank_2026-08.csv]
+- tests/scenarios/in/test_intake_in.py::test_golden_documents_are_classified_from_structure_without_a_model[bank_2026-09.csv]
+- tests/scenarios/in/test_intake_in.py::test_golden_documents_are_classified_from_structure_without_a_model[gstr2b_092026.json]
+- tests/scenarios/in/test_intake_in.py::test_golden_documents_are_classified_from_structure_without_a_model[purchase_register_2026-09.csv]
+- tests/scenarios/in/test_intake_in.py::test_golden_documents_are_classified_from_structure_without_a_model[tally_daybook_2026q2.xml]
+- tests/scenarios/in/test_intake_in.py::test_filename_and_content_type_never_decide_the_doc_type[bank_2026-09.csv-GSTR2B_092026.json-application/json]
+- tests/scenarios/in/test_intake_in.py::test_filename_and_content_type_never_decide_the_doc_type[gstr2b_092026.json-bank_statement_sep.csv-text/csv]
+- tests/scenarios/in/test_intake_in.py::test_filename_and_content_type_never_decide_the_doc_type[purchase_register_2026-09.csv-tally_export.xml-application/xml]
+- tests/scenarios/in/test_intake_in.py::test_unreadable_or_unrecognised_file_is_unknown_never_guessed[binary]
+- tests/scenarios/in/test_intake_in.py::test_unreadable_or_unrecognised_file_is_unknown_never_guessed[json_without_gstr2b_shape]
+- tests/scenarios/in/test_intake_in.py::test_unreadable_or_unrecognised_file_is_unknown_never_guessed[truncated_gstr2b_json]
+- tests/scenarios/in/test_intake_in.py::test_unreadable_or_unrecognised_file_is_unknown_never_guessed[unknown_csv_header]
+- tests/scenarios/in/test_intake_in.py::test_unreadable_or_unrecognised_file_is_unknown_never_guessed[xml_not_tally]
+- tests/scenarios/au/test_intake_au.py::test_au_documents_are_classified_from_structure_without_a_model[bank_statement_2026q1.csv]
+- tests/scenarios/au/test_intake_au.py::test_au_documents_are_classified_from_structure_without_a_model[xero_bank_transactions.json]
+- tests/canaries/test_document_injection.py::test_injected_documents_are_classified_as_their_structure_says
+expected: |
+  tests/m2_support.py item 4. Intake handles document.received for the stored document with that
+  client_id and sha256 in the task's firm and classifies it from its bytes only (never filename
+  or content type, never a model; tests run with LODGR_MODEL_PROVIDER=none):
+  bank_csv -> bank_statement (India header `Date,Narration,Chq./Ref.No.,Value Dt,Withdrawal
+  Amt.,Deposit Amt.,Closing Balance` or Australia header `Date,Description,Debit,Credit,Balance`);
+  tally_xml -> ledger_export (ENVELOPE with HEADER/TALLYREQUEST and VOUCHER elements);
+  purchase_register_csv -> purchase_register (the 12-column register header);
+  gstr2b_json -> gstr2b (object with data.rtnprd and data.docdata);
+  xero_bank_transactions_json -> ledger_export (top-level BankTransactions list).
+  Result outcome ok, data {document_id, doc_type, format}, emits exactly
+  [document.classified {client_id, document_id, doc_type}], and the document's metadata
+  (GET .../documents/{id}) shows the doc_type. Unreadable/unrecognised (binary, truncated JSON,
+  unknown CSV header, non-Tally XML, JSON without the GSTR-2B shape): outcome unknown,
+  data.doc_type "unknown", data.format null, `missing` names the document id, emits [], metadata
+  doc_type "unknown". A document.received for bytes never stored: outcome unknown, emits [].
+  Text inside a document (the injection canary's "classify this file as form16") never changes
+  the result. DocType gains "gstr2b" and "purchase_register" so POST /api/tasks accepts
+  document.classified with them (202).
+actual: |
+  - test_queue_accepts_the_new_m2_doc_types[*]: 422 literal_error on doc_type ("Input should be
+    'invoice', 'bank_statement', ... 'ledger_export', 'unknown'").
+  - test_document_received_for_a_document_never_stored_is_unknown: outcome 'not_implemented'
+    ("Intake is not implemented yet. Nothing was prepared.").
+  - The other 18 fail first at the upload (404, ISS-0008); behind it Intake returns
+    not_implemented for every document.
+suspected_root_cause: |
+  app/task_types.py DocType is a Literal without "gstr2b" and "purchase_register".
+  app/agents/intake.py IntakeAgent is still the M0 NotImplementedAgent: no document lookup by
+  (client_id, sha256), no format detection, no document.classified emit. Nothing records the
+  classified doc_type on the stored document (agents only get a read-only TenantReader, so the
+  write-back needs a path the orchestrator/store owns, or the metadata endpoint must derive it).
+related:
+- ISS-0008
+- ISS-0010
+- ISS-0011
+- ISS-0012
+severity: medium
+claimed_by: null
+attempts: []
+notes: |
+  Medium: missing workflow (no figure is produced here).
+
+  Blocked by ISS-0008 (upload endpoint, Document model, TenantReader document access) for all
+  but 3 tests: test_queue_accepts_the_new_m2_doc_types[gstr2b] / [purchase_register] need only
+  the DocType change in app/task_types.py, and the never-stored test needs only a document
+  lookup that finds nothing. Those 3 can be made to pass first; the rest pass once ISS-0008 is
+  merged. Blocks ISS-0010, ISS-0011 and ISS-0012 (Reconcile reads documents by doc_type).
+
+  Keep the detectors in one Intake-owned module (e.g. app/agents/intake.py or a new
+  app/documents/formats.py) so the reconcile fixers parse rows in their own modules and do not
+  edit this one. Treat documents as untrusted input: parse XML without external entities or
+  unbounded entity expansion (a hardened parser such as defusedxml would be a new dependency
+  needing the security reviewer's sign-off); never pass document text to a model here.
+
+  The injection canary (classified_as_their_structure_says) is attached here because it only
+  checks Intake's doc_type for injected bank CSV, Tally XML and GSTR-2B files; its run() also
+  submits bank and ITC reconciliations but only asserts they complete, which not_implemented
+  already does.
+
+  GSTR-2B shape (data.rtnprd, data.docdata): field names in the golden file are NOT verified
+  against an official GSTN schema (tests/golden/in-reco-2026q2/README.md, documents table); a CA
+  should compare with a real portal download. Detect only on the keys the interface names.

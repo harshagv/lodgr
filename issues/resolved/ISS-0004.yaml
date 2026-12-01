@@ -76,3 +76,11 @@ notes: |
   super after 30 Jun 2026). M1 gate: 100% of calendar scenarios pass. Kept as one issue
   for both packs and both task types because they share one agent and the digest is
   built from the calendar; split later if a fixer releases it.
+resolved_on: 2026-12-01
+resolved_by_commit: fd7e977de6a26fc256d49e23a4a55c36c460310b
+resolution: |
+  Fixed by fd7e977 (fix(ISS-0004): Compliance Watchdog calendar and daily digest):
+  app/agents/watchdog.py, app/tenant_data.py, app/orchestrator.py, with unit tests in
+  unit/test_watchdog.py. Builds on 7157696 (ISS-0003 profile endpoint) and 71c992a
+  (ISS-0002 RulePack.obligation). Resolve pass on main c0f606b (results/acceptance.xml):
+  all 25 failing tests pass.

@@ -1,0 +1,40 @@
+id: ISS-0007
+title: 'Stored task result is unmasked: result.summary in GET /api/tasks/{id} leaks PAN, Aadhaar, TFN and bank numbers'
+kind: bug
+milestone: M2
+failing_tests:
+- tests/canaries/test_pii_canaries.py::test_agent_summary_shown_through_the_api_is_masked_everywhere
+expected: |
+  GET /api/tasks/{id} shows no unmasked PAN, Aadhaar, TFN or bank account number in any field
+  except result.data: neither in `summary` nor in the stored result's copy `result.summary`
+  (nor `result.missing` / `result.emits`, which the canary also inspects). The summary is still
+  shown ("classified statement for ..."), only with the identifiers masked.
+actual: |
+  `summary` is masked, but `result.summary` holds the raw text: the canary reports
+  {'result.summary': ['ZZZPK1234Q', '2345 6789 0124', '876 543 210', '001234567890']}.
+suspected_root_cause: |
+  app/queue.py complete(): `task.summary = mask_text(result.summary)` masks the top-level column,
+  but the next line stores `task.result = result.model_dump(mode="json")` unmasked, so the
+  result's own `summary` (and `missing`) reach the tasks table and the API raw. The audit event
+  in the same function is safe (app/audit.py append() runs mask_data on its data).
+related:
+- ISS-0008
+severity: high
+claimed_by: null
+attempts: []
+needs_human: true
+notes: |
+  High: data leak through the UI-facing API (canary added by Team 1 in 694fcd9), so a human
+  should look at it.
+
+  Scope of the fix: mask result.summary and any other free-text field of the stored result
+  (result.missing) with app.masking.mask_text before storing. Do NOT mask result.data: whether
+  structured result data may carry identifiers is a PENDING HUMAN DECISION, and the canary
+  deliberately excludes result.data (its docstring says so). Do not mask the emitted payloads
+  that orchestrator.run_once enqueues either; they are typed task payloads, not display text.
+
+  Independent of every M2 issue (touches only app/queue.py, maybe a unit test), so it can be
+  fixed now in parallel. It should land BEFORE the reconcile issues (ISS-0010, ISS-0011,
+  ISS-0012): their summaries will quote statement narrations, and the document PII canaries in
+  ISS-0008 inspect result.summary, so a reconcile fix on a base without this one could fail
+  the gate on a leak it did not cause.

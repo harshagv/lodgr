@@ -45,3 +45,11 @@ notes: |
   RulePack.obligation for the GSTR-1/GSTR-3B due dates, which is now on main
   (ISS-0002 resolved 2026-11-30), so all 4 tests can be worked now. Independent of
   ISS-0003/ISS-0004 (different agent file).
+resolved_on: 2026-12-01
+resolved_by_commit: 90bf1e1cd3bd38f56a9e9c34ebaa3ea7ddaf1c0f
+resolution: |
+  Fixed by 90bf1e1 (fix(ISS-0005): Health Check bulk GSTIN/ABN check):
+  app/agents/health_check.py and app/identifiers.py, with unit tests in
+  unit/test_health_check.py and unit/test_identifiers.py; 8be831e records the gate attempt
+  (stale base, rebased). Resolve pass on main c0f606b (results/acceptance.xml): all 4
+  failing tests pass.

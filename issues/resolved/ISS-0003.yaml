@@ -29,3 +29,10 @@ notes: |
   fail first at this endpoint while seeding profiles, so fixing this unblocks them;
   they stay listed under ISS-0004 because they need the Watchdog to pass. Independent
   of ISS-0002, can be worked in parallel.
+resolved_on: 2026-12-01
+resolved_by_commit: 7157696820d291ae14069597c931cc508f401240
+resolution: |
+  Fixed by 7157696 (fix(ISS-0003): PUT /api/clients/{id}/profile, tenant-scoped, typed
+  facts): new route in app/api.py, profile storage in app/models.py, typed profile schema
+  in app/schemas.py, unit tests in unit/test_client_profile.py. Resolve pass on main
+  c0f606b (results/acceptance.xml): the 1 failing test passes.

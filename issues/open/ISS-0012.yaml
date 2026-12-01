@@ -1,0 +1,55 @@
+id: ISS-0012
+title: 'Build Reconcile kind "ledger_vs_feed" (Australia): bank statement vs Xero feed vs bank transactions, GST coding checks, to the cent'
+kind: feature
+milestone: M2
+failing_tests:
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_ledger_vs_feed_matches_golden_mismatch_list
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_ledger_vs_feed_totals_are_exact_to_the_cent
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_ledger_vs_feed_lineage_covers_every_line_once
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_missing_xero_organisation_is_unknown
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_unreachable_xero_is_unknown_not_partial
+expected: |
+  reconcile.requested {client_id, kind: "ledger_vs_feed", period_start, period_end} as specified
+  in the tests/scenarios/au/test_ledger_vs_feed_au.py docstring and tests/m2_support.py item 5.
+  Golden au-reco-2026q1, 2026-07-01..2026-09-30, Xero through the xero connector (simulator
+  GET /xero/organisations/{profile.xero_organisation}/bank-transactions): outcome ok, kind
+  "ledger_vs_feed", currency "AUD", 7 three-way matches, mismatches exactly
+  expected/ledger_vs_feed.json (uncoded 8800.00, missing_in_feed 3300.00, gst_coding_mismatch
+  2.00 on account 404 INPUTTAXED coded INPUT, with account_code / account_tax_type /
+  line_tax_type), each with a suggested_fix; totals opening 20000.00, closing 27898.00, bank net
+  7898.00, feed net 4598.00, ledger net -4202.00, unexplained_difference 0.00. Only AUTHORISED
+  transactions count (the DELETED one appears nowhere); every statement line (9), feed line (8)
+  and authorised transaction (7) appears once in lineage. No profile.xero_organisation ->
+  unknown, missing profile.xero_organisation; simulator unreachable -> unknown, missing
+  connector.xero, no missing_in_feed entries (never partial success).
+actual: |
+  All 5 fail first at the document upload (404, ISS-0008). Behind it, app/agents/reconcile.py
+  returns not_implemented for every reconcile.requested.
+suspected_root_cause: |
+  app/agents/reconcile.py ReconcileAgent is still the M0 NotImplementedAgent: no Australia-layout
+  bank CSV parsing (Date,Description,Debit,Credit,Balance, DD/MM/YYYY), no call to the xero
+  connector (app/connectors/__init__.py Connector("xero").get_json exists and the simulator
+  route exists in sim/server.py), no three-way match or TaxType comparison, and no mapping of
+  connector failure to outcome unknown / connector.xero.
+related:
+- ISS-0008
+- ISS-0009
+- ISS-0010
+severity: high
+claimed_by: null
+attempts: []
+notes: |
+  High: produces reconciliation and GST-coding figures (wrong tax figure risk). A GST-coding
+  mismatch is flagged for the preparer, never recoded.
+
+  Blocked by ISS-0008 (upload) and ISS-0009 (the statement must be classified bank_statement).
+  Independent of the India kinds otherwise; see ISS-0010 notes for the shared
+  app/agents/reconcile.py dispatcher and implement this kind in its own module.
+
+  Connector rules (non-negotiable 7): the xero connector is not verified live; it must keep
+  refusing in production (test_m2_connectors_refuse_in_production passes today, do not regress
+  it). StatementLines is Lodgr's simulator shape, not a Xero API shape (golden README), so the
+  live Xero feed path will need its own design and human verification later.
+
+  Needs a human: golden au-reco-2026q1 is awaiting sign-off by a practising CPA (checked_by null);
+  file a test-dispute rather than special-casing if a figure looks wrong.

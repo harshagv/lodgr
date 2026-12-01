@@ -1,0 +1,75 @@
+id: ISS-0010
+title: 'Build Reconcile kind "bank" (India): bank statement CSVs vs Tally bank ledger, upload or Tally connector, to the paisa'
+kind: feature
+milestone: M2
+failing_tests:
+- tests/scenarios/in/test_bank_reco_in.py::test_bank_reconciliation_matches_golden_mismatch_list
+- tests/scenarios/in/test_bank_reco_in.py::test_bank_reconciliation_totals_are_exact
+- tests/scenarios/in/test_bank_reco_in.py::test_bank_reconciliation_matched_pairs_and_lineage_cover_every_line_once
+- tests/scenarios/in/test_bank_reco_in.py::test_tally_books_synced_through_the_connector_give_the_same_mismatches
+- tests/scenarios/in/test_bank_reco_in.py::test_bank_reconciliation_without_books_is_unknown
+- tests/scenarios/in/test_bank_reco_in.py::test_bank_reconciliation_without_statements_is_unknown
+- tests/scenarios/in/test_bank_reco_in.py::test_bank_ledger_name_missing_from_profile_is_unknown
+- tests/canaries/test_document_tenancy.py::test_another_clients_documents_never_feed_a_reconciliation[firm-a-a-other-client]
+- tests/canaries/test_document_tenancy.py::test_another_clients_documents_never_feed_a_reconciliation[firm-b-b-client]
+expected: |
+  reconcile.requested {client_id, kind: "bank", period_start, period_end} as specified in the
+  tests/scenarios/in/test_bank_reco_in.py docstring and tests/m2_support.py item 5. For golden
+  in-reco-2026q2, 2026-07-01..2026-09-30: outcome ok, kind "bank", currency "INR", period
+  "2026-07-01/2026-09-30", 8 matched pairs, mismatches exactly expected/bank_reco.json
+  (timing_difference, missing_in_books, duplicate, amount_mismatch, missing_in_bank), each with a
+  non-empty suggested_fix; totals opening 500000.00, closing 584733.95, bank net 84733.95,
+  books net 15923.95, timing_difference_total -22420.50, missing_in_books_total 34810.00,
+  missing_in_bank_total -18000.00, duplicate_total -25000.00, amount_mismatch_total -9000.00,
+  unexplained_difference 0.00; every money value a two-decimal Decimal string. Lineage covers
+  each of the 12 bank lines (`line:<n>`) and 12 in-period bank vouchers (`voucher:<n>`) exactly
+  once; voucher:1 (June) and voucher:6 (journal) nowhere. With no uploaded export and
+  profile.tally_company set, books come from the tally connector (simulator GET
+  /tally/companies/{company}/ledgers -> export_xml) with lineage {"connector": "tally",
+  "locator": "voucher:<n>"} and the same mismatches. Unknown, with `missing` naming the gap:
+  no books -> document.ledger_export; no statements -> document.bank_statement; no
+  profile.tally_bank_ledger -> profile.tally_bank_ledger. Another client's or firm's documents
+  never feed the reconciliation (unknown, document.bank_statement missing, A's document id
+  nowhere in the task).
+actual: |
+  All 9 fail first at the document upload (404, ISS-0008). Behind it, app/agents/reconcile.py
+  returns not_implemented for every reconcile.requested.
+suspected_root_cause: |
+  app/agents/reconcile.py ReconcileAgent is still the M0 NotImplementedAgent: no per-kind
+  dispatch, no bank-statement CSV (India layout) or Tally XML voucher parsing, no matching,
+  totals or lineage. app/connectors/__init__.py has only the generic Connector.get_json; nothing
+  calls the tally connector. sim/server.py already serves /tally/companies/{company}/ledgers.
+related:
+- ISS-0007
+- ISS-0008
+- ISS-0009
+- ISS-0011
+- ISS-0012
+severity: high
+claimed_by: null
+attempts: []
+notes: |
+  High: produces reconciliation totals; a wrong figure here is a wrong figure a preparer relies
+  on. Gate: golden datasets reconcile to the rupee/paisa.
+
+  Blocked by ISS-0008 (upload) and ISS-0009 (documents must be classified bank_statement /
+  ledger_export first). Should land after ISS-0007, or the document PII canaries (ISS-0008) may
+  fail the gate once summaries quote narrations.
+
+  Shared file with ISS-0011 and ISS-0012: all three need app/agents/reconcile.py. To keep them
+  parallel, put only the dispatch on `kind` in app/agents/reconcile.py and each kind in its own
+  module (e.g. app/reconcile/bank.py, gstr2b_itc.py, ledger_vs_feed.py), with a small shared
+  helper for two-decimal Decimal money and lineage refs. Whoever lands first creates the
+  dispatcher; the others add one module and one dispatch entry. Reconcile should also accept
+  document.classified with outcome ok (m2_support item 5); no test asserts it directly. The
+  "ais_26as" kind is out of scope (no M2 test).
+
+  Tenancy canary attached here because its assertion is this kind's unknown result:
+  test_another_clients_documents_never_feed_a_reconciliation. Read documents only through the
+  firm-bound TenantReader, filtered by client_id. If either parameter fails on a tenancy leak
+  (A's document feeding B), treat it as a high-severity breach and flag a human.
+
+  Needs a human: the golden dataset in-reco-2026q2 is "awaiting sign-off by a practising CA"
+  (checked_by null in its README); treat expected figures as unverified until signed off, and
+  file a test-dispute (not a special case) if a figure looks wrong. Tally XML is untrusted
+  input (see ISS-0009 notes on XML parsing).

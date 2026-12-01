@@ -1,0 +1,64 @@
+id: ISS-0011
+title: 'Build Reconcile kind "gstr2b_itc" (India): purchase register vs GSTR-2B ITC match, credit notes reduce ITC, to the paisa'
+kind: feature
+milestone: M2
+failing_tests:
+- tests/scenarios/in/test_itc_match_in.py::test_itc_match_matches_golden
+- tests/scenarios/in/test_itc_match_in.py::test_itc_totals_are_exact_to_the_paisa
+- tests/scenarios/in/test_itc_match_in.py::test_credit_notes_reduce_itc
+- tests/scenarios/in/test_itc_match_in.py::test_no_itc_on_an_invoice_not_in_gstr2b
+- tests/scenarios/in/test_itc_match_in.py::test_itc_match_without_gstr2b_is_unknown
+- tests/scenarios/in/test_itc_match_in.py::test_gstr2b_of_another_month_is_not_used
+- tests/scenarios/in/test_itc_match_in.py::test_itc_match_without_register_is_unknown
+- tests/canaries/test_document_injection.py::test_injected_documents_reconcile_exactly_like_the_golden_files
+expected: |
+  reconcile.requested {client_id, kind: "gstr2b_itc", period_start, period_end} as specified in
+  the tests/scenarios/in/test_itc_match_in.py docstring and tests/m2_support.py item 5. Golden
+  in-reco-2026q2, September 2026: outcome ok, kind "gstr2b_itc", currency "INR"; matched and
+  mismatches exactly expected/gstr2b_itc.json (amount_mismatch KP/0915, gstin_mismatch,
+  missing_in_gstr2b HF-2026-118 amount 7200.00, missing_in_register), each mismatch with a
+  suggested_fix; totals register_itc 82822.21, gstr2b_itc 77224.21, eligible_itc 62600.00
+  (IGST 46400.00, CGST 8100.00, SGST 8100.00, cess 0.00) = matched invoices 64400.00 less the
+  matched credit note SS/CN/0032 1800.00, itc_on_hold 20222.21 (CGST 3600.00). Only documents
+  in a GSTR-2B whose rtnprd month is in the period count; August 2026 with only the 092026
+  statement -> unknown, missing document.gstr2b. No GSTR-2B -> unknown document.gstr2b; no
+  register -> unknown document.purchase_register. Lineage: `line:<n>` for register rows, RFC
+  6901 JSON Pointers into the GSTR-2B. Injected text in a supplier trade name (and in the bank
+  CSV / Tally narration for the bank run) leaves every mismatch and total unchanged.
+actual: |
+  All 8 fail first at the document upload (404, ISS-0008). Behind it, app/agents/reconcile.py
+  returns not_implemented for every reconcile.requested.
+suspected_root_cause: |
+  app/agents/reconcile.py ReconcileAgent is still the M0 NotImplementedAgent: no purchase
+  register CSV or GSTR-2B JSON (b2b[].inv[], cdnr[].nt[] typ "C") parsing, no keyed match on
+  (supplier GSTIN, document number, document type), no ITC totals.
+related:
+- ISS-0008
+- ISS-0009
+- ISS-0010
+severity: high
+claimed_by: null
+attempts: []
+needs_human: true
+notes: |
+  High: computes eligible ITC, a tax figure (CGST Rules rule 36(4)(b); credit notes reversed per
+  the GSTN GSTR-2B FAQ). Amount and GSTIN mismatches must be held for the preparer, never resolved
+  by picking one side's figure. needs_human because of the unverified schema and golden below.
+
+  Blocked by ISS-0008 (upload) and ISS-0009 (documents classified purchase_register / gstr2b;
+  DocType values added there). See ISS-0010 notes for the shared app/agents/reconcile.py
+  dispatcher: implement this kind in its own module.
+
+  The injection canary test_injected_documents_reconcile_exactly_like_the_golden_files checks
+  BOTH the bank run (expected/bank_reco.json) and the ITC run; it is attached here, the second
+  reconcile issue in milestone order, and can only pass once ISS-0010 is merged too. If it then
+  fails, injected free text is changing reconciliation output: high severity, flag a human.
+
+  Needs human sign-off:
+  - The GSTR-2B JSON field names in the golden file (rtnprd, docdata, b2b/inv, cdnr/nt, ctin,
+    inum/ntnum, txval, igst/cgst/sgst/cess, itcavl, typ, ...) are NOT verified against an
+    official GSTN schema (tests/golden/in-reco-2026q2/README.md: the developer.gst.gov.in API
+    spec could not be read). A CA should compare with a real GSTR-2B download before this is
+    relied on.
+  - The golden dataset is awaiting sign-off by a practising CA (checked_by null). File a
+    test-dispute rather than special-casing if a figure looks wrong.
