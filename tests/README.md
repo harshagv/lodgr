@@ -38,3 +38,19 @@ a test run: `app.config.load_settings({"LODGR_MODE": "test", "DATABASE_URL": "sq
   are written in the docstrings of `tests/scenarios/{in,au}/test_*.py`; the rules-engine interface
   (`RulePack.obligation`) is in `tests/rules/test_rule_fixtures.py`; due-key semantics are in
   `packs/README.md`.
+
+## Harness (added for M2)
+
+- Interfaces for document upload, document read-back, encryption at rest, Intake classification and
+  the three reconciliation kinds (`bank`, `gstr2b_itc`, `ledger_vs_feed`), including the lineage
+  format and the money format, are written in the docstring of `tests/m2_support.py`; kind-specific
+  result shapes are in `tests/scenarios/in/test_bank_reco_in.py`, `test_itc_match_in.py` and
+  `tests/scenarios/au/test_ledger_vs_feed_au.py`.
+- `make_settings` sets `LODGR_DOCUMENTS_DIR` inside each test's tmp_path, so uploaded documents never
+  land in the repository.
+- Golden datasets `in-reco-2026q2` (bank CSVs, Tally XML, purchase register, GSTR-2B JSON, Tally
+  simulator data) and `au-reco-2026q1` (bank CSV, Xero simulator data) hold the documents under
+  `documents/` and the expected outputs under `expected/`; expected lineage names files
+  (`{"file", "locator"}`) and the tests swap in the uploaded document ids.
+- No test needs a recorded model response: machine-readable formats are classified without a model
+  (classification tests run with `LODGR_MODEL_PROVIDER=none`).

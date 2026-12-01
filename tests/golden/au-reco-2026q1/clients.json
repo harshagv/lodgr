@@ -1,0 +1,18 @@
+{
+  "tenant": {
+    "id": "firm-reco-au",
+    "name": "Synthetic CPA practice (golden au-reco-2026q1)"
+  },
+  "clients": [
+    {
+      "id": "au-reco-karri",
+      "name": "Karri Joinery Pty Ltd (synthetic)",
+      "jurisdiction": "au",
+      "registration_id": "45900000029",
+      "profile": {
+        "gst_registered": true,
+        "xero_organisation": "karri-joinery"
+      }
+    }
+  ]
+}

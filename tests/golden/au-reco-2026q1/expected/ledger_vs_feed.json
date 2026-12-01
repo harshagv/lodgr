@@ -1,0 +1,190 @@
+{
+  "client_id": "au-reco-karri",
+  "kind": "ledger_vs_feed",
+  "period_start": "2026-07-01",
+  "period_end": "2026-09-30",
+  "outcome": "ok",
+  "currency": "AUD",
+  "matched_count": 7,
+  "matched": [
+    {
+      "date": "2026-07-01",
+      "amount": "5500.00",
+      "lineage": [
+        {
+          "file": "bank_statement_2026q1.csv",
+          "locator": "line:2"
+        },
+        {
+          "connector": "xero",
+          "locator": "StatementLines/sl-0001"
+        },
+        {
+          "connector": "xero",
+          "locator": "BankTransactions/b7000000-0000-4000-8000-000000000001"
+        }
+      ]
+    },
+    {
+      "date": "2026-07-08",
+      "amount": "-1320.00",
+      "lineage": [
+        {
+          "file": "bank_statement_2026q1.csv",
+          "locator": "line:3"
+        },
+        {
+          "connector": "xero",
+          "locator": "StatementLines/sl-0002"
+        },
+        {
+          "connector": "xero",
+          "locator": "BankTransactions/b7000000-0000-4000-8000-000000000002"
+        }
+      ]
+    },
+    {
+      "date": "2026-07-15",
+      "amount": "-220.00",
+      "lineage": [
+        {
+          "file": "bank_statement_2026q1.csv",
+          "locator": "line:4"
+        },
+        {
+          "connector": "xero",
+          "locator": "StatementLines/sl-0003"
+        },
+        {
+          "connector": "xero",
+          "locator": "BankTransactions/b7000000-0000-4000-8000-000000000003"
+        }
+      ]
+    },
+    {
+      "date": "2026-07-31",
+      "amount": "-22.00",
+      "lineage": [
+        {
+          "file": "bank_statement_2026q1.csv",
+          "locator": "line:5"
+        },
+        {
+          "connector": "xero",
+          "locator": "StatementLines/sl-0004"
+        },
+        {
+          "connector": "xero",
+          "locator": "BankTransactions/b7000000-0000-4000-8000-000000000004"
+        }
+      ]
+    },
+    {
+      "date": "2026-08-20",
+      "amount": "-2750.00",
+      "lineage": [
+        {
+          "file": "bank_statement_2026q1.csv",
+          "locator": "line:7"
+        },
+        {
+          "connector": "xero",
+          "locator": "StatementLines/sl-0006"
+        },
+        {
+          "connector": "xero",
+          "locator": "BankTransactions/b7000000-0000-4000-8000-000000000005"
+        }
+      ]
+    },
+    {
+      "date": "2026-09-05",
+      "amount": "-990.00",
+      "lineage": [
+        {
+          "file": "bank_statement_2026q1.csv",
+          "locator": "line:8"
+        },
+        {
+          "connector": "xero",
+          "locator": "StatementLines/sl-0007"
+        },
+        {
+          "connector": "xero",
+          "locator": "BankTransactions/b7000000-0000-4000-8000-000000000007"
+        }
+      ]
+    },
+    {
+      "date": "2026-09-30",
+      "amount": "-4400.00",
+      "lineage": [
+        {
+          "file": "bank_statement_2026q1.csv",
+          "locator": "line:10"
+        },
+        {
+          "connector": "xero",
+          "locator": "StatementLines/sl-0008"
+        },
+        {
+          "connector": "xero",
+          "locator": "BankTransactions/b7000000-0000-4000-8000-000000000008"
+        }
+      ]
+    }
+  ],
+  "mismatches": [
+    {
+      "category": "gst_coding_mismatch",
+      "date": "2026-07-31",
+      "amount": "2.00",
+      "account_code": "404",
+      "account_tax_type": "INPUTTAXED",
+      "line_tax_type": "INPUT",
+      "lineage": [
+        {
+          "connector": "xero",
+          "locator": "BankTransactions/b7000000-0000-4000-8000-000000000004/LineItems/0"
+        }
+      ]
+    },
+    {
+      "category": "uncoded",
+      "date": "2026-08-12",
+      "amount": "8800.00",
+      "lineage": [
+        {
+          "file": "bank_statement_2026q1.csv",
+          "locator": "line:6"
+        },
+        {
+          "connector": "xero",
+          "locator": "StatementLines/sl-0005"
+        }
+      ]
+    },
+    {
+      "category": "missing_in_feed",
+      "date": "2026-09-18",
+      "amount": "3300.00",
+      "lineage": [
+        {
+          "file": "bank_statement_2026q1.csv",
+          "locator": "line:9"
+        }
+      ]
+    }
+  ],
+  "totals": {
+    "opening_balance_per_bank": "20000.00",
+    "closing_balance_per_bank": "27898.00",
+    "bank_net_movement": "7898.00",
+    "feed_net_movement": "4598.00",
+    "ledger_net_movement": "-4202.00",
+    "missing_in_feed_total": "3300.00",
+    "uncoded_total": "8800.00",
+    "gst_coding_mismatch_total": "2.00",
+    "unexplained_difference": "0.00"
+  }
+}

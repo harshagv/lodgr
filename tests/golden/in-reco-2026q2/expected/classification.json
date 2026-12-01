@@ -1,0 +1,28 @@
+{
+  "documents": {
+    "bank_2026-07.csv": {
+      "doc_type": "bank_statement",
+      "format": "bank_csv"
+    },
+    "bank_2026-08.csv": {
+      "doc_type": "bank_statement",
+      "format": "bank_csv"
+    },
+    "bank_2026-09.csv": {
+      "doc_type": "bank_statement",
+      "format": "bank_csv"
+    },
+    "tally_daybook_2026q2.xml": {
+      "doc_type": "ledger_export",
+      "format": "tally_xml"
+    },
+    "purchase_register_2026-09.csv": {
+      "doc_type": "purchase_register",
+      "format": "purchase_register_csv"
+    },
+    "gstr2b_092026.json": {
+      "doc_type": "gstr2b",
+      "format": "gstr2b_json"
+    }
+  }
+}

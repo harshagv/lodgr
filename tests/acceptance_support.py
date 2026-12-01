@@ -55,6 +55,9 @@ def make_settings(tmp_path: Path, **env: str) -> Settings:
         "LODGR_SIM_URL": NO_SIMULATOR,
         "LODGR_MODEL_PROVIDER": "recorded",
         "LODGR_MODEL_FIXTURES": str(ROOT / "tests" / "fixtures" / "model"),
+        # M2 document store (interface: tests/scenarios/in/test_intake_in.py). Kept inside the
+        # test's tmp_path so no test writes client documents into the repository.
+        "LODGR_DOCUMENTS_DIR": str(tmp_path / "documents"),
     }
     values.update(env)
     return load_settings(values)

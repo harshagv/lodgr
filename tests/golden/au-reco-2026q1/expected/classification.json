@@ -1,0 +1,12 @@
+{
+  "documents": {
+    "bank_statement_2026q1.csv": {
+      "doc_type": "bank_statement",
+      "format": "bank_csv"
+    },
+    "xero_bank_transactions.json": {
+      "doc_type": "ledger_export",
+      "format": "xero_bank_transactions_json"
+    }
+  }
+}

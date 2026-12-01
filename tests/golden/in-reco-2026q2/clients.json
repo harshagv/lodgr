@@ -1,0 +1,18 @@
+{
+  "tenant": {
+    "id": "firm-reco-in",
+    "name": "Synthetic CA firm (golden in-reco-2026q2)"
+  },
+  "clients": [
+    {
+      "id": "in-reco-narmada",
+      "name": "ZZZ Narmada Hardware Supplies",
+      "jurisdiction": "in",
+      "registration_id": "29ZZZFN4321K1ZH",
+      "profile": {
+        "gst_registered": true,
+        "tally_bank_ledger": "ZZZ Bank Current Account"
+      }
+    }
+  ]
+}

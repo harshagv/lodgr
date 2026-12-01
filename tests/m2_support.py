@@ -1,0 +1,251 @@
+"""Helpers for the M2 (Intake + Reconcile) acceptance tests, and the interfaces those tests define.
+
+Golden: in-reco-2026q2, au-reco-2026q1 (tests/golden/<id>/README.md has every figure worked out).
+
+Interfaces (defined by Team 1 for M2; Team 3 builds them):
+
+1. Document upload, tenant-scoped like ``PUT /api/clients/{client_id}/profile``:
+
+   ``POST /api/clients/{client_id}/documents`` with header ``X-Lodgr-Tenant`` and a
+   ``multipart/form-data`` body: part ``file`` (the document; its filename and content type are kept
+   as metadata only) and an optional text part ``source`` (``portal`` by default; ``email`` or
+   ``whatsapp`` for documents a mail or WhatsApp collector hands over).
+   -> **201** ``{"document_id", "client_id", "filename", "content_type", "size", "sha256",
+   "task_id"}``. ``document_id`` matches ``app.task_types.Id`` (``^[A-Za-z0-9_.:-]{1,64}$``);
+   ``sha256`` is the lower-case hex SHA-256 of the exact bytes received; ``size`` is their length.
+   The upload enqueues exactly one ``document.received`` task (``task_id``) with payload
+   ``{client_id, source, filename, content_type, sha256}`` (the schema already in
+   app/task_types.py). Unknown firm or another firm's / unknown client: **404**, nothing stored,
+   nothing queued. FastAPI needs ``python-multipart`` (or an equivalent parser) to read the body; a
+   new runtime dependency needs the security reviewer's sign-off (requirements.txt header).
+
+2. Reading documents back (same tenancy rule, 404 otherwise):
+
+   - ``GET /api/clients/{client_id}/documents`` -> 200 list, upload order, of
+     ``{"document_id", "client_id", "filename", "content_type", "size", "sha256", "doc_type"}``;
+     ``doc_type`` is ``null`` until Intake has classified the document.
+   - ``GET /api/clients/{client_id}/documents/{document_id}`` -> 200, one such object.
+   - ``GET /api/clients/{client_id}/documents/{document_id}/content`` -> 200, the original bytes
+     (this is where a reviewer's click-through lineage lands).
+
+3. Encryption at rest: document bytes are stored encrypted under the directory named by the setting
+   ``LODGR_DOCUMENTS_DIR`` (tests point it inside their tmp_path; see acceptance_support). Neither
+   that directory nor the database may hold the plaintext.
+
+4. Intake (``document.received`` -> AgentResult). The stored document is the one with that
+   ``client_id`` and ``sha256`` for the task's firm. Machine-readable formats are classified from
+   their **structure only**, with no model call (the filename and content type never decide):
+
+   | format | doc_type | recognised by |
+   |---|---|---|
+   | ``bank_csv`` | ``bank_statement`` | CSV whose header row is ``Date,Narration,Chq./Ref.No.,Value Dt,Withdrawal Amt.,Deposit Amt.,Closing Balance`` (India layout) or ``Date,Description,Debit,Credit,Balance`` (Australia layout) |
+   | ``tally_xml`` | ``ledger_export`` | XML ``ENVELOPE`` with ``HEADER/TALLYREQUEST`` and ``VOUCHER`` elements (Tally's XML format) |
+   | ``purchase_register_csv`` | ``purchase_register`` | CSV with header ``Supplier GSTIN,Supplier Name,Document Type,Document Number,Document Date,Place of Supply,Taxable Value,IGST,CGST,SGST,Cess,Total`` |
+   | ``gstr2b_json`` | ``gstr2b`` | JSON object with ``data.rtnprd`` and ``data.docdata`` (GSTR-2B download) |
+   | ``xero_bank_transactions_json`` | ``ledger_export`` | JSON object with a top-level ``BankTransactions`` list (Xero Accounting API shape) |
+
+   ``gstr2b`` and ``purchase_register`` are new ``DocType`` values. Result: outcome ``ok``,
+   ``data = {"document_id", "doc_type", "format"}`` and ``emits = [document.classified {client_id,
+   document_id, doc_type}]``. Anything unreadable or unrecognised (binary, truncated JSON, an
+   unknown CSV header, XML that is not a Tally export): outcome ``unknown``, ``data.doc_type =
+   "unknown"``, ``data.format = null``, ``missing`` names the document id, nothing emitted, and
+   the document's metadata shows ``doc_type: "unknown"``. A ``document.received`` whose document is
+   not stored is also ``unknown`` (never guessed). Text inside a document never changes any of this.
+
+5. Reconcile (``document.classified`` is accepted with outcome ``ok``; the reconciliation itself runs
+   on ``reconcile.requested {client_id, kind, period_start, period_end}``) using the client's
+   classified documents and, where the kind needs one, a connector:
+
+   - ``bank`` (India): bank side = every ``bank_statement`` line dated in the period; book side =
+     vouchers dated in the period that touch the ledger named by ``profile.tally_bank_ledger``,
+     from the client's uploaded ``ledger_export`` (Tally XML), else from the ``tally`` connector
+     when ``profile.tally_company`` is set.
+   - ``gstr2b_itc`` (India): ``purchase_register`` rows dated in the period vs the ``gstr2b``
+     document(s) whose ``rtnprd`` month lies in the period.
+   - ``ledger_vs_feed`` (Australia): ``bank_statement`` lines vs the Xero bank feed and bank
+     transactions from the ``xero`` connector for ``profile.xero_organisation``.
+
+   Result ``data``: ``{"kind", "period": "<start>/<end>", "currency": "INR"|"AUD", "matched": [...],
+   "matched_count", "mismatches": [...], "totals": {...}}``; outcome ``ok``. Every mismatch has
+   ``category``, ``amount``, ``lineage`` and ``suggested_fix`` (non-empty text for the preparer; it
+   proposes, never posts). Kind-specific fields and categories are in the scenario modules.
+
+   **Money:** every amount is a string with exactly two decimals (``^-?\\d+\\.\\d{2}$``), computed
+   with Decimal, compared exactly. Signed bank amounts: + money into the account, - money out.
+
+   **Lineage** (non-negotiable 4): every matched pair and every mismatch lists where each figure
+   came from: ``{"document_id", "locator"}`` for an uploaded document or ``{"connector",
+   "locator"}`` for connector data. Locators: ``line:<n>`` for CSV (1-based physical line, the
+   header is line 1); ``voucher:<n>`` for Tally XML (1-based position of the ``VOUCHER`` element in
+   the file); an RFC 6901 JSON Pointer for GSTR-2B (``/data/docdata/b2b/0/inv/1``); for Xero,
+   ``StatementLines/<StatementLineID>``, ``BankTransactions/<BankTransactionID>`` or
+   ``BankTransactions/<id>/LineItems/<index>``. Every source line in scope appears exactly once.
+
+   **Unknown means unknown:** a required input that is absent makes the outcome ``unknown`` with
+   ``missing`` naming it: ``document.<doc_type>`` (e.g. ``document.gstr2b``),
+   ``profile.<key>``, or ``connector.<name>`` when the connector cannot be reached.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+from typing import Any
+
+import httpx
+
+from tests.acceptance_support import Harness, golden, load_json, seed_golden_firm
+
+MONEY = re.compile(r"^-?\d+\.\d{2}$")
+ID = re.compile(r"^[A-Za-z0-9_.:-]{1,64}$")
+CONTENT_TYPES = {".csv": "text/csv", ".xml": "application/xml", ".json": "application/json"}
+INTAKE_TASK_TYPES = {"document.received", "document.classified", "reconcile.requested"}
+
+
+def document_bytes(dataset_id: str, name: str) -> bytes:
+    return (golden(dataset_id) / "documents" / name).read_bytes()
+
+
+def upload(
+    h: Harness,
+    tenant_id: str,
+    client_id: str,
+    filename: str,
+    content: bytes,
+    content_type: str | None = None,
+    source: str | None = None,
+) -> httpx.Response:
+    """``POST /api/clients/{client_id}/documents`` (multipart part ``file``; optional ``source``)."""
+    ctype = content_type or CONTENT_TYPES.get(Path(filename).suffix, "application/octet-stream")
+    data = {"source": source} if source is not None else None
+    return h.api.post(
+        f"/api/clients/{client_id}/documents",
+        headers=h.headers(tenant_id),
+        files={"file": (filename, content, ctype)},
+        data=data,
+    )
+
+
+def upload_ok(
+    h: Harness, tenant_id: str, client_id: str, filename: str, content: bytes, **kw: Any
+) -> dict[str, Any]:
+    r = upload(h, tenant_id, client_id, filename, content, **kw)
+    assert r.status_code == 201, (
+        f"POST /api/clients/{client_id}/documents -> {r.status_code}: the M2 upload endpoint is "
+        f"needed (interface: tests/m2_support.py). Body: {r.text[:300]}"
+    )
+    body: dict[str, Any] = r.json()
+    return body
+
+
+def seed_reco_firm(h: Harness, dataset_id: str) -> tuple[str, str]:
+    """Seed the dataset's firm and its one client (profile through the API); return both ids."""
+    tenant_id, dataset = seed_golden_firm(h, dataset_id)
+    return tenant_id, str(dataset["clients"][0]["id"])
+
+
+def ingest(
+    h: Harness,
+    tenant_id: str,
+    client_id: str,
+    dataset_id: str,
+    names: list[str],
+    overrides: dict[str, bytes] | None = None,
+) -> dict[str, str]:
+    """Upload golden documents (``overrides`` replaces a file's bytes), run the worker until the
+    queue is empty, check Intake finished each one, and return ``{document_id: filename}``."""
+    ids: dict[str, str] = {}
+    for name in names:
+        content = (overrides or {}).get(name, document_bytes(dataset_id, name))
+        body = upload_ok(h, tenant_id, client_id, name, content)
+        ids[str(body["document_id"])] = name
+    h.drain()
+    return ids
+
+
+def reconcile(h: Harness, tenant_id: str, client_id: str, kind: str, start: str, end: str) -> dict[str, Any]:
+    payload = {"client_id": client_id, "kind": kind, "period_start": start, "period_end": end}
+    return h.run_task(tenant_id, "reconcile.requested", payload)
+
+
+def result_data(task: dict[str, Any]) -> dict[str, Any]:
+    data = (task["result"] or {}).get("data")
+    assert isinstance(data, dict), f"no result.data; outcome={task['outcome']!r} summary={task['summary']!r}"
+    return data
+
+
+def require_list(data: dict[str, Any], key: str, task: dict[str, Any]) -> list[dict[str, Any]]:
+    value = data.get(key)
+    assert isinstance(value, list), (
+        f"result.data.{key} must be a list; outcome={task['outcome']!r} summary={task['summary']!r}"
+    )
+    return value
+
+
+def lineage_ref(ref: Any, files: dict[str, str]) -> dict[str, Any]:
+    """A lineage entry with its document id replaced by the golden file name it was uploaded as."""
+    if isinstance(ref, dict) and "document_id" in ref:
+        name = files.get(str(ref["document_id"]), f"<not an uploaded document: {ref['document_id']}>")
+        return {"file": name, "locator": ref.get("locator")}
+    if isinstance(ref, dict) and "connector" in ref:
+        return {"connector": ref["connector"], "locator": ref.get("locator")}
+    return {"unrecognised lineage entry": ref}
+
+
+def normalise(entry: dict[str, Any], keys: tuple[str, ...], files: dict[str, str]) -> dict[str, Any]:
+    """Project an entry to ``keys``; lineage becomes a sorted list of file/connector references."""
+    out = {k: entry.get(k, "<absent>") for k in keys}
+    if "lineage" in keys:
+        refs = entry.get("lineage")
+        refs = refs if isinstance(refs, list) else [refs]
+        out["lineage"] = sorted((lineage_ref(r, files) for r in refs), key=canonical)
+    return out
+
+
+def expected_entry(entry: dict[str, Any], keys: tuple[str, ...]) -> dict[str, Any]:
+    out = {k: entry.get(k, "<absent>") for k in keys}
+    if "lineage" in keys:
+        out["lineage"] = sorted(entry["lineage"], key=canonical)
+    return out
+
+
+def canonical(value: Any) -> str:
+    return json.dumps(value, sort_keys=True, ensure_ascii=False)
+
+
+def as_sorted(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return sorted(entries, key=canonical)
+
+
+def money_fields(value: Any, path: str = "data") -> list[tuple[str, Any]]:
+    """Every (path, value) under a key naming money: amount, *_amount, totals, taxes."""
+    money_keys = {"amount", "taxable_value", "igst", "cgst", "sgst", "cess", "total"}
+    found: list[tuple[str, Any]] = []
+    if isinstance(value, dict):
+        for k, v in value.items():
+            sub = f"{path}.{k}"
+            if isinstance(v, dict | list):
+                found += money_fields(v, sub)
+            elif k in money_keys or k.endswith("_amount") or (path.endswith(".totals") and v is not None):
+                found.append((sub, v))
+    elif isinstance(value, list):
+        for i, v in enumerate(value):
+            found += money_fields(v, f"{path}[{i}]")
+    return found
+
+
+def bad_money(data: dict[str, Any]) -> list[tuple[str, Any]]:
+    """Money values that are not exact two-decimal strings (null is allowed: 'no figure')."""
+    return [
+        (p, v) for p, v in money_fields(data) if v is not None and not (isinstance(v, str) and MONEY.match(v))
+    ]
+
+
+def processed_tasks(h: Harness, tenant_id: str, task_ids: list[str]) -> list[dict[str, Any]]:
+    return [h.task(tenant_id, t) for t in task_ids]
+
+
+def expected(dataset_id: str, name: str) -> dict[str, Any]:
+    data: dict[str, Any] = load_json(golden(dataset_id) / "expected" / name)
+    return data

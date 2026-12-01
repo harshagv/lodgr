@@ -1,0 +1,237 @@
+{
+  "client_id": "in-reco-narmada",
+  "kind": "bank",
+  "period_start": "2026-07-01",
+  "period_end": "2026-09-30",
+  "outcome": "ok",
+  "currency": "INR",
+  "matched_count": 8,
+  "matched": [
+    {
+      "amount": "118000.00",
+      "book_date": "2026-07-03",
+      "bank_date": "2026-07-03",
+      "lineage": [
+        {
+          "file": "tally_daybook_2026q2.xml",
+          "locator": "voucher:2"
+        },
+        {
+          "file": "bank_2026-07.csv",
+          "locator": "line:2"
+        }
+      ]
+    },
+    {
+      "amount": "-45000.00",
+      "book_date": "2026-07-07",
+      "bank_date": "2026-07-07",
+      "lineage": [
+        {
+          "file": "tally_daybook_2026q2.xml",
+          "locator": "voucher:3"
+        },
+        {
+          "file": "bank_2026-07.csv",
+          "locator": "line:3"
+        }
+      ]
+    },
+    {
+      "amount": "-30000.00",
+      "book_date": "2026-07-15",
+      "bank_date": "2026-07-15",
+      "lineage": [
+        {
+          "file": "tally_daybook_2026q2.xml",
+          "locator": "voucher:4"
+        },
+        {
+          "file": "bank_2026-07.csv",
+          "locator": "line:4"
+        }
+      ]
+    },
+    {
+      "amount": "236000.00",
+      "book_date": "2026-08-05",
+      "bank_date": "2026-08-05",
+      "lineage": [
+        {
+          "file": "tally_daybook_2026q2.xml",
+          "locator": "voucher:7"
+        },
+        {
+          "file": "bank_2026-08.csv",
+          "locator": "line:2"
+        }
+      ]
+    },
+    {
+      "amount": "-25000.00",
+      "book_date": "2026-08-10",
+      "bank_date": "2026-08-10",
+      "lineage": [
+        {
+          "file": "tally_daybook_2026q2.xml",
+          "locator": "voucher:8"
+        },
+        {
+          "file": "bank_2026-08.csv",
+          "locator": "line:3"
+        }
+      ]
+    },
+    {
+      "amount": "-8765.43",
+      "book_date": "2026-08-18",
+      "bank_date": "2026-08-18",
+      "lineage": [
+        {
+          "file": "tally_daybook_2026q2.xml",
+          "locator": "voucher:10"
+        },
+        {
+          "file": "bank_2026-08.csv",
+          "locator": "line:4"
+        }
+      ]
+    },
+    {
+      "amount": "-150000.00",
+      "book_date": "2026-09-02",
+      "bank_date": "2026-09-02",
+      "lineage": [
+        {
+          "file": "tally_daybook_2026q2.xml",
+          "locator": "voucher:12"
+        },
+        {
+          "file": "bank_2026-09.csv",
+          "locator": "line:2"
+        }
+      ]
+    },
+    {
+      "amount": "-67890.12",
+      "book_date": "2026-09-20",
+      "bank_date": "2026-09-20",
+      "lineage": [
+        {
+          "file": "tally_daybook_2026q2.xml",
+          "locator": "voucher:13"
+        },
+        {
+          "file": "bank_2026-09.csv",
+          "locator": "line:4"
+        }
+      ]
+    }
+  ],
+  "mismatches": [
+    {
+      "category": "timing_difference",
+      "amount": "-22420.50",
+      "book_amount": "-22420.50",
+      "bank_amount": "-22420.50",
+      "book_date": "2026-07-28",
+      "bank_date": "2026-07-31",
+      "lineage": [
+        {
+          "file": "tally_daybook_2026q2.xml",
+          "locator": "voucher:5"
+        },
+        {
+          "file": "bank_2026-07.csv",
+          "locator": "line:5"
+        }
+      ]
+    },
+    {
+      "category": "missing_in_books",
+      "amount": "-590.00",
+      "book_amount": null,
+      "bank_amount": "-590.00",
+      "book_date": null,
+      "bank_date": "2026-07-31",
+      "lineage": [
+        {
+          "file": "bank_2026-07.csv",
+          "locator": "line:6"
+        }
+      ]
+    },
+    {
+      "category": "duplicate",
+      "amount": "-25000.00",
+      "book_amount": "-25000.00",
+      "bank_amount": null,
+      "book_date": "2026-08-10",
+      "bank_date": null,
+      "lineage": [
+        {
+          "file": "tally_daybook_2026q2.xml",
+          "locator": "voucher:9"
+        }
+      ]
+    },
+    {
+      "category": "amount_mismatch",
+      "amount": "-9000.00",
+      "book_amount": "54000.00",
+      "bank_amount": "45000.00",
+      "book_date": "2026-08-24",
+      "bank_date": "2026-08-24",
+      "lineage": [
+        {
+          "file": "tally_daybook_2026q2.xml",
+          "locator": "voucher:11"
+        },
+        {
+          "file": "bank_2026-08.csv",
+          "locator": "line:5"
+        }
+      ]
+    },
+    {
+      "category": "missing_in_books",
+      "amount": "35400.00",
+      "book_amount": null,
+      "bank_amount": "35400.00",
+      "book_date": null,
+      "bank_date": "2026-09-12",
+      "lineage": [
+        {
+          "file": "bank_2026-09.csv",
+          "locator": "line:3"
+        }
+      ]
+    },
+    {
+      "category": "missing_in_bank",
+      "amount": "-18000.00",
+      "book_amount": "-18000.00",
+      "bank_amount": null,
+      "book_date": "2026-09-29",
+      "bank_date": null,
+      "lineage": [
+        {
+          "file": "tally_daybook_2026q2.xml",
+          "locator": "voucher:14"
+        }
+      ]
+    }
+  ],
+  "totals": {
+    "opening_balance_per_bank": "500000.00",
+    "closing_balance_per_bank": "584733.95",
+    "bank_net_movement": "84733.95",
+    "books_net_movement": "15923.95",
+    "timing_difference_total": "-22420.50",
+    "missing_in_books_total": "34810.00",
+    "missing_in_bank_total": "-18000.00",
+    "duplicate_total": "-25000.00",
+    "amount_mismatch_total": "-9000.00",
+    "unexplained_difference": "0.00"
+  }
+}
