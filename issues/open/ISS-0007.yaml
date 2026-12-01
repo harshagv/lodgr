@@ -20,7 +20,7 @@ suspected_root_cause: |
 related:
 - ISS-0008
 severity: high
-claimed_by: null
+claimed_by: fixer-6
 attempts: []
 needs_human: true
 notes: |
