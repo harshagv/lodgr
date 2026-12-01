@@ -44,7 +44,7 @@ related:
 - ISS-0011
 - ISS-0012
 severity: medium
-claimed_by: null
+claimed_by: fixer-7
 attempts: []
 needs_human: true
 notes: |
