@@ -291,6 +291,13 @@ a test); `make dev` works on a clean machine in one command.
   authentication, roles and sign-off gates exist. Demo mode is labelled as demo everywhere.
 - **Simulator data vs golden data.** `sim/data/` seeds the demo. Tests never depend on it: they start
   the simulator against a dataset under `tests/golden/` (`create_sim_app(data_dir=...)`).
+- **Approved dependencies (human sign-off, 2026-12-01).** `python-multipart==0.0.34` (uploads),
+  `cryptography==50.0.2` (document encryption at rest), `defusedxml==0.7.1` (untrusted XML such as
+  Tally exports; never parse uploaded XML with the standard library alone). Each is pinned in
+  `requirements.txt` by the fix that first needs it. Anything else still needs sign-off.
+- **Document encryption key.** A dedicated `LODGR_DOCUMENT_KEY`, never derived from
+  `LODGR_SECRET_KEY`. `make env` generates it; demo mode creates one under `var/` (mode 600) on
+  first start and reuses it; production refuses to start without it.
 - **Model access.** Only through `app/model_adapter.py`. The default provider is `none` (refuses);
   tests use the `recorded` provider with fixtures. A live Claude provider (default model
   `claude-opus-5-5`) needs the security agent's sign-off on the `anthropic` dependency.
