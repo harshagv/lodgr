@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from app import queue
 from app.agents import AGENTS, Agent, AgentContext
 from app.config import Settings
+from app.documents import DocumentStore
 from app.models import Task
 from app.schemas import AgentResult
 from app.task_types import spec_for
@@ -43,6 +44,7 @@ class Orchestrator:
         self.agents = agents if agents is not None else AGENTS
         self.worker_id = worker_id or f"{socket.gethostname()}:{os.getpid()}"
         self.only_agents = only_agents
+        self.documents = DocumentStore.open(settings)
 
     def run_once(self) -> str | None:
         """Process at most one task. Returns its id, or None when the queue is empty."""
@@ -85,7 +87,7 @@ class Orchestrator:
             tenant_id=task.tenant_id,
             task_id=task.id,
             settings=self.settings,
-            data=TenantReader(self.factory, task.tenant_id),
+            data=TenantReader(self.factory, task.tenant_id, self.documents),
         )
         raw = agent.handle(ctx, payload)
         try:

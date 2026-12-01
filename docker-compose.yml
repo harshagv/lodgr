@@ -29,10 +29,15 @@ services:
       LODGR_HOST: 0.0.0.0  # inside the container; published on 127.0.0.1 below
       DATABASE_URL: postgresql+psycopg://lodgr:${POSTGRES_PASSWORD}@db:5432/lodgr
       LODGR_SECRET_KEY: ${LODGR_SECRET_KEY:?run make env first}
+      # From make env; if empty, demo mode creates var/document.key in the shared volume below.
+      LODGR_DOCUMENT_KEY: ${LODGR_DOCUMENT_KEY:-}
       LODGR_SIM_URL: http://sim:8100
       LODGR_MODEL_PROVIDER: none
     ports:
       - "127.0.0.1:8000:8000"
+    # The API stores encrypted documents under var/; the worker reads them back.
+    volumes:
+      - lodgr-var:/srv/lodgr/var
 
   worker:
     build: .
@@ -40,6 +45,9 @@ services:
     depends_on:
       api: { condition: service_started }
     environment: *appenv
+    volumes:
+      - lodgr-var:/srv/lodgr/var
 
 volumes:
   pgdata:
+  lodgr-var:

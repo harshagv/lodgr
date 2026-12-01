@@ -19,6 +19,7 @@ def make_settings(tmp_path: Path, **overrides: str) -> Settings:
         "LODGR_MODE": "test",
         "DATABASE_URL": f"sqlite:///{tmp_path / 'lodgr.db'}",
         "LODGR_PACKS_DIR": str(ROOT / "packs"),
+        "LODGR_DOCUMENTS_DIR": str(tmp_path / "documents"),
         **overrides,
     }
     return load_settings(env)

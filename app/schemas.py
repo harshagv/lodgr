@@ -122,3 +122,30 @@ class ClientProfileUpdate(BaseModel):
 class ClientProfileView(BaseModel):
     client_id: str
     profile: dict[str, Any]
+
+
+# -- Documents (tests/m2_support.py items 1-2) ----------------------------------------------------
+
+
+class DocumentView(BaseModel):
+    """A stored document's metadata; ``doc_type`` is null until Intake has classified it."""
+
+    document_id: str
+    client_id: str
+    filename: str
+    content_type: str
+    size: int
+    sha256: str
+    doc_type: str | None
+
+
+class DocumentUploaded(BaseModel):
+    """Response of ``POST /api/clients/{client_id}/documents``."""
+
+    document_id: str
+    client_id: str
+    filename: str
+    content_type: str
+    size: int
+    sha256: str
+    task_id: str

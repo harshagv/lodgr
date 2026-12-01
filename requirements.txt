@@ -6,3 +6,6 @@ sqlalchemy==2.1.9
 psycopg[binary]==3.3.9
 httpx==0.29.0
 pyyaml==6.0.4
+# Approved 2026-12-01 (CLAUDE.md "Approved dependencies"): upload parsing, documents encrypted at rest.
+python-multipart==0.0.34
+cryptography==50.0.2

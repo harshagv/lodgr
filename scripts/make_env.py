@@ -7,7 +7,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-GENERATED = {"LODGR_SECRET_KEY": 48, "POSTGRES_PASSWORD": 24}
+# Values are secrets.token_urlsafe(n): LODGR_DOCUMENT_KEY is 32 random bytes (app/documents.py).
+GENERATED = {"LODGR_SECRET_KEY": 48, "LODGR_DOCUMENT_KEY": 32, "POSTGRES_PASSWORD": 24}
 
 
 def main() -> int:
@@ -23,7 +24,7 @@ def main() -> int:
         lines.append(line)
     target.write_text("\n".join(lines) + "\n", encoding="utf-8")
     target.chmod(0o600)
-    print("wrote .env (mode 600) with generated LODGR_SECRET_KEY and POSTGRES_PASSWORD")
+    print("wrote .env (mode 600) with generated LODGR_SECRET_KEY, LODGR_DOCUMENT_KEY and POSTGRES_PASSWORD")
     return 0
 
 

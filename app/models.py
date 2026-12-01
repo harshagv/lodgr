@@ -57,6 +57,26 @@ class ClientProfile(Base):
     updated_at: Mapped[datetime] = mapped_column(default=utcnow, onupdate=utcnow)
 
 
+class Document(Base):
+    """An uploaded client document's metadata. The bytes live encrypted in app.documents.DocumentStore,
+    in a file named by ``id``; nothing here holds them."""
+
+    __tablename__ = "documents"
+    __table_args__ = (Index("ix_documents_client", "tenant_id", "client_id", "sha256"),)
+
+    seq: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)  # upload order
+    id: Mapped[str] = mapped_column(String(32), unique=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"))
+    client_id: Mapped[str] = mapped_column(ForeignKey("clients.id"))
+    filename: Mapped[str] = mapped_column(String(255))  # metadata only; never part of a path
+    content_type: Mapped[str] = mapped_column(String(100))
+    size: Mapped[int] = mapped_column(Integer)
+    sha256: Mapped[str] = mapped_column(String(64))
+    source: Mapped[str] = mapped_column(String(16))  # portal | email | whatsapp
+    doc_type: Mapped[str | None] = mapped_column(String(32))  # set by Intake; null until classified
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
 class Task(Base):
     __tablename__ = "tasks"
     __table_args__ = (Index("ix_tasks_claim", "status", "run_after", "created_at"),)

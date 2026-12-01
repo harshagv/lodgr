@@ -9,7 +9,7 @@ from __future__ import annotations
 import os
 import secrets
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -43,6 +43,9 @@ class Settings:
     model_provider: str
     model_default: str
     model_fixtures_dir: Path
+    documents_dir: Path
+    # Empty in demo mode means "use var/document.key" (app.documents.resolve_key). Kept out of repr.
+    document_key: str = field(repr=False)
 
     @property
     def is_production(self) -> bool:
@@ -110,6 +113,11 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         # Demo and test runs get a throwaway key; production must set one (checked below).
         secret_key = secrets.token_urlsafe(48)
 
+    document_key = env.get("LODGR_DOCUMENT_KEY", "").strip()
+    if not document_key and mode is Mode.TEST:
+        # Test runs get a throwaway document key; demo keeps one under var/; production must set it.
+        document_key = secrets.token_urlsafe(32)
+
     try:
         port = int(env.get("LODGR_PORT", "8000"))
     except ValueError as exc:
@@ -126,11 +134,15 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         model_provider=env.get("LODGR_MODEL_PROVIDER", "none").strip().lower(),
         model_default=env.get("LODGR_MODEL", DEFAULT_MODEL).strip(),
         model_fixtures_dir=Path(env.get("LODGR_MODEL_FIXTURES", str(ROOT / "tests" / "fixtures" / "model"))),
+        documents_dir=Path(env.get("LODGR_DOCUMENTS_DIR", "").strip() or ROOT / "var" / "documents"),
+        document_key=document_key,
     )
 
 
 def check(settings: Settings) -> list[str]:
     """Return every problem with ``settings``; an empty list means the app may start."""
+    from app.documents import DocumentKeyError, parse_key  # local import: documents imports settings
+
     problems: list[str] = []
     if settings.model_provider not in MODEL_PROVIDERS:
         problems.append(
@@ -146,12 +158,22 @@ def check(settings: Settings) -> list[str]:
         problems.append("LODGR_PORT must be between 1 and 65535")
     if not settings.packs_dir.is_dir():
         problems.append(f"LODGR_PACKS_DIR does not exist: {settings.packs_dir}")
+    if settings.document_key:
+        try:
+            parse_key(settings.document_key)
+        except DocumentKeyError as exc:
+            problems.append(str(exc))
 
     if settings.is_production:
         if not settings.database_url.startswith("postgresql"):
             problems.append("production needs PostgreSQL: set DATABASE_URL=postgresql+psycopg://...")
         if len(settings.secret_key) < 32:
             problems.append("production needs LODGR_SECRET_KEY of at least 32 characters (make env)")
+        if not settings.document_key:
+            problems.append(
+                "production needs LODGR_DOCUMENT_KEY to encrypt documents at rest (make env); it is"
+                " never derived from LODGR_SECRET_KEY"
+            )
         if settings.host not in ("127.0.0.1", "::1", "localhost"):
             problems.append("LODGR_HOST must be a loopback address; put the HTTPS reverse proxy in front")
         if settings.model_provider == "recorded":
