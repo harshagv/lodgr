@@ -1,7 +1,10 @@
 """HTTP API.
 
-M0 has no authentication: the tenant comes from the ``X-Lodgr-Tenant`` header, which is acceptable
-only because the app binds to loopback and production mode refuses to start (app.config.check).
+Requests authenticate with ``Authorization: Bearer <token>`` (app.identity); the firm comes from the
+token. M3 endpoints (``/api/me``, ``/api/users*``, ``/api/tokens*``) accept only a token. The pre-M3
+endpoints (``/api/tasks*``, ``/api/clients/*``) keep the M0 ``X-Lodgr-Tenant`` header only when the
+request has no ``Authorization`` header and the mode is demo or test (tests/m3_support.py item 4);
+with an ``Authorization`` header the token alone decides, and a bad one is 401, never a fallback.
 """
 
 from __future__ import annotations
@@ -10,6 +13,7 @@ import hashlib
 import logging
 from collections.abc import AsyncGenerator, AsyncIterator
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Annotated, Any
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Path, Request, Response, status
@@ -20,14 +24,15 @@ from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 from starlette.formparsers import MultiPartException, MultiPartParser
 
-from app import __version__, audit, queue
+from app import __version__, audit, identity, queue
 from app.agents import AGENTS
 from app.config import Mode, Settings, check, load_settings
 from app.connectors import CONNECTORS
 from app.db import init_db, make_engine, make_session_factory
 from app.documents import MAX_DOCUMENT_BYTES, DocumentIntegrityError, DocumentKeyError, DocumentStore
+from app.identity import PREPARING_ROLES, Role
 from app.masking import install_log_masking, mask_text
-from app.models import Client, ClientProfile, Document, Task, Tenant, new_id
+from app.models import ApiToken, Client, ClientProfile, Document, Task, Tenant, User, new_id
 from app.schemas import (
     ClientProfileUpdate,
     ClientProfileView,
@@ -35,6 +40,12 @@ from app.schemas import (
     DocumentView,
     TaskCreate,
     TaskView,
+    TokenCreate,
+    TokenIssued,
+    TokenView,
+    UserCreate,
+    UserUpdate,
+    UserView,
 )
 from app.seed import seed_demo
 from app.task_types import TASK_TYPES, DocumentReceived, UnknownTaskType
@@ -91,14 +102,136 @@ def _session(request: Request) -> Any:
 SessionDep = Annotated[Session, Depends(_session)]
 
 
-def _tenant(session: SessionDep, x_lodgr_tenant: Annotated[str, Header(min_length=1, max_length=64)]) -> str:
+# -- authentication -------------------------------------------------------------------------------
+
+
+def _unauthorized() -> HTTPException:
+    """The one 401 for a missing, malformed, unknown or revoked token (indistinguishable)."""
+    return HTTPException(
+        status.HTTP_401_UNAUTHORIZED,
+        "a valid bearer token is required",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+
+
+AuthorizationHeader = Annotated[str | None, Header()]
+TenantHeader = Annotated[str | None, Header()]  # validated only when it is used (_resolve_caller)
+
+
+@dataclass(frozen=True)
+class Caller:
+    """Who is calling: the firm, and the user when a token authenticated the request (None only on
+    the M0 header path, which exists in demo and test modes only)."""
+
+    tenant_id: str
+    user: User | None
+
+    @property
+    def actor(self) -> str:
+        """The audit actor: the user id, or ``api`` on the header path (as at M0)."""
+        return self.user.id if self.user is not None else "api"
+
+
+def _token_user(session: Session, authorization: str) -> User:
+    """The user of an ``Authorization: Bearer`` header; 401, all alike, when it is malformed,
+    unknown or revoked."""
+    scheme, _, token = authorization.partition(" ")
+    user = identity.authenticate(session, token.strip()) if scheme.lower() == "bearer" else None
+    if user is None:
+        raise _unauthorized()
+    return user
+
+
+def _resolve_caller(
+    session: Session, settings: Settings, authorization: str | None, x_lodgr_tenant: str | None
+) -> Caller:
+    """The compatibility rule for pre-M3 endpoints (module docstring)."""
+    if authorization is not None:
+        user = _token_user(session, authorization)
+        return Caller(tenant_id=user.tenant_id, user=user)
+    if settings.mode is Mode.PRODUCTION:
+        raise _unauthorized()
+    if x_lodgr_tenant is None or not 1 <= len(x_lodgr_tenant) <= 64:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "send Authorization: Bearer <token>, or X-Lodgr-Tenant (1-64 characters)",
+        )
     if session.get(Tenant, x_lodgr_tenant) is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "unknown tenant")
-    return x_lodgr_tenant
+    return Caller(tenant_id=x_lodgr_tenant, user=None)
 
 
-TenantDep = Annotated[str, Depends(_tenant)]
+def _caller(
+    request: Request,
+    session: SessionDep,
+    authorization: AuthorizationHeader = None,
+    x_lodgr_tenant: TenantHeader = None,
+) -> Caller:
+    return _resolve_caller(session, request.app.state.settings, authorization, x_lodgr_tenant)
+
+
+def _user(session: SessionDep, authorization: AuthorizationHeader = None) -> User:
+    """M3 endpoints: a bearer token only, whatever the mode or other headers."""
+    if authorization is None:
+        raise _unauthorized()
+    return _token_user(session, authorization)
+
+
+CallerDep = Annotated[Caller, Depends(_caller)]
+UserDep = Annotated[User, Depends(_user)]
+
+
+def _require_role(user: User | None, roles: frozenset[Role], what: str) -> None:
+    """403 unless ``user`` has one of ``roles``; the header path (no user) is not checked."""
+    if user is not None and user.role not in roles:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, f"role {user.role} may not {what}")
+
+
+def _require_partner(user: User, what: str) -> None:
+    _require_role(user, frozenset({Role.PARTNER}), what)
+
+
+def _firm_user_or_404(session: Session, tenant_id: str, user_id: str) -> User:
+    user = session.scalar(select(User).where(User.id == user_id, User.tenant_id == tenant_id))
+    if user is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "unknown user")
+    return user
+
+
+def _user_view(user: User) -> UserView:
+    return UserView(
+        user_id=user.id,
+        tenant_id=user.tenant_id,
+        name=user.name,
+        role=user.role,
+        membership_body=user.membership_body,
+        membership_number=user.membership_number,
+        client_id=user.client_id,
+    )
+
+
+def _utc(value: datetime) -> datetime:
+    return value.replace(tzinfo=UTC)  # stored as naive UTC (app.models.utcnow)
+
+
+def _token_view(row: ApiToken) -> TokenView:
+    return TokenView(
+        token_id=row.id,
+        user_id=row.user_id,
+        label=row.label,
+        created_at=_utc(row.created_at),
+        revoked_at=_utc(row.revoked_at) if row.revoked_at is not None else None,
+    )
+
+
+def _membership_error(exc: identity.MembershipRequired | identity.MembershipTaken) -> HTTPException:
+    if isinstance(exc, identity.MembershipTaken):
+        return HTTPException(status.HTTP_409_CONFLICT, str(exc))
+    return HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc))
+
+
 ClientIdPath = Annotated[str, Path(min_length=1, max_length=64)]
+IdPath = Annotated[str, Path(min_length=1, max_length=64)]
 
 
 def _client_or_404(session: Session, tenant_id: str, client_id: str) -> Client:
@@ -202,11 +335,12 @@ async def _read_upload(request: Request, client_id: str) -> _Upload:
 
 
 def _store_upload(
-    factory: sessionmaker[Session], store: DocumentStore, tenant_id: str, upload: _Upload
+    factory: sessionmaker[Session], store: DocumentStore, caller: Caller, upload: _Upload
 ) -> DocumentUploaded:
     """Record, audit, queue and encrypt one upload in a single transaction (the client is re-checked
     here because the body was read outside any transaction)."""
     meta = upload.meta
+    tenant_id = caller.tenant_id
     with factory.begin() as session:
         client = _client_or_404(session, tenant_id, meta.client_id)
         doc = Document(
@@ -224,7 +358,7 @@ def _store_upload(
         audit.append(
             session,
             tenant_id=tenant_id,
-            actor="api",
+            actor=caller.actor,
             action="document.uploaded",
             subject=doc.id,
             # Metadata only: never the bytes, and not the filename (it may name a person).
@@ -241,7 +375,8 @@ def _store_upload(
             tenant_id=tenant_id,
             task_type="document.received",
             payload=meta.model_dump(mode="json"),
-            actor="api",
+            actor=caller.actor,
+            requested_by=caller.user.id if caller.user is not None else None,
         )
         # Last, so a failure above stores nothing; the file is bound to this firm/client/id.
         store.put(tenant_id, client.id, doc.id, upload.data)
@@ -256,11 +391,23 @@ def _store_upload(
         )
 
 
-def _require_client(factory: sessionmaker[Session], tenant_id: str, client_id: str) -> None:
+_UPLOAD_ROLES = PREPARING_ROLES | {Role.CLIENT}
+_PROFILE_ROLES = PREPARING_ROLES
+
+
+def _upload_caller(
+    factory: sessionmaker[Session],
+    settings: Settings,
+    authorization: str | None,
+    x_lodgr_tenant: str | None,
+    client_id: str,
+) -> Caller:
+    """Authenticate an upload and check its client, in a short session of its own."""
     with factory() as session:
-        if session.get(Tenant, tenant_id) is None:
-            raise HTTPException(status.HTTP_404_NOT_FOUND, "unknown tenant")
-        _client_or_404(session, tenant_id, client_id)
+        caller = _resolve_caller(session, settings, authorization, x_lodgr_tenant)
+        _require_role(caller.user, _UPLOAD_ROLES, "upload documents")
+        _client_or_404(session, caller.tenant_id, client_id)
+        return caller
 
 
 def _routes(app: FastAPI) -> None:
@@ -292,7 +439,9 @@ def _routes(app: FastAPI) -> None:
         }
 
     @app.post("/api/tasks", status_code=status.HTTP_202_ACCEPTED)
-    def create_task(body: TaskCreate, session: SessionDep, tenant_id: TenantDep) -> TaskView:
+    def create_task(body: TaskCreate, session: SessionDep, caller: CallerDep) -> TaskView:
+        _require_role(caller.user, PREPARING_ROLES, "queue tasks")
+        tenant_id = caller.tenant_id
         client_id = body.payload.get("client_id")
         if isinstance(client_id, str):
             client = session.get(Client, client_id)
@@ -300,7 +449,14 @@ def _routes(app: FastAPI) -> None:
                 raise HTTPException(status.HTTP_404_NOT_FOUND, "unknown client")
         try:
             task = queue.enqueue(
-                session, tenant_id=tenant_id, task_type=body.task_type, payload=body.payload, actor="api"
+                session,
+                tenant_id=tenant_id,
+                task_type=body.task_type,
+                payload=body.payload,
+                actor=caller.actor,
+                # The requester comes from the token only, never from the payload (ISS-0024 reads
+                # it as the preparer: TaskRequester).
+                requested_by=caller.user.id if caller.user is not None else None,
             )
         except UnknownTaskType as exc:
             raise HTTPException(
@@ -315,19 +471,112 @@ def _routes(app: FastAPI) -> None:
         return TaskView.model_validate(task)
 
     @app.get("/api/tasks/{task_id}")
-    def get_task(task_id: str, session: SessionDep, tenant_id: TenantDep) -> TaskView:
-        task = session.scalar(select(Task).where(Task.id == task_id, Task.tenant_id == tenant_id))
+    def get_task(task_id: str, session: SessionDep, caller: CallerDep) -> TaskView:
+        task = session.scalar(select(Task).where(Task.id == task_id, Task.tenant_id == caller.tenant_id))
         if task is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "unknown task")
         return TaskView.model_validate(task)
+
+    # -- users and API tokens (M3: bearer token only) ---------------------------------------
+
+    @app.get("/api/me")
+    def me(user: UserDep) -> UserView:
+        return _user_view(user)
+
+    @app.get("/api/users")
+    def list_users(session: SessionDep, user: UserDep) -> list[UserView]:
+        users = session.scalars(
+            select(User).where(User.tenant_id == user.tenant_id).order_by(User.created_at, User.id)
+        )
+        return [_user_view(u) for u in users]
+
+    @app.post("/api/users", status_code=status.HTTP_201_CREATED)
+    def create_user(body: UserCreate, session: SessionDep, user: UserDep) -> UserView:
+        _require_partner(user, "manage users")
+        if body.client_id is not None:
+            _client_or_404(session, user.tenant_id, body.client_id)
+        try:
+            created = identity.create_user(
+                session,
+                tenant_id=user.tenant_id,
+                name=body.name,
+                role=body.role,
+                membership_body=body.membership_body,
+                membership_number=body.membership_number,
+                client_id=body.client_id,
+                actor=user.id,
+            )
+        except (identity.MembershipRequired, identity.MembershipTaken) as exc:
+            raise _membership_error(exc) from exc
+        return _user_view(created)
+
+    @app.patch("/api/users/{user_id}")
+    def update_user(user_id: IdPath, body: UserUpdate, session: SessionDep, user: UserDep) -> UserView:
+        _require_partner(user, "manage users")
+        target = _firm_user_or_404(session, user.tenant_id, user_id)
+        try:
+            identity.change_role(
+                session,
+                target,
+                role=body.role,
+                membership_body=body.membership_body,
+                membership_number=body.membership_number,
+                actor=user.id,
+            )
+        except (identity.MembershipRequired, identity.MembershipTaken) as exc:
+            raise _membership_error(exc) from exc
+        return _user_view(target)
+
+    def _own_or_partner(session: Session, user: User, user_id: str, what: str) -> User:
+        """The firm's user ``user_id`` (404 otherwise), if ``user`` is them or a partner (403)."""
+        target = _firm_user_or_404(session, user.tenant_id, user_id)
+        if target.id != user.id:
+            _require_partner(user, what)
+        return target
+
+    @app.post("/api/users/{user_id}/tokens", status_code=status.HTTP_201_CREATED)
+    def issue_token(user_id: IdPath, body: TokenCreate, session: SessionDep, user: UserDep) -> TokenIssued:
+        target = _own_or_partner(session, user, user_id, "issue tokens for another user")
+        label = mask_text(body.label) if body.label else None
+        issued = identity.issue_token(session, target, label=label, actor=user.id)
+        return TokenIssued(
+            token_id=issued.token_id,
+            user_id=issued.user_id,
+            token=issued.token,
+            created_at=_utc(issued.created_at),
+        )
+
+    @app.get("/api/users/{user_id}/tokens")
+    def list_tokens(user_id: IdPath, session: SessionDep, user: UserDep) -> list[TokenView]:
+        target = _own_or_partner(session, user, user_id, "list another user's tokens")
+        rows = session.scalars(
+            select(ApiToken)
+            .where(ApiToken.tenant_id == user.tenant_id, ApiToken.user_id == target.id)
+            .order_by(ApiToken.created_at, ApiToken.id)
+        )
+        return [_token_view(r) for r in rows]
+
+    @app.delete("/api/tokens/{token_id}", status_code=status.HTTP_204_NO_CONTENT)
+    def revoke_token(token_id: IdPath, session: SessionDep, user: UserDep) -> Response:
+        row = session.scalar(
+            select(ApiToken).where(ApiToken.id == token_id, ApiToken.tenant_id == user.tenant_id)
+        )
+        if row is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "unknown token")
+        if row.user_id != user.id:
+            _require_partner(user, "revoke another user's tokens")
+        identity.revoke_token(session, row, actor=user.id)
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
 
     @app.put("/api/clients/{client_id}/profile")
     def put_client_profile(
         client_id: Annotated[str, Path(min_length=1, max_length=64)],
         body: ClientProfileUpdate,
         session: SessionDep,
-        tenant_id: TenantDep,
+        caller: CallerDep,
     ) -> ClientProfileView:
+        _require_role(caller.user, _PROFILE_ROLES, "change client profiles")
+        tenant_id = caller.tenant_id
         client = session.scalar(select(Client).where(Client.id == client_id, Client.tenant_id == tenant_id))
         if client is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "unknown client")
@@ -344,7 +593,7 @@ def _routes(app: FastAPI) -> None:
         audit.append(
             session,
             tenant_id=tenant_id,
-            actor="api",
+            actor=caller.actor,
             action="client.profile_set",
             subject=client.id,
             data={"profile": facts},
@@ -355,7 +604,8 @@ def _routes(app: FastAPI) -> None:
     async def upload_document(
         client_id: ClientIdPath,
         request: Request,
-        x_lodgr_tenant: Annotated[str, Header(min_length=1, max_length=64)],
+        authorization: AuthorizationHeader = None,
+        x_lodgr_tenant: TenantHeader = None,
     ) -> DocumentUploaded:
         """Multipart part ``file`` (the document) and optional ``source`` (portal | email | whatsapp).
 
@@ -363,15 +613,17 @@ def _routes(app: FastAPI) -> None:
         first (404 before reading anything), then again when the document is recorded.
         """
         factory: sessionmaker[Session] = request.app.state.factory
-        await run_in_threadpool(_require_client, factory, x_lodgr_tenant, client_id)
+        settings: Settings = request.app.state.settings
+        caller = await run_in_threadpool(
+            _upload_caller, factory, settings, authorization, x_lodgr_tenant, client_id
+        )
         upload = await _read_upload(request, client_id)
         store: DocumentStore = request.app.state.documents
-        return await run_in_threadpool(_store_upload, factory, store, x_lodgr_tenant, upload)
+        return await run_in_threadpool(_store_upload, factory, store, caller, upload)
 
     @app.get("/api/clients/{client_id}/documents")
-    def list_documents(
-        client_id: ClientIdPath, session: SessionDep, tenant_id: TenantDep
-    ) -> list[DocumentView]:
+    def list_documents(client_id: ClientIdPath, session: SessionDep, caller: CallerDep) -> list[DocumentView]:
+        tenant_id = caller.tenant_id
         client = _client_or_404(session, tenant_id, client_id)
         docs = session.scalars(
             select(Document)
@@ -382,9 +634,9 @@ def _routes(app: FastAPI) -> None:
 
     @app.get("/api/clients/{client_id}/documents/{document_id}")
     def get_document(
-        client_id: ClientIdPath, document_id: ClientIdPath, session: SessionDep, tenant_id: TenantDep
+        client_id: ClientIdPath, document_id: ClientIdPath, session: SessionDep, caller: CallerDep
     ) -> DocumentView:
-        return _document_view(_document_or_404(session, tenant_id, client_id, document_id))
+        return _document_view(_document_or_404(session, caller.tenant_id, client_id, document_id))
 
     @app.get("/api/clients/{client_id}/documents/{document_id}/content")
     def get_document_content(
@@ -392,8 +644,9 @@ def _routes(app: FastAPI) -> None:
         document_id: ClientIdPath,
         request: Request,
         session: SessionDep,
-        tenant_id: TenantDep,
+        caller: CallerDep,
     ) -> Response:
+        tenant_id = caller.tenant_id
         doc = _document_or_404(session, tenant_id, client_id, document_id)
         store: DocumentStore = request.app.state.documents
         try:

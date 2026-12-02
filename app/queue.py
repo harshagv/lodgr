@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from app import audit
 from app.db import is_postgres
 from app.masking import mask_text
-from app.models import Task, Tenant, utcnow
+from app.models import Task, TaskRequester, Tenant, utcnow
 from app.schemas import AgentResult
 from app.task_types import spec_for
 
@@ -42,8 +42,13 @@ def enqueue(
     payload: dict[str, Any],
     actor: str,
     parent_id: str | None = None,
+    requested_by: str | None = None,
 ) -> Task:
-    """Validate and add a task in the caller's transaction. Raises UnknownTaskType/InvalidPayload."""
+    """Validate and add a task in the caller's transaction. Raises UnknownTaskType/InvalidPayload.
+
+    ``requested_by`` is the authenticated user who asked for the task (app.api sets it from the
+    bearer token only, never from the payload); it is recorded as a ``TaskRequester`` row.
+    """
     spec = spec_for(task_type)
     try:
         validated = spec.payload.model_validate(payload)
@@ -60,6 +65,8 @@ def enqueue(
     )
     session.add(task)
     session.flush()
+    if requested_by is not None:
+        session.add(TaskRequester(task_id=task.id, tenant_id=tenant_id, user_id=requested_by))
     audit.append(
         session,
         tenant_id=tenant_id,

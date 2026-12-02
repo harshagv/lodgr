@@ -1,5 +1,8 @@
 """Mask PAN, Aadhaar, TFN and bank account numbers before text reaches logs, alerts or audit data.
 
+Lodgr API tokens are masked too, as defence in depth only: no code path hands a token to a log
+(app.identity).
+
 Matching errs towards masking: a masked invoice number in a log is harmless, a leaked TFN is not.
 Aadhaar and TFN matches are confirmed with their check digits to keep ordinary amounts readable.
 """
@@ -13,6 +16,7 @@ from typing import Any
 _PAN = re.compile(r"\b[A-Z]{3}[ABCFGHJLPT][A-Z]\d{4}[A-Z]\b")
 _AADHAAR = re.compile(r"\b\d{4}[ -]?\d{4}[ -]?\d{4}\b")
 _TFN = re.compile(r"\b\d{3}[ -]?\d{3}[ -]?\d{3}\b")
+_API_TOKEN = re.compile(r"lodgr_[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])")  # app.identity.new_token
 _BANK = re.compile(
     r"(?i)\b(a/c|acct|account|bsb)(\s*(no\.?|number|num|#))?\s*[:#-]?\s*"
     r"(?P<num>\d[\d -]{4,22}\d)"
@@ -74,6 +78,7 @@ def mask_text(text: str) -> str:
         num = m.group("num")
         return m.group(0)[: m.start("num") - m.start(0)] + _tail(_digits(num), 4)
 
+    text = _API_TOKEN.sub("lodgr_[token]", text)
     text = _BANK.sub(bank, text)
     text = _PAN.sub(lambda m: _tail(m.group(0), 4), text)
     text = _AADHAAR.sub(

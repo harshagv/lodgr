@@ -1,0 +1,275 @@
+"""Users, roles and API tokens (tests/m3_support.py items 1-3).
+
+Tokens (CLAUDE.md "API tokens", human decision 2026-12-02): ``lodgr_`` plus 256 bits from
+``secrets``. Only the unkeyed SHA-256 of a token is stored. It is not keyed with LODGR_SECRET_KEY,
+so rotating that key never invalidates tokens; a token is a high-entropy random secret, so a fast
+hash is enough and no password KDF is needed. A token is looked up by its hash (unique index) and
+the stored digest is compared with ``hmac.compare_digest``. The plaintext exists only in the
+``IssuedToken`` handed back once to the caller that created it (kept out of its repr).
+
+The firm of a request comes from its token's row, never from a header.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import re
+import secrets
+from dataclasses import dataclass, field
+from datetime import datetime
+from enum import StrEnum
+from typing import Annotated
+
+from pydantic import StringConstraints
+from sqlalchemy import and_, select
+from sqlalchemy.orm import Session
+
+from app import audit
+from app.models import ApiToken, Tenant, User, new_id, utcnow
+
+TOKEN_PREFIX = "lodgr_"  # noqa: S105 - a public prefix, not a secret
+_TOKEN_BYTES = 32  # 256 bits; token_urlsafe gives 43 characters
+_TOKEN_SHAPE = re.compile(rf"^{TOKEN_PREFIX}[A-Za-z0-9_-]{{43}}$")
+
+
+class Role(StrEnum):
+    PARTNER = "partner"  # signs; the only role that manages users
+    MANAGER = "manager"  # approves
+    PREPARER = "preparer"
+    ARTICLE = "article"
+    CLIENT = "client"  # uploads and confirms
+    VIEWER = "viewer"  # reads only
+
+
+class MembershipBody(StrEnum):
+    ICAI = "ICAI"
+    CPA = "CPA"
+    TPB = "TPB"
+
+
+# No format is checked (tests/m3_support.py item 1); case and surrounding spaces do not make a
+# second identity.
+MembershipNumber = Annotated[
+    str, StringConstraints(strip_whitespace=True, to_upper=True, min_length=1, max_length=32)
+]
+PersonName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+
+SIGNING_ROLES = frozenset({Role.PARTNER, Role.MANAGER})  # must record a membership
+PREPARING_ROLES = frozenset({Role.PARTNER, Role.MANAGER, Role.PREPARER, Role.ARTICLE})
+
+
+class MembershipRequired(ValueError):
+    """A partner or manager needs a membership body and number (and one is never given alone)."""
+
+
+class MembershipTaken(ValueError):
+    """Another user of the firm already holds this membership (body, number)."""
+
+
+class BootstrapRefused(RuntimeError):
+    pass
+
+
+def new_token() -> str:
+    return TOKEN_PREFIX + secrets.token_urlsafe(_TOKEN_BYTES)
+
+
+def hash_token(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+@dataclass(frozen=True)
+class IssuedToken:
+    """A newly issued token. ``token`` is the only copy of the secret: show it once, store nothing."""
+
+    token_id: str
+    user_id: str
+    created_at: datetime
+    token: str = field(repr=False)
+
+
+def authenticate(session: Session, token: str) -> User | None:
+    """The user a token belongs to, or None when it is malformed, unknown or revoked (callers must
+    not tell these apart)."""
+    if not _TOKEN_SHAPE.fullmatch(token):
+        return None
+    digest = hash_token(token)
+    row = session.execute(
+        select(ApiToken, User)
+        .join(User, and_(User.id == ApiToken.user_id, User.tenant_id == ApiToken.tenant_id))
+        .where(ApiToken.token_hash == digest)
+    ).first()
+    if row is None:
+        return None
+    stored, user = row
+    if not hmac.compare_digest(stored.token_hash, digest) or stored.revoked_at is not None:
+        return None
+    return user
+
+
+def check_membership(
+    session: Session,
+    tenant_id: str,
+    role: Role,
+    body: MembershipBody | None,
+    number: str | None,
+    *,
+    user_id: str | None = None,
+) -> None:
+    """Raise MembershipRequired or MembershipTaken; ``user_id`` is the user being changed, if any."""
+    if (body is None) != (number is None):
+        raise MembershipRequired("membership_body and membership_number go together")
+    if role in SIGNING_ROLES and body is None:
+        raise MembershipRequired(f"a {role} needs membership_body and membership_number")
+    if body is None:
+        return
+    holder = session.scalar(
+        select(User.id).where(
+            User.tenant_id == tenant_id,
+            User.membership_body == body.value,
+            User.membership_number == number,
+        )
+    )
+    if holder is not None and holder != user_id:
+        raise MembershipTaken("this membership number already belongs to a user of the firm")
+
+
+def create_user(
+    session: Session,
+    *,
+    tenant_id: str,
+    name: str,
+    role: Role,
+    membership_body: MembershipBody | None,
+    membership_number: str | None,
+    client_id: str | None,
+    actor: str,
+    action: str = "user.created",
+) -> User:
+    check_membership(session, tenant_id, role, membership_body, membership_number)
+    user = User(
+        id=new_id(),
+        tenant_id=tenant_id,
+        name=name,
+        role=role.value,
+        membership_body=membership_body.value if membership_body else None,
+        membership_number=membership_number,
+        client_id=client_id,
+    )
+    session.add(user)
+    session.flush()
+    audit.append(
+        session,
+        tenant_id=tenant_id,
+        actor=actor,
+        action=action,
+        subject=user.id,
+        data={
+            "role": user.role,
+            "membership_body": user.membership_body,
+            "membership_number": user.membership_number,
+            "client_id": client_id,
+        },
+    )
+    return user
+
+
+def change_role(
+    session: Session,
+    user: User,
+    *,
+    role: Role,
+    membership_body: MembershipBody | None,
+    membership_number: str | None,
+    actor: str,
+) -> User:
+    """Set ``user``'s role; membership details not given are kept."""
+    if membership_body is None and membership_number is None and user.membership_body is not None:
+        membership_body = MembershipBody(user.membership_body)
+        membership_number = user.membership_number
+    check_membership(session, user.tenant_id, role, membership_body, membership_number, user_id=user.id)
+    before = user.role
+    user.role = role.value
+    user.membership_body = membership_body.value if membership_body else None
+    user.membership_number = membership_number
+    session.flush()
+    audit.append(
+        session,
+        tenant_id=user.tenant_id,
+        actor=actor,
+        action="user.role_changed",
+        subject=user.id,
+        data={
+            "from": before,
+            "to": user.role,
+            "membership_body": user.membership_body,
+            "membership_number": user.membership_number,
+        },
+    )
+    return user
+
+
+def issue_token(session: Session, user: User, *, label: str | None, actor: str) -> IssuedToken:
+    token = new_token()
+    row = ApiToken(
+        id=new_id(), tenant_id=user.tenant_id, user_id=user.id, token_hash=hash_token(token), label=label
+    )
+    session.add(row)
+    session.flush()
+    audit.append(
+        session,
+        tenant_id=user.tenant_id,
+        actor=actor,
+        action="token.issued",
+        subject=row.id,
+        data={"user_id": user.id, "label": label},
+    )
+    return IssuedToken(token_id=row.id, user_id=user.id, created_at=row.created_at, token=token)
+
+
+def revoke_token(session: Session, row: ApiToken, *, actor: str) -> None:
+    """Revoke ``row`` (a no-op if it already is)."""
+    if row.revoked_at is not None:
+        return
+    row.revoked_at = utcnow()
+    audit.append(
+        session,
+        tenant_id=row.tenant_id,
+        actor=actor,
+        action="token.revoked",
+        subject=row.id,
+        data={"user_id": row.user_id},
+    )
+
+
+def bootstrap_partner(
+    session: Session, *, tenant_id: str, name: str, membership_body: MembershipBody, membership_number: str
+) -> tuple[User, IssuedToken]:
+    """Create a firm's first partner and their first token (CLI only; there is no HTTP route).
+
+    Refused, creating nothing, when the firm does not exist or already has a partner.
+    """
+    # Lock the firm row (PostgreSQL) so two concurrent bootstraps cannot both find no partner.
+    if session.scalar(select(Tenant).where(Tenant.id == tenant_id).with_for_update()) is None:
+        raise BootstrapRefused(f"unknown firm {tenant_id!r}")
+    has_partner = session.scalar(
+        select(User.id).where(User.tenant_id == tenant_id, User.role == Role.PARTNER.value).limit(1)
+    )
+    if has_partner is not None:
+        raise BootstrapRefused(f"firm {tenant_id!r} already has a partner; partners add users over the API")
+    try:
+        user = create_user(
+            session,
+            tenant_id=tenant_id,
+            name=name,
+            role=Role.PARTNER,
+            membership_body=membership_body,
+            membership_number=membership_number,
+            client_id=None,
+            actor="cli:bootstrap-partner",
+            action="user.bootstrapped",
+        )
+    except MembershipTaken as exc:
+        raise BootstrapRefused(str(exc)) from exc
+    return user, issue_token(session, user, label="bootstrap", actor="cli:bootstrap-partner")

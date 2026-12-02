@@ -20,6 +20,19 @@ make env && make up # Docker + PostgreSQL (demo data)
 Needs Python 3.12. `make dev` needs no accounts, keys or Docker: it uses SQLite under `var/`,
 seeds a demo firm with six synthetic clients, and points every connector at the local simulators.
 
+**Users and API tokens.** The first partner of a firm is created only from the command line, which
+prints their API token once:
+
+```bash
+python -m app bootstrap-partner --tenant <firm id> --name "<name>" \
+  --membership-body ICAI|CPA|TPB --membership-number <n>
+```
+
+Send it as `Authorization: Bearer <token>`. Partners then add users (`POST /api/users`); tokens are
+issued with `POST /api/users/{id}/tokens` (shown once, stored only as a SHA-256 hash) and revoked
+with `DELETE /api/tokens/{id}`. Demo and test modes still accept the M0 `X-Lodgr-Tenant` header on
+the pre-M3 endpoints when no `Authorization` header is sent.
+
 ## How it is built
 
 Three agent teams with one job each (see `CLAUDE.md` and `agents/`): Team 1 writes tests from

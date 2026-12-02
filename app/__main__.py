@@ -1,8 +1,9 @@
-"""Command line: python -m app {serve,worker,dev,check-config,seed}."""
+"""Command line: python -m app {serve,worker,dev,check-config,seed,bootstrap-partner}."""
 
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import signal
 import subprocess
@@ -12,6 +13,7 @@ import time
 from types import FrameType
 
 from app.config import ROOT, ConfigError, Mode, check, load_settings
+from app.identity import MembershipBody
 
 log = logging.getLogger("lodgr")
 
@@ -89,6 +91,44 @@ def _seed() -> int:
     return 0
 
 
+def _bootstrap_partner(args: argparse.Namespace) -> int:
+    """Create a firm's first partner and print ``{tenant_id, user_id, token_id, token}`` once on
+    stdout (tests/m3_support.py item 3). The only way to create a first user: there is no HTTP route.
+    Runs in any mode, like ``seed``; nothing else ever shows the token again."""
+    from pydantic import TypeAdapter, ValidationError
+
+    from app import identity
+    from app.db import init_db, make_engine, make_session_factory
+
+    try:
+        settings = load_settings()
+        name = TypeAdapter(identity.PersonName).validate_python(args.name)
+        number = TypeAdapter(identity.MembershipNumber).validate_python(args.membership_number)
+    except (ConfigError, ValidationError) as exc:
+        print(f"bootstrap-partner refused: {exc}", file=sys.stderr)
+        return 1
+    engine = make_engine(settings.database_url)
+    init_db(engine)
+    try:
+        with make_session_factory(engine).begin() as session:
+            user, issued = identity.bootstrap_partner(
+                session,
+                tenant_id=args.tenant,
+                name=name,
+                membership_body=identity.MembershipBody(args.membership_body),
+                membership_number=number,
+            )
+            user_id, tenant_id = user.id, user.tenant_id
+    except identity.BootstrapRefused as exc:
+        print(f"bootstrap-partner refused: {exc}", file=sys.stderr)
+        return 1
+    finally:
+        engine.dispose()
+    out = {"tenant_id": tenant_id, "user_id": user_id, "token_id": issued.token_id, "token": issued.token}
+    print(json.dumps(out), flush=True)
+    return 0
+
+
 def _dev() -> int:
     """Demo mode: API on :8000, simulators on :8100, one worker. Ctrl-C stops everything."""
     settings = load_settings()
@@ -143,6 +183,13 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("dev", help="demo mode: API + simulators + worker")
     sub.add_parser("check-config", help="validate settings without starting")
     sub.add_parser("seed", help="seed the demo firm and clients")
+    boot = sub.add_parser(
+        "bootstrap-partner", help="create a firm's first partner and print their token once"
+    )
+    boot.add_argument("--tenant", required=True, help="the firm id")
+    boot.add_argument("--name", required=True)
+    boot.add_argument("--membership-body", required=True, choices=[b.value for b in MembershipBody])
+    boot.add_argument("--membership-number", required=True)
     args = parser.parse_args(argv)
     match args.command:
         case "serve":
@@ -153,6 +200,8 @@ def main(argv: list[str] | None = None) -> int:
             return _dev()
         case "seed":
             return _seed()
+        case "bootstrap-partner":
+            return _bootstrap_partner(args)
         case _:
             return _check_config()
 

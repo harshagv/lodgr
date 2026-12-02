@@ -6,7 +6,17 @@ from datetime import date, datetime
 from enum import StrEnum
 from typing import Annotated, Any
 
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StringConstraints, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictBool,
+    StrictInt,
+    StringConstraints,
+    field_validator,
+)
+
+from app.identity import MembershipBody, MembershipNumber, PersonName, Role
 
 
 class Outcome(StrEnum):
@@ -149,3 +159,67 @@ class DocumentUploaded(BaseModel):
     size: int
     sha256: str
     task_id: str
+
+
+# -- Users and API tokens (tests/m3_support.py items 1-2) ------------------------------------------
+
+Label = Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)]
+
+
+class UserCreate(BaseModel):
+    """Body of ``POST /api/users`` (membership rules: app.identity.check_membership)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: PersonName
+    role: Role
+    membership_body: MembershipBody | None = None
+    membership_number: MembershipNumber | None = None
+    client_id: Annotated[str, StringConstraints(min_length=1, max_length=64)] | None = None
+
+
+class UserUpdate(BaseModel):
+    """Body of ``PATCH /api/users/{user_id}``; membership details not given are kept."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    role: Role
+    membership_body: MembershipBody | None = None
+    membership_number: MembershipNumber | None = None
+
+
+class UserView(BaseModel):
+    user_id: str
+    tenant_id: str
+    name: str
+    role: str
+    membership_body: str | None
+    membership_number: str | None
+    client_id: str | None
+
+
+class TokenCreate(BaseModel):
+    """Body of ``POST /api/users/{user_id}/tokens``."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    label: Label | None = None
+
+
+class TokenIssued(BaseModel):
+    """The only response that ever carries a token's secret (kept out of the repr)."""
+
+    token_id: str
+    user_id: str
+    token: str = Field(repr=False)
+    created_at: datetime
+
+
+class TokenView(BaseModel):
+    """A token as listed: never its secret or its hash."""
+
+    token_id: str
+    user_id: str
+    label: str | None
+    created_at: datetime
+    revoked_at: datetime | None
