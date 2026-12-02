@@ -1,0 +1,412 @@
+"""BAS draft (ISS-0026): the label mapping table, whole-dollar round-down, each label's sum, the
+GST-coding flag, unknown paths (rules, profile, connector, mapping, currency, bank account,
+negative sums) and the production refusal."""
+
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+from conftest import make_settings
+from sqlalchemy.orm import Session, sessionmaker
+
+from app.agents import AGENTS, AgentContext
+from app.config import ROOT, Settings
+from app.connectors import Connector, ConnectorNotVerified
+from app.reconcile.ledger_vs_feed_sources import TaxLine, parse_xero
+from app.returns import bas, drafting
+from app.returns.content import FigureStatus
+from app.rules_engine import load_pack
+from app.schemas import Outcome
+from app.task_types import ReturnDraftRequested
+from app.tenant_data import ClientFacts, TenantReader
+
+PACK = load_pack(ROOT / "packs", "au")
+START, END = date(2026, 7, 1), date(2026, 9, 30)
+BANK = {"AccountID": "acc-bank", "Code": "090", "Name": "Cheque"}
+PROFILE = {"xero_organisation": "an-org", "bas_g1_includes_gst": True}
+LABEL_RULES = {"G1": bas.LABEL_G1, "1A": bas.LABEL_1A, "1B": bas.LABEL_1B}
+
+
+def item(code: str | None, tax_type: str | None, line_amount: float | None, tax: float) -> dict[str, Any]:
+    line: dict[str, Any] = {"AccountCode": code, "TaxType": tax_type, "TaxAmount": tax}
+    if line_amount is not None:
+        line["LineAmount"] = line_amount
+    return line
+
+
+def txn(tid: str, day: str, kind: str, *items: dict[str, Any], **kw: Any) -> dict[str, Any]:
+    return {
+        "BankTransactionID": tid,
+        "Type": kind,
+        "Status": kw.get("status", "AUTHORISED"),
+        "Date": day,
+        "BankAccount": kw.get("account", BANK),
+        "CurrencyCode": kw.get("currency", "AUD"),
+        "LineAmountTypes": kw.get("amounts", "Inclusive"),
+        "LineItems": list(items),
+        "Total": kw.get("total", 0),
+    }
+
+
+def body(*transactions: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "simulated": True,
+        "BankAccount": BANK,
+        "Accounts": [
+            {"Code": "200", "TaxType": "OUTPUT"},
+            {"Code": "210", "TaxType": "EXEMPTOUTPUT"},
+            {"Code": "310", "TaxType": "INPUT"},
+            {"Code": "404", "TaxType": "INPUTTAXED"},
+            {"Code": "820", "TaxType": "BASEXCLUDED"},
+        ],
+        "StatementLines": [],
+        "BankTransactions": list(transactions),
+    }
+
+
+SALES_AND_PURCHASES = (
+    txn("r1", "2026-07-01", "RECEIVE", item("200", "OUTPUT", 1100, 100)),
+    txn("r2", "2026-07-02", "RECEIVE", item("210", "EXEMPTOUTPUT", 50.4, 0)),
+    txn("r3", "2026-07-03", "RECEIVE", item("200", "OUTPUT", 1000, 100), amounts="Exclusive"),
+    txn("r4", "2026-07-04", "RECEIVE", item("820", "BASEXCLUDED", 9000, 0)),
+    txn("r5", "2026-10-01", "RECEIVE", item("200", "OUTPUT", 1100, 100)),
+    txn("r6", "2026-07-05", "RECEIVE", item("200", "OUTPUT", 1100, 100), status="DELETED"),
+    txn("s1", "2026-07-06", "SPEND", item("310", "INPUT", 220, 20), item("310", "INPUT", 110.55, 10.05)),
+    txn("s2", "2026-07-07", "SPEND", item("404", "INPUT", 22, 2)),
+    txn("s3", "2026-07-08", "SPEND", item("820", "BASEXCLUDED", 500, 0)),
+    txn("s4", "2026-07-09", "SPEND", item("404", "INPUTTAXED", 11, 0)),
+)
+
+
+def mappings() -> dict[str, bas.LabelMapping]:
+    return {f: bas.MAPPINGS[(rule, date(2026, 7, 1))] for f, rule in LABEL_RULES.items()}
+
+
+def refs(*locators: str) -> list[str]:
+    return [f"BankTransactions/{x}" for x in locators]
+
+
+# -- The tables --------------------------------------------------------------------------------------
+
+
+def test_every_label_rule_version_in_the_pack_has_one_mapping_and_rounding_entry() -> None:
+    computation = {*LABEL_RULES.values(), bas.WHOLE_DOLLARS}
+    versions = {(r.id, r.effective_from) for r in PACK.rules if r.id in computation}
+    assert set(bas.MAPPINGS) | set(bas.ROUNDING) == versions
+    assert not set(bas.MAPPINGS) & set(bas.ROUNDING)
+
+
+def test_the_mapping_counts_each_side_only_and_never_both_ways() -> None:
+    g1, a1, b1 = (bas.MAPPINGS[(rule, date(2026, 7, 1))] for rule in LABEL_RULES.values())
+    assert g1.counts == {("RECEIVE", "OUTPUT"), ("RECEIVE", "EXEMPTOUTPUT"), ("RECEIVE", "INPUTTAXED")}
+    assert a1.counts == {("RECEIVE", "OUTPUT")}
+    assert b1.counts == {("SPEND", "INPUT")}
+    for m in (g1, a1, b1):
+        assert not m.counts & m.leaves_out
+    known = set().union(*(m.counts | m.leaves_out for m in (g1, a1, b1)))
+    assert ("RECEIVE", "INPUT") not in known and ("SPEND", "OUTPUT") not in known
+    assert ("RECEIVE", "EXEMPTEXPORT") not in known
+
+
+@pytest.mark.parametrize(
+    ("exact", "shown"),
+    [("532.05", "532"), ("21450.40", "21450"), ("7.99", "7"), ("0.00", "0"), ("10.00", "10")],
+)
+def test_whole_dollars_round_down_never_up(exact: str, shown: str) -> None:
+    assert bas.round_down(Decimal(exact), Decimal(1)) == Decimal(shown)
+
+
+def test_a_negative_sum_is_not_rounded_either_way() -> None:
+    assert bas.round_down(Decimal("-0.01"), Decimal(1)) is None
+
+
+@pytest.mark.parametrize(
+    ("amounts", "includes_gst", "expected"),
+    [
+        ("Inclusive", True, Decimal("110.00")),
+        ("Inclusive", False, Decimal("100.00")),
+        ("Exclusive", True, Decimal("120.00")),
+        ("Exclusive", False, Decimal("110.00")),
+        ("NoTax", True, Decimal("110.00")),
+        ("Unheard", True, "mapping.xero:LineAmountTypes/Unheard"),
+        (None, True, "mapping.xero:LineAmountTypes/(none)"),
+    ],
+)
+def test_g1_line_value_by_line_amount_types(
+    amounts: str | None, includes_gst: bool, expected: object
+) -> None:
+    line = TaxLine(0, "200", "OUTPUT", Decimal("10.00"), Decimal("110.00"))
+    g1 = bas.MAPPINGS[(bas.LABEL_G1, date(2026, 7, 1))]
+    assert bas.sale_value(line, amounts, g1.gst_added, includes_gst) == expected
+
+
+def test_a_sale_line_without_a_line_amount_is_not_guessed() -> None:
+    line = TaxLine(0, "200", "OUTPUT", Decimal("10.00"), None)
+    g1 = bas.MAPPINGS[(bas.LABEL_G1, date(2026, 7, 1))]
+    assert bas.sale_value(line, "Inclusive", g1.gst_added, True) == "mapping.xero:LineAmount/(none)"
+
+
+# -- Each label --------------------------------------------------------------------------------------
+
+
+def test_each_label_sums_its_lines_in_the_period() -> None:
+    sums, gaps = bas.tally(parse_xero(body(*SALES_AND_PURCHASES)), START, END, mappings(), True)
+    assert gaps == []
+    # G1: 1100 + 50.40 + (1000 + 100); 1A: 100 + 100; 1B: 20 + 10.05 + 2.
+    assert {f: t.exact for f, t in sums.items()} == {
+        "G1": Decimal("2250.40"),
+        "1A": Decimal("200.00"),
+        "1B": Decimal("32.05"),
+    }
+    assert [x.locator for x in sums["G1"].lineage] == refs(
+        "r1/LineItems/0", "r2/LineItems/0", "r3/LineItems/0"
+    )
+    assert [x.locator for x in sums["1A"].lineage] == refs("r1/LineItems/0", "r3/LineItems/0")
+    assert [x.locator for x in sums["1B"].lineage] == refs(
+        "s1/LineItems/0", "s1/LineItems/1", "s2/LineItems/0"
+    )
+
+
+def test_g1_without_gst_takes_each_lines_tax_off() -> None:
+    sums, _ = bas.tally(parse_xero(body(*SALES_AND_PURCHASES)), START, END, mappings(), False)
+    assert sums["G1"].exact == Decimal("2050.40")
+    assert sums["1A"].exact == Decimal("200.00")
+
+
+def test_a_coding_override_flags_the_labels_it_affects_and_is_counted_as_coded() -> None:
+    sums, _ = bas.tally(parse_xero(body(*SALES_AND_PURCHASES)), START, END, mappings(), True)
+    assert [x.locator for x in sums["1B"].miscoded] == refs("s2/LineItems/0")
+    assert sums["G1"].miscoded == sums["1A"].miscoded == []
+    # Coded INPUTTAXED on an INPUT account: left out of 1B, but 1B is flagged for it.
+    under = txn("s9", "2026-07-10", "SPEND", item("310", "INPUTTAXED", 330, 0))
+    sums, _ = bas.tally(parse_xero(body(under)), START, END, mappings(), True)
+    assert (sums["1B"].exact, sums["1B"].lineage) == (Decimal("0.00"), [])
+    assert [x.locator for x in sums["1B"].miscoded] == refs("s9/LineItems/0")
+
+
+@pytest.mark.parametrize(
+    ("extra", "gap"),
+    [
+        (
+            txn("x", "2026-08-01", "RECEIVE", item("200", "EXEMPTEXPORT", 10, 0)),
+            "mapping.xero:RECEIVE/EXEMPTEXPORT",
+        ),
+        (txn("x", "2026-08-01", "RECEIVE", item("310", "INPUT", 10, 1)), "mapping.xero:RECEIVE/INPUT"),
+        (txn("x", "2026-08-01", "SPEND", item("200", "OUTPUT", 10, 1)), "mapping.xero:SPEND/OUTPUT"),
+        (txn("x", "2026-08-01", "RECEIVE", item("200", None, 10, 0)), "mapping.xero:RECEIVE/(none)"),
+        (
+            txn("x", "2026-08-01", "RECEIVE-OVERPAYMENT", item("200", "OUTPUT", 10, 1)),
+            "mapping.xero:RECEIVE-OVERPAYMENT/OUTPUT",
+        ),
+        (
+            txn("x", "2026-08-01", "RECEIVE", item("200", "OUTPUT", 11, 1), currency="NZD"),
+            "mapping.xero:CurrencyCode/NZD",
+        ),
+        (
+            txn("x", "2026-08-01", "SPEND", item("310", "INPUT", 11, 1), account={"AccountID": "acc-2"}),
+            "mapping.xero:BankAccount/other",
+        ),
+        (
+            txn("x", "2026-08-01", "RECEIVE", item("200", "OUTPUT", 11, 1), amounts="Unheard"),
+            "mapping.xero:LineAmountTypes/Unheard",
+        ),
+    ],
+)
+def test_what_the_mapping_does_not_cover_is_a_gap_never_a_guess(extra: dict[str, Any], gap: str) -> None:
+    _, gaps = bas.tally(parse_xero(body(*SALES_AND_PURCHASES, extra)), START, END, mappings(), True)
+    assert gaps == [gap]
+
+
+def test_lines_outside_the_period_are_not_read() -> None:
+    late = txn("x", "2026-10-01", "RECEIVE", item("200", "EXEMPTEXPORT", 10, 0), currency="NZD")
+    elsewhere = txn("y", "2026-06-30", "SPEND", item("310", "INPUT", 11, 1), account={"AccountID": "acc-2"})
+    _, gaps = bas.tally(parse_xero(body(*SALES_AND_PURCHASES, late, elsewhere)), START, END, mappings(), True)
+    assert gaps == []
+
+
+# -- compute() ---------------------------------------------------------------------------------------
+
+
+def request(
+    factory: sessionmaker[Session],
+    settings: Settings,
+    profile: dict[str, Any] | None = None,
+    start: date = START,
+    end: date = END,
+) -> drafting.DraftRequest:
+    return drafting.DraftRequest(
+        data=TenantReader(factory, "firm-a"),
+        settings=settings,
+        client=ClientFacts(id="c", jurisdiction="au", profile=PROFILE if profile is None else profile),
+        form="BAS",
+        period_start=start,
+        period_end=end,
+        pack=PACK,
+    )
+
+
+@pytest.fixture
+def xero(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
+    """What the connector answers (a body, or an exception to raise); records the paths asked."""
+    answer: list[Any] = [body(*SALES_AND_PURCHASES)]
+
+    def get_json(self: Connector, path: str, *, timeout: float = 10.0) -> dict[str, Any]:
+        answer.append(path)
+        if isinstance(answer[0], Exception):
+            raise answer[0]
+        result: dict[str, Any] = answer[0]
+        return result
+
+    monkeypatch.setattr(Connector, "get_json", get_json)
+    return answer
+
+
+def figures(draft: drafting.FormDraft) -> dict[str, tuple[str, str | None, str | None]]:
+    return {f.field: (f.status.value, f.amount, f.exact_amount) for f in draft.figures}
+
+
+def test_compute_rounds_each_label_down_and_cites_its_rules(
+    factory: sessionmaker[Session], settings: Settings, xero: list[Any]
+) -> None:
+    draft = bas.compute(request(factory, settings, {**PROFILE, "xero_organisation": "an org/x"}))
+    assert xero[1:] == ["/organisations/an%20org%2Fx/bank-transactions"]
+    assert draft.missing == ()
+    assert figures(draft) == {
+        "G1": ("computed", "2250.00", "2250.40"),
+        "1A": ("computed", "200.00", "200.00"),
+        "1B": ("computed", "32.00", "32.05"),
+    }
+    for fig in draft.figures:
+        assert [(r.id, r.effective_from) for r in fig.rules] == [
+            (LABEL_RULES[fig.field], date(2026, 7, 1)),
+            (bas.WHOLE_DOLLARS, date(2026, 7, 1)),
+        ]
+    flags = {
+        f.field: [(x.code.value, [r.locator for r in x.lineage]) for x in f.flags] for f in draft.figures
+    }
+    assert flags == {"G1": [], "1A": [], "1B": [("gst_coding_mismatch", refs("s2/LineItems/0"))]}
+    assert {"G2", "G3", "G10", "G11"} <= set(draft.not_prepared)
+    assert not {f.field for f in draft.figures} & set(draft.not_prepared)
+
+
+def test_g1_is_unknown_without_the_gst_inclusive_choice(
+    factory: sessionmaker[Session], settings: Settings, xero: list[Any]
+) -> None:
+    for choice in ({}, {"bas_g1_includes_gst": "yes"}):
+        draft = bas.compute(request(factory, settings, {"xero_organisation": "an-org", **choice}))
+        assert draft.missing == ("profile.bas_g1_includes_gst",)
+        assert figures(draft) == {
+            "G1": ("unknown", None, None),
+            "1A": ("computed", "200.00", "200.00"),
+            "1B": ("computed", "32.00", "32.05"),
+        }
+        assert [r.id for r in draft.figures[0].rules] == [bas.LABEL_G1, bas.WHOLE_DOLLARS]
+
+
+def test_no_organisation_is_unknown_without_asking_xero(
+    factory: sessionmaker[Session], settings: Settings, xero: list[Any]
+) -> None:
+    draft = bas.compute(request(factory, settings, {"bas_g1_includes_gst": True, "xero_organisation": " "}))
+    assert draft.missing == ("profile.xero_organisation",)
+    assert {s for s, _, _ in figures(draft).values()} == {"unknown"}
+    assert xero[1:] == []
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [httpx.ConnectError("refused"), ConnectorNotVerified("not the simulator"), {"simulated": True}],
+)
+def test_xero_that_cannot_be_read_is_unknown(
+    factory: sessionmaker[Session], settings: Settings, xero: list[Any], answer: Any
+) -> None:
+    xero[0] = answer
+    draft = bas.compute(request(factory, settings))
+    assert draft.missing == ("connector.xero",)
+    assert all(f.amount is None and f.status is FigureStatus.UNKNOWN for f in draft.figures)
+
+
+def test_an_unmapped_line_makes_every_label_unknown(
+    factory: sessionmaker[Session], settings: Settings, xero: list[Any]
+) -> None:
+    xero[0] = body(
+        *SALES_AND_PURCHASES, txn("x", "2026-08-01", "RECEIVE", item("200", "EXEMPTEXPORT", 10, 0))
+    )
+    draft = bas.compute(request(factory, settings))
+    assert draft.missing == ("mapping.xero:RECEIVE/EXEMPTEXPORT",)
+    assert figures(draft) == {f: ("unknown", None, None) for f in ("G1", "1A", "1B")}
+    assert all(len(f.rules) == 2 for f in draft.figures)
+
+
+def test_a_negative_sum_is_unknown(
+    factory: sessionmaker[Session], settings: Settings, xero: list[Any]
+) -> None:
+    xero[0] = body(txn("r", "2026-07-01", "SPEND", item("310", "INPUT", -11, -1)))
+    draft = bas.compute(request(factory, settings))
+    assert draft.missing == ("rule.au.gst.bas.whole_dollars:negative",)
+    assert figures(draft)["1B"] == ("unknown", None, None)
+    assert figures(draft)["1A"] == ("computed", "0.00", "0.00")
+
+
+def test_a_period_no_rule_version_covers_is_unknown(
+    factory: sessionmaker[Session], settings: Settings, xero: list[Any]
+) -> None:
+    draft = bas.compute(request(factory, settings, start=date(2026, 4, 1), end=date(2026, 6, 30)))
+    assert set(draft.missing) == {f"rule.{r}" for r in (*LABEL_RULES.values(), bas.WHOLE_DOLLARS)}
+    assert all(f.rules == () and f.amount is None for f in draft.figures)
+    assert xero[1:] == []
+
+
+def test_a_rule_version_the_table_does_not_list_is_unknown(
+    factory: sessionmaker[Session], settings: Settings, xero: list[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(bas, "MAPPINGS", {k: v for k, v in bas.MAPPINGS.items() if k[0] != bas.LABEL_1B})
+    monkeypatch.setattr(bas, "ROUNDING", {})
+    draft = bas.compute(request(factory, settings))
+    assert draft.missing == (
+        "mapping.au.gst.bas.label_1b@2026-07-01",
+        "mapping.au.gst.bas.whole_dollars@2026-07-01",
+    )
+    assert all(f.amount is None and len(f.rules) == 2 for f in draft.figures)
+    assert xero[1:] == []
+
+
+def test_the_unverified_connector_refuses_in_production(
+    tmp_path: Path, factory: sessionmaker[Session]
+) -> None:
+    prod = make_settings(tmp_path, LODGR_MODE="production", LODGR_SECRET_KEY="k" * 64, LODGR_DOCUMENT_KEY="")
+    with pytest.raises(ConnectorNotVerified):
+        bas._read_xero(request(factory, prod), "an-org")
+
+
+def test_the_agent_refuses_a_draft_whose_connector_refuses(
+    factory: sessionmaker[Session], settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuses(_request: drafting.DraftRequest) -> drafting.FormDraft:
+        raise ConnectorNotVerified("not verified")
+
+    monkeypatch.setitem(drafting.COMPUTATIONS, ("au", "BAS"), refuses)
+    ctx = AgentContext(
+        tenant_id="firm-a", task_id="t", settings=settings, data=TenantReader(factory, "firm-a")
+    )
+    payload = {
+        "client_id": "a-au-client",
+        "jurisdiction": "au",
+        "form": "BAS",
+        "period_start": "2026-07-01",
+        "period_end": "2026-09-30",
+    }
+    monkeypatch.setattr(
+        TenantReader, "client", lambda self, cid: ClientFacts(id=cid, jurisdiction="au", profile=PROFILE)
+    )
+    result = AGENTS["returns_prep"].handle(ctx, ReturnDraftRequested.model_validate(payload))
+    assert result.outcome is Outcome.REFUSED and "content" not in result.data
+    assert "verified" in result.summary
+
+
+def test_bas_is_registered() -> None:
+    assert drafting.COMPUTATIONS[("au", "BAS")] is bas.compute

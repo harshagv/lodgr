@@ -12,6 +12,7 @@ Summaries never quote document contents, names or identifiers.
 from __future__ import annotations
 
 from app.agents.base import Access, Agent, AgentContext, AgentInfo
+from app.connectors import ConnectorNotVerified
 from app.returns import drafting
 from app.returns.content import period_text
 from app.rules_engine import UnverifiedRule, load_pack
@@ -71,6 +72,14 @@ class ReturnsPrepAgent(Agent):
                 summary=(
                     "Production refuses rule versions that no named practitioner has verified, and this "
                     "return needs one. Nothing was drafted."
+                ),
+            )
+        except ConnectorNotVerified:
+            return AgentResult(
+                outcome=Outcome.REFUSED,
+                summary=(
+                    "This return reads the client's books through a connector that has not been "
+                    "verified against a live account, so it refuses to act. Nothing was drafted."
                 ),
             )
         unknown = sum(1 for f in draft.content.figures if f.amount is None)

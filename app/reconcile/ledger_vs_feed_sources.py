@@ -152,22 +152,32 @@ class FeedLine:
 
 @dataclass(frozen=True)
 class TaxLine:
-    """One line item of a bank transaction: where it is coded and the GST it carries."""
+    """One line item of a bank transaction: where it is coded, the GST it carries and its
+    ``LineAmount`` (None when Xero sent none; reconciliation does not need it, the BAS does)."""
 
     index: int
     account_code: str | None
     tax_type: str | None
     tax_amount: Decimal
+    line_amount: Decimal | None
 
 
 @dataclass(frozen=True)
 class BankTransaction:
-    """An AUTHORISED bank transaction; ``amount`` is +Total for RECEIVE types, -Total for SPEND types."""
+    """An AUTHORISED bank transaction; ``amount`` is +Total for RECEIVE types, -Total for SPEND types.
+
+    ``kind`` is Xero's ``Type`` as sent (RECEIVE, SPEND, RECEIVE-OVERPAYMENT, ...);
+    ``line_amount_types`` and ``currency`` are Xero's ``LineAmountTypes`` and ``CurrencyCode``, None
+    when absent.
+    """
 
     id: str
     date: date
     amount: Decimal
     lines: tuple[TaxLine, ...]
+    kind: str
+    line_amount_types: str | None
+    currency: str | None
 
 
 @dataclass(frozen=True)
@@ -177,11 +187,17 @@ class XeroBank:
     account_tax_types: Mapping[str, str]  # account Code -> the account's default TaxType
     feed: tuple[FeedLine, ...]
     transactions: tuple[BankTransaction, ...]  # AUTHORISED, on this bank account only
+    other_account_dates: tuple[date, ...]  # dates of AUTHORISED transactions on other bank accounts
 
 
 def _optional_text(record: Mapping[str, Any], key: str) -> str | None:
     value = record.get(key)
     return value if isinstance(value, str) and value.strip() else None
+
+
+def _optional_amount(record: Mapping[str, Any], key: str) -> Decimal | None:
+    value = record.get(key)
+    return None if value is None else _json_amount(value)
 
 
 def _sign(kind: str) -> int:
@@ -194,19 +210,24 @@ def _sign(kind: str) -> int:
 
 def _transaction(record: Mapping[str, Any]) -> BankTransaction:
     items = _records(record, "LineItems")
+    kind = _text(record, "Type")
     return BankTransaction(
         id=_text(record, "BankTransactionID"),
         date=_iso_date(record, "Date"),
-        amount=_sign(_text(record, "Type")) * _json_amount(record.get("Total")),
+        amount=_sign(kind) * _json_amount(record.get("Total")),
         lines=tuple(
             TaxLine(
                 index=i,
                 account_code=_optional_text(item, "AccountCode"),
                 tax_type=_optional_text(item, "TaxType"),
                 tax_amount=_json_amount(item.get("TaxAmount")),
+                line_amount=_optional_amount(item, "LineAmount"),
             )
             for i, item in enumerate(items)
         ),
+        kind=kind,
+        line_amount_types=_optional_text(record, "LineAmountTypes"),
+        currency=_optional_text(record, "CurrencyCode"),
     )
 
 
@@ -218,8 +239,9 @@ def _unique(ids: list[str]) -> None:
 def parse_xero(body: Mapping[str, Any]) -> XeroBank:
     """The bank account's feed lines, its AUTHORISED transactions and the chart's default tax types.
 
-    Transactions in any other status (DELETED, VOIDED) and transactions on another bank account do
-    not count and are not read further.
+    Transactions in any other status (DELETED, VOIDED) do not count and are not read further.
+    AUTHORISED transactions on another bank account are not read either; only their dates are kept
+    (``other_account_dates``), so a caller that needs the whole organisation can tell they exist.
     """
     bank_account = body.get("BankAccount")
     if not isinstance(bank_account, dict):
@@ -244,6 +266,7 @@ def parse_xero(body: Mapping[str, Any]) -> XeroBank:
     )
 
     transactions: list[BankTransaction] = []
+    other_account_dates: list[date] = []
     for record in _records(body, "BankTransactions"):
         if _text(record, "Status") != "AUTHORISED":
             continue
@@ -252,7 +275,14 @@ def parse_xero(body: Mapping[str, Any]) -> XeroBank:
             raise MalformedSource("a Xero bank transaction has no BankAccount")
         if _text(on_account, "AccountID") == account_id:
             transactions.append(_transaction(record))
+        else:
+            other_account_dates.append(_iso_date(record, "Date"))
 
     _unique([f.id for f in feed])
     _unique([t.id for t in transactions])
-    return XeroBank(account_tax_types=tax_types, feed=feed, transactions=tuple(transactions))
+    return XeroBank(
+        account_tax_types=tax_types,
+        feed=feed,
+        transactions=tuple(transactions),
+        other_account_dates=tuple(other_account_dates),
+    )

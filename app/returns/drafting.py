@@ -8,14 +8,15 @@ finds rule versions with ``request.rule(rule_id)``; it returns figures
 anything: the orchestrator records the draft (app.returns.service). A form with no registered
 computation is not drafted at all, never half-built.
 
-Registered so far: GSTR-3B (in, ISS-0025: app.returns.gstr3b). BAS (au) is ISS-0026.
+Registered so far: GSTR-3B (in, ISS-0025: app.returns.gstr3b) and BAS (au, ISS-0026:
+app.returns.bas).
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
-from app.returns import gstr3b
+from app.returns import bas, gstr3b
 from app.returns.computation import Compute, DraftRequest, FormDraft
 from app.returns.content import CURRENCY, ReturnContent, period_text
 from app.schemas import Outcome
@@ -24,6 +25,7 @@ __all__ = ["COMPUTATIONS", "Compute", "Draft", "DraftRequest", "FormDraft", "Inc
 
 COMPUTATIONS: dict[tuple[str, str], Compute] = {
     ("in", "GSTR-3B"): gstr3b.compute,
+    ("au", "BAS"): bas.compute,
 }
 
 
