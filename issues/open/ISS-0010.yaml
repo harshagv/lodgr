@@ -46,7 +46,7 @@ related:
 - ISS-0011
 - ISS-0012
 severity: high
-claimed_by: null
+claimed_by: fixer-9
 attempts: []
 notes: |
   High: produces reconciliation totals; a wrong figure here is a wrong figure a preparer relies
