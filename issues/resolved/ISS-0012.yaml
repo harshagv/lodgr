@@ -53,3 +53,13 @@ notes: |
 
   Needs a human: golden au-reco-2026q1 is awaiting sign-off by a practising CPA (checked_by null);
   file a test-dispute rather than special-casing if a figure looks wrong.
+resolved_on: 2026-12-02
+resolved_by_commit: e75c8191456600fc03b6fac0244af5ad815d5218
+resolution: |
+  Fixed by e75c819 (fix(ISS-0012): reconcile ledger_vs_feed (bank statement vs Xero feed vs bank
+  transactions); rebased onto main from 10a4985): app/reconcile/ledger_vs_feed.py and
+  app/reconcile/ledger_vs_feed_sources.py. Resolve pass on main e75c819 (results/acceptance.xml,
+  297 passed / 0 failed): all 5 failing tests pass, and test_m2_connectors_refuse_in_production
+  still passes. Golden au-reco-2026q1 is still awaiting a practising CPA's sign-off. Follow-up
+  filed as ISS-0016 (three mismatch categories not in Team 1's spec, multiple bank accounts,
+  Xero CurrencyCode).

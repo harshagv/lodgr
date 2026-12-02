@@ -62,3 +62,14 @@ notes: |
     relied on.
   - The golden dataset is awaiting sign-off by a practising CA (checked_by null). File a
     test-dispute rather than special-casing if a figure looks wrong.
+resolved_on: 2026-12-02
+resolved_by_commit: 8c2d14f1e7cc715e22dc02a443e3ff6a354b7637
+resolution: |
+  Fixed by 8c2d14f (fix(ISS-0011): match the purchase register against GSTR-2B for ITC; rebased
+  onto main from 212259c): app/reconcile/gstr2b_documents.py and app/reconcile/gstr2b_itc.py.
+  Resolve pass on main e75c819 (results/acceptance.xml, 297 passed / 0 failed): all 8 failing
+  tests pass, including the injection canary that checks the bank and ITC runs. Still needs a
+  human: the GSTR-2B field names and the golden dataset are unverified (notes above). Follow-ups
+  filed: ISS-0013 (GSTR-2B coverage beyond B2B invoices and CDNR credit notes), ISS-0014
+  (statement GSTIN not checked against the client), ISS-0020 (ITC treatment pending a CA ruling),
+  ISS-0018 (duplicate money/lineage helpers).

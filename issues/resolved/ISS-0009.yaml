@@ -86,3 +86,12 @@ notes: |
   GSTR-2B shape (data.rtnprd, data.docdata): field names in the golden file are NOT verified
   against an official GSTN schema (tests/golden/in-reco-2026q2/README.md, documents table); a CA
   should compare with a real portal download. Detect only on the keys the interface names.
+resolved_on: 2026-12-02
+resolved_by_commit: a298f726864d964c28c5dd3859323ce80a13e428
+resolution: |
+  Fixed by a298f72 (fix(ISS-0009): classify uploaded documents from their structure): DocType gains
+  gstr2b and purchase_register, and Intake classifies stored documents from their bytes only
+  (app/document_formats.py, app/agents/intake.py), emitting document.classified or returning
+  unknown. Resolve pass on main e75c819 (results/acceptance.xml, 297 passed / 0 failed): all 20
+  failing tests pass, including the injection canary. The GSTR-2B field names are still unverified
+  against an official GSTN schema (see the notes above and ISS-0013).

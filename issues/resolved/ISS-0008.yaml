@@ -80,3 +80,14 @@ notes: |
   - test_injected_documents_queue_no_other_work: no task outside document.received /
     document.classified / reconcile.requested runs and nothing but document.classified is emitted.
   If any of these still fails after this fix, re-file it against the code that fails it.
+resolved_on: 2026-12-02
+resolved_by_commit: a5cc96794d126359f2807a64cc594f004a67c3ae
+resolution: |
+  Fixed by a5cc967 (fix(ISS-0008): encrypted document store and document endpoints): upload, list,
+  metadata and content routes, the tenant- and client-scoped Document model, the encrypted store
+  under LODGR_DOCUMENTS_DIR with the dedicated LODGR_DOCUMENT_KEY (dependencies
+  python-multipart and cryptography signed off by a human on 2026-12-01, see CLAUDE.md), and
+  read-only document access in TenantReader. Resolve pass on main e75c819 (results/acceptance.xml,
+  297 passed / 0 failed): all 9 failing tests pass, including the tenancy, document PII and
+  injection canaries, which keep guarding later changes. Follow-up from review filed as ISS-0017
+  (document.received identifies a document only by sha256).

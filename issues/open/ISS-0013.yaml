@@ -1,0 +1,61 @@
+id: ISS-0013
+title: 'GSTR-2B ITC match covers only B2B invoices and CDNR credit notes: debit notes, amendments, ISD, imports are refused and reverse-charge invoices are counted as ordinary ITC'
+kind: feature
+milestone: M2
+failing_tests:
+- tests/scenarios/in/test_itc_match_in.py::test_debit_notes_increase_itc
+- tests/scenarios/in/test_itc_match_in.py::test_amended_documents_replace_the_original
+- tests/scenarios/in/test_itc_match_in.py::test_isd_credit_is_matched
+- tests/scenarios/in/test_itc_match_in.py::test_import_of_goods_itc_is_matched
+- tests/scenarios/in/test_itc_match_in.py::test_reverse_charge_invoice_is_not_ordinary_itc
+- tests/scenarios/in/test_itc_match_in.py::test_register_debit_note_is_read
+expected: |
+  A real GSTR-2B download reconciles, or is reported unknown section by section, for every
+  document kind a CA firm's clients routinely have, with treatment and figures fixed by golden
+  cases a practising CA has checked:
+  - debit notes (cdnr[].nt[] with typ "D") increase ITC;
+  - amendments (b2ba, cdnra) replace or adjust the original document of an earlier period;
+  - ISD credits and imports (impg, impgsez) are matched against the register;
+  - reverse-charge invoices (b2b inv with rev "Y") are treated as the CA rules (ITC only once
+    the tax is paid under reverse charge, GSTR-3B Table 4(A)(3)), not as ordinary B2B ITC;
+  - the purchase register's "Debit Note" document type is read.
+actual: |
+  app/reconcile/gstr2b_documents.py reads only docdata.b2b[].inv[] and docdata.cdnr[].nt[] with
+  typ "C". Any other non-empty docdata section (b2ba, cdnra, isd, impg, impgsez, ...) and a note
+  with typ "D" raise UnreadableDocument, so the whole statement is unknown; the register's
+  REGISTER_TYPES accepts only "Invoice" and "Credit Note" ("Document Type is neither Invoice nor
+  Credit Note"). Refusing is correct under non-negotiable 5, but most real statements will be
+  refused. The `rev` field is never read: a b2b invoice with rev "Y" is counted as ordinary
+  matched ITC, which may be a wrong eligible_itc figure.
+suspected_root_cause: |
+  Missing golden cases and spec (Team 1), then app code. app/reconcile/gstr2b_documents.py:
+  GSTR2B_SECTIONS lists only b2b and cdnr, _gstr2b_document refuses typ other than "C" and never
+  reads `rev`; REGISTER_TYPES has no "Debit Note". app/reconcile/gstr2b_itc.py totals() has no
+  sign or treatment for debit notes, amendments, ISD, imports or reverse charge.
+related:
+- ISS-0011
+- ISS-0014
+- ISS-0020
+severity: high
+claimed_by: team1
+attempts: []
+needs_human: true
+notes: |
+  Reported by the ISS-0011 fixer and reviewers after merge (8c2d14f). Severity high because of
+  the reverse-charge case: rev "Y" invoices flow into eligible_itc today without any check, a
+  possible wrong tax figure. The refused sections are not wrong figures (the run is unknown) but
+  block real use.
+
+  ROUTE: Team 1 first (claimed_by team1). The failing_tests above are NOT YET WRITTEN; they are
+  the tests Team 1 is asked to add (rename freely, then update this list), each with a golden case
+  in tests/golden/in-reco-2026q2 (or a new dataset) and a cited source (GSTN GSTR-2B
+  manual/FAQ, CGST Act s.9(3)/9(4), CGST Rules rule 36). Closest existing tests:
+  tests/scenarios/in/test_itc_match_in.py::test_credit_notes_reduce_itc and
+  ::test_itc_match_matches_golden. When the tests exist, Team 1 sets claimed_by back to null and
+  a fixer claims it. Until then this issue cannot be resolved (its tests do not exist, so they
+  cannot pass).
+
+  needs_human: the treatment of each section (especially reverse charge, ISD and amendments) and
+  the GSTR-2B field names (still unverified against an official GSTN schema, see ISS-0011) need
+  a practising CA's ruling before Team 1 fixes expected figures. Whether rev "Y" should be
+  refused (unknown) until ruled is a decision Team 1 can make now with a smaller test.

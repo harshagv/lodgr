@@ -1,0 +1,41 @@
+id: ISS-0022
+title: 'Client profile facts are not typed against the packs'' applies_if: the string "true" silently drops a deadline'
+kind: bug
+milestone: M1
+failing_tests:
+- tests/scenarios/in/test_calendar_in.py::test_profile_fact_of_the_wrong_type_is_refused_not_ignored
+expected: |
+  A profile fact whose type does not match what the active packs' applies_if compare it with
+  (for example tds_deductor: "true" where rules use the boolean true) is refused when the profile
+  is saved (PUT /api/clients/{id}/profile -> 422 naming the key), or else treated as unknown so
+  the calendar reports the missing fact. A client's deadline is never dropped silently because of
+  a fact's type.
+actual: |
+  app/rules_engine/obligation.py applies() compares the profile value with the applies_if value
+  by equality: "true" != True, so the rule "does not apply" and the obligation disappears from
+  the calendar with no warning. app/schemas.py ClientProfileUpdate accepts any ProfileValue for
+  any key, so the string is stored as given.
+suspected_root_cause: |
+  No per-key type for profile facts: app/schemas.py ClientProfileUpdate validates keys and value
+  shapes but not each key's type, and app/rules_engine/obligation.py applies() treats a
+  type-mismatched value as a definite mismatch instead of unknown. The types could be derived
+  from the packs' applies_if values (tds_deductor, employer, gst_registered, ... are booleans;
+  gst_scheme, itr_category are strings).
+related:
+- ISS-0003
+- ISS-0004
+severity: medium
+claimed_by: team1
+attempts: []
+notes: |
+  Reported by the Watchdog / profile reviewers. Medium as triaged: it needs a mistyped fact to
+  happen, and a correctly typed profile gives the right calendar. The consequence, though, is a
+  missed deadline for that client; if a real input path (UI form, CSV import) is found that sends
+  booleans as strings, raise to high.
+
+  ROUTE: Team 1 first (claimed_by team1): refuse at PUT (422) or report unknown is a contract
+  choice for Team 1. The failing_tests entry is NOT YET WRITTEN (rename freely; it may belong in
+  unit-level rules-engine fixtures too). Closest existing test:
+  tests/canaries/test_tenancy.py::test_firm_cannot_set_another_firms_client_profile (profile PUT)
+  and the calendar scenarios in tests/scenarios/in/test_calendar_in.py. The rules engine needs
+  100% branch coverage, so the fixer adds unit tests for any new branch in applies().

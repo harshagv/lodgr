@@ -73,3 +73,12 @@ notes: |
   (checked_by null in its README); treat expected figures as unverified until signed off, and
   file a test-dispute (not a special case) if a figure looks wrong. Tally XML is untrusted
   input (see ISS-0009 notes on XML parsing).
+resolved_on: 2026-12-02
+resolved_by_commit: ed2246ba41aa62af8e920a8419a7c6157cc9ffab
+resolution: |
+  Fixed by ed2246b (fix(ISS-0010): bank reconciliation (India), bank statement CSVs vs Tally bank
+  ledger), on top of the orchestrator's dispatcher scaffold a31d738 (one module per kind in
+  app/reconcile/). Resolve pass on main e75c819 (results/acceptance.xml, 297 passed / 0 failed):
+  all 9 failing tests pass, including both tenancy canary parameters. The golden in-reco-2026q2 is
+  still awaiting a practising CA's sign-off. The "ais_26as" kind, out of scope here, now raises
+  instead of returning not_implemented: filed as ISS-0015.

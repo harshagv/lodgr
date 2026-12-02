@@ -1,0 +1,36 @@
+id: ISS-0021
+title: 'Health Check: no overall time cap on 1,000 sequential lookups, and a GST return never filed is not detected'
+kind: feature
+milestone: M1
+failing_tests:
+- tests/scenarios/in/test_health_check_in.py::test_bulk_check_finishes_within_its_time_budget
+- tests/scenarios/in/test_health_check_in.py::test_unfiled_gst_return_is_flagged
+expected: |
+  - A bulk check of up to 1,000 identifiers finishes within a stated overall budget; identifiers
+    not looked up in time are reported unknown (never active), not left hanging.
+  - A GSTIN whose lookup shows no filing for a period whose due date has passed is flagged
+    (unfiled / overdue), not only filings made late.
+actual: |
+  app/agents/health_check.py looks identifiers up one by one (the loop over payload.identifiers),
+  each through Connector.get_json with a 10-second timeout (app/connectors/__init__.py), with no
+  overall cap: 1,000 slow lookups can take close to three hours in one task. late_filings() judges
+  only the filings the lookup lists; a period with no filing at all is never reported.
+suspected_root_cause: |
+  app/agents/health_check.py: no deadline around the identifier loop; late_filings() iterates
+  the listed filings only and never compares them with the periods due so far.
+related:
+- ISS-0005
+severity: low
+claimed_by: team1
+attempts: []
+notes: |
+  Reported by the Health Check reviewers after ISS-0005. Low: Health Check is the free
+  lead-generation report, not the statutory calendar (the Watchdog covers client deadlines).
+  Two distinct gaps in one agent, filed together because both need Team 1 to define the contract
+  first; split if they go to different fixers.
+
+  ROUTE: Team 1 first (claimed_by team1): the budget and what an unfiled period looks like in the
+  simulated GST lookup (tests/golden/health-check-2026) are spec decisions. The failing_tests
+  above are NOT YET WRITTEN (rename freely and update this list). Closest existing test:
+  tests/scenarios/in/test_health_check_in.py::test_gstin_health_check_matches_golden. Then Team 1
+  sets claimed_by to null and a fixer claims it.

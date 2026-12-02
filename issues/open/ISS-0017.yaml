@@ -1,0 +1,37 @@
+id: ISS-0017
+title: 'document.received identifies a document only by sha256: duplicate uploads plus two PostgreSQL workers can classify the same row twice'
+kind: feature
+milestone: M2
+failing_tests:
+- tests/scenarios/in/test_intake_in.py::test_document_received_carries_the_document_id
+expected: |
+  The document.received payload carries the stored document's document_id (plus client_id and
+  sha256), and Intake classifies exactly that document. Two uploads of the same bytes, each with
+  its own task, are classified once each even when two workers run the tasks concurrently.
+actual: |
+  app/task_types.py DocumentReceived has {client_id, source, filename, content_type, sha256} and
+  no document_id. app/agents/intake.py _received_document() looks documents up by
+  (client_id, sha256) and picks the first unclassified one; with duplicate uploads and two
+  PostgreSQL workers (FOR UPDATE SKIP LOCKED claims tasks, not documents) both tasks can pick the
+  same unclassified row before either writes its doc_type, leaving the other row unclassified.
+suspected_root_cause: |
+  Interface: the DocumentReceived payload (tests/m2_support.py items 1 and 4, owned by Team 1)
+  has no document_id, so app/agents/intake.py _received_document() has to guess which stored row
+  the task is about.
+related:
+- ISS-0008
+- ISS-0009
+severity: low
+claimed_by: team1
+attempts: []
+notes: |
+  Reported by the ISS-0008 / ISS-0009 reviewers. Low: needs duplicate uploads and concurrent
+  PostgreSQL workers; SQLite (make dev, unit tests) serialises writes. The outcome is a document
+  left unclassified, not a wrong figure.
+
+  ROUTE: Team 1 first (claimed_by team1), because the payload is Team 1's interface: extend
+  tests/m2_support.py and the upload test to require document_id in the queued
+  document.received. The failing_tests entry is NOT YET WRITTEN (rename freely). Closest existing
+  test: tests/scenarios/in/test_intake_in.py::test_upload_returns_document_id_sha256_and_queues_document_received.
+  A postgres-marked concurrency test is optional. Then a fixer adds document_id to
+  DocumentReceived, the upload route and Intake's lookup (still tenant- and client-scoped).

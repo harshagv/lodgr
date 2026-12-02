@@ -1,0 +1,41 @@
+id: ISS-0020
+title: 'ITC treatment awaiting a CA ruling: itcavl "N" excluded from eligible ITC, and an unmatched credit note can make itc_on_hold negative'
+kind: feature
+milestone: M2
+failing_tests:
+- tests/scenarios/in/test_itc_match_in.py::test_itc_not_available_document_treatment
+- tests/scenarios/in/test_itc_match_in.py::test_unmatched_credit_note_never_makes_itc_on_hold_negative
+expected: |
+  The eligible ITC and ITC-on-hold figures follow a treatment a practising CA has ruled on and
+  Team 1 has fixed in golden cases:
+  - a GSTR-2B document with itcavl "N" (ITC not available) is handled as ruled (excluded from
+    eligible ITC, reported separately, or otherwise);
+  - a credit note in the register with no match in GSTR-2B is handled as ruled; whatever the
+    ruling, itc_on_hold per tax head is never negative unless the ruling says it may be and why.
+actual: |
+  app/reconcile/gstr2b_itc.py totals(): gstr2b_itc and eligible_itc count only itcavl "Y"
+  documents, so an itcavl "N" document never reaches eligible ITC. register_itc nets every
+  register credit note (matched or not), eligible_itc nets only matched ones, and itc_on_hold is
+  register_itc - eligible_itc per head, so an unmatched register credit note with all invoices
+  matched makes itc_on_hold negative.
+suspected_root_cause: |
+  Unruled tax treatment, not a code defect yet: app/reconcile/gstr2b_itc.py totals() (lines
+  201-230) and itc_total(). The golden in-reco-2026q2 has no case that exercises either choice.
+related:
+- ISS-0011
+- ISS-0013
+severity: high
+claimed_by: team1
+attempts: []
+needs_human: true
+notes: |
+  Reported by the ISS-0011 fixer as choices made without a ruling. High: these are eligible-ITC
+  figures (CGST Rules rule 36(4); credit notes reversed per the GSTN GSTR-2B FAQ).
+
+  needs_human: a practising CA rules on both treatments first. ROUTE: then Team 1 (claimed_by
+  team1) writes the golden cases; the failing_tests above are NOT YET WRITTEN (rename freely and
+  update this list). Closest existing tests:
+  tests/scenarios/in/test_itc_match_in.py::test_credit_notes_reduce_itc and
+  ::test_itc_totals_are_exact_to_the_paisa. If the ruling matches today's behaviour for itcavl
+  "N", that test passes as written and only the credit-note case needs a fixer. Then Team 1 sets
+  claimed_by to null and a fixer claims it.

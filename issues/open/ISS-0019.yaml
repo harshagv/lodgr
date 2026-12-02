@@ -1,0 +1,28 @@
+id: ISS-0019
+title: 'Settings.secret_key appears in the Settings repr (pytest tracebacks, debug output)'
+kind: bug
+milestone: M2
+failing_tests:
+- unit/test_config_connectors_sim.py::test_settings_repr_hides_the_secret_key
+expected: |
+  repr(Settings) and str(Settings) never contain the secret key, as already done for
+  document_key; no other behaviour changes.
+actual: |
+  app/config.py Settings is a frozen dataclass whose `secret_key: str` field uses the default
+  repr, so the key is printed wherever Settings is repr'd (pytest assertion rewriting and
+  tracebacks, logging of the settings object, debug output). document_key is declared with
+  field(repr=False) and is safe.
+suspected_root_cause: |
+  app/config.py class Settings: `secret_key: str` lacks field(repr=False).
+related: []
+severity: low
+claimed_by: null
+attempts: []
+notes: |
+  Reported by the security reviewer on ISS-0008 (which added document_key with repr=False). Low:
+  no known path prints Settings to a log or UI today; it is a secrets-hygiene gap. Raise to high
+  with needs_human if a path is found that writes it to a log, alert or report.
+
+  ROUTE: fixer. The failing_tests entry is NOT YET WRITTEN: the fixer adds it to unit/ with the
+  fix (rename freely and update this list). Team 1 may also seed a canary for the secret key in
+  tests/canaries if they want it covered by the leak canaries.

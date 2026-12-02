@@ -38,3 +38,18 @@ notes: |
   ISS-0012): their summaries will quote statement narrations, and the document PII canaries in
   ISS-0008 inspect result.summary, so a reconcile fix on a base without this one could fail
   the gate on a leak it did not cause.
+resolved_on: 2026-12-02
+resolved_by_commit: 40276a71434f9db219c8b7c472e40e37aefdde0f
+resolution: |
+  Fixed by 40276a7 (fix(ISS-0007): mask the stored task result's summary and missing):
+  app/queue.py complete() now masks result.summary and every result.missing entry with
+  app.masking.mask_text before storing, so the tasks table and GET /api/tasks/{id} no longer hold
+  the raw identifiers; unit test added in unit/test_queue_orchestrator.py. Resolve pass on main
+  e75c819 (results/acceptance.xml, 297 passed / 0 failed): the canary
+  test_agent_summary_shown_through_the_api_is_masked_everywhere passes.
+
+  STILL A PENDING HUMAN DECISION (not resolved by this issue): result.data and the emitted
+  payloads (result.emits) are stored as the agent returned them, unmasked, by design. Whether
+  structured result data may carry PAN, Aadhaar, TFN or bank numbers, and if so how it is masked
+  for display, is for a human to decide; the canary deliberately excludes result.data. If the
+  decision is to mask them, Team 1 extends the canary and a new issue is filed against it.

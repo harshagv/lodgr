@@ -1,0 +1,47 @@
+id: ISS-0016
+title: 'ledger_vs_feed spec gaps: three mismatch categories not in Team 1''s spec, one bank account per client, Xero CurrencyCode ignored'
+kind: feature
+milestone: M2
+failing_tests:
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_feed_line_not_on_statement_is_flagged
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_transaction_without_feed_line_is_flagged
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_line_without_checkable_gst_coding_is_flagged
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_client_with_two_bank_accounts_reconciles_each
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_non_aud_bank_account_is_unknown_or_reported_in_its_currency
+expected: |
+  Team 1's ledger_vs_feed spec (tests/scenarios/au/test_ledger_vs_feed_au.py docstring,
+  tests/m2_support.py item 5, expected/ledger_vs_feed.json) names every mismatch category the
+  agent can produce, and has scenarios for each; it also says what happens for a client with
+  more than one bank account and for a Xero bank account whose CurrencyCode is not AUD.
+actual: |
+  app/reconcile/ledger_vs_feed.py emits three categories the spec does not define:
+  not_on_statement (feed line coded in Xero but not on the uploaded statement),
+  unmatched_transaction (authorised transaction with no feed line) and gst_coding_unchecked (line
+  with no chart account or no tax rate). The golden data never triggers them, so their names,
+  amounts and suggested fixes are untested. app/reconcile/ledger_vs_feed_sources.py parse_xero()
+  reads a single BankAccount per organisation and drops transactions on other accounts; every
+  uploaded statement is treated as that one account's. CurrencyCode is never read, and the result
+  is always labelled currency "AUD".
+suspected_root_cause: |
+  Spec gap (Team 1), then app code: app/reconcile/ledger_vs_feed.py SUGGESTED_FIX keys, CURRENCY = "AUD", and the
+  flag() calls at lines 173, 177 and 186; app/reconcile/ledger_vs_feed_sources.py parse_xero()
+  (single BankAccount by AccountID, no CurrencyCode). The client profile has only
+  xero_organisation, no bank-account selector.
+related:
+- ISS-0012
+severity: medium
+claimed_by: team1
+attempts: []
+notes: |
+  Reported by the ISS-0012 fixer and reviewers (e75c819). Medium: the categories are a workflow
+  and wording question; multiple accounts produce noisy false mismatches rather than silent wrong
+  figures. The CurrencyCode case could label a foreign-currency account's figures as AUD; if Team
+  1's scenario shows a wrong figure reported as AUD, raise this to high.
+
+  ROUTE: Team 1 first (claimed_by team1). The failing_tests above are NOT YET WRITTEN; they are
+  the scenarios Team 1 is asked to add (rename freely, then update this list), with golden data
+  in au-reco-2026q1 or a new dataset. Team 1 rules on the three category names (keep, rename or
+  merge into existing ones) and on the multi-account and currency contracts. Closest existing
+  test: tests/scenarios/au/test_ledger_vs_feed_au.py::test_ledger_vs_feed_matches_golden_mismatch_list.
+  If Team 1 renames a category, the current code will fail the new scenario, which is the fix's
+  failing test. Then Team 1 sets claimed_by to null and a fixer claims it.

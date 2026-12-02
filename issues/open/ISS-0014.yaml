@@ -1,0 +1,43 @@
+id: ISS-0014
+title: 'GSTR-2B statement GSTIN is never checked against the client''s registration: a statement uploaded under the wrong client is matched'
+kind: bug
+milestone: M2
+failing_tests:
+- tests/canaries/test_document_tenancy.py::test_gstr2b_of_another_gstin_never_feeds_the_itc_match
+expected: |
+  A gstr2b_itc reconciliation uses a GSTR-2B only when its data.gstin equals the client's
+  registered GSTIN (clients.registration_id). A statement for any other GSTIN (for example a
+  sister entity's statement uploaded under the wrong client) is not used: outcome unknown,
+  `missing` names the gap (e.g. document.gstr2b), and no figure from it appears in the result.
+  A client with no registration_id on record is unknown too, never assumed to match.
+actual: |
+  app/reconcile/gstr2b_documents.py read_gstr2b() reads only data.rtnprd and data.docdata;
+  data.gstin is never read. Any statement uploaded under the client is matched against its
+  register and its eligible ITC reported for that client.
+suspected_root_cause: |
+  app/tenant_data.py ClientFacts exposes only id, jurisdiction and profile, not
+  Client.registration_id (app/models.py line 42 has the column), so a reconcile kind cannot see
+  the client's GSTIN. app/reconcile/gstr2b_documents.py Gstr2b keeps no gstin and read_gstr2b()
+  never reads data.gstin; app/reconcile/gstr2b_itc.py never compares one.
+related:
+- ISS-0011
+- ISS-0013
+severity: high
+claimed_by: team1
+attempts: []
+needs_human: true
+notes: |
+  Reported by the ISS-0011 reviewers. High: wrong tax figure (another entity's ITC reported for
+  this client) and an accuracy/tenancy-adjacent security finding (data of one registration
+  feeding another client's figures), so needs_human per agents/team2.md.
+
+  ROUTE: Team 1 writes the canary first (claimed_by team1); the failing_tests entry is NOT YET
+  WRITTEN and is the test Team 1 is asked to add (rename freely). The golden client already has
+  registration_id 29ZZZFN4321K1ZH (tests/golden/in-reco-2026q2/clients.json) and the golden
+  statement carries data.gstin 29ZZZFN4321K1ZH, so the case is a copy of gstr2b_092026.json with
+  another GSTIN. Closest existing test:
+  tests/canaries/test_document_tenancy.py::test_another_clients_documents_never_feed_a_reconciliation.
+  Team 1 also decides the outcome contract (unknown with which `missing` entry). Then a fixer
+  claims it: expose registration_id through TenantReader/ClientFacts (read-only), read and
+  validate data.gstin, compare. The purchase register has no own-GSTIN column, so only the
+  statement can be checked.

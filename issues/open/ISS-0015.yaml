@@ -1,0 +1,33 @@
+id: ISS-0015
+title: 'reconcile.requested kind "ais_26as" raises KeyError and errors instead of returning not_implemented'
+kind: bug
+milestone: M2
+failing_tests:
+- unit/test_reconcile_dispatch.py::test_ais_26as_is_not_implemented_not_an_error
+expected: |
+  A reconcile.requested with kind "ais_26as" (a valid value of ReconcileRequested.kind) completes
+  with outcome not_implemented and a summary saying nothing was prepared, as every other
+  unbuilt capability did since M0. No task ends in error because of a valid payload.
+actual: |
+  app/agents/reconcile.py handle() does `HANDLERS[payload.kind](ctx, payload)`;
+  app/reconcile/__init__.py HANDLERS has only bank, gstr2b_itc and ledger_vs_feed, so "ais_26as"
+  raises KeyError and the task errors out.
+suspected_root_cause: |
+  app/reconcile/__init__.py HANDLERS has no entry for "ais_26as" and app/agents/reconcile.py
+  indexes it without a fallback. Introduced by the dispatcher scaffold a31d738 (before it, the M0
+  NotImplementedAgent answered every kind).
+related:
+- ISS-0010
+severity: medium
+claimed_by: null
+attempts: []
+notes: |
+  Reported after the M2 merges. Medium: wrong workflow (error instead of not_implemented), no
+  figure involved.
+
+  ROUTE: fixer. The failing_tests entry is NOT YET WRITTEN: unit/ is open to anyone (CLAUDE.md
+  conventions), so the fixer adds it with the fix (rename freely and update this list). Keep the
+  dispatch generic (e.g. a not_implemented handler for any kind without a module) rather than
+  special-casing the name; also make sure a future kind added to the Literal without a module
+  gets the same answer. Team 1 may add an acceptance test for the not_implemented contract if
+  they want it pinned in tests/; none is needed to fix this.
