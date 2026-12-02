@@ -63,7 +63,7 @@ related:
 - ISS-0019
 severity: high
 needs_human: true
-claimed_by: null
+claimed_by: fixer-12
 attempts: []
 notes: |
   BLOCKS EVERYTHING ELSE IN M3: every other M3 test bootstraps a partner and creates users and tokens
