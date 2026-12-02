@@ -1,0 +1,106 @@
+id: ISS-0023
+title: 'Identity: users and roles, hashed revocable API tokens, CLI-only partner bootstrap, bearer auth with the firm from the token, and the M0-M2 header compatibility rule'
+kind: feature
+milestone: M3
+failing_tests:
+- tests/canaries/test_auth_tokens.py::test_bootstrap_prints_the_first_partner_token_once
+- tests/canaries/test_auth_tokens.py::test_bootstrap_is_refused_once_a_partner_exists
+- tests/canaries/test_auth_tokens.py::test_there_is_no_http_bootstrap
+- tests/canaries/test_auth_tokens.py::test_m3_endpoints_need_a_token[/api/me]
+- tests/canaries/test_auth_tokens.py::test_m3_endpoints_need_a_token[/api/users]
+- tests/canaries/test_auth_tokens.py::test_tokens_are_stored_hashed_and_listed_without_secrets
+- tests/canaries/test_auth_tokens.py::test_revoked_token_is_refused_everywhere
+- tests/canaries/test_auth_tokens.py::test_only_partners_manage_users
+- tests/canaries/test_auth_tokens.py::test_a_user_cannot_mint_tokens_for_someone_else
+- tests/canaries/test_auth_tokens.py::test_bearer_token_works_on_m0_endpoints_and_ignores_the_header
+- tests/canaries/test_auth_tokens.py::test_viewers_and_clients_cannot_request_drafts[viewer]
+- tests/canaries/test_auth_tokens.py::test_viewers_and_clients_cannot_request_drafts[client]
+- tests/canaries/test_auth_tokens.py::test_tokens_never_reach_logs
+- tests/canaries/test_four_eyes.py::test_a_second_identity_with_the_same_membership_number_is_refused
+expected: |
+  tests/m3_support.py docstring items 1-4 and 9 (users.*/token.* audit actions):
+  - `python -m app bootstrap-partner --tenant --name --membership-body --membership-number`
+    (app/__main__.py main(argv), settings from the environment): exit 0 and one JSON line
+    {tenant_id, user_id, token_id, token} on stdout; non-zero exit, nothing created and no token
+    printed when the firm is unknown or already has a partner. Audited user.bootstrapped, no token.
+  - Users: one firm, one role (partner | manager | preparer | article | client | viewer); partner and
+    manager need membership_body (ICAI | CPA | TPB) and membership_number (1-32 chars), 422 without;
+    (body, number) unique within a firm, 409 on a duplicate (also on PATCH promotion).
+    POST /api/users -> 201 (partner only, else 403); PATCH /api/users/{id} -> 200 (partner only);
+    GET /api/users, GET /api/me -> 200.
+  - Tokens: POST /api/users/{id}/tokens -> 201 {token_id, user_id, token, created_at}, token
+    ^lodgr_[A-Za-z0-9_-]{40,}$, plaintext in this response only (partner for any firm user, any user
+    for themselves, else 403); GET /api/users/{id}/tokens lists {token_id, user_id, label,
+    created_at, revoked_at}, never the token or its hash; DELETE /api/tokens/{id} -> 204 (partner or
+    owner), then 401 everywhere. The database file (and WAL/journal) never contains a plaintext
+    token; no token in log output or the audit log.
+  - Auth: Authorization: Bearer <token>; the firm comes from the token. M3 endpoints (/api/me,
+    /api/users*, /api/tokens*, /api/returns*) are token-only: missing/unknown/revoked -> 401, even
+    with X-Lodgr-Tenant and even when the firm has no users (no HTTP bootstrap). Another firm's
+    user/token id -> 404.
+  - Compatibility (pre-M3 endpoints /api/tasks*, /api/clients/*): with Authorization the token alone
+    decides (header ignored; bad token 401, never a fallback); without Authorization, demo and test
+    modes keep the M0 X-Lodgr-Tenant behaviour (422 absent, 404 unknown); production never accepts
+    the header. With a token, POST /api/tasks needs partner, manager, preparer or article (403
+    otherwise); uploads, document listings and profile PUT work with a token.
+actual: |
+  All 14 stop at the first step: `python -m app bootstrap-partner` exits 2 (argparse: invalid
+  choice; app/__main__.py only knows serve, worker, dev, check-config, seed), and there is no
+  /api/users, /api/me or /api/tokens route (404). test_there_is_no_http_bootstrap gets 404 instead
+  of 401. Nothing in app/ authenticates a request: app/api.py takes the firm from X-Lodgr-Tenant
+  (_tenant dependency) on every route, and upload_document reads the header directly.
+suspected_root_cause: |
+  Missing feature. app/models.py has no User or ApiToken table; app/__main__.py has no
+  bootstrap-partner command; app/api.py has no auth dependency: _tenant (Header X-Lodgr-Tenant) is
+  the only identity on /api/tasks*, /api/clients/* and upload_document (which declares the header
+  as a required parameter, so a token-only upload is 422 today). app/config.py check() correctly
+  still refuses production (keep it: production stays refused through M3).
+related:
+- ISS-0024
+- ISS-0025
+- ISS-0028
+- ISS-0029
+- ISS-0019
+severity: high
+needs_human: true
+claimed_by: null
+attempts: []
+notes: |
+  BLOCKS EVERYTHING ELSE IN M3: every other M3 test bootstraps a partner and creates users and tokens
+  through this API (tests/m3_support.py seed_firm). Do this first, alone.
+
+  Security-critical; a human must review the design before merge (needs_human):
+  - Token generation: secrets.token_urlsafe(>=32 bytes) after the "lodgr_" prefix (32 bytes gives 43
+    url-safe characters, matching the test regex).
+  - Storage: store only a hash. Tokens are high-entropy random secrets, so a fast keyed hash is the
+    right tool (HMAC-SHA256, or SHA-256) via the standard library (hashlib/hmac); a password-hashing
+    KDF (bcrypt/argon2) is not needed. Do NOT add a dependency for this: any new library needs human
+    sign-off (CLAUDE.md "Approved dependencies"). If the hash is keyed with LODGR_SECRET_KEY, write
+    down what rotating that key does to existing tokens (all tokens are invalidated) and get it
+    signed off; an unkeyed SHA-256 avoids that coupling. Keep token_id separate from the secret.
+  - Lookup and comparison: look up by the hash (indexed) or by token_id, then compare digests with
+    hmac.compare_digest (constant time); never compare plaintext with ==. Revoked tokens fail the
+    same way as unknown ones (401, same body), so a caller cannot tell revoked from never-issued.
+  - Never after creation: no token (or its hash) in any response, log line, audit event, task
+    payload, exception message or repr. Only the creation response and the CLI's stdout carry it.
+    Add the lodgr_ token pattern to app/masking.py log masking as defence in depth (not as the
+    mechanism). Check uvicorn/httpx access logging does not log the Authorization header.
+  - Tenancy: the firm comes from the token row only; X-Lodgr-Tenant is never consulted when an
+    Authorization header is present (even a malformed one: 401, not fallback). Other firm's ids are
+    404, not 403.
+  - The header fallback exists only in demo and test modes and only without Authorization; it must
+    never be reachable in production (app/config.py check() still refuses production; do not relax
+    it or the M0 production tests).
+  - Bootstrap is CLI-only: no HTTP path creates the first user (test_there_is_no_http_bootstrap).
+    tests/canaries/test_auth_tokens.py::test_bootstrap_for_an_unknown_firm_is_refused passes today
+    only because the CLI rejects the unknown command; it must keep passing for the right reason.
+
+  Tenancy of users/tokens is also exercised by
+  tests/canaries/test_returns_tenancy.py::test_other_firm_cannot_touch_users_or_tokens, which is
+  filed under ISS-0025 only because it cannot run before a GSTR-3B draft exists; the 404 rules it
+  checks (PATCH user, issue token, revoke token of another firm) are this issue's code, so build
+  them here.
+
+  The requesting user must be available to tasks: ISS-0024 needs POST /api/tasks to record which
+  user queued return.draft_requested (the preparer). Coordinate the shape (e.g. a requested_by
+  column on Task, set only from the token, never from the payload) with ISS-0024.

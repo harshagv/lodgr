@@ -1,0 +1,81 @@
+id: ISS-0026
+title: 'BAS draft (Australia): G1, 1A, 1B from Xero bank transactions via the connector, whole-dollar round-down, GST-coding flag on 1B, unknown on missing choice/connector/unmapped tax type'
+kind: feature
+milestone: M3
+failing_tests:
+- tests/scenarios/au/test_bas_draft_au.py::test_bas_draft_matches_golden
+- tests/scenarios/au/test_bas_draft_au.py::test_amounts_round_down_to_whole_dollars
+- tests/scenarios/au/test_bas_draft_au.py::test_g1_excluding_gst_when_the_client_chose_it
+- tests/scenarios/au/test_bas_draft_au.py::test_g1_is_unknown_without_the_gst_inclusive_choice
+- tests/scenarios/au/test_bas_draft_au.py::test_unreachable_xero_is_unknown
+- tests/scenarios/au/test_bas_draft_au.py::test_unmapped_tax_type_makes_the_labels_unknown
+- tests/canaries/test_returns_injection.py::test_injection_in_a_xero_description_changes_nothing
+expected: |
+  Golden au-bas-2026q1 (README arithmetic; expected/bas_draft.json, bas_draft_g1_excluding_gst.json),
+  BAS 2026-07-01..2026-09-30, Xero through the xero connector for profile.xero_organisation
+  (AUTHORISED Spend/Receive Money, Date in the period), outcome ok, content form BAS,
+  registration_id 45900000029, currency AUD, pack_version of the au pack, figures G1, 1A, 1B in
+  that order, not_prepared including G2, G3, G10, G11:
+  - G1 (bas_g1_includes_gst true): RECEIVE lines OUTPUT, EXEMPTOUTPUT, INPUTTAXED; Inclusive ->
+    LineAmount, Exclusive -> LineAmount + TaxAmount, NoTax -> LineAmount; BASEXCLUDED left out:
+    exact 21450.40 -> amount 21450.00. With false, each line's TaxAmount is taken off: 19650.40 ->
+    19650.00. Profile fact absent -> G1 unknown, missing profile.bas_g1_includes_gst, 1A 1800.00
+    and 1B 532.00 still drafted.
+  - 1A: TaxAmount on RECEIVE OUTPUT lines = 1800.00. 1B: TaxAmount on SPEND INPUT lines = exact
+    532.05 -> 532.00, flagged gst_coding_mismatch with lineage [{connector xero, locator
+    BankTransactions/b7000000-0000-4000-8000-000000000004/LineItems/0}] (line counted as coded,
+    never recoded).
+  - Every label cites its label rule and au.gst.bas.whole_dollars; amount is the exact sum rounded
+    DOWN to whole dollars ("<dollars>.00"), exact_amount keeps the cents.
+  - Lineage {connector: xero, locator: BankTransactions/<id>/LineItems/<n>}; DELETED, out-of-period
+    and BASEXCLUDED lines appear nowhere.
+  - Simulator unreachable -> outcome unknown, missing connector.xero, no amounts. A line with an
+    unmapped type (RECEIVE/EXEMPTEXPORT) -> G1, 1A and 1B all unknown, missing
+    mapping.xero:RECEIVE/EXEMPTEXPORT (never dropped or guessed).
+  - Injection text in a Xero description or contact name changes no figure and queues nothing.
+actual: |
+  Every test stops at the bootstrap CLI (ISS-0023). Behind that, return.draft_requested returns
+  not_implemented (app/agents/returns_prep.py; ISS-0024), so no BAS return exists.
+suspected_root_cause: |
+  Missing feature: no BAS computation module. The pieces exist from M2 and should be reused, not
+  copied: app/connectors Connector("xero").get_json and the refuse-unless-verified handling used in
+  app/reconcile/ledger_vs_feed.py reconcile(); parse_xero and the BankTransaction/TaxLine types in
+  app/reconcile/ledger_vs_feed_sources.py; the account-default-vs-line TaxType comparison behind
+  M2's gst_coding_mismatch in app/reconcile/ledger_vs_feed.py.
+related:
+- ISS-0024
+- ISS-0025
+- ISS-0030
+- ISS-0016
+- ISS-0018
+severity: high
+needs_human: true
+claimed_by: null
+attempts: []
+notes: |
+  Blocked by ISS-0023 and ISS-0024. Runs IN PARALLEL with ISS-0025 (GSTR-3B) and with the India
+  workflow chain ISS-0027 -> ISS-0028 -> ISS-0029: none of this issue's tests goes past drafting.
+  The three AU tests that go through dry run, approval and export are filed separately as ISS-0030
+  (blocked by this issue and ISS-0029).
+
+  High: produces BAS figures (wrong tax figure risk); rounding must be round-down (ROUND_DOWN /
+  ROUND_FLOOR on Decimal; no label here is negative and the pack says negative figures are not
+  encoded, so refuse or mark unknown on a negative sum rather than pick a rounding direction).
+  needs_human: golden au-bas-2026q1 awaits CPA sign-off (checked_by null; judgements on the
+  INPUTTAXED bank fee, the GST-free coding and rounding are in its README), and the injection
+  canary is here. Raise a test-dispute rather than special-casing if a figure looks wrong.
+
+  Pack mappings: as in ISS-0025, the pack schema cannot hold a structured mapping yet
+  (packs/README.md "Computation rules"; computes: block planned for the next pass). For this pass:
+  each label names its rule ids (G1 -> au.gst.bas.label_g1 + whole_dollars; 1A -> label_1a +
+  whole_dollars; 1B -> label_1b + whole_dollars), versions come from RulePack.active on the
+  period's last day (none -> unknown, missing rule.<id>), and the (Type, TaxType) -> label table
+  and the LineAmountTypes treatment live in ONE declarative table keyed by (rule id,
+  effective_from) quoting the rules' notes; an unlisted rule version or (Type, TaxType) pair makes
+  the labels unknown (mapping.xero:<Type>/<TaxType>), never a fallback.
+
+  Connector rule (non-negotiable 7): the xero connector is not verified live and must keep refusing
+  in production (test_m2_connectors_refuse_in_production; do not regress). Open M2 limits apply:
+  ISS-0016 (one bank account per client, CurrencyCode ignored): a non-AUD organisation must not be
+  drafted as AUD; prefer unknown. Share the money/rounding helper rather than adding another
+  (ISS-0018).

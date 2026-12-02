@@ -1,0 +1,75 @@
+id: ISS-0029
+title: 'Execute = export only: JSON/CSV export gated on a valid approval and a dry run of exactly that version, byte-identical to the dry run, no outbound call; reopen invalidates approvals; India canaries end to end'
+kind: feature
+milestone: M3
+failing_tests:
+- tests/canaries/test_dry_run.py::test_export_without_dry_run_id_is_refused
+- tests/canaries/test_dry_run.py::test_export_with_a_dry_run_of_another_version_is_refused
+- tests/canaries/test_dry_run.py::test_export_with_another_returns_dry_run_is_refused
+- tests/canaries/test_dry_run.py::test_export_without_approval_is_refused
+- tests/canaries/test_dry_run.py::test_dry_run_after_an_export_shows_the_change
+- tests/canaries/test_dry_run.py::test_execute_is_an_export_not_a_submission
+- tests/canaries/test_four_eyes.py::test_editing_after_approval_needs_a_fresh_approval
+- tests/canaries/test_four_eyes.py::test_approval_is_not_reachable_without_a_token
+- tests/scenarios/in/test_gstr3b_draft_in.py::test_preparer_to_manager_to_golden_json_export
+- tests/scenarios/in/test_gstr3b_draft_in.py::test_csv_export_lists_every_figure
+- tests/canaries/test_returns_tenancy.py::test_other_firm_cannot_approve_or_download_an_approved_return
+- tests/canaries/test_returns_pii.py::test_india_return_flow_leaks_nothing
+expected: |
+  tests/m3_support.py items 7-9 (return.reopened, return.exported with the version):
+  - POST /api/returns/{id}/reopen {reason} -> 200, state draft; every valid approval becomes
+    invalidated (record kept, with its version), so editing after approval needs a fresh approval.
+  - POST /api/returns/{id}/exports {version, dry_run_id, format json|csv} -> 201 {export_id,
+    return_id, version, approval_id, dry_run_id, format, sha256, filename}, state exported. Needs
+    state approved or exported, a valid approval of exactly that version and a dry run of exactly
+    that version of this return: 422 when dry_run_id is absent; 409 without approval (in review),
+    with an invalidated approval, with a dry run of another version (404 or 409 for another
+    return's); nothing is exported on refusal.
+  - GET /api/returns/{id}/exports/{export_id}/content -> 200 attachment; JSON bytes equal the dry
+    run's export (same SHA-256 as record.sha256 and run.export_sha256) and match
+    expected/gstr3b_export.json; CSV header field,label,amount,status,flags, one row per figure in
+    order.
+  - No outbound request during export; no /api/returns route segment named file, filing, lodge,
+    lodgement, submit, gstn or ato; no task type containing approv, export, file, lodge or sign;
+    the M0 tenant header (no token) is 401 on approve.
+  - A dry run after an export reports before.exported_version = the exported version and lists only
+    the changed fields.
+  - Another firm's manager/partner gets 404 approving, exporting or downloading.
+  - India canary: with a fake PAN, Aadhaar and bank number in a sales-register customer name and the
+    profile, none of them and no API token appears in a dry run, approval record, export record,
+    exported JSON/CSV, return, listing, users, me, tokens listing, audit log or log output.
+actual: |
+  All stop at the bootstrap CLI (ISS-0023). Behind that there is no return, no workflow, and no
+  /reopen, /exports or export-content route.
+suspected_root_cause: |
+  Missing feature: no export or reopen code in app/; app/api.py has no /api/returns routes.
+related:
+- ISS-0023
+- ISS-0027
+- ISS-0028
+- ISS-0030
+severity: high
+needs_human: true
+claimed_by: null
+attempts: []
+notes: |
+  Blocked by ISS-0023, ISS-0024, ISS-0025, ISS-0027 and ISS-0028 (serial: every test approves
+  first). Last in the India chain. ISS-0030 (BAS through sign-off) follows it.
+
+  High with needs_human: an export without a valid approval of the exact version, or without the
+  exact dry run, is an approval bypass (non-negotiables 1 and 2); and the end-to-end PII/token
+  canary and a tenancy canary are here.
+  - Export bytes must come from ISS-0027's export builder for the same version, so they equal the
+    dry run's preview by construction; store the bytes (or their hash plus a deterministic rebuild)
+    and serve them as an attachment (Content-Disposition attachment, nosniff, no-store, as for
+    documents in app/api.py).
+  - Never a submission: no connector, portal or model call in this path (tests patch httpx
+    transports to fail). Route names must not suggest filing.
+  - Approval validity is checked at export time inside the transaction (status valid, version ==
+    current version == requested version, dry run bound to this return and version).
+  - PII: the return content carries no customer names (lineage is document id + locator), but check
+    every new log line, summary and audit event added by ISS-0023..ISS-0029 against
+    app/masking.py; the token must never appear after creation. If the canary fails on a place
+    owned by an earlier issue, fix it there in the same spirit, do not mask only the test's values.
+  test_approval_is_not_reachable_without_a_token and test_editing_after_approval_needs_a_fresh_approval
+  check ISS-0028's approval rules too; they are here because they end with an export.

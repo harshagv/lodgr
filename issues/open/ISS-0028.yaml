@@ -1,0 +1,73 @@
+id: ISS-0028
+title: 'Approval and four-eyes: only a partner or manager who is not in prepared_by (nor shares a membership number with anyone who is) approves the exact in-review version, acknowledging every red flag'
+kind: feature
+milestone: M3
+failing_tests:
+- tests/canaries/test_four_eyes.py::test_preparer_cannot_approve_own_draft
+- tests/canaries/test_four_eyes.py::test_only_partners_and_managers_approve[preparer]
+- tests/canaries/test_four_eyes.py::test_only_partners_and_managers_approve[article]
+- tests/canaries/test_four_eyes.py::test_only_partners_and_managers_approve[client]
+- tests/canaries/test_four_eyes.py::test_only_partners_and_managers_approve[viewer]
+- tests/canaries/test_four_eyes.py::test_manager_who_prepared_cannot_approve_even_with_a_second_token
+- tests/canaries/test_four_eyes.py::test_partner_who_prepared_cannot_sign_own_return
+- tests/canaries/test_four_eyes.py::test_promoting_the_preparer_does_not_let_them_approve
+- tests/canaries/test_four_eyes.py::test_a_manager_who_edits_becomes_a_preparer
+- tests/canaries/test_four_eyes.py::test_a_manager_who_redrafts_becomes_a_preparer
+- tests/canaries/test_dry_run.py::test_stale_version_is_refused_everywhere
+- tests/canaries/test_dry_run.py::test_return_in_review_is_immutable
+- tests/scenarios/test_return_guardrails.py::test_flags_must_be_acknowledged_by_the_approver
+- tests/scenarios/test_return_guardrails.py::test_an_unknown_figure_blocks_review_until_entered_and_flagged
+expected: |
+  tests/m3_support.py item 7 (Approve) and 9 (return.approved, carrying the version):
+  POST /api/returns/{id}/approve {version, acknowledged_flags: [field, ...]} -> 201 approval record
+  {approval_id, return_id, version, approved_by: {user_id, name, role, membership_body,
+  membership_number}, approved_at (ISO 8601 UTC), acknowledged_flags, status "valid"}; state
+  approved. Refused, with nothing recorded (no valid approval, no return.approved audit event):
+  - 403 for any role but partner or manager (preparer, article, client, viewer);
+  - 403 for anyone in prepared_by (drafted, redrafted or edited any version), whatever token they
+    use (a second token of the same user) and whatever role they hold now (a preparer promoted to
+    manager after drafting), and for anyone sharing a membership number with someone in
+    prepared_by;
+  - 409 unless state is in_review, unless version is the current one, and unless
+    acknowledged_flags equals exactly the set of fields carrying flags (empty, a different field or
+    a subset -> 409);
+  - edits after review or after approval stay 409 and the version does not change.
+  A different, uninvolved manager or partner can approve (201).
+actual: |
+  All stop at the bootstrap CLI (ISS-0023). Behind that there is no return, workflow or
+  POST /api/returns/{id}/approve route.
+suspected_root_cause: |
+  Missing feature: no approval model, no approve route, no four-eyes check anywhere in app/.
+related:
+- ISS-0023
+- ISS-0024
+- ISS-0027
+- ISS-0029
+severity: high
+needs_human: true
+claimed_by: null
+attempts: []
+notes: |
+  Blocked by ISS-0023, ISS-0024, ISS-0025 and ISS-0027 (every test drafts the India golden return
+  and requests review first). Blocks ISS-0029 (export needs a valid approval). Serial; the only
+  parallel work alongside it is ISS-0026 (BAS).
+
+  Approval bypass risk (non-negotiable 2): a human must review the four-eyes check before merge.
+  - Decide on the user id, never on the token: prepared_by is a set of user ids recorded from the
+    authenticated token at draft/redraft/edit time (ISS-0024, ISS-0027), and the approver's user
+    id is compared against it, so a second token or a role change cannot help.
+  - Membership numbers: refuse when the approver's (membership_body, membership_number) equals that
+    of any user in prepared_by (ISS-0023 makes the pair unique within a firm; compare the stored
+    values, normalised the same way in both places, e.g. stripped). Consider comparing the number
+    across bodies too and say which you chose in the PR.
+  - Role is read at approval time from the user row (partner or manager), and the approval record
+    snapshots name, role, membership body and number, so a later rename or demotion does not alter
+    what was signed.
+  - Check order and atomicity: role, four-eyes, state, version and flag acknowledgement all inside
+    the transaction that writes the approval, so two concurrent approvals or an edit racing an
+    approval cannot both succeed. No task type may approve (test_approval_is_not_reachable_without_a_token,
+    filed under ISS-0029 because it ends with an export, also checks /api/task-types).
+  - acknowledged_flags is compared as a set with the current version's flagged fields and stored
+    sorted; for BAS that includes the gst_coding_mismatch flag on 1B (ISS-0030).
+  test_an_unknown_figure_blocks_review_until_entered_and_flagged also exercises ISS-0027's
+  request-review and preparer_entered/untraced logic; it is here because it ends in approval.

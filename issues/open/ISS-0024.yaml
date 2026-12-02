@@ -1,0 +1,75 @@
+id: ISS-0024
+title: 'Returns core: the return record (one per client/form/period, content-hash versions, prepared_by), return.draft_requested lifecycle with a named preparer, token-only GET /api/returns'
+kind: feature
+milestone: M3
+failing_tests:
+- tests/canaries/test_auth_tokens.py::test_m3_endpoints_need_a_token[/api/returns]
+- tests/canaries/test_auth_tokens.py::test_header_only_draft_request_creates_no_return
+expected: |
+  tests/m3_support.py items 4-6 (and 9: return.drafted):
+  - GET /api/returns (optionally ?client_id=) lists {return_id, client_id, form, period, state,
+    version} for the token's firm; GET /api/returns/{id} returns {return_id, client_id, form,
+    jurisdiction, period "<start>/<end>", state, version, outcome, missing, content, prepared_by,
+    dry_runs, approvals, exports} (the last three empty lists until ISS-0027..ISS-0029 fill them).
+    Token-only: 401 without a valid bearer token, even with X-Lodgr-Tenant; another firm's return
+    id -> 404; client-role users -> 403 on every /api/returns endpoint.
+  - return.draft_requested queued with a token: the requesting user is the preparer. One return per
+    (client, form, period): first request creates it (state draft, prepared_by [user]); a repeat
+    while draft makes a new version of the same return and adds the requester to prepared_by; while
+    in_review, approved or exported the task outcome is refused and nothing changes. Task
+    result.data = {return_id, version, ...}; task outcome = the draft's outcome (ok, or unknown with
+    missing).
+  - Through the header-only (M0) path the draft request is still accepted (202) but finishes
+    outcome refused, and no return is created (a draft needs a named preparer).
+  - content = {form, jurisdiction, client_id, registration_id, period, currency, pack_version,
+    figures, not_prepared}; version = sha256 hex of json.dumps(content, sort_keys=True,
+    separators=(",", ":"), ensure_ascii=False).encode(); pack_version = load_pack(...).version.
+  - Rule effectivity for each figure: the version in effect on the period's last day
+    (RulePack.active(rule_id, period_end, production=...)); none -> the figure is unknown and
+    missing names rule.<rule_id> (packs/README.md "Computation rules"). The return's outcome is
+    unknown whenever any figure is.
+actual: |
+  GET /api/returns is 404 (no route). A header-only return.draft_requested finishes
+  not_implemented (app/agents/returns_prep.py is the M0 NotImplementedAgent), not refused. Both
+  tests stop at the bootstrap CLI first (ISS-0023).
+suspected_root_cause: |
+  Missing feature. app/agents/returns_prep.py is NotImplementedAgent; app/models.py has no return,
+  return-version or figure storage; app/api.py has no /api/returns routes; app/models.py Task has no
+  record of which user queued it (queue.enqueue is always actor="api"), so a draft cannot name its
+  preparer. Agents only read through TenantReader (app/tenant_data.py, read-only by design), so
+  the return must be persisted where results are stored (app/orchestrator.py run_once, as
+  _record_doc_type does for Intake) or by a returns service the orchestrator calls, never by the
+  agent writing rows itself.
+related:
+- ISS-0023
+- ISS-0025
+- ISS-0026
+- ISS-0027
+severity: high
+needs_human: true
+claimed_by: null
+attempts: []
+notes: |
+  Blocked by ISS-0023 (identity, and the requesting user on the task). Blocks ISS-0025 (GSTR-3B)
+  and ISS-0026 (BAS), which can then run IN PARALLEL, and the workflow chain ISS-0027 -> ISS-0028
+  -> ISS-0029.
+
+  Only two tests are listed here because every other test of this shape needs a computed GSTR-3B or
+  BAS draft to exist first. The real acceptance of this issue's shapes (version hash, content,
+  prepared_by, refusal while in_review, rule effectivity, outcome/missing) is in ISS-0025's and
+  ISS-0026's tests (test_version_is_the_hash_of_the_content, test_period_before_the_rule_version_is_unknown,
+  test_rows_not_prepared_are_listed_never_zero, ...) and ISS-0027's test_redraft_while_in_review_is_refused.
+  Build those parts here, with unit tests in unit/, so the computation fixers only plug in figures.
+
+  Suggested seam (so ISS-0025 and ISS-0026 do not collide): one module per form behind a small
+  interface, e.g. compute(ctx, client, period, pack) -> {figures, not_prepared, missing}, registered
+  by (jurisdiction, form); this issue owns the return record, versioning, the figure dataclass/schema
+  (field, label, amount, computed_amount, exact_amount, status, rules, lineage, flags), rule-version
+  lookup and the draft lifecycle. An unsupported form (anything but GSTR-3B/in and BAS/au this pass)
+  should finish refused or not_implemented, never a half-built return.
+
+  High with needs_human: prepared_by is the basis of the four-eyes rule (ISS-0028), and the
+  preparer must come from the authenticated token, never from the payload or a header; the return
+  endpoints are token-only and tenant-scoped (test_m3_endpoints_need_a_token[/api/returns]).
+  Store figures as Decimal-exact money strings (no floats anywhere), and keep every return version
+  immutable once written (a new version is a new row) so approvals can name an exact version.

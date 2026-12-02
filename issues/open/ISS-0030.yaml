@@ -1,0 +1,46 @@
+id: ISS-0030
+title: 'BAS through sign-off: the 1B GST-coding flag must be acknowledged, the TPB manager''s approval and JSON export match the golden file, and the Australia flow leaks no TFN, bank number or token'
+kind: feature
+milestone: M3
+failing_tests:
+- tests/scenarios/au/test_bas_draft_au.py::test_gst_coding_override_flags_1b
+- tests/scenarios/au/test_bas_draft_au.py::test_preparer_to_manager_to_golden_json_export
+- tests/canaries/test_returns_pii.py::test_australia_return_flow_leaks_nothing
+expected: |
+  Golden au-bas-2026q1 (expected/bas_draft.json, expected/bas_export.json), interfaces
+  tests/m3_support.py items 6-8:
+  - 1B carries exactly one flag, gst_coding_mismatch, with lineage [{connector xero, locator
+    BankTransactions/b7000000-0000-4000-8000-000000000004/LineItems/0}]; after dry run and review,
+    approval with acknowledged_flags [] is 409 and with ["1B"] is 201 (recorded as ["1B"]).
+  - The TPB-registered manager's approval records membership_body TPB, number 99000002; the JSON
+    export equals expected/bas_export.json (placeholders for return_id/version; labels, notice and
+    not_prepared checked separately), says submitted_to_portal false and has the dry run's SHA-256.
+  - With a fake TFN in a Xero contact name and the profile and a bank number in a line description,
+    no TFN, bank number or API token appears in the draft task (minus payload), dry run, approval
+    record, export records and files, return, listing, users, me, tokens listing, audit log or logs.
+actual: |
+  All stop at the bootstrap CLI (ISS-0023). Behind that no BAS return is drafted (ISS-0026) and
+  there is no workflow (ISS-0027..ISS-0029).
+suspected_root_cause: |
+  Not a separate component: these tests need the BAS computation (ISS-0026) and the whole sign-off
+  workflow (ISS-0027, ISS-0028, ISS-0029). Whatever still fails once those are merged is the
+  integration between them: most likely the flag lineage shape or acknowledged_flags for a BAS
+  label, the AUD export figures, or a TFN or bank number reaching a log, summary or audit event
+  through the Xero connector path (app/masking.py).
+related:
+- ISS-0026
+- ISS-0028
+- ISS-0029
+severity: high
+needs_human: true
+claimed_by: null
+attempts: []
+notes: |
+  Blocked by ISS-0026 (BAS) and ISS-0029 (end of the India workflow chain). Filed separately so
+  ISS-0026 can close as soon as its figures are right, and the workflow issues do not wait on BAS.
+  Expect most of it to pass once both land; if so, Team 2 resolves it on the next run.
+
+  High with needs_human: TFN/bank-number and token leak canary (CLAUDE.md "Canary tests"; M3 gate
+  "zero canary leaks"), plus BAS figures in an export. Note the draft task summary is checked: a
+  summary must not quote Xero contact names or descriptions. Golden au-bas-2026q1 still awaits
+  CPA sign-off.

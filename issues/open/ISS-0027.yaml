@@ -1,0 +1,72 @@
+id: ISS-0027
+title: 'Return workflow, prepare -> dry run -> review: PATCH edits with red flags and validation, dry run with export preview and before/after report, request-review gate, role and tenancy checks'
+kind: feature
+milestone: M3
+failing_tests:
+- tests/canaries/test_dry_run.py::test_review_needs_a_dry_run_of_that_version
+- tests/canaries/test_dry_run.py::test_dry_run_changes_nothing_and_previews_the_export
+- tests/canaries/test_dry_run.py::test_first_dry_run_report_shows_every_figure_as_new
+- tests/canaries/test_dry_run.py::test_readers_cannot_run_workflow_steps[viewer]
+- tests/canaries/test_dry_run.py::test_readers_cannot_run_workflow_steps[client]
+- tests/scenarios/test_return_guardrails.py::test_an_edited_figure_keeps_the_computation_and_is_flagged
+- tests/scenarios/test_return_guardrails.py::test_edits_are_validated
+- tests/canaries/test_returns_tenancy.py::test_other_firm_cannot_run_any_workflow_step
+- tests/scenarios/in/test_gstr3b_draft_in.py::test_redraft_while_in_review_is_refused
+expected: |
+  tests/m3_support.py items 6-8 (and 9: return.edited, return.dry_run, return.review_requested):
+  - PATCH /api/returns/{id} {version, figures: [{field, amount, note}]} (draft only, else 409;
+    stale version 409) -> 200 the return at a new version; the editor joins prepared_by. A changed
+    computed figure becomes status edited, keeps computed_amount and gets flag
+    differs_from_computation; a figure the computation could not produce becomes
+    preparer_entered, computed_amount null, flag untraced, lineage [{user_id, note}]. Unknown field
+    (e.g. 6.1.integrated_tax, a not_prepared row), amount not a two-decimal money string
+    ("7250.5", "7250.001") or missing note -> 422 and nothing changes. Never a silent number.
+  - POST /api/returns/{id}/dry-run {version} -> 201 {dry_run_id, return_id, version, export,
+    export_sha256, report}; export = exactly the item-8 JSON export the version would produce
+    (submitted_to_portal false, version named), export_sha256 = sha256 of its canonical bytes;
+    report {before: {exported_version, figures}, after: {version, figures}, changes, reversal}; first
+    dry run: before {null, null}, every field a change from null; non-empty reversal text. No state,
+    version, approval or export change and no outbound call; the return's dry_runs lists it.
+  - POST /api/returns/{id}/request-review {version, dry_run_id} -> 200 state in_review; 409 (or 422
+    when dry_run_id is absent) without a dry run of exactly that version, or with any unknown
+    figure. In review the return is immutable, and a repeat return.draft_requested finishes
+    refused with state, version and prepared_by unchanged.
+  - Viewer and client users get 403 on edit, dry run and request-review; another firm's token gets
+    404 on every step (edit, dry-run, request-review, approve, reopen, exports) and nothing changes.
+actual: |
+  All stop at the bootstrap CLI (ISS-0023). Behind that there is no return (ISS-0024/ISS-0025) and
+  no PATCH /api/returns/{id}, /dry-run or /request-review route in app/api.py.
+suspected_root_cause: |
+  Missing feature: no workflow module or routes. app/api.py has no /api/returns routes at all;
+  nothing builds the export document or the before/after report.
+related:
+- ISS-0024
+- ISS-0025
+- ISS-0028
+- ISS-0029
+severity: high
+needs_human: true
+claimed_by: null
+attempts: []
+notes: |
+  Blocked by ISS-0023, ISS-0024 and ISS-0025: every test drafts the golden India return, and
+  request-review refuses unknown figures, so these go green only once the GSTR-3B computation is
+  merged (coding can start against ISS-0024's model). Blocks ISS-0028 (approve) and ISS-0029
+  (export), which are serial after it. Independent of ISS-0026 (BAS).
+
+  Severity: mostly missing workflow (medium on its own), raised to high with needs_human because it
+  carries a tenancy canary (test_other_firm_cannot_run_any_workflow_step) and the model-guardrail
+  flags (an unflagged edit is a silent number in a tax return). Note that test's approve, reopen and
+  exports assertions pass vacuously while those routes do not exist (unknown route = 404); ISS-0028
+  and ISS-0029 must keep it green with real tenant-scoped 404s.
+
+  Build the export document (item 8: canonical JSON; CSV with header field,label,amount,status,flags)
+  as one function here, and have ISS-0029's export call the same function, so the exported bytes are
+  the dry run's bytes by construction (tests compare SHA-256). Dry-run records must be bound to
+  (return_id, version) so ISS-0029 can refuse another return's or another version's dry run.
+
+  test_redraft_while_in_review_is_refused is here because it needs the in_review state; the
+  refusal itself belongs in ISS-0024's draft lifecycle code. Every workflow call names a version;
+  compare against the current version before any write (409 if stale), inside the same transaction.
+  The before/after report and the reversal text are part of non-negotiable 1 (dry run first); keep
+  the reversal text honest: an export can be superseded by reopening, not recalled from a portal.

@@ -1,0 +1,120 @@
+id: ISS-0025
+title: 'GSTR-3B draft (India): Tables 3.1(a)(b)(c)(e) from a new sales_register_csv Intake format and 4(A)(5) from the M2 ITC match, exact to the paisa with rule versions and lineage'
+kind: feature
+milestone: M3
+failing_tests:
+- tests/scenarios/in/test_gstr3b_draft_in.py::test_sales_register_is_classified
+- tests/scenarios/in/test_gstr3b_draft_in.py::test_gstr3b_draft_matches_golden
+- tests/scenarios/in/test_gstr3b_draft_in.py::test_gstr3b_figures_add_up_to_the_paisa
+- tests/scenarios/in/test_gstr3b_draft_in.py::test_version_is_the_hash_of_the_content
+- tests/scenarios/in/test_gstr3b_draft_in.py::test_rows_not_prepared_are_listed_never_zero
+- tests/scenarios/in/test_gstr3b_draft_in.py::test_draft_without_sales_register_is_unknown
+- tests/scenarios/in/test_gstr3b_draft_in.py::test_draft_without_gstr2b_leaves_itc_unknown
+- tests/scenarios/in/test_gstr3b_draft_in.py::test_period_before_the_rule_version_is_unknown
+- tests/scenarios/in/test_gstr3b_draft_in.py::test_figures_are_computed_without_any_model
+- tests/scenarios/test_return_guardrails.py::test_golden_draft_has_no_silent_number
+- tests/scenarios/test_return_guardrails.py::test_the_draft_names_its_inputs
+- tests/canaries/test_returns_injection.py::test_injection_in_a_sales_register_cell_changes_nothing
+- tests/canaries/test_returns_tenancy.py::test_other_firm_cannot_see_the_return
+- tests/canaries/test_returns_tenancy.py::test_other_firm_cannot_draft_for_this_firms_client
+- tests/canaries/test_returns_tenancy.py::test_other_firm_cannot_touch_users_or_tokens
+expected: |
+  Golden in-gstr3b-2026-09 (README has the arithmetic; expected/gstr3b_draft.json), GSTR-3B for
+  2026-09-01..2026-09-30, LODGR_MODEL_PROVIDER=none, outcome ok, 24 figures in order
+  (3.1(a), 3.1(b), 3.1(c), 3.1(e) x taxable_value, integrated_tax, central_tax, state_ut_tax, cess;
+  then 4(A)(5) x the four tax columns), each with amount = computed_amount = exact_amount, status
+  computed, rules [{id, effective_from}], lineage and no flags exactly as the golden file:
+  - Intake: a new DocType "sales_register" and format "sales_register_csv", recognised from the
+    13-column header (Customer GSTIN,...,Supply Type,...,Total) by structure only, no model.
+  - 3.1(a) Supply Type Taxable (Document Type Invoice, dated in the period, DD-MM-YYYY): taxable
+    489237.68, IGST 33390.09, CGST = SGST 27336.35, cess 0.00, lineage line:2,3,4,6; 3.1(b) Zero
+    Rated 310000.00 (line:5); 3.1(c) Nil Rated + Exempted 16500.00 (line:7,8); 3.1(e) Non-GST
+    7250.00 (line:9); every cell of a row lists every register line of that row, zero amounts
+    included; August and October lines excluded.
+  - 4(A)(5) = eligible ITC of the M2 gstr2b_itc match: 46400.00 / 8100.00 / 8100.00 / 0.00, lineage
+    the four matched pairs (purchase register line:2,3,5,6; GSTR-2B /data/docdata/b2b/0/inv/0,
+    b2b/1/inv/0, b2b/5/inv/0, cdnr/0/nt/0).
+  - not_prepared includes 3.1(d), 3.1.1, 3.2, 4(A)(1)-(4), 4(B)(1), 4(B)(2), 4(C), 4(D)(1),
+    4(D)(2), 5, 5.1, 6.1, and none of them has a figure.
+  - No sales register -> every 3.1 figure unknown (amount and computed_amount null), missing
+    document.sales_register, 4(A)(5) still computed. No GSTR-2B -> 4(A)(5) unknown (never 0.00,
+    never the register's 82,822.21), missing document.gstr2b, 3.1 still drafted. March 2026 -> no
+    rule version in effect: outcome unknown, missing rule.in.gst.gstr3b.table_3_1_a, no amounts.
+  - Injection text in a register cell changes no figure and queues nothing. Another firm's token
+    gets 404 on the return, does not see it in listings (even with this firm's X-Lodgr-Tenant), and
+    gets 404 drafting for this firm's client and on this firm's users/tokens.
+actual: |
+  Every test stops at the bootstrap CLI (ISS-0023). Behind that: the sales register would be
+  classified unknown (app/document_formats.py FORMATS has no sales register; DocType has no
+  "sales_register"), and return.draft_requested returns not_implemented (ISS-0024), so no return
+  or figure exists.
+suspected_root_cause: |
+  Missing feature, three parts:
+  1. app/document_formats.py: no is_sales_register_csv detector / Format("sales_register_csv",
+     "sales_register", ...); app/task_types.py DocType lacks "sales_register" (DocumentClassified
+     validates doc_type against it, so the Reconcile agent's document.classified handler must
+     accept it too).
+  2. No GSTR-3B computation module (none in app/; app/agents/returns_prep.py is the M0 stub).
+  3. 4(A)(5) must reuse the M2 match in app/reconcile/gstr2b_itc.py (match, totals; its unknown
+     handling already names document.purchase_register / document.gstr2b), not a second copy.
+related:
+- ISS-0023
+- ISS-0024
+- ISS-0026
+- ISS-0027
+- ISS-0013
+- ISS-0014
+- ISS-0017
+- ISS-0018
+- ISS-0020
+severity: high
+needs_human: true
+claimed_by: null
+attempts: []
+notes: |
+  Blocked by ISS-0023 and ISS-0024. Can run IN PARALLEL with ISS-0026 (BAS). Blocks the whole
+  workflow chain ISS-0027 -> ISS-0028 -> ISS-0029: every India workflow, four-eyes, dry-run,
+  guardrail and canary test drafts this golden return, and request-review refuses a return with any
+  unknown figure, so those tests cannot go green until this computation is complete. (The workflow
+  fixers can start coding against ISS-0024's return model before this merges, then rebase.)
+
+  High: produces GSTR-3B figures (wrong tax figure risk). needs_human: golden in-gstr3b-2026-09 is
+  awaiting CA sign-off (checked_by null; three judgements listed in its README, notably 4(A)(5)
+  claiming only exactly-matched ITC); and this issue carries three tenancy canaries. File a
+  test-dispute rather than special-casing if a golden figure looks wrong.
+
+  The three tenancy canaries (test_returns_tenancy.py) are here only because they need a drafted
+  India return before they can run; the 404 rules they check belong to ISS-0023 (users/tokens) and
+  ISS-0024 (returns). If one fails after this computation lands, fix it in that code.
+
+  Pack mappings (do not hardcode what belongs in packs). The pack schema cannot hold a structured
+  mapping yet; packs/README.md "Computation rules" says the mapping is in each rule's `notes`,
+  pinned by the golden data, and a structured `computes:` block (schema change by Team 3, then data
+  by Team 1) is planned for the next pass. For this pass, the rule ids drive the computation like
+  this:
+  - each figure row names its rule id (3.1(a) -> in.gst.gstr3b.table_3_1_a, 3.1(b) -> _3_1_b,
+    3.1(c) -> _3_1_c, 3.1(e) -> _3_1_e, 4(A)(5) -> table_4_a_5); the version in effect on the
+    period's last day comes from the pack (RulePack.active), is cited as {id, effective_from}, and
+    with no version in effect the row is unknown with missing rule.<id>;
+  - the row selection (Supply Type -> row) is ONE declarative table in one module, keyed by
+    (rule id, effective_from) and quoting the rule's notes, with no row-specific branches elsewhere.
+    A rule version that is not in the table must make its figure unknown, never silently reuse an
+    older mapping. When the computes: block lands, that table is deleted in favour of pack data.
+  If you would rather do the schema change first, file it as a separate issue (Team 3 schema in
+  app/rules_engine/schema.py, then Team 1 data in packs/) instead of growing this one.
+
+  Intake coordination: app/document_formats.py and app/task_types.py DocType are shared with M2
+  Intake (ISS-0017 touches the same agent). Add the detector next to is_purchase_register_csv; the
+  two headers differ only in the Customer/Supplier columns and Supply Type, and classify() returns
+  unknown on two matches, so check the new detector cannot also match the purchase register (and
+  vice versa). Structural detection only: never the filename or cell text.
+
+  Shared M2 code: call the pure functions in app/reconcile/gstr2b_itc.py (or move them to a shared
+  module), never Reconcile's agent entry point; flag this for the code-review agent (CLAUDE.md: no
+  agent calls another agent's internals). 4(A)(5) inherits every open M2 ITC limitation:
+  ISS-0013 (debit notes, amendments, ISD, imports refused), ISS-0020 (itcavl N, unmatched credit
+  notes) and especially ISS-0014 (a GSTR-2B of another GSTIN is matched; it would feed 4(A)(5)).
+  Do not widen or special-case those here.
+
+  Lineage: register locators line:N (1-based file line, header is line 1) and GSTR-2B JSON pointers
+  /data/docdata/...; money as exact Decimal strings, never floats.
