@@ -50,7 +50,7 @@ related:
 - ISS-0018
 severity: high
 needs_human: true
-claimed_by: null
+claimed_by: fixer-17
 attempts: []
 notes: |
   Blocked by ISS-0023 and ISS-0024. Runs IN PARALLEL with ISS-0025 (GSTR-3B) and with the India
