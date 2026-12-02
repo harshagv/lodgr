@@ -61,7 +61,7 @@ related:
 - ISS-0011
 - ISS-0012
 severity: medium
-claimed_by: null
+claimed_by: fixer-8
 attempts: []
 notes: |
   Medium: missing workflow (no figure is produced here).
