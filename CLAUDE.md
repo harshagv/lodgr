@@ -298,6 +298,10 @@ a test); `make dev` works on a clean machine in one command.
 - **Document encryption key.** A dedicated `LODGR_DOCUMENT_KEY`, never derived from
   `LODGR_SECRET_KEY`. `make env` generates it; demo mode creates one under `var/` (mode 600) on
   first start and reuses it; production refuses to start without it.
+- **API tokens (human decision, 2026-12-02).** Tokens are 256-bit values from `secrets`; only an
+  unkeyed SHA-256 of each token is stored, and lookups compare with `hmac.compare_digest`. Not keyed
+  with `LODGR_SECRET_KEY`, so rotating that key never invalidates tokens. Standard library only.
+  After creation a token never appears in any response, log, audit event, task payload or repr.
 - **Model access.** Only through `app/model_adapter.py`. The default provider is `none` (refuses);
   tests use the `recorded` provider with fixtures. A live Claude provider (default model
   `claude-opus-5-5`) needs the security agent's sign-off on the `anthropic` dependency.
