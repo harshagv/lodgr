@@ -37,7 +37,7 @@ related:
 - ISS-0009
 - ISS-0010
 severity: high
-claimed_by: null
+claimed_by: fixer-10
 attempts: []
 needs_human: true
 notes: |
