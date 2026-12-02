@@ -16,7 +16,7 @@ suspected_root_cause: |
   app/config.py class Settings: `secret_key: str` lacks field(repr=False).
 related: []
 severity: low
-claimed_by: null
+claimed_by: fixer-15
 attempts: []
 notes: |
   Reported by the security reviewer on ISS-0008 (which added document_key with repr=False). Low:
