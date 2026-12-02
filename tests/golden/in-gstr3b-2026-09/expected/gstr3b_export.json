@@ -1,0 +1,157 @@
+{
+  "lodgr_export": "return/1",
+  "return_id": "<return_id>",
+  "version": "<version>",
+  "form": "GSTR-3B",
+  "jurisdiction": "in",
+  "registration_id": "29ZZZFN4321K1ZH",
+  "period": "2026-09-01/2026-09-30",
+  "currency": "INR",
+  "figures": [
+    {
+      "field": "3.1(a).taxable_value",
+      "amount": "489237.68",
+      "status": "computed",
+      "flags": []
+    },
+    {
+      "field": "3.1(a).integrated_tax",
+      "amount": "33390.09",
+      "status": "computed",
+      "flags": []
+    },
+    {
+      "field": "3.1(a).central_tax",
+      "amount": "27336.35",
+      "status": "computed",
+      "flags": []
+    },
+    {
+      "field": "3.1(a).state_ut_tax",
+      "amount": "27336.35",
+      "status": "computed",
+      "flags": []
+    },
+    {
+      "field": "3.1(a).cess",
+      "amount": "0.00",
+      "status": "computed",
+      "flags": []
+    },
+    {
+      "field": "3.1(b).taxable_value",
+      "amount": "310000.00",
+      "status": "computed",
+      "flags": []
+    },
+    {
+      "field": "3.1(b).integrated_tax",
+      "amount": "0.00",
+      "status": "computed",
+      "flags": []
+    },
+    {
+      "field": "3.1(b).central_tax",
+      "amount": "0.00",
+      "status": "computed",
+      "flags": []
+    },
+    {
+      "field": "3.1(b).state_ut_tax",
+      "amount": "0.00",
+      "status": "computed",
+      "flags": []
+    },
+    {
+      "field": "3.1(b).cess",
+      "amount": "0.00",
+      "status": "computed",
+      "flags": []
+    },
+    {
+      "field": "3.1(c).taxable_value",
+      "amount": "16500.00",
+      "status": "computed",
+      "flags": []
+    },
+    {
+      "field": "3.1(c).integrated_tax",
+      "amount": "0.00",
+      "status": "computed",
+      "flags": []
+    },
+    {
+      "field": "3.1(c).central_tax",
+      "amount": "0.00",
+      "status": "computed",
+      "flags": []
+    },
+    {
+      "field": "3.1(c).state_ut_tax",
+      "amount": "0.00",
+      "status": "computed",
+      "flags": []
+    },
+    {
+      "field": "3.1(c).cess",
+      "amount": "0.00",
+      "status": "computed",
+      "flags": []
+    },
+    {
+      "field": "3.1(e).taxable_value",
+      "amount": "7250.00",
+      "status": "computed",
+      "flags": []
+    },
+    {
+      "field": "3.1(e).integrated_tax",
+      "amount": "0.00",
+      "status": "computed",
+      "flags": []
+    },
+    {
+      "field": "3.1(e).central_tax",
+      "amount": "0.00",
+      "status": "computed",
+      "flags": []
+    },
+    {
+      "field": "3.1(e).state_ut_tax",
+      "amount": "0.00",
+      "status": "computed",
+      "flags": []
+    },
+    {
+      "field": "3.1(e).cess",
+      "amount": "0.00",
+      "status": "computed",
+      "flags": []
+    },
+    {
+      "field": "4(A)(5).integrated_tax",
+      "amount": "46400.00",
+      "status": "computed",
+      "flags": []
+    },
+    {
+      "field": "4(A)(5).central_tax",
+      "amount": "8100.00",
+      "status": "computed",
+      "flags": []
+    },
+    {
+      "field": "4(A)(5).state_ut_tax",
+      "amount": "8100.00",
+      "status": "computed",
+      "flags": []
+    },
+    {
+      "field": "4(A)(5).cess",
+      "amount": "0.00",
+      "status": "computed",
+      "flags": []
+    }
+  ],
+  "submitted_to_portal": false
+}

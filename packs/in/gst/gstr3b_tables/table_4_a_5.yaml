@@ -1,0 +1,24 @@
+id: in.gst.gstr3b.table_4_a_5
+jurisdiction: in
+title: GSTR-3B Table 4(A)(5), ITC available - all other ITC
+form: GSTR-3B
+frequency: monthly
+effective_from: 2026-04-01
+effective_to: null
+source: https://tutorial.gst.gov.in/userguide/returns/GSTR3B.htm
+source_excerpt: "4A (5) ITC Available – All other ITC - Supplies from registered persons other than reverse charge ... 4A(5) = (a) – (b) – (c) ... System shall auto-populate on net basis"
+checked_on: 2026-12-02
+verified_on: null
+verified_by: null
+fixtures: tests/rules/in/gstr3b_tables.yaml
+notes: >-
+  (a) is GSTR-2B Table 3 Part A Section I (B2B invoices); (b) and (c) are B2B credit notes. Lodgr
+  mapping: the eligible ITC of the gstr2b_itc match for the period (M2, golden in-reco-2026q2):
+  documents on which the purchase register and GSTR-2B agree exactly, invoices less credit notes,
+  per tax head. Amount and GSTIN mismatches and documents missing on either side are held, not
+  claimed; that is stricter than the portal's auto-population (which takes all of GSTR-2B) and is
+  a judgement a CA must confirm. CGST Rules rule 36(4)(b) (no ITC unless communicated in GSTR-2B):
+  https://taxinformation.cbic.gov.in/content/html/tax_repository/gst/rules/cgst_rules/active/chapter5/rule36_v1.00.html.
+  The integrated, central, state/UT tax and cess columns are drafted (Table 4 has no taxable value).
+  Only the current GSTN pages (read 2026-12-02) were checked, so periods before FY 2026-27 are not
+  encoded.

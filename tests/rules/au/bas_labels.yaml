@@ -1,0 +1,48 @@
+# Fixture for the BAS label computation rules (no due date). Format: packs/README.md
+# ("Computation rules"). Sources: https://www.ato.gov.au/businesses-and-organisations/gst-excise-and-indirect-taxes/gst/completing-your-bas-for-gst/complete-your-bas
+# (step-1-sales for G1, step-5-summary for 1A and 1B, the parent page for whole dollars). The
+# figures these rules produce are pinned by golden au-bas-2026q1
+# (tests/scenarios/au/test_bas_draft_au.py).
+kind: computation
+rules:
+  - au.gst.bas.label_g1
+  - au.gst.bas.label_1a
+  - au.gst.bas.label_1b
+  - au.gst.bas.whole_dollars
+cases:
+  - name: G1 governs the September 2026 quarter
+    rule_id: au.gst.bas.label_g1
+    period: [2026-07-01, 2026-09-30]
+    expect: { in_effect: true, version_effective_from: 2026-07-01, form: BAS }
+  - name: G1 June 2026 quarter is before the checked range (not encoded)
+    rule_id: au.gst.bas.label_g1
+    period: [2026-04-01, 2026-06-30]
+    expect: { in_effect: false }
+  - name: 1A governs the September 2026 quarter
+    rule_id: au.gst.bas.label_1a
+    period: [2026-07-01, 2026-09-30]
+    expect: { in_effect: true, version_effective_from: 2026-07-01, form: BAS }
+  - name: 1A governs a monthly BAS period too (July 2026)
+    rule_id: au.gst.bas.label_1a
+    period: [2026-07-01, 2026-07-31]
+    expect: { in_effect: true, version_effective_from: 2026-07-01 }
+  - name: 1A June 2026 quarter not encoded
+    rule_id: au.gst.bas.label_1a
+    period: [2026-04-01, 2026-06-30]
+    expect: { in_effect: false }
+  - name: 1B governs the September 2026 quarter
+    rule_id: au.gst.bas.label_1b
+    period: [2026-07-01, 2026-09-30]
+    expect: { in_effect: true, version_effective_from: 2026-07-01, form: BAS }
+  - name: 1B June 2026 quarter not encoded
+    rule_id: au.gst.bas.label_1b
+    period: [2026-04-01, 2026-06-30]
+    expect: { in_effect: false }
+  - name: whole dollars governs the September 2026 quarter
+    rule_id: au.gst.bas.whole_dollars
+    period: [2026-07-01, 2026-09-30]
+    expect: { in_effect: true, version_effective_from: 2026-07-01, form: BAS }
+  - name: whole dollars June 2026 quarter not encoded
+    rule_id: au.gst.bas.whole_dollars
+    period: [2026-04-01, 2026-06-30]
+    expect: { in_effect: false }

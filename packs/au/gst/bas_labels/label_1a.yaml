@@ -1,0 +1,15 @@
+id: au.gst.bas.label_1a
+jurisdiction: au
+title: BAS label 1A, GST on sales
+form: BAS
+frequency: quarterly
+effective_from: 2026-07-01
+effective_to: null
+source: https://www.ato.gov.au/businesses-and-organisations/gst-excise-and-indirect-taxes/gst/completing-your-bas-for-gst/complete-your-bas/step-5-summary
+source_excerpt: "You report at 1A the total amount of GST (including any adjustments) you are liable to pay us ... accounts method, take the amount to be shown at 1A directly from your records"
+checked_on: 2026-12-02
+verified_on: null
+verified_by: null
+fixtures: tests/rules/au/bas_labels.yaml
+notes: >-
+  Lodgr mapping: the sum of TaxAmount on RECEIVE lines coded OUTPUT. Computation rule (no due date), accounts method only. Lodgr reads the client's records from Xero Spend/Receive Money bank transactions (AUTHORISED, Date in the period), line by line by TaxType (Xero AU tax types OUTPUT, INPUT, EXEMPTOUTPUT, INPUTTAXED, BASEXCLUDED, EXEMPTEXPENSES: https://developer.xero.com/documentation/api/accounting/types). Any other TaxType, or a tax type on the wrong side (e.g. RECEIVE coded INPUT), is unmapped and makes the figure unknown, never guessed. Xero invoices and bills, GST instalments and the calculation worksheet method are not in this pass. Semantics are pinned by tests/rules/au/bas_labels.yaml (effectivity) and golden au-bas-2026q1 (figures). The page was last updated 9 September 2026; periods before FY 2026-27 are not encoded.

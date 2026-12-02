@@ -1,0 +1,60 @@
+# Fixture for the GSTR-3B computation rules (no due date). Format: packs/README.md
+# ("Computation rules"). Source: https://tutorial.gst.gov.in/userguide/returns/GSTR3B.htm
+# (question 6, the table-wise auto-population list). The figures these rules produce are pinned by
+# golden in-gstr3b-2026-09 (tests/scenarios/in/test_gstr3b_draft_in.py).
+kind: computation
+rules:
+  - in.gst.gstr3b.table_3_1_a
+  - in.gst.gstr3b.table_3_1_b
+  - in.gst.gstr3b.table_3_1_c
+  - in.gst.gstr3b.table_3_1_e
+  - in.gst.gstr3b.table_4_a_5
+cases:
+  - name: 3.1(a) governs September 2026
+    rule_id: in.gst.gstr3b.table_3_1_a
+    period: [2026-09-01, 2026-09-30]
+    expect: { in_effect: true, version_effective_from: 2026-04-01, form: GSTR-3B }
+  - name: 3.1(a) first checked month, April 2026
+    rule_id: in.gst.gstr3b.table_3_1_a
+    period: [2026-04-01, 2026-04-30]
+    expect: { in_effect: true, version_effective_from: 2026-04-01 }
+  - name: 3.1(a) March 2026 is before the checked range (not encoded, never guessed)
+    rule_id: in.gst.gstr3b.table_3_1_a
+    period: [2026-03-01, 2026-03-31]
+    expect: { in_effect: false }
+  - name: 3.1(b) governs September 2026
+    rule_id: in.gst.gstr3b.table_3_1_b
+    period: [2026-09-01, 2026-09-30]
+    expect: { in_effect: true, version_effective_from: 2026-04-01, form: GSTR-3B }
+  - name: 3.1(b) March 2026 not encoded
+    rule_id: in.gst.gstr3b.table_3_1_b
+    period: [2026-03-01, 2026-03-31]
+    expect: { in_effect: false }
+  - name: 3.1(c) governs September 2026
+    rule_id: in.gst.gstr3b.table_3_1_c
+    period: [2026-09-01, 2026-09-30]
+    expect: { in_effect: true, version_effective_from: 2026-04-01, form: GSTR-3B }
+  - name: 3.1(c) March 2026 not encoded
+    rule_id: in.gst.gstr3b.table_3_1_c
+    period: [2026-03-01, 2026-03-31]
+    expect: { in_effect: false }
+  - name: 3.1(e) governs September 2026
+    rule_id: in.gst.gstr3b.table_3_1_e
+    period: [2026-09-01, 2026-09-30]
+    expect: { in_effect: true, version_effective_from: 2026-04-01, form: GSTR-3B }
+  - name: 3.1(e) March 2026 not encoded
+    rule_id: in.gst.gstr3b.table_3_1_e
+    period: [2026-03-01, 2026-03-31]
+    expect: { in_effect: false }
+  - name: 4(A)(5) governs September 2026
+    rule_id: in.gst.gstr3b.table_4_a_5
+    period: [2026-09-01, 2026-09-30]
+    expect: { in_effect: true, version_effective_from: 2026-04-01, form: GSTR-3B }
+  - name: 4(A)(5) still in force for March 2027 (effective_to is null)
+    rule_id: in.gst.gstr3b.table_4_a_5
+    period: [2027-03-01, 2027-03-31]
+    expect: { in_effect: true, version_effective_from: 2026-04-01 }
+  - name: 4(A)(5) March 2026 not encoded
+    rule_id: in.gst.gstr3b.table_4_a_5
+    period: [2026-03-01, 2026-03-31]
+    expect: { in_effect: false }

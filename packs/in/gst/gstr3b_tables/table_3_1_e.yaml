@@ -1,0 +1,16 @@
+id: in.gst.gstr3b.table_3_1_e
+jurisdiction: in
+title: GSTR-3B Table 3.1(e), non-GST outward supplies
+form: GSTR-3B
+frequency: monthly
+effective_from: 2026-04-01
+effective_to: null
+source: https://tutorial.gst.gov.in/userguide/returns/GSTR3B.htm
+source_excerpt: "Table 3.1 (e) of GSTR-3B 8 Non-GST outward supplies (column 4)"
+checked_on: 2026-12-02
+verified_on: null
+verified_by: null
+fixtures: tests/rules/in/gstr3b_tables.yaml
+notes: >-
+  Lodgr mapping: sales-register rows dated in the period with Supply Type "Non-GST"; each column is
+  the sum over those rows. Computation rule (no due date): it fixes which source lines feed this GSTR-3B row and has no due block, so the calendar ignores it. Semantics are pinned by tests/rules/in/gstr3b_tables.yaml (effectivity) and golden in-gstr3b-2026-09 (figures). Columns: the GSTN page Create_and_Submit_GSTR3B.htm says Table 3.1 is entered as "Total Taxable value, Integrated Tax, Central Tax, State/UT Tax and CESS"; every column is drafted. Only the current GSTN pages (read 2026-12-02) were checked, so periods before FY 2026-27 are not encoded.

@@ -1,0 +1,33 @@
+{
+  "lodgr_export": "return/1",
+  "return_id": "<return_id>",
+  "version": "<version>",
+  "form": "BAS",
+  "jurisdiction": "au",
+  "registration_id": "45900000029",
+  "period": "2026-07-01/2026-09-30",
+  "currency": "AUD",
+  "figures": [
+    {
+      "field": "G1",
+      "amount": "21450.00",
+      "status": "computed",
+      "flags": []
+    },
+    {
+      "field": "1A",
+      "amount": "1800.00",
+      "status": "computed",
+      "flags": []
+    },
+    {
+      "field": "1B",
+      "amount": "532.00",
+      "status": "computed",
+      "flags": [
+        "gst_coding_mismatch"
+      ]
+    }
+  ],
+  "submitted_to_portal": false
+}

@@ -54,3 +54,33 @@ a test run: `app.config.load_settings({"LODGR_MODE": "test", "DATABASE_URL": "sq
   (`{"file", "locator"}`) and the tests swap in the uploaded document ids.
 - No test needs a recorded model response: machine-readable formats are classified without a model
   (classification tests run with `LODGR_MODEL_PROVIDER=none`).
+
+## Harness (added for M3, first pass)
+
+- **Scope of this pass:** GSTR-3B (India: Tables 3.1(a), (b), (c), (e) and 4(A)(5)) and BAS
+  (Australia: G1, 1A, 1B) plus the whole sign-off workflow. **GSTR-1, 24Q/26Q and IAS come in a
+  later pass**, as do GSTR-3B 3.1(d), 3.2, 4(B)-(D), 5, 5.1 and 6.1 (ITC set-off and payment), BAS
+  full reporting (G2, G3, G10, G11), PAYG labels and Xero invoices/bills. Drafts list what they do
+  not prepare in `content.not_prepared`, never as zeros.
+- Interfaces for users and roles, API tokens, the bootstrap CLI, the compatibility rule, drafting,
+  the return/figure/lineage shape, the workflow (dry run, review, approve, reopen, export), the
+  approval record, the export formats and the audit actions are written in the docstring of
+  `tests/m3_support.py`.
+- **Identity in tests:** each M3 test seeds the firm and client with the ORM (as at M0), then runs
+  `python -m app bootstrap-partner` in-process (`run_cli`, settings from the harness) to get the
+  first partner's token, and creates every other user and token through the API. Every M3 call
+  sends `Authorization: Bearer <token>`.
+- **Compatibility rule (no M0-M2 test changes):** in demo and test modes, a request to the
+  pre-M3 endpoints with no `Authorization` header keeps using `X-Lodgr-Tenant` exactly as before;
+  with `Authorization`, the token alone decides (a bad token is 401, never a fallback). M3
+  endpoints accept only tokens. A header-only `return.draft_requested` is still accepted (202) but
+  finishes `refused` with no return (a draft needs a named preparer). Production stays refused
+  through M3, so the M0 production tests stand.
+- **Computation rules** (rules with no `due`) have `kind: computation` fixtures checked by
+  `tests/rules/test_computation_rules.py`; `tests/rules/test_rule_fixtures.py` now applies its
+  due-date checks to obligation rules only (see packs/README.md).
+- Golden datasets `in-gstr3b-2026-09` (new sales register; the purchase register and GSTR-2B are
+  reused from `in-reco-2026q2`) and `au-bas-2026q1` (the `au-reco-2026q1` Xero organisation after
+  reconciliation plus synthetic sales, served by the simulator) hold expected drafts and exports.
+- AU tests that need Xero start the simulator against `tests/golden/au-bas-2026q1/sim` (or a
+  modified copy under the test's tmp_path for canary and injection cases).

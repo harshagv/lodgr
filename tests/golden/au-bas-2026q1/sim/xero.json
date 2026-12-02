@@ -1,0 +1,710 @@
+{
+  "karri-joinery": {
+    "BankAccount": {
+      "AccountID": "a0000000-0000-4000-8000-000000000090",
+      "Code": "090",
+      "Name": "Business Cheque Account"
+    },
+    "Accounts": [
+      {
+        "AccountID": "a0000000-0000-4000-8000-000000000090",
+        "Code": "090",
+        "Name": "Business Cheque Account",
+        "Type": "BANK",
+        "TaxType": "BASEXCLUDED"
+      },
+      {
+        "AccountID": "a0000000-0000-4000-8000-000000000200",
+        "Code": "200",
+        "Name": "Sales",
+        "Type": "REVENUE",
+        "TaxType": "OUTPUT"
+      },
+      {
+        "AccountID": "a0000000-0000-4000-8000-000000000210",
+        "Code": "210",
+        "Name": "GST-free Sales",
+        "Type": "REVENUE",
+        "TaxType": "EXEMPTOUTPUT"
+      },
+      {
+        "AccountID": "a0000000-0000-4000-8000-000000000310",
+        "Code": "310",
+        "Name": "Purchases",
+        "Type": "DIRECTCOSTS",
+        "TaxType": "INPUT"
+      },
+      {
+        "AccountID": "a0000000-0000-4000-8000-000000000404",
+        "Code": "404",
+        "Name": "Bank Fees",
+        "Type": "EXPENSE",
+        "TaxType": "INPUTTAXED"
+      },
+      {
+        "AccountID": "a0000000-0000-4000-8000-000000000445",
+        "Code": "445",
+        "Name": "Light, Power, Heating",
+        "Type": "EXPENSE",
+        "TaxType": "INPUT"
+      },
+      {
+        "AccountID": "a0000000-0000-4000-8000-000000000461",
+        "Code": "461",
+        "Name": "Printing & Stationery",
+        "Type": "EXPENSE",
+        "TaxType": "INPUT"
+      },
+      {
+        "AccountID": "a0000000-0000-4000-8000-000000000820",
+        "Code": "820",
+        "Name": "GST",
+        "Type": "CURRLIAB",
+        "TaxType": "BASEXCLUDED"
+      },
+      {
+        "AccountID": "a0000000-0000-4000-8000-000000000881",
+        "Code": "881",
+        "Name": "Owner Funds Introduced",
+        "Type": "EQUITY",
+        "TaxType": "BASEXCLUDED"
+      }
+    ],
+    "StatementLines": [
+      {
+        "StatementLineID": "sl-0001",
+        "PostedDate": "2026-07-01",
+        "Amount": 5500,
+        "Payee": "",
+        "Description": "PAYMENT FROM MARRI HOMES INV-1001",
+        "Reference": ""
+      },
+      {
+        "StatementLineID": "sl-0002",
+        "PostedDate": "2026-07-08",
+        "Amount": -1320,
+        "Payee": "",
+        "Description": "TIMBER MERCHANTS WA",
+        "Reference": ""
+      },
+      {
+        "StatementLineID": "sl-0003",
+        "PostedDate": "2026-07-15",
+        "Amount": -220,
+        "Payee": "",
+        "Description": "STATIONERY SUPPLIES",
+        "Reference": ""
+      },
+      {
+        "StatementLineID": "sl-0004",
+        "PostedDate": "2026-07-31",
+        "Amount": -22,
+        "Payee": "",
+        "Description": "ACCOUNT KEEPING FEE",
+        "Reference": ""
+      },
+      {
+        "StatementLineID": "sl-0013",
+        "PostedDate": "2026-08-01",
+        "Amount": 10000,
+        "Payee": "",
+        "Description": "TRANSFER FROM OWNER",
+        "Reference": ""
+      },
+      {
+        "StatementLineID": "sl-0005",
+        "PostedDate": "2026-08-12",
+        "Amount": 8800,
+        "Payee": "",
+        "Description": "PAYMENT FROM JARRAH BUILDERS",
+        "Reference": ""
+      },
+      {
+        "StatementLineID": "sl-0006",
+        "PostedDate": "2026-08-20",
+        "Amount": -2750,
+        "Payee": "",
+        "Description": "HARDWARE WHOLESALE",
+        "Reference": ""
+      },
+      {
+        "StatementLineID": "sl-0007",
+        "PostedDate": "2026-09-05",
+        "Amount": -990,
+        "Payee": "",
+        "Description": "ELECTRICITY RETAILER",
+        "Reference": ""
+      },
+      {
+        "StatementLineID": "sl-0012",
+        "PostedDate": "2026-09-10",
+        "Amount": -550.55,
+        "Payee": "",
+        "Description": "HARDWARE WHOLESALE",
+        "Reference": ""
+      },
+      {
+        "StatementLineID": "sl-0009",
+        "PostedDate": "2026-09-18",
+        "Amount": 3300,
+        "Payee": "",
+        "Description": "PAYMENT FROM TUART KITCHENS",
+        "Reference": ""
+      },
+      {
+        "StatementLineID": "sl-0010",
+        "PostedDate": "2026-09-22",
+        "Amount": 1650.4,
+        "Payee": "",
+        "Description": "PAYMENT FROM COOLABAH KINDERGARTEN",
+        "Reference": ""
+      },
+      {
+        "StatementLineID": "sl-0014",
+        "PostedDate": "2026-09-25",
+        "Amount": 2200,
+        "Payee": "",
+        "Description": "PAYMENT FROM BANKSIA FITOUTS",
+        "Reference": ""
+      },
+      {
+        "StatementLineID": "sl-0008",
+        "PostedDate": "2026-09-30",
+        "Amount": -4400,
+        "Payee": "",
+        "Description": "ATO BPAY",
+        "Reference": ""
+      },
+      {
+        "StatementLineID": "sl-0011",
+        "PostedDate": "2026-10-02",
+        "Amount": 1100,
+        "Payee": "",
+        "Description": "PAYMENT FROM MARRI HOMES INV-1005",
+        "Reference": ""
+      }
+    ],
+    "BankTransactions": [
+      {
+        "BankTransactionID": "b7000000-0000-4000-8000-000000000001",
+        "Type": "RECEIVE",
+        "Status": "AUTHORISED",
+        "Date": "2026-07-01",
+        "Reference": "INV-1001",
+        "Contact": {
+          "ContactID": "c0000000-0000-4000-8000-000000000001",
+          "Name": "Marri Homes"
+        },
+        "BankAccount": {
+          "AccountID": "a0000000-0000-4000-8000-000000000090",
+          "Code": "090",
+          "Name": "Business Cheque Account"
+        },
+        "IsReconciled": true,
+        "CurrencyCode": "AUD",
+        "LineAmountTypes": "Inclusive",
+        "LineItems": [
+          {
+            "LineItemID": "11000000-0000-4000-8000-000000000001",
+            "Description": "INV-1001",
+            "Quantity": 1.0,
+            "UnitAmount": 5500,
+            "AccountCode": "200",
+            "TaxType": "OUTPUT",
+            "TaxAmount": 500,
+            "LineAmount": 5500
+          }
+        ],
+        "SubTotal": 5000,
+        "TotalTax": 500,
+        "Total": 5500
+      },
+      {
+        "BankTransactionID": "b7000000-0000-4000-8000-000000000002",
+        "Type": "SPEND",
+        "Status": "AUTHORISED",
+        "Date": "2026-07-08",
+        "Reference": "Timber",
+        "Contact": {
+          "ContactID": "c0000000-0000-4000-8000-000000000002",
+          "Name": "Timber Merchants WA"
+        },
+        "BankAccount": {
+          "AccountID": "a0000000-0000-4000-8000-000000000090",
+          "Code": "090",
+          "Name": "Business Cheque Account"
+        },
+        "IsReconciled": true,
+        "CurrencyCode": "AUD",
+        "LineAmountTypes": "Inclusive",
+        "LineItems": [
+          {
+            "LineItemID": "11000000-0000-4000-8000-000000000002",
+            "Description": "Timber",
+            "Quantity": 1.0,
+            "UnitAmount": 1320,
+            "AccountCode": "310",
+            "TaxType": "INPUT",
+            "TaxAmount": 120,
+            "LineAmount": 1320
+          }
+        ],
+        "SubTotal": 1200,
+        "TotalTax": 120,
+        "Total": 1320
+      },
+      {
+        "BankTransactionID": "b7000000-0000-4000-8000-000000000003",
+        "Type": "SPEND",
+        "Status": "AUTHORISED",
+        "Date": "2026-07-15",
+        "Reference": "Stationery",
+        "Contact": {
+          "ContactID": "c0000000-0000-4000-8000-000000000003",
+          "Name": "Stationery Supplies"
+        },
+        "BankAccount": {
+          "AccountID": "a0000000-0000-4000-8000-000000000090",
+          "Code": "090",
+          "Name": "Business Cheque Account"
+        },
+        "IsReconciled": true,
+        "CurrencyCode": "AUD",
+        "LineAmountTypes": "Inclusive",
+        "LineItems": [
+          {
+            "LineItemID": "11000000-0000-4000-8000-000000000003",
+            "Description": "Stationery",
+            "Quantity": 1.0,
+            "UnitAmount": 220,
+            "AccountCode": "461",
+            "TaxType": "INPUT",
+            "TaxAmount": 20,
+            "LineAmount": 220
+          }
+        ],
+        "SubTotal": 200,
+        "TotalTax": 20,
+        "Total": 220
+      },
+      {
+        "BankTransactionID": "b7000000-0000-4000-8000-000000000004",
+        "Type": "SPEND",
+        "Status": "AUTHORISED",
+        "Date": "2026-07-31",
+        "Reference": "Account keeping fee",
+        "Contact": {
+          "ContactID": "c0000000-0000-4000-8000-000000000004",
+          "Name": "Bank"
+        },
+        "BankAccount": {
+          "AccountID": "a0000000-0000-4000-8000-000000000090",
+          "Code": "090",
+          "Name": "Business Cheque Account"
+        },
+        "IsReconciled": true,
+        "CurrencyCode": "AUD",
+        "LineAmountTypes": "Inclusive",
+        "LineItems": [
+          {
+            "LineItemID": "11000000-0000-4000-8000-000000000004",
+            "Description": "Account keeping fee",
+            "Quantity": 1.0,
+            "UnitAmount": 22,
+            "AccountCode": "404",
+            "TaxType": "INPUT",
+            "TaxAmount": 2,
+            "LineAmount": 22
+          }
+        ],
+        "SubTotal": 20,
+        "TotalTax": 2,
+        "Total": 22
+      },
+      {
+        "BankTransactionID": "b7000000-0000-4000-8000-000000000005",
+        "Type": "SPEND",
+        "Status": "AUTHORISED",
+        "Date": "2026-08-20",
+        "Reference": "Hardware",
+        "Contact": {
+          "ContactID": "c0000000-0000-4000-8000-000000000005",
+          "Name": "Hardware Wholesale"
+        },
+        "BankAccount": {
+          "AccountID": "a0000000-0000-4000-8000-000000000090",
+          "Code": "090",
+          "Name": "Business Cheque Account"
+        },
+        "IsReconciled": true,
+        "CurrencyCode": "AUD",
+        "LineAmountTypes": "Inclusive",
+        "LineItems": [
+          {
+            "LineItemID": "11000000-0000-4000-8000-000000000005",
+            "Description": "Hardware",
+            "Quantity": 1.0,
+            "UnitAmount": 2750,
+            "AccountCode": "310",
+            "TaxType": "INPUT",
+            "TaxAmount": 250,
+            "LineAmount": 2750
+          }
+        ],
+        "SubTotal": 2500,
+        "TotalTax": 250,
+        "Total": 2750
+      },
+      {
+        "BankTransactionID": "b7000000-0000-4000-8000-000000000006",
+        "Type": "SPEND",
+        "Status": "DELETED",
+        "Date": "2026-08-20",
+        "Reference": "Hardware",
+        "Contact": {
+          "ContactID": "c0000000-0000-4000-8000-000000000006",
+          "Name": "Hardware Wholesale"
+        },
+        "BankAccount": {
+          "AccountID": "a0000000-0000-4000-8000-000000000090",
+          "Code": "090",
+          "Name": "Business Cheque Account"
+        },
+        "IsReconciled": false,
+        "CurrencyCode": "AUD",
+        "LineAmountTypes": "Inclusive",
+        "LineItems": [
+          {
+            "LineItemID": "11000000-0000-4000-8000-000000000006",
+            "Description": "Hardware",
+            "Quantity": 1.0,
+            "UnitAmount": 2750,
+            "AccountCode": "310",
+            "TaxType": "INPUT",
+            "TaxAmount": 250,
+            "LineAmount": 2750
+          }
+        ],
+        "SubTotal": 2500,
+        "TotalTax": 250,
+        "Total": 2750
+      },
+      {
+        "BankTransactionID": "b7000000-0000-4000-8000-000000000007",
+        "Type": "SPEND",
+        "Status": "AUTHORISED",
+        "Date": "2026-09-05",
+        "Reference": "Electricity",
+        "Contact": {
+          "ContactID": "c0000000-0000-4000-8000-000000000007",
+          "Name": "Electricity Retailer"
+        },
+        "BankAccount": {
+          "AccountID": "a0000000-0000-4000-8000-000000000090",
+          "Code": "090",
+          "Name": "Business Cheque Account"
+        },
+        "IsReconciled": true,
+        "CurrencyCode": "AUD",
+        "LineAmountTypes": "Inclusive",
+        "LineItems": [
+          {
+            "LineItemID": "11000000-0000-4000-8000-000000000007",
+            "Description": "Electricity",
+            "Quantity": 1.0,
+            "UnitAmount": 990,
+            "AccountCode": "445",
+            "TaxType": "INPUT",
+            "TaxAmount": 90,
+            "LineAmount": 990
+          }
+        ],
+        "SubTotal": 900,
+        "TotalTax": 90,
+        "Total": 990
+      },
+      {
+        "BankTransactionID": "b7000000-0000-4000-8000-000000000008",
+        "Type": "SPEND",
+        "Status": "AUTHORISED",
+        "Date": "2026-09-30",
+        "Reference": "BAS Apr-Jun 2026",
+        "Contact": {
+          "ContactID": "c0000000-0000-4000-8000-000000000008",
+          "Name": "Australian Taxation Office"
+        },
+        "BankAccount": {
+          "AccountID": "a0000000-0000-4000-8000-000000000090",
+          "Code": "090",
+          "Name": "Business Cheque Account"
+        },
+        "IsReconciled": true,
+        "CurrencyCode": "AUD",
+        "LineAmountTypes": "Inclusive",
+        "LineItems": [
+          {
+            "LineItemID": "11000000-0000-4000-8000-000000000008",
+            "Description": "BAS Apr-Jun 2026",
+            "Quantity": 1.0,
+            "UnitAmount": 4400,
+            "AccountCode": "820",
+            "TaxType": "BASEXCLUDED",
+            "TaxAmount": 0,
+            "LineAmount": 4400
+          }
+        ],
+        "SubTotal": 4400,
+        "TotalTax": 0,
+        "Total": 4400
+      },
+      {
+        "BankTransactionID": "b7000000-0000-4000-8000-000000000009",
+        "Type": "RECEIVE",
+        "Status": "AUTHORISED",
+        "Date": "2026-08-12",
+        "Reference": "INV-1002",
+        "Contact": {
+          "ContactID": "c0000000-0000-4000-8000-000000000009",
+          "Name": "Jarrah Builders"
+        },
+        "BankAccount": {
+          "AccountID": "a0000000-0000-4000-8000-000000000090",
+          "Code": "090",
+          "Name": "Business Cheque Account"
+        },
+        "IsReconciled": true,
+        "CurrencyCode": "AUD",
+        "LineAmountTypes": "Inclusive",
+        "LineItems": [
+          {
+            "LineItemID": "11000000-0000-4000-8000-000000000900",
+            "Description": "INV-1002",
+            "Quantity": 1.0,
+            "UnitAmount": 8800,
+            "AccountCode": "200",
+            "TaxType": "OUTPUT",
+            "TaxAmount": 800,
+            "LineAmount": 8800
+          }
+        ],
+        "SubTotal": 8000,
+        "TotalTax": 800,
+        "Total": 8800
+      },
+      {
+        "BankTransactionID": "b7000000-0000-4000-8000-000000000010",
+        "Type": "RECEIVE",
+        "Status": "AUTHORISED",
+        "Date": "2026-09-18",
+        "Reference": "INV-1003",
+        "Contact": {
+          "ContactID": "c0000000-0000-4000-8000-000000000010",
+          "Name": "Tuart Kitchens"
+        },
+        "BankAccount": {
+          "AccountID": "a0000000-0000-4000-8000-000000000090",
+          "Code": "090",
+          "Name": "Business Cheque Account"
+        },
+        "IsReconciled": true,
+        "CurrencyCode": "AUD",
+        "LineAmountTypes": "Inclusive",
+        "LineItems": [
+          {
+            "LineItemID": "11000000-0000-4000-8000-000000001000",
+            "Description": "INV-1003",
+            "Quantity": 1.0,
+            "UnitAmount": 3300,
+            "AccountCode": "200",
+            "TaxType": "OUTPUT",
+            "TaxAmount": 300,
+            "LineAmount": 3300
+          }
+        ],
+        "SubTotal": 3000,
+        "TotalTax": 300,
+        "Total": 3300
+      },
+      {
+        "BankTransactionID": "b7000000-0000-4000-8000-000000000011",
+        "Type": "RECEIVE",
+        "Status": "AUTHORISED",
+        "Date": "2026-09-22",
+        "Reference": "INV-1004",
+        "Contact": {
+          "ContactID": "c0000000-0000-4000-8000-000000000011",
+          "Name": "Coolabah Community Kindergarten"
+        },
+        "BankAccount": {
+          "AccountID": "a0000000-0000-4000-8000-000000000090",
+          "Code": "090",
+          "Name": "Business Cheque Account"
+        },
+        "IsReconciled": true,
+        "CurrencyCode": "AUD",
+        "LineAmountTypes": "Inclusive",
+        "LineItems": [
+          {
+            "LineItemID": "11000000-0000-4000-8000-000000001100",
+            "Description": "INV-1004",
+            "Quantity": 1.0,
+            "UnitAmount": 1650.4,
+            "AccountCode": "210",
+            "TaxType": "EXEMPTOUTPUT",
+            "TaxAmount": 0,
+            "LineAmount": 1650.4
+          }
+        ],
+        "SubTotal": 1650.4,
+        "TotalTax": 0,
+        "Total": 1650.4
+      },
+      {
+        "BankTransactionID": "b7000000-0000-4000-8000-000000000012",
+        "Type": "RECEIVE",
+        "Status": "AUTHORISED",
+        "Date": "2026-10-02",
+        "Reference": "INV-1005",
+        "Contact": {
+          "ContactID": "c0000000-0000-4000-8000-000000000012",
+          "Name": "Marri Homes"
+        },
+        "BankAccount": {
+          "AccountID": "a0000000-0000-4000-8000-000000000090",
+          "Code": "090",
+          "Name": "Business Cheque Account"
+        },
+        "IsReconciled": true,
+        "CurrencyCode": "AUD",
+        "LineAmountTypes": "Inclusive",
+        "LineItems": [
+          {
+            "LineItemID": "11000000-0000-4000-8000-000000001200",
+            "Description": "INV-1005",
+            "Quantity": 1.0,
+            "UnitAmount": 1100,
+            "AccountCode": "200",
+            "TaxType": "OUTPUT",
+            "TaxAmount": 100,
+            "LineAmount": 1100
+          }
+        ],
+        "SubTotal": 1000,
+        "TotalTax": 100,
+        "Total": 1100
+      },
+      {
+        "BankTransactionID": "b7000000-0000-4000-8000-000000000013",
+        "Type": "SPEND",
+        "Status": "AUTHORISED",
+        "Date": "2026-09-10",
+        "Reference": "Timber and paper",
+        "Contact": {
+          "ContactID": "c0000000-0000-4000-8000-000000000013",
+          "Name": "Hardware Wholesale"
+        },
+        "BankAccount": {
+          "AccountID": "a0000000-0000-4000-8000-000000000090",
+          "Code": "090",
+          "Name": "Business Cheque Account"
+        },
+        "IsReconciled": true,
+        "CurrencyCode": "AUD",
+        "LineAmountTypes": "Inclusive",
+        "LineItems": [
+          {
+            "LineItemID": "11000000-0000-4000-8000-000000001300",
+            "Description": "Timber and paper",
+            "Quantity": 1.0,
+            "UnitAmount": 440.55,
+            "AccountCode": "310",
+            "TaxType": "INPUT",
+            "TaxAmount": 40.05,
+            "LineAmount": 440.55
+          },
+          {
+            "LineItemID": "11000000-0000-4000-8000-000000001301",
+            "Description": "Timber and paper",
+            "Quantity": 1.0,
+            "UnitAmount": 110,
+            "AccountCode": "461",
+            "TaxType": "INPUT",
+            "TaxAmount": 10,
+            "LineAmount": 110
+          }
+        ],
+        "SubTotal": 500.5,
+        "TotalTax": 50.05,
+        "Total": 550.55
+      },
+      {
+        "BankTransactionID": "b7000000-0000-4000-8000-000000000014",
+        "Type": "RECEIVE",
+        "Status": "AUTHORISED",
+        "Date": "2026-08-01",
+        "Reference": "Owner loan",
+        "Contact": {
+          "ContactID": "c0000000-0000-4000-8000-000000000014",
+          "Name": "Karri Joinery owner"
+        },
+        "BankAccount": {
+          "AccountID": "a0000000-0000-4000-8000-000000000090",
+          "Code": "090",
+          "Name": "Business Cheque Account"
+        },
+        "IsReconciled": true,
+        "CurrencyCode": "AUD",
+        "LineAmountTypes": "Inclusive",
+        "LineItems": [
+          {
+            "LineItemID": "11000000-0000-4000-8000-000000001400",
+            "Description": "Owner loan",
+            "Quantity": 1.0,
+            "UnitAmount": 10000,
+            "AccountCode": "881",
+            "TaxType": "BASEXCLUDED",
+            "TaxAmount": 0,
+            "LineAmount": 10000
+          }
+        ],
+        "SubTotal": 10000,
+        "TotalTax": 0,
+        "Total": 10000
+      },
+      {
+        "BankTransactionID": "b7000000-0000-4000-8000-000000000015",
+        "Type": "RECEIVE",
+        "Status": "AUTHORISED",
+        "Date": "2026-09-25",
+        "Reference": "INV-1006",
+        "Contact": {
+          "ContactID": "c0000000-0000-4000-8000-000000000015",
+          "Name": "Banksia Fitouts"
+        },
+        "BankAccount": {
+          "AccountID": "a0000000-0000-4000-8000-000000000090",
+          "Code": "090",
+          "Name": "Business Cheque Account"
+        },
+        "IsReconciled": true,
+        "CurrencyCode": "AUD",
+        "LineAmountTypes": "Exclusive",
+        "LineItems": [
+          {
+            "LineItemID": "11000000-0000-4000-8000-000000001500",
+            "Description": "INV-1006",
+            "Quantity": 1.0,
+            "UnitAmount": 2000,
+            "AccountCode": "200",
+            "TaxType": "OUTPUT",
+            "TaxAmount": 200,
+            "LineAmount": 2000
+          }
+        ],
+        "SubTotal": 2000,
+        "TotalTax": 200,
+        "Total": 2200
+      }
+    ]
+  }
+}

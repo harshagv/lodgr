@@ -1,0 +1,19 @@
+{
+  "tenant": {
+    "id": "firm-returns-in",
+    "name": "Synthetic CA firm (golden in-gstr3b-2026-09)"
+  },
+  "clients": [
+    {
+      "id": "in-ret-narmada",
+      "name": "ZZZ Narmada Hardware Supplies",
+      "jurisdiction": "in",
+      "registration_id": "29ZZZFN4321K1ZH",
+      "profile": {
+        "gst_registered": true,
+        "gst_scheme": "monthly",
+        "principal_place_of_business_state": "Karnataka"
+      }
+    }
+  ]
+}

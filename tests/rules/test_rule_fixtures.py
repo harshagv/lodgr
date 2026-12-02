@@ -58,8 +58,14 @@ def pack(jurisdiction: str) -> RulePack:
     return load_pack(PACKS, jurisdiction)
 
 
+def obligation_rules(jurisdiction: str) -> list[Any]:
+    """Rules that create an obligation (they have a ``due`` block). Computation rules (no ``due``;
+    M3, packs/README.md "Computation rules") are checked by tests/rules/test_computation_rules.py."""
+    return [r for r in pack(jurisdiction).rules if r.due]
+
+
 def fixture_files() -> list[Path]:
-    paths = {ROOT / r.fixtures for j in ("in", "au") for r in pack(j).rules}
+    paths = {ROOT / r.fixtures for j in ("in", "au") for r in obligation_rules(j)}
     return sorted(paths)
 
 
@@ -84,7 +90,7 @@ def test_every_rule_has_a_well_formed_fixture() -> None:
         doc = yaml.safe_load(path.read_text(encoding="utf-8"))
         jurisdiction = path.parent.name
         assert isinstance(doc.get("rules"), list) and doc["rules"], path
-        owned = {r.id for r in pack(jurisdiction).rules if ROOT / r.fixtures == path}
+        owned = {r.id for r in obligation_rules(jurisdiction) if ROOT / r.fixtures == path}
         assert set(doc["rules"]) == owned, f"{path}: rules list must match the rules pointing at it"
         assert doc.get("cases"), path
         for case in doc["cases"]:
@@ -97,7 +103,7 @@ def test_every_rule_has_a_well_formed_fixture() -> None:
             outcome = OUTCOME_KEYS & set(case["expect"])
             assert len(outcome) == 1, f"{where}: expect needs exactly one of {sorted(OUTCOME_KEYS)}"
             covered.add(case["rule_id"])
-    all_ids = {r.id for j in ("in", "au") for r in pack(j).rules}
+    all_ids = {r.id for j in ("in", "au") for r in obligation_rules(j)}
     assert covered == all_ids, f"rules without a fixture case: {sorted(all_ids - covered)}"
 
 
@@ -105,7 +111,7 @@ def test_every_version_is_exercised_by_a_fixture_case() -> None:
     """Source: agents/team1.md (effective-date boundaries, rules superseded mid-period). Each rule
     version has at least one dated case whose period end (or event date) falls in its range."""
     for j in ("in", "au"):
-        for rule in pack(j).rules:
+        for rule in obligation_rules(j):
             hits = []
             for _, case in CASES:
                 if case["rule_id"] != rule.id or "due_date" not in case["expect"]:

@@ -1,0 +1,20 @@
+{
+  "tenant": {
+    "id": "firm-returns-au",
+    "name": "Synthetic CPA practice (golden au-bas-2026q1)"
+  },
+  "clients": [
+    {
+      "id": "au-bas-karri",
+      "name": "Karri Joinery Pty Ltd (synthetic)",
+      "jurisdiction": "au",
+      "registration_id": "45900000029",
+      "profile": {
+        "gst_registered": true,
+        "bas_cycle": "quarterly",
+        "xero_organisation": "karri-joinery",
+        "bas_g1_includes_gst": true
+      }
+    }
+  ]
+}

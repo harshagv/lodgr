@@ -1,0 +1,19 @@
+id: au.gst.bas.whole_dollars
+jurisdiction: au
+title: BAS amounts are rounded down to whole dollars
+form: BAS
+frequency: quarterly
+effective_from: 2026-07-01
+effective_to: null
+source: https://www.ato.gov.au/businesses-and-organisations/gst-excise-and-indirect-taxes/gst/completing-your-bas-for-gst/complete-your-bas
+source_excerpt: "When completing your BAS, you should: check your reporting period ... round down to whole dollars (don't show cents)"
+checked_on: 2026-12-02
+verified_on: null
+verified_by: null
+fixtures: tests/rules/au/bas_labels.yaml
+notes: >-
+  Lodgr applies it to every drafted BAS label after summing: the reported amount is the exact sum
+  rounded down to whole dollars (shown as "<dollars>.00"), and the exact sum is kept beside it as
+  exact_amount. The same page: don't report negative figures (not encoded; no label here can be
+  negative in the golden data). Page last updated 14 September 2026; periods before FY 2026-27 are
+  not encoded.

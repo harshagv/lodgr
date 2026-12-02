@@ -100,3 +100,25 @@ Payday Super definition (a part-state or part-day holiday is still a business da
 `notes` name the state/territory pages it was read from and every day deliberately left out.
 `verified_on`/`verified_by` follow the same rule as for rules: production refuses an unverified
 calendar. Fixture cases in `tests/rules/au/super.yaml` (from #10) pin the calendar's choices.
+
+## Computation rules (M3)
+
+A rule with **no `due` block** is a computation rule: it fixes how one return figure is computed
+(a GSTR-3B table row, a BAS label, a rounding step), so the calendar never lists it. The schema is
+the same; `form` names the return and `frequency` its usual period (it does not restrict which
+periods the rule governs). The version that governs a figure is the one in effect on the period's
+last day; a period no version covers makes the figure unknown (`missing: ["rule.<id>"]`), never
+guessed. Every drafted figure cites `{id, effective_from}` of each rule it used, and the draft
+records the pack version.
+
+The mapping a rule applies (which register rows or Xero tax types feed it) is in its `notes` and
+pinned by the golden datasets `in-gstr3b-2026-09` and `au-bas-2026q1`. The schema has no field
+for that mapping yet; a structured `computes:` block (so the engine reads the mapping as data)
+needs a schema change by Team 3 first and is planned for the next pass.
+
+Computation fixtures carry `kind: computation` and cases with `expect: { in_effect: true |
+false, version_effective_from?, form? }`; `tests/rules/test_computation_rules.py` runs them through
+`RulePack.active`. The first pass added (all `verified_on: null`): `in.gst.gstr3b.table_3_1_a`,
+`table_3_1_b`, `table_3_1_c`, `table_3_1_e`, `table_4_a_5` (effective 2026-04-01) and
+`au.gst.bas.label_g1`, `label_1a`, `label_1b`, `whole_dollars` (effective 2026-07-01). Earlier
+periods were not checked, so they are not encoded.

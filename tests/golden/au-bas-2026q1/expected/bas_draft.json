@@ -1,0 +1,154 @@
+{
+  "client_id": "au-bas-karri",
+  "jurisdiction": "au",
+  "form": "BAS",
+  "period_start": "2026-07-01",
+  "period_end": "2026-09-30",
+  "period": "2026-07-01/2026-09-30",
+  "registration_id": "45900000029",
+  "currency": "AUD",
+  "outcome": "ok",
+  "profile_bas_g1_includes_gst": true,
+  "figures": [
+    {
+      "field": "G1",
+      "amount": "21450.00",
+      "computed_amount": "21450.00",
+      "exact_amount": "21450.40",
+      "status": "computed",
+      "rules": [
+        {
+          "id": "au.gst.bas.label_g1",
+          "effective_from": "2026-07-01"
+        },
+        {
+          "id": "au.gst.bas.whole_dollars",
+          "effective_from": "2026-07-01"
+        }
+      ],
+      "lineage": [
+        {
+          "connector": "xero",
+          "locator": "BankTransactions/b7000000-0000-4000-8000-000000000001/LineItems/0"
+        },
+        {
+          "connector": "xero",
+          "locator": "BankTransactions/b7000000-0000-4000-8000-000000000009/LineItems/0"
+        },
+        {
+          "connector": "xero",
+          "locator": "BankTransactions/b7000000-0000-4000-8000-000000000010/LineItems/0"
+        },
+        {
+          "connector": "xero",
+          "locator": "BankTransactions/b7000000-0000-4000-8000-000000000011/LineItems/0"
+        },
+        {
+          "connector": "xero",
+          "locator": "BankTransactions/b7000000-0000-4000-8000-000000000015/LineItems/0"
+        }
+      ],
+      "flags": []
+    },
+    {
+      "field": "1A",
+      "amount": "1800.00",
+      "computed_amount": "1800.00",
+      "exact_amount": "1800.00",
+      "status": "computed",
+      "rules": [
+        {
+          "id": "au.gst.bas.label_1a",
+          "effective_from": "2026-07-01"
+        },
+        {
+          "id": "au.gst.bas.whole_dollars",
+          "effective_from": "2026-07-01"
+        }
+      ],
+      "lineage": [
+        {
+          "connector": "xero",
+          "locator": "BankTransactions/b7000000-0000-4000-8000-000000000001/LineItems/0"
+        },
+        {
+          "connector": "xero",
+          "locator": "BankTransactions/b7000000-0000-4000-8000-000000000009/LineItems/0"
+        },
+        {
+          "connector": "xero",
+          "locator": "BankTransactions/b7000000-0000-4000-8000-000000000010/LineItems/0"
+        },
+        {
+          "connector": "xero",
+          "locator": "BankTransactions/b7000000-0000-4000-8000-000000000015/LineItems/0"
+        }
+      ],
+      "flags": []
+    },
+    {
+      "field": "1B",
+      "amount": "532.00",
+      "computed_amount": "532.00",
+      "exact_amount": "532.05",
+      "status": "computed",
+      "rules": [
+        {
+          "id": "au.gst.bas.label_1b",
+          "effective_from": "2026-07-01"
+        },
+        {
+          "id": "au.gst.bas.whole_dollars",
+          "effective_from": "2026-07-01"
+        }
+      ],
+      "lineage": [
+        {
+          "connector": "xero",
+          "locator": "BankTransactions/b7000000-0000-4000-8000-000000000002/LineItems/0"
+        },
+        {
+          "connector": "xero",
+          "locator": "BankTransactions/b7000000-0000-4000-8000-000000000003/LineItems/0"
+        },
+        {
+          "connector": "xero",
+          "locator": "BankTransactions/b7000000-0000-4000-8000-000000000004/LineItems/0"
+        },
+        {
+          "connector": "xero",
+          "locator": "BankTransactions/b7000000-0000-4000-8000-000000000005/LineItems/0"
+        },
+        {
+          "connector": "xero",
+          "locator": "BankTransactions/b7000000-0000-4000-8000-000000000007/LineItems/0"
+        },
+        {
+          "connector": "xero",
+          "locator": "BankTransactions/b7000000-0000-4000-8000-000000000013/LineItems/0"
+        },
+        {
+          "connector": "xero",
+          "locator": "BankTransactions/b7000000-0000-4000-8000-000000000013/LineItems/1"
+        }
+      ],
+      "flags": [
+        {
+          "code": "gst_coding_mismatch",
+          "lineage": [
+            {
+              "connector": "xero",
+              "locator": "BankTransactions/b7000000-0000-4000-8000-000000000004/LineItems/0"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "not_prepared_includes": [
+    "G2",
+    "G3",
+    "G10",
+    "G11"
+  ]
+}
