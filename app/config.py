@@ -34,8 +34,10 @@ class ConfigError(ValueError):
 @dataclass(frozen=True)
 class Settings:
     mode: Mode
-    database_url: str
-    secret_key: str
+    # Secret-bearing fields are kept out of repr (and so out of str, tracebacks and debug output):
+    # the secret key, and the database URL, which may carry a password.
+    database_url: str = field(repr=False)
+    secret_key: str = field(repr=False)
     host: str
     port: int
     sim_base_url: str

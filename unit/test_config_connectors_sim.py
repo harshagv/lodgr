@@ -60,6 +60,27 @@ def test_config_parse_errors(tmp_path: Path) -> None:
         read_env_file(env)
 
 
+def test_settings_repr_hides_the_secret_key(tmp_path: Path) -> None:
+    secret_key = "canary-secret-key-0123456789abcdefghijklmnop"
+    db_password = "canary-db-password-9876"
+    settings = make_settings(
+        tmp_path,
+        LODGR_SECRET_KEY=secret_key,
+        DATABASE_URL=f"postgresql+psycopg://lodgr:{db_password}@db.internal:5432/lodgr",
+    )
+    # The values are still there for the code that needs them; only the repr leaves them out.
+    assert settings.secret_key == secret_key
+    assert db_password in settings.database_url
+    for shown in (repr(settings), str(settings)):
+        assert secret_key not in shown
+        assert db_password not in shown
+        assert settings.document_key not in shown
+        assert "secret_key" not in shown and "database_url" not in shown
+    # The generated throwaway key of a demo/test run is kept out as well.
+    generated = make_settings(tmp_path)
+    assert generated.secret_key not in repr(generated)
+
+
 def test_outbound_hosts_follow_configuration(tmp_path: Path) -> None:
     assert make_settings(tmp_path).outbound_hosts() == ["127.0.0.1:8100"]
     prod = make_settings(tmp_path, LODGR_MODE="production", LODGR_MODEL_PROVIDER="anthropic")
