@@ -47,7 +47,7 @@ related:
 - ISS-0027
 severity: high
 needs_human: true
-claimed_by: null
+claimed_by: fixer-14
 attempts: []
 notes: |
   Blocked by ISS-0023 (identity, and the requesting user on the task). Blocks ISS-0025 (GSTR-3B)
