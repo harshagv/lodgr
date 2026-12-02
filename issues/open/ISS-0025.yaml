@@ -69,7 +69,7 @@ related:
 - ISS-0020
 severity: high
 needs_human: true
-claimed_by: null
+claimed_by: fixer-16
 attempts: []
 notes: |
   Blocked by ISS-0023 and ISS-0024. Can run IN PARALLEL with ISS-0026 (BAS). Blocks the whole
