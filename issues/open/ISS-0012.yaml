@@ -36,7 +36,7 @@ related:
 - ISS-0009
 - ISS-0010
 severity: high
-claimed_by: null
+claimed_by: fixer-11
 attempts: []
 notes: |
   High: produces reconciliation and GST-coding figures (wrong tax figure risk). A GST-coding
