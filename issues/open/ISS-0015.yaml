@@ -19,7 +19,7 @@ suspected_root_cause: |
 related:
 - ISS-0010
 severity: medium
-claimed_by: null
+claimed_by: fixer-13
 attempts: []
 notes: |
   Reported after the M2 merges. Medium: wrong workflow (error instead of not_implemented), no
