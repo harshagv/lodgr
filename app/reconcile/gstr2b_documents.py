@@ -94,7 +94,7 @@ class TaxDocument:
         return {"document_id": self.document_id, "locator": self.locator}
 
 
-def _check_size(raw: bytes) -> None:
+def check_size(raw: bytes) -> None:
     if len(raw) > MAX_DOCUMENT_BYTES:
         raise UnreadableDocument("the document is larger than Lodgr reads")
 
@@ -113,7 +113,7 @@ def _number(value: Any, where: str) -> str:
     return text
 
 
-def _dmy(value: Any, where: str) -> date:
+def parse_dmy(value: Any, where: str) -> date:
     found = DMY.match(value.strip()) if isinstance(value, str) else None
     if found is not None:
         day, month, year = (int(part) for part in found.groups())
@@ -127,7 +127,7 @@ def _dmy(value: Any, where: str) -> date:
 # -- Purchase register (CSV) ----------------------------------------------------------------------
 
 
-def _register_money(value: str, where: str) -> Decimal:
+def register_money(value: str, where: str) -> Decimal:
     text = value.strip()
     if not REGISTER_MONEY.match(text):
         raise UnreadableDocument(f"{where}: a money value is not a plain non-negative amount")
@@ -136,7 +136,7 @@ def _register_money(value: str, where: str) -> Decimal:
 
 def read_purchase_register(raw: bytes, document_id: str) -> list[TaxDocument]:
     """Every row of a purchase register CSV, with ``line:<n>`` locators (header = line 1)."""
-    _check_size(raw)
+    check_size(raw)
     try:
         reader = csv.reader(io.StringIO(raw.decode("utf-8-sig"), newline=""), strict=True)
         header = next(reader, None)
@@ -154,13 +154,13 @@ def read_purchase_register(raw: bytes, document_id: str) -> list[TaxDocument]:
             gstin, _name, kind, number, when, _pos, taxable, igst, cgst, sgst, cess, _total = row
             if kind.strip() not in REGISTER_TYPES:
                 raise UnreadableDocument(f"{where}: Document Type is neither Invoice nor Credit Note")
-            money = [_register_money(v, where) for v in (taxable, igst, cgst, sgst, cess)]
+            money = [register_money(v, where) for v in (taxable, igst, cgst, sgst, cess)]
             rows.append(
                 TaxDocument(
                     gstin=_gstin(gstin, where),
                     number=_number(number, where),
                     document_type=REGISTER_TYPES[kind.strip()],
-                    date=_dmy(when, where),
+                    date=parse_dmy(when, where),
                     amounts=Amounts(*money),
                     document_id=document_id,
                     locator=f"line:{line}",
@@ -193,7 +193,7 @@ class Gstr2b:
 
 def read_gstr2b(raw: bytes) -> Gstr2b:
     """The statement's ``data.rtnprd`` (MMYYYY) and ``data.docdata``; numbers parsed as Decimal."""
-    _check_size(raw)
+    check_size(raw)
     try:
         value = json.loads(raw, parse_float=Decimal, parse_int=Decimal, parse_constant=_reject_constant)
     except (ValueError, RecursionError):  # JSONDecodeError and UnicodeDecodeError are ValueErrors
@@ -240,7 +240,7 @@ def _gstr2b_document(
         gstin=gstin,
         number=_number(item.get(number_key), f"{where}/{number_key}"),
         document_type=document_type,
-        date=_dmy(item.get("dt"), f"{where}/dt"),
+        date=parse_dmy(item.get("dt"), f"{where}/dt"),
         amounts=Amounts(*money),
         document_id=document_id,
         locator=where,

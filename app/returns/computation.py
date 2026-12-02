@@ -1,0 +1,54 @@
+"""What a form's computation receives and returns (the types behind ``drafting.COMPUTATIONS``).
+
+A form's computation is a pure function ``compute(request) -> FormDraft``. It reads the client's
+data only through ``request.data`` (the firm-scoped, read-only ``TenantReader``) and finds rule
+versions with ``request.rule(rule_id)``; it returns figures (``app.returns.content.Figure``), the
+rows it does not prepare, and what is missing. It never writes anything.
+
+These types live apart from ``app.returns.drafting`` so that each form's module can import them
+while ``drafting`` imports the form modules to register them.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import date
+
+from app.config import Settings
+from app.returns.content import Figure
+from app.returns.rules import RuleLookup, lookup_rule
+from app.rules_engine import RulePack
+from app.tenant_data import ClientFacts, TenantReader
+
+
+@dataclass(frozen=True)
+class DraftRequest:
+    """Everything a computation may use: the firm's data (read-only), the client, the period and
+    the jurisdiction's rule pack."""
+
+    data: TenantReader
+    settings: Settings
+    client: ClientFacts
+    form: str
+    period_start: date
+    period_end: date
+    pack: RulePack
+
+    def rule(self, rule_id: str) -> RuleLookup:
+        """The version of ``rule_id`` that governs this period (its last day); in production an
+        unverified version raises ``UnverifiedRule``."""
+        return lookup_rule(self.pack, rule_id, self.period_end, production=self.settings.is_production)
+
+
+@dataclass(frozen=True)
+class FormDraft:
+    """A computation's output. ``missing`` names every source or rule version the unknown figures
+    lack (``document.<doc_type>``, ``rule.<id>``, ``profile.<fact>``, ...)."""
+
+    figures: tuple[Figure, ...]
+    not_prepared: tuple[str, ...]
+    missing: tuple[str, ...] = ()
+
+
+Compute = Callable[[DraftRequest], FormDraft]

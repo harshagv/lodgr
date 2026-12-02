@@ -14,6 +14,7 @@ from app.document_formats import (
     is_bank_csv,
     is_gstr2b_json,
     is_purchase_register_csv,
+    is_sales_register_csv,
     is_tally_xml,
     is_xero_bank_transactions_json,
 )
@@ -28,6 +29,12 @@ REGISTER = (
     b"Taxable Value,IGST,CGST,SGST,Cess,Total\n"
     b'29ZZZCS1001A1ZG,"Steel, Traders",Invoice,SS/1,05-09-2026,29,100.00,0.00,9.00,9.00,0.00,118.00\n'
 )
+SALES = (
+    b"Customer GSTIN,Customer Name,Document Type,Document Number,Document Date,Place of Supply,"
+    b"Supply Type,Taxable Value,IGST,CGST,SGST,Cess,Total\n"
+    b'29ZZZCT7007G1ZL,"Builders, Ltd",Invoice,S/1,03-09-2026,29,Taxable,100.00,0.00,9.00,9.00,0.00,118.00\n'
+    b",Walk-in,Invoice,S/2,03-09-2026,29,Non-GST,5.00,0.00,0.00,0.00,0.00,5.00\n"
+)
 TALLY = (
     b'<?xml version="1.0" encoding="UTF-8"?>\n<ENVELOPE><HEADER><TALLYREQUEST>Import</TALLYREQUEST></HEADER>'
     b"<BODY><DATA><TALLYMESSAGE><VOUCHER><NARRATION>x</NARRATION></VOUCHER></TALLYMESSAGE></DATA></BODY>"
@@ -40,6 +47,8 @@ CASES = {
     "in_bank": (IN_BANK, "bank_csv", "bank_statement"),
     "au_bank": (AU_BANK, "bank_csv", "bank_statement"),
     "register": (REGISTER, "purchase_register_csv", "purchase_register"),
+    "sales_register": (SALES, "sales_register_csv", "sales_register"),
+    "sales_register_header_only": (SALES.split(b"\n")[0] + b"\n", "sales_register_csv", "sales_register"),
     "tally": (TALLY, "tally_xml", "ledger_export"),
     "tally_utf16": (
         TALLY.replace(b"UTF-8", b"UTF-16").decode().encode("utf-16"),
@@ -88,6 +97,15 @@ UNKNOWN = {
     "gstr2b_wrong_types": b'{"data": {"rtnprd": 92026, "docdata": []}}',
     "xero_not_a_list": b'{"BankTransactions": {"BankTransactionID": "b1"}}',
     "xero_items_not_objects": b'{"BankTransactions": ["b1"]}',
+    # The two registers differ only in Customer/Supplier and Supply Type: a hybrid is neither.
+    "purchase_register_with_supply_type": REGISTER.replace(
+        b"Place of Supply,Taxable", b"Place of Supply,Supply Type,Taxable"
+    ).replace(b",29,100.00", b",29,Taxable,100.00"),
+    "sales_register_without_supply_type": SALES.replace(b"Supply Type,", b"")
+    .replace(b"Taxable,", b"")
+    .replace(b"Non-GST,", b""),
+    "sales_register_with_supplier_columns": SALES.replace(b"Customer ", b"Supplier "),
+    "sales_register_ragged": SALES + b",Walk-in,Invoice,S/3\n",
     "deep_json": b"[" * 100_000 + b"]" * 100_000,
     "both_json_shapes": json.dumps(
         {"data": {"rtnprd": "092026", "docdata": {}}, "BankTransactions": []}
@@ -122,8 +140,23 @@ def test_documents_over_the_cap_are_not_parsed(monkeypatch: pytest.MonkeyPatch) 
     assert classify(IN_BANK) is None
 
 
+def test_sales_and_purchase_registers_never_both_match() -> None:
+    """Exactly-one-match rule: each register is recognised by its own detector only."""
+    sales, purchase = Content(SALES), Content(REGISTER)
+    assert (is_sales_register_csv(sales), is_purchase_register_csv(sales)) == (True, False)
+    assert (is_sales_register_csv(purchase), is_purchase_register_csv(purchase)) == (False, True)
+    assert formats.SALES_REGISTER_HEADER != formats.PURCHASE_REGISTER_HEADER
+
+
+def test_sales_register_cell_text_never_changes_the_format() -> None:
+    poisoned = SALES.replace(b"Walk-in", f'"{INJECTION}"'.encode())
+    fmt = classify(poisoned)
+    assert fmt is not None and fmt.name == "sales_register_csv"
+
+
 def test_detectors_are_pure_functions_of_the_bytes() -> None:
     content = Content(GSTR2B)
     assert (is_bank_csv(content), is_purchase_register_csv(content), is_tally_xml(content)) == (False,) * 3
+    assert is_sales_register_csv(content) is False
     assert (is_gstr2b_json(content), is_xero_bank_transactions_json(content)) == (True, False)
     assert is_gstr2b_json(Content(GSTR2B)) is True  # same answer from a fresh view of the same bytes

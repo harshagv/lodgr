@@ -65,6 +65,7 @@ DocType = Literal[
     "ledger_export",
     "gstr2b",
     "purchase_register",
+    "sales_register",
     "unknown",
 ]
 

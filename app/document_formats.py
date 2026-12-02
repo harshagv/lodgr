@@ -51,6 +51,23 @@ PURCHASE_REGISTER_HEADER = (
     "Cess",
     "Total",
 )
+# The books' sales register (tests/golden/in-gstr3b-2026-09/README.md): Customer columns and a Supply
+# Type column, so it can never equal the purchase register's header (and vice versa).
+SALES_REGISTER_HEADER = (
+    "Customer GSTIN",
+    "Customer Name",
+    "Document Type",
+    "Document Number",
+    "Document Date",
+    "Place of Supply",
+    "Supply Type",
+    "Taxable Value",
+    "IGST",
+    "CGST",
+    "SGST",
+    "Cess",
+    "Total",
+)
 
 
 class Content:
@@ -101,6 +118,11 @@ def is_purchase_register_csv(content: Content) -> bool:
     return content.csv_header == PURCHASE_REGISTER_HEADER
 
 
+def is_sales_register_csv(content: Content) -> bool:
+    """Lodgr's sales register CSV: the 13-column register header."""
+    return content.csv_header == SALES_REGISTER_HEADER
+
+
 def is_tally_xml(content: Content) -> bool:
     """Tally XML: root ``ENVELOPE`` with ``HEADER/TALLYREQUEST`` and at least one ``VOUCHER``."""
     root = content.xml
@@ -141,6 +163,7 @@ FORMATS: tuple[Format, ...] = (
     Format("bank_csv", "bank_statement", is_bank_csv),
     Format("tally_xml", "ledger_export", is_tally_xml),
     Format("purchase_register_csv", "purchase_register", is_purchase_register_csv),
+    Format("sales_register_csv", "sales_register", is_sales_register_csv),
     Format("gstr2b_json", "gstr2b", is_gstr2b_json),
     Format("xero_bank_transactions_json", "ledger_export", is_xero_bank_transactions_json),
 )

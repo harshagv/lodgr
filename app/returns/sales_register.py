@@ -1,0 +1,84 @@
+"""Reader for the books' sales register CSV (Intake format ``sales_register_csv``), the source of
+GSTR-3B Table 3.1 (ISS-0025).
+
+Layout: tests/golden/in-gstr3b-2026-09/README.md and tests/m3_support.py item 5 (header
+``app.document_formats.SALES_REGISTER_HEADER``; dates DD-MM-YYYY; Supply Type ``Taxable`` |
+``Zero Rated`` | ``Nil Rated`` | ``Exempted`` | ``Non-GST``). The file is an untrusted upload, read
+up to ``MAX_DOCUMENT_BYTES`` and validated field by field like the purchase register
+(app.reconcile.gstr2b_documents): anything off-shape raises ``UnreadableDocument`` naming a line,
+never quoting it. Only the Document Type, Document Date, Supply Type and the five money columns are
+read; customer names and GSTINs, document numbers, place of supply and ``Total`` are free text or
+derived and never feed a figure, so text a client wrote cannot change one.
+"""
+
+from __future__ import annotations
+
+import csv
+import io
+from dataclasses import dataclass
+from datetime import date
+
+from app.document_formats import SALES_REGISTER_HEADER
+from app.reconcile.gstr2b_documents import (
+    Amounts,
+    UnreadableDocument,
+    check_size,
+    parse_dmy,
+    register_money,
+)
+
+# The values the register's enumerated columns may hold; any other value makes the file unreadable.
+DOCUMENT_TYPES = frozenset({"Invoice", "Credit Note", "Debit Note"})
+SUPPLY_TYPES = frozenset({"Taxable", "Zero Rated", "Nil Rated", "Exempted", "Non-GST"})
+
+
+@dataclass(frozen=True)
+class SalesLine:
+    """One register line: its enumerated columns, date and amounts, and where it is."""
+
+    document_type: str
+    supply_type: str
+    date: date
+    amounts: Amounts
+    document_id: str
+    locator: str  # ``line:<n>``, the 1-based file line (header = line 1)
+
+
+def _member(value: str, allowed: frozenset[str], column: str, where: str) -> str:
+    text = value.strip()
+    if text not in allowed:
+        raise UnreadableDocument(f"{where}: {column} is not one of the supported values")
+    return text
+
+
+def read_sales_register(raw: bytes, document_id: str) -> list[SalesLine]:
+    """Every line of a sales register CSV, with ``line:<n>`` locators."""
+    check_size(raw)
+    try:
+        reader = csv.reader(io.StringIO(raw.decode("utf-8-sig"), newline=""), strict=True)
+        header = next(reader, None)
+        if header is None or tuple(cell.strip() for cell in header) != SALES_REGISTER_HEADER:
+            raise UnreadableDocument("line 1: not the sales register header")
+        lines: list[SalesLine] = []
+        end = reader.line_num
+        for row in reader:
+            line, end = end + 1, reader.line_num
+            if not row:
+                continue
+            where = f"line {line}"
+            if len(row) != len(SALES_REGISTER_HEADER):
+                raise UnreadableDocument(f"{where}: wrong number of columns")
+            _gstin, _name, kind, _number, when, _pos, supply, taxable, igst, cgst, sgst, cess, _total = row
+            lines.append(
+                SalesLine(
+                    document_type=_member(kind, DOCUMENT_TYPES, "Document Type", where),
+                    supply_type=_member(supply, SUPPLY_TYPES, "Supply Type", where),
+                    date=parse_dmy(when, where),
+                    amounts=Amounts(*(register_money(v, where) for v in (taxable, igst, cgst, sgst, cess))),
+                    document_id=document_id,
+                    locator=f"line:{line}",
+                )
+            )
+    except (UnicodeDecodeError, csv.Error):
+        raise UnreadableDocument("the file is not a well-formed UTF-8 CSV") from None
+    return lines

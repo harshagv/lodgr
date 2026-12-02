@@ -43,7 +43,7 @@ from app.reconcile.gstr2b_documents import (
 )
 from app.schemas import AgentResult, Outcome
 from app.task_types import ReconcileRequested
-from app.tenant_data import DocumentInfo
+from app.tenant_data import DocumentInfo, TenantReader
 
 Category = Literal["matched", "amount_mismatch", "gstin_mismatch", "missing_in_gstr2b", "missing_in_register"]
 
@@ -183,6 +183,11 @@ def entry(pair: Pair) -> dict[str, Any]:
     return out
 
 
+def eligible_pairs(pairs: Iterable[Pair]) -> list[Pair]:
+    """The pairs whose ITC is eligible: matched exactly, with an ``itcavl`` "Y" GSTR-2B document."""
+    return [p for p in pairs if p.category == "matched" and p.gstr2b is not None and p.gstr2b.itc_available]
+
+
 def itc_total(docs: Iterable[TaxDocument]) -> dict[str, Decimal]:
     """Signed ITC per tax head (credit notes subtract)."""
     total = dict.fromkeys(TAX_HEADS, Decimal("0.00"))
@@ -204,11 +209,7 @@ def totals(
     """Register ITC, GSTR-2B ITC (``itcavl`` "Y"), eligible ITC (matched with ``itcavl`` "Y") and
     ITC on hold (register - eligible), per tax head and in total."""
     register_itc = itc_total(register)
-    eligible = itc_total(
-        p.document
-        for p in pairs
-        if p.category == "matched" and p.gstr2b is not None and p.gstr2b.itc_available
-    )
+    eligible = itc_total(p.document for p in eligible_pairs(pairs))
     return {
         "register_itc": _total_view(register_itc),
         "gstr2b_itc": _total_view(itc_total(doc for doc in gstr2b if doc.itc_available)),
@@ -220,8 +221,8 @@ def totals(
 # -- Reading the client's documents --------------------------------------------------------------
 
 
-class _Unknown(Exception):
-    """A required input is absent or unreadable: the run is ``unknown`` with ``missing``."""
+class MatchUnknown(Exception):
+    """A required input is absent or unreadable: the match is ``unknown`` with ``missing``."""
 
     def __init__(self, summary: str, missing: list[str]) -> None:
         super().__init__(summary)
@@ -239,20 +240,21 @@ def months(start: date, end: date) -> list[tuple[int, int]]:
     return found
 
 
-def _documents(ctx: AgentContext, client_id: str, doc_type: str) -> list[DocumentInfo]:
+def classified_documents(data: TenantReader, client_id: str, doc_type: str) -> list[DocumentInfo]:
     """The client's documents classified as ``doc_type``, in upload order; a re-upload of the same
     bytes is the same document."""
     seen: set[str] = set()
     found: list[DocumentInfo] = []
-    for doc in ctx.data.documents(client_id):
+    for doc in data.documents(client_id):
         if doc.doc_type == doc_type and doc.sha256 not in seen:
             seen.add(doc.sha256)
             found.append(doc)
     return found
 
 
-def _content(ctx: AgentContext, doc: DocumentInfo) -> bytes:
-    content = ctx.data.document_content(doc.client_id, doc.id)
+def document_bytes(data: TenantReader, doc: DocumentInfo) -> bytes:
+    """The stored document's bytes; a document that is gone is unreadable."""
+    content = data.document_content(doc.client_id, doc.id)
     if content is None:
         raise UnreadableDocument("the stored document is gone")
     return content
@@ -264,36 +266,38 @@ def _readable(doc: DocumentInfo, label: str) -> Iterator[None]:
     try:
         yield
     except UnreadableDocument as exc:
-        raise _Unknown(
+        raise MatchUnknown(
             f"The {label} document {doc.id} could not be read ({exc}), so no ITC figure was prepared. "
             "A person needs to look at it.",
             [f"document:{doc.id}"],
         ) from None
 
 
-def _register_rows(ctx: AgentContext, payload: ReconcileRequested) -> list[TaxDocument]:
+def _register_rows(data: TenantReader, client_id: str, start: date, end: date) -> list[TaxDocument]:
     """Rows dated in the period, from every purchase register document."""
     rows: list[TaxDocument] = []
-    for doc in _documents(ctx, payload.client_id, "purchase_register"):
+    for doc in classified_documents(data, client_id, "purchase_register"):
         with _readable(doc, "purchase register"):
-            rows += read_purchase_register(_content(ctx, doc), doc.id)
-    return [row for row in rows if payload.period_start <= row.date <= payload.period_end]
+            rows += read_purchase_register(document_bytes(data, doc), doc.id)
+    return [row for row in rows if start <= row.date <= end]
 
 
-def _gstr2b_rows(ctx: AgentContext, payload: ReconcileRequested) -> tuple[list[TaxDocument], list[str]]:
+def _gstr2b_rows(
+    data: TenantReader, client_id: str, start: date, end: date
+) -> tuple[list[TaxDocument], list[str]]:
     """The documents of the GSTR-2B statements for the period's months, and the months (MM/YYYY)
     that have no statement."""
-    wanted = months(payload.period_start, payload.period_end)
+    wanted = months(start, end)
     statements: dict[tuple[int, int], list[tuple[DocumentInfo, Gstr2b]]] = defaultdict(list)
-    for doc in _documents(ctx, payload.client_id, "gstr2b"):
+    for doc in classified_documents(data, client_id, "gstr2b"):
         with _readable(doc, "GSTR-2B"):
-            statement = read_gstr2b(_content(ctx, doc))
+            statement = read_gstr2b(document_bytes(data, doc))
         if (statement.year, statement.month) in wanted:
             statements[(statement.year, statement.month)].append((doc, statement))
     rows: list[TaxDocument] = []
     for (year, month), found in sorted(statements.items()):
         if len(found) > 1:
-            raise _Unknown(
+            raise MatchUnknown(
                 f"More than one different GSTR-2B for {month:02d}/{year} was uploaded; a person must "
                 "say which one applies, so no ITC figure was prepared.",
                 [f"document:{doc.id}" for doc, _ in found],
@@ -305,22 +309,38 @@ def _gstr2b_rows(ctx: AgentContext, payload: ReconcileRequested) -> tuple[list[T
     return rows, absent
 
 
-def _prepare(ctx: AgentContext, payload: ReconcileRequested) -> AgentResult:
-    if ctx.data.client(payload.client_id) is None:
-        raise _Unknown("This firm has no client with that id, so nothing was reconciled.", ["client"])
-    register = _register_rows(ctx, payload)
-    gstr2b, absent_months = _gstr2b_rows(ctx, payload)
+@dataclass(frozen=True)
+class PeriodMatch:
+    """The ITC match of one client's period: both sides and how they paired."""
+
+    register: list[TaxDocument]
+    gstr2b: list[TaxDocument]
+    pairs: list[Pair]
+
+
+def match_period(data: TenantReader, client_id: str, start: date, end: date) -> PeriodMatch:
+    """Read the client's purchase register rows and GSTR-2B documents for ``start``..``end`` through
+    the firm-scoped ``data`` and match them. Raises :class:`MatchUnknown` when a side is absent or
+    unreadable. Shared by the Reconcile kind below and the GSTR-3B draft (Table 4(A)(5))."""
+    register = _register_rows(data, client_id, start, end)
+    gstr2b, absent_months = _gstr2b_rows(data, client_id, start, end)
     gaps: dict[str, str] = {}
     if not register:
         gaps["document.purchase_register"] = "no purchase register row is dated in the period"
     if absent_months:
         gaps["document.gstr2b"] = f"no GSTR-2B for {', '.join(absent_months)}"
     if gaps:
-        raise _Unknown(
+        raise MatchUnknown(
             f"Cannot match ITC: {'; '.join(gaps.values())}. Upload it and run the match again.", list(gaps)
         )
+    return PeriodMatch(register=register, gstr2b=gstr2b, pairs=match(register, gstr2b))
 
-    pairs = match(register, gstr2b)
+
+def _prepare(ctx: AgentContext, payload: ReconcileRequested) -> AgentResult:
+    if ctx.data.client(payload.client_id) is None:
+        raise MatchUnknown("This firm has no client with that id, so nothing was reconciled.", ["client"])
+    found = match_period(ctx.data, payload.client_id, payload.period_start, payload.period_end)
+    register, gstr2b, pairs = found.register, found.gstr2b, found.pairs
     matched = [entry(p) for p in pairs if p.category == "matched"]
     mismatches = [entry(p) for p in pairs if p.category != "matched"]
     total = totals(register, gstr2b, pairs)
@@ -346,5 +366,5 @@ def _prepare(ctx: AgentContext, payload: ReconcileRequested) -> AgentResult:
 def reconcile(ctx: AgentContext, payload: ReconcileRequested) -> AgentResult:
     try:
         return _prepare(ctx, payload)
-    except _Unknown as unknown:
+    except MatchUnknown as unknown:
         return AgentResult(outcome=Outcome.UNKNOWN, summary=unknown.summary, missing=unknown.missing)
