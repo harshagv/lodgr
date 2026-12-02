@@ -1,0 +1,426 @@
+"""GSTR-2B vs purchase register ITC match internals (ISS-0011): readers, matching, totals, unknowns.
+
+The acceptance tests (tests/scenarios/in/test_itc_match_in.py) cover the golden figures; these pin
+the edge cases around them with small synthetic documents (ZZZ-prefixed, not real GSTINs).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
+from typing import Any
+
+import pytest
+
+from app.agents.base import AgentContext
+from app.config import Settings
+from app.reconcile.gstr2b_documents import (
+    Amounts,
+    TaxDocument,
+    UnreadableDocument,
+    gstr2b_documents,
+    read_gstr2b,
+    read_purchase_register,
+)
+from app.reconcile.gstr2b_itc import match, months, reconcile, totals
+from app.task_types import ReconcileRequested
+from app.tenant_data import ClientFacts, DocumentInfo
+
+HEADER = (
+    "Supplier GSTIN,Supplier Name,Document Type,Document Number,Document Date,Place of Supply,"
+    "Taxable Value,IGST,CGST,SGST,Cess,Total\n"
+)
+A = "29ZZZCS1001A1ZG"
+B = "27ZZZCM2002B1ZL"
+
+
+def register_csv(*rows: str) -> bytes:
+    return (HEADER + "".join(row + "\n" for row in rows)).encode()
+
+
+def statement(rtnprd: str = "092026", **docdata: Any) -> bytes:
+    return json.dumps({"data": {"gstin": "29ZZZFN4321K1ZH", "rtnprd": rtnprd, "docdata": docdata}}).encode()
+
+
+def inv(number: str, **kw: Any) -> dict[str, Any]:
+    base = {"inum": number, "dt": "05-09-2026", "itcavl": "Y", "txval": 1000, "igst": 0, "cgst": 90}
+    return base | {"sgst": 90, "cess": 0} | kw
+
+
+def doc(
+    number: str,
+    gstin: str = A,
+    taxable: str = "1000.00",
+    igst: str = "0.00",
+    cgst: str = "90.00",
+    kind: str = "invoice",
+    day: int = 5,
+    locator: str = "line:2",
+    itc_available: bool = True,
+) -> TaxDocument:
+    d = Decimal
+    return TaxDocument(
+        gstin=gstin,
+        number=number,
+        document_type=kind,  # type: ignore[arg-type]
+        date=date(2026, 9, day),
+        amounts=Amounts(d(taxable), d(igst), d(cgst), d(cgst), d("0.00")),
+        document_id="doc",
+        locator=locator,
+        itc_available=itc_available,
+    )
+
+
+# -- Purchase register ----------------------------------------------------------------------------
+
+
+def test_register_rows_have_physical_line_locators_and_types() -> None:
+    raw = register_csv(
+        f"{A},ZZZ Steel,Invoice,SS/1,05-09-2026,29,100000.00,0.00,9000.00,9000.00,0.00,118000.00",
+        "",
+        f'{A},"ZZZ Steel\nUnit 2",Credit Note,SS/CN/1,20-09-2026,29,10000,0,900.5,900.5,0,11801.00',
+        f"{B.lower()},ZZZ Tools,Invoice, MT-1 ,08-09-2026,29,250000.00,45000.00,0.00,0.00,0.00,295000.00",
+    )
+    rows = read_purchase_register(raw, "reg-1")
+    assert [(r.locator, r.document_type, r.number, r.gstin) for r in rows] == [
+        ("line:2", "invoice", "SS/1", A),
+        ("line:4", "credit_note", "SS/CN/1", A),  # its quoted name spans lines 4-5
+        ("line:6", "invoice", "MT-1", B),
+    ]
+    assert rows[1].amounts.cgst == Decimal("900.50") and str(rows[1].amounts.taxable_value) == "10000.00"
+    assert rows[1].signed_itc == Decimal("-1801.00")
+    assert rows[0].document_id == "reg-1" and rows[0].date == date(2026, 9, 5)
+
+
+@pytest.mark.parametrize(
+    ("row", "where"),
+    [
+        (f"{A},X,Debit Note,N1,05-09-2026,29,1.00,0,0,0,0,1.00", "line 2"),
+        (f"{A},X,Invoice,N1,31-09-2026,29,1.00,0,0,0,0,1.00", "line 2"),
+        (f"{A},X,Invoice,N1,2026-09-05,29,1.00,0,0,0,0,1.00", "line 2"),
+        (f'{A},X,Invoice,N1,05-09-2026,29,"1,000.00",0,0,0,0,1.00', "line 2"),
+        (f"{A},X,Invoice,N1,05-09-2026,29,-1.00,0,0,0,0,1.00", "line 2"),
+        (f"{A},X,Invoice,N1,05-09-2026,29,1.001,0,0,0,0,1.00", "line 2"),
+        ("ZZZ,X,Invoice,N1,05-09-2026,29,1.00,0,0,0,0,1.00", "line 2"),
+        (f"{A},X,Invoice,,05-09-2026,29,1.00,0,0,0,0,1.00", "line 2"),
+        (f"{A},X,Invoice,N1,05-09-2026,29,1.00,0,0,0,0", "line 2"),
+    ],
+)
+def test_a_malformed_register_row_makes_the_document_unreadable(row: str, where: str) -> None:
+    with pytest.raises(UnreadableDocument, match=where) as caught:
+        read_purchase_register(register_csv(row), "reg")
+    assert "N1" not in str(caught.value)  # the message never quotes the document
+
+
+@pytest.mark.parametrize("raw", [b"Date,Narration\n", b"\xff\xfe\x00", b"", HEADER.encode() + b'"unclosed\n'])
+def test_a_file_that_is_not_a_register_is_unreadable(raw: bytes) -> None:
+    with pytest.raises(UnreadableDocument):
+        read_purchase_register(raw, "reg")
+
+
+# -- GSTR-2B --------------------------------------------------------------------------------------
+
+
+def test_gstr2b_documents_are_exact_decimals_with_json_pointers() -> None:
+    raw = statement(
+        b2b=[
+            {"ctin": A, "inv": [inv("I1")]},
+            {"ctin": B, "inv": [inv("I2"), inv("I3", txval=13245.6, itcavl="N")]},
+        ],
+        cdnr=[{"ctin": A, "nt": [{"ntnum": "CN1", "typ": "C"} | inv("CN1")]}],
+        b2ba=[],
+        impg=[],
+    )
+    parsed = read_gstr2b(raw)
+    assert (parsed.year, parsed.month, parsed.rtnprd) == (2026, 9, "092026")
+    docs = gstr2b_documents(parsed, "g1")
+    assert [(d.locator, d.number, d.document_type, d.gstin, d.itc_available) for d in docs] == [
+        ("/data/docdata/b2b/0/inv/0", "I1", "invoice", A, True),
+        ("/data/docdata/b2b/1/inv/0", "I2", "invoice", B, True),
+        ("/data/docdata/b2b/1/inv/1", "I3", "invoice", B, False),
+        ("/data/docdata/cdnr/0/nt/0", "CN1", "credit_note", A, True),
+    ]
+    assert str(docs[2].amounts.taxable_value) == "13245.60"
+
+
+@pytest.mark.parametrize(
+    "docdata",
+    [
+        {"b2b": [{"ctin": A, "inv": [inv("I1", cgst=True)]}]},
+        {"b2b": [{"ctin": A, "inv": [inv("I1", cgst=9.001)]}]},
+        {"b2b": [{"ctin": A, "inv": [inv("I1", cgst=-9)]}]},
+        {"b2b": [{"ctin": A, "inv": [inv("I1", cgst="9.00")]}]},
+        {"b2b": [{"ctin": A, "inv": [inv("I1", cgst=1e20)]}]},
+        {"b2b": [{"ctin": A, "inv": [{k: v for k, v in inv("I1").items() if k != "cess"}]}]},
+        {"b2b": [{"ctin": A, "inv": [inv("I1", itcavl="T")]}]},
+        {"b2b": [{"ctin": A, "inv": [inv("I1", dt="2026-09-05")]}]},
+        {"b2b": [{"ctin": "29ZZZ", "inv": [inv("I1")]}]},
+        {"b2b": [{"ctin": A, "inv": [inv("")]}]},
+        {"b2b": [{"ctin": A, "inv": "I1"}]},
+        {"b2b": ["supplier"]},
+        {"b2b": [{"ctin": A, "inv": ["I1"]}]},
+        {"cdnr": [{"ctin": A, "nt": [{"ntnum": "D1", "typ": "D"} | inv("D1")]}]},
+        {"isd": [{"ctin": A}]},
+    ],
+)
+def test_gstr2b_documents_outside_the_supported_shape_are_unreadable(docdata: dict[str, Any]) -> None:
+    with pytest.raises(UnreadableDocument, match=r"^/data/docdata"):
+        gstr2b_documents(read_gstr2b(statement(**docdata)), "g1")
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        b"{",
+        b'{"data": {"rtnprd": "132026", "docdata": {}}}',
+        b'{"data": {"rtnprd": 92026, "docdata": {}}}',
+        b'{"data": {"rtnprd": "092026", "docdata": []}}',
+        b'{"data": {"rtnprd": "092026", "docdata": {"b2b": [{"ctin": "x", "inv": [{"txval": NaN}]}]}}}',
+        b"[]",
+    ],
+)
+def test_a_file_that_is_not_a_gstr2b_is_unreadable(raw: bytes) -> None:
+    with pytest.raises(UnreadableDocument):
+        read_gstr2b(raw)
+
+
+def test_json_minus_zero_is_zero() -> None:
+    docs = gstr2b_documents(read_gstr2b(statement(b2b=[{"ctin": A, "inv": [inv("I1", igst=-0.0)]}])), "g")
+    assert str(docs[0].amounts.igst) == "0.00"
+
+
+# -- Matching and totals --------------------------------------------------------------------------
+
+
+def categories(pairs: list[Any]) -> list[tuple[str, str, str]]:
+    return [(p.category, p.document.number, f"{p.amount:.2f}") for p in pairs]
+
+
+def test_match_categories_amounts_and_order() -> None:
+    register = [
+        doc("M1", locator="line:2"),
+        doc("AM", taxable="1000.00", cgst="90.00", locator="line:3"),
+        doc("CN", kind="credit_note", cgst="10.00", locator="line:4"),
+        doc("GM", gstin=B, igst="180.00", cgst="0.00", locator="line:5"),
+        doc("R1", locator="line:6"),
+    ]
+    gstr2b = [
+        doc("G1", locator="/0"),
+        doc("CN", kind="credit_note", cgst="10.00", locator="/1"),
+        doc("AM", taxable="1100.00", cgst="99.00", locator="/2"),
+        doc("GM", gstin=A, locator="/3"),
+        doc("M1", locator="/4"),
+    ]
+    assert categories(match(register, gstr2b)) == [
+        ("matched", "M1", "180.00"),
+        ("amount_mismatch", "AM", "18.00"),
+        ("matched", "CN", "-20.00"),
+        ("gstin_mismatch", "GM", "180.00"),
+        ("missing_in_gstr2b", "R1", "180.00"),
+        ("missing_in_register", "G1", "180.00"),
+    ]
+
+
+def test_an_invoice_and_a_credit_note_with_one_number_never_pair() -> None:
+    pairs = match([doc("N1")], [doc("N1", kind="credit_note", locator="/0")])
+    assert categories(pairs) == [
+        ("missing_in_gstr2b", "N1", "180.00"),
+        ("missing_in_register", "N1", "-180.00"),
+    ]
+
+
+def test_a_credit_note_amount_mismatch_is_its_effect_on_itc() -> None:
+    pairs = match(
+        [doc("CN", kind="credit_note", cgst="10.00")], [doc("CN", kind="credit_note", cgst="15.00")]
+    )
+    assert categories(pairs) == [("amount_mismatch", "CN", "-10.00")]
+
+
+def test_ambiguous_pairings_are_never_guessed() -> None:
+    # two different-value GSTR-2B documents for one register key: not an amount mismatch
+    pairs = match([doc("N1")], [doc("N1", cgst="1.00", locator="/0"), doc("N1", cgst="2.00", locator="/1")])
+    assert [p.category for p in pairs] == ["missing_in_gstr2b", "missing_in_register", "missing_in_register"]
+    # two possible GSTIN-mismatch partners: neither is chosen
+    other = "33ZZZFK3003C1ZJ"
+    pairs = match([doc("N2")], [doc("N2", gstin=B, locator="/0"), doc("N2", gstin=other, locator="/1")])
+    assert [p.category for p in pairs] == ["missing_in_gstr2b", "missing_in_register", "missing_in_register"]
+
+
+def test_a_duplicate_register_row_is_missing_in_gstr2b_not_matched_twice() -> None:
+    pairs = match([doc("N1", locator="line:2"), doc("N1", locator="line:3")], [doc("N1", locator="/0")])
+    assert [(p.category, p.document.locator) for p in pairs] == [
+        ("matched", "line:2"),
+        ("missing_in_gstr2b", "line:3"),
+    ]
+
+
+def test_totals_count_only_exact_matches_with_itc_available_as_eligible() -> None:
+    register = [doc("Y1"), doc("N1"), doc("CN", kind="credit_note", cgst="10.00"), doc("R1", igst="5.00")]
+    gstr2b = [doc("Y1"), doc("N1", itc_available=False), doc("CN", kind="credit_note", cgst="10.00")]
+    got = totals(register, gstr2b, match(register, gstr2b))
+    assert got == {
+        "register_itc": {
+            "igst": "5.00",
+            "cgst": "260.00",
+            "sgst": "260.00",
+            "cess": "0.00",
+            "total": "525.00",
+        },
+        "gstr2b_itc": {"igst": "0.00", "cgst": "80.00", "sgst": "80.00", "cess": "0.00", "total": "160.00"},
+        "eligible_itc": {"igst": "0.00", "cgst": "80.00", "sgst": "80.00", "cess": "0.00", "total": "160.00"},
+        "itc_on_hold": {
+            "igst": "5.00",
+            "cgst": "180.00",
+            "sgst": "180.00",
+            "cess": "0.00",
+            "total": "365.00",
+        },
+    }
+
+
+def test_months_overlapping_a_period() -> None:
+    assert months(date(2026, 9, 1), date(2026, 9, 30)) == [(2026, 9)]
+    assert months(date(2026, 11, 15), date(2027, 2, 1)) == [(2026, 11), (2026, 12), (2027, 1), (2027, 2)]
+
+
+# -- The handler: inputs read through ctx.data -----------------------------------------------------
+
+
+@dataclass
+class Stub:
+    """A stand-in for the firm-scoped TenantReader: one client and its stored documents."""
+
+    docs: list[tuple[DocumentInfo, bytes | None]]
+    has_client: bool = True
+
+    def client(self, client_id: str) -> ClientFacts | None:
+        return ClientFacts(client_id, "in", None) if self.has_client else None
+
+    def documents(self, client_id: str) -> list[DocumentInfo]:
+        return [d for d, _ in self.docs]
+
+    def document_content(self, client_id: str, document_id: str) -> bytes | None:
+        return next(content for d, content in self.docs if d.id == document_id)
+
+
+def stored(doc_id: str, doc_type: str | None, content: bytes | None) -> tuple[DocumentInfo, bytes | None]:
+    sha = hashlib.sha256(content or doc_id.encode()).hexdigest()
+    info = DocumentInfo(
+        doc_id, "c1", f"{doc_id}.bin", "text/plain", len(content or b""), sha, "portal", doc_type
+    )
+    return info, content
+
+
+def run(
+    settings: Settings,
+    docs: list[tuple[DocumentInfo, bytes | None]],
+    start: str = "2026-09-01",
+    end: str = "2026-09-30",
+    **kw: Any,
+) -> Any:
+    ctx = AgentContext("firm-a", "t1", settings, Stub(docs, **kw))  # type: ignore[arg-type]
+    payload = ReconcileRequested(client_id="c1", kind="gstr2b_itc", period_start=start, period_end=end)  # type: ignore[arg-type]
+    return reconcile(ctx, payload)
+
+
+REGISTER = register_csv(f"{A},ZZZ Steel,Invoice,I1,05-09-2026,29,1000.00,0.00,90.00,90.00,0.00,1180.00")
+GSTR2B = statement(b2b=[{"ctin": A, "inv": [inv("I1")]}])
+
+
+def test_an_exact_match_is_ok_with_lineage_into_both_documents(settings: Settings) -> None:
+    result = run(settings, [stored("r", "purchase_register", REGISTER), stored("g", "gstr2b", GSTR2B)])
+    assert result.outcome == "ok", result.summary
+    assert result.data["matched"][0]["lineage"] == [
+        {"document_id": "r", "locator": "line:2"},
+        {"document_id": "g", "locator": "/data/docdata/b2b/0/inv/0"},
+    ]
+    assert (result.data["matched_count"], result.data["mismatches"]) == (1, [])
+    assert result.data["totals"]["eligible_itc"]["total"] == "180.00"
+    assert result.data["period"] == "2026-09-01/2026-09-30"
+
+
+def test_unclassified_other_type_and_reuploaded_documents_are_handled(settings: Settings) -> None:
+    docs = [
+        stored("r", "purchase_register", REGISTER),
+        stored("r-again", "purchase_register", REGISTER),  # same bytes: the same document
+        stored("pending", None, REGISTER),  # not classified yet: not used
+        stored("bank", "bank_statement", b"x"),
+        stored("g", "gstr2b", GSTR2B),
+    ]
+    result = run(settings, docs)
+    assert (result.outcome, result.data["matched_count"], result.data["mismatches"]) == ("ok", 1, [])
+
+
+def test_unknown_client(settings: Settings) -> None:
+    result = run(settings, [], has_client=False)
+    assert (result.outcome, result.missing) == ("unknown", ["client"])
+
+
+def test_both_documents_missing_are_both_named(settings: Settings) -> None:
+    result = run(settings, [])
+    assert (result.outcome, result.missing) == ("unknown", ["document.purchase_register", "document.gstr2b"])
+
+
+def test_a_register_with_no_row_in_the_period_is_missing(settings: Settings) -> None:
+    result = run(
+        settings,
+        [stored("r", "purchase_register", REGISTER), stored("g", "gstr2b", statement("102026"))],
+        "2026-10-01",
+        "2026-10-31",
+    )
+    assert (result.outcome, result.missing) == ("unknown", ["document.purchase_register"])
+
+
+def test_every_month_of_the_period_needs_its_gstr2b(settings: Settings) -> None:
+    docs = [stored("r", "purchase_register", REGISTER), stored("g", "gstr2b", GSTR2B)]
+    result = run(settings, docs, "2026-07-01", "2026-09-30")
+    assert (result.outcome, result.missing) == ("unknown", ["document.gstr2b"])
+    assert "07/2026, 08/2026" in result.summary
+
+
+def test_two_different_statements_for_one_month_are_not_chosen_between(settings: Settings) -> None:
+    other = statement(b2b=[{"ctin": A, "inv": [inv("I1", cgst=91, sgst=91)]}])
+    docs = [
+        stored("r", "purchase_register", REGISTER),
+        stored("g1", "gstr2b", GSTR2B),
+        stored("g2", "gstr2b", other),
+    ]
+    result = run(settings, docs)
+    assert (result.outcome, result.missing) == ("unknown", ["document:g1", "document:g2"])
+
+
+@pytest.mark.parametrize(
+    "docs",
+    [
+        [stored("bad", "purchase_register", b"not,a,register\n"), stored("g", "gstr2b", GSTR2B)],
+        [stored("r", "purchase_register", REGISTER), stored("bad", "gstr2b", b"{")],
+        [stored("r", "purchase_register", REGISTER), stored("bad", "gstr2b", statement(isd=[{"ctin": A}]))],
+        [stored("r", "purchase_register", REGISTER), stored("bad", "gstr2b", None)],
+    ],
+)
+def test_an_unreadable_document_makes_the_run_unknown(settings: Settings, docs: list[Any]) -> None:
+    result = run(settings, docs)
+    assert (result.outcome, result.missing, result.data) == ("unknown", ["document:bad"], {})
+
+
+def test_an_unreadable_gstr2b_of_another_month_still_counts(settings: Settings) -> None:
+    """Its month cannot be known, so it might be this period's: unknown, never ignored."""
+    docs = [
+        stored("r", "purchase_register", REGISTER),
+        stored("g", "gstr2b", GSTR2B),
+        stored("bad", "gstr2b", b"[]"),
+    ]
+    assert run(settings, docs).missing == ["document:bad"]
+
+
+def test_a_malformed_document_of_a_month_outside_the_period_is_not_read(settings: Settings) -> None:
+    october = statement("102026", isd=[{"ctin": A}])
+    docs = [
+        stored("r", "purchase_register", REGISTER),
+        stored("g", "gstr2b", GSTR2B),
+        stored("oct", "gstr2b", october),
+    ]
+    assert run(settings, docs).outcome == "ok"
