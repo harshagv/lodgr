@@ -1,6 +1,8 @@
-"""Reconcile agent. M0: accepts its task types and returns not_implemented."""
+"""Reconcile agent: dispatches each reconciliation kind to its module in app/reconcile/."""
 
-from app.agents.base import Access, AgentInfo, NotImplementedAgent
+from app.agents.base import Access, AgentContext, AgentInfo, NotImplementedAgent
+from app.schemas import AgentResult
+from app.task_types import Payload, ReconcileRequested
 
 
 class ReconcileAgent(NotImplementedAgent):
@@ -15,3 +17,10 @@ class ReconcileAgent(NotImplementedAgent):
         consumes=("document.classified", "reconcile.requested"),
         emits=(),
     )
+
+    def handle(self, ctx: AgentContext, payload: Payload) -> AgentResult:
+        if isinstance(payload, ReconcileRequested):
+            from app.reconcile import HANDLERS  # imported here: the kind modules import app.agents
+
+            return HANDLERS[payload.kind](ctx, payload)
+        return super().handle(ctx, payload)
