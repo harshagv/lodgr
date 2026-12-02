@@ -9,3 +9,5 @@ pyyaml==6.0.4
 # Approved 2026-12-01 (CLAUDE.md "Approved dependencies"): upload parsing, documents encrypted at rest.
 python-multipart==0.0.34
 cryptography==50.0.2
+# Approved 2026-12-01 (CLAUDE.md "Approved dependencies"): untrusted XML (Tally exports) in Intake.
+defusedxml==0.7.1

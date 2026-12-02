@@ -63,6 +63,8 @@ DocType = Literal[
     "receipt",
     "notice",
     "ledger_export",
+    "gstr2b",
+    "purchase_register",
     "unknown",
 ]
 

@@ -1,9 +1,37 @@
-"""Intake agent. M0: accepts its task types and returns not_implemented."""
+"""Intake agent: classifies a received document from its structure (ISS-0009).
 
-from app.agents.base import Access, AgentInfo, NotImplementedAgent
+``document.received`` names a document by client and SHA-256; the stored document is this firm's
+document of that client with those bytes (tests/m2_support.py item 4). Its bytes are read through
+the firm-scoped ``TenantReader`` and classified by ``app.document_formats`` alone: never from the
+filename or content type, never by a model, so text inside the document cannot steer it. A
+document whose structure matches no supported format, or more than one, is ``unknown``. The
+orchestrator records the resulting ``doc_type`` on the document when it stores this result.
+
+Summaries never quote the document's contents, filename or identifiers.
+"""
+
+from __future__ import annotations
+
+from app.agents.base import Access, Agent, AgentContext, AgentInfo
+from app.document_formats import classify
+from app.schemas import AgentResult, EmittedTask, Outcome
+from app.task_types import DocumentReceived, Payload
+from app.tenant_data import DocumentInfo
+
+UNKNOWN = "unknown"
 
 
-class IntakeAgent(NotImplementedAgent):
+def _received_document(ctx: AgentContext, payload: DocumentReceived) -> DocumentInfo | None:
+    """The stored document this task is about: the first not yet classified with these bytes (each
+    upload of the same bytes queues its own task, in upload order), else the latest one."""
+    found = ctx.data.documents(payload.client_id, sha256=payload.sha256)
+    unclassified = [doc for doc in found if doc.doc_type is None]
+    if unclassified:
+        return unclassified[0]
+    return found[-1] if found else None
+
+
+class IntakeAgent(Agent):
     info = AgentInfo(
         name="intake",
         title="Intake",
@@ -15,3 +43,34 @@ class IntakeAgent(NotImplementedAgent):
         consumes=("document.received",),
         emits=("document.classified", "notice.received"),
     )
+
+    def handle(self, ctx: AgentContext, payload: Payload) -> AgentResult:
+        if not isinstance(payload, DocumentReceived):
+            raise TypeError(f"Intake cannot handle {type(payload).__name__}")
+        doc = _received_document(ctx, payload)
+        content = ctx.data.document_content(payload.client_id, doc.id) if doc is not None else None
+        if doc is None or content is None:
+            return AgentResult(
+                outcome=Outcome.UNKNOWN,
+                summary="No stored document of this client has these bytes, so nothing was classified.",
+                data={"document_id": None, "doc_type": UNKNOWN, "format": None},
+                missing=["document"],
+            )
+        fmt = classify(content)
+        if fmt is None:
+            return AgentResult(
+                outcome=Outcome.UNKNOWN,
+                summary=(
+                    "The document is unreadable or its structure matches no supported format (or more "
+                    "than one), so its type is unknown. A person needs to look at it."
+                ),
+                data={"document_id": doc.id, "doc_type": UNKNOWN, "format": None},
+                missing=[f"document:{doc.id}"],
+            )
+        classified = {"client_id": payload.client_id, "document_id": doc.id, "doc_type": fmt.doc_type}
+        return AgentResult(
+            outcome=Outcome.OK,
+            summary=f"Classified the document as {fmt.doc_type} ({fmt.name}) from its structure.",
+            data={"document_id": doc.id, "doc_type": fmt.doc_type, "format": fmt.name},
+            emits=[EmittedTask(task_type="document.classified", payload=classified)],
+        )

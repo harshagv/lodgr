@@ -1,0 +1,156 @@
+"""Deterministic format detection for uploaded machine-readable documents (Intake, ISS-0009).
+
+Each detector is a pure function of the document's bytes that checks one format's structural
+signature (tests/m2_support.py item 4). Nothing here reads the filename, the content type or any
+free text inside the document (narrations, cell values, trade names), and nothing calls a model,
+so text a client or supplier wrote can never change the result.
+
+Documents are untrusted input. They are read only up to ``MAX_CLASSIFY_BYTES``; XML is parsed only
+with defusedxml with DTDs forbidden (so no external entities and no entity expansion); a parse
+error of any kind means "not this format". :func:`classify` returns a format only when exactly one
+detector matches: no match, or more than one, is unknown, never a guess.
+"""
+
+from __future__ import annotations
+
+import csv
+import io
+import json
+from collections.abc import Callable
+from dataclasses import dataclass
+from functools import cached_property
+from typing import Any
+from xml.etree.ElementTree import Element, ParseError
+
+from defusedxml import DefusedXmlException  # type: ignore[import-untyped]
+from defusedxml.ElementTree import fromstring as defused_fromstring  # type: ignore[import-untyped]
+
+from app.documents import MAX_DOCUMENT_BYTES
+from app.task_types import DocType
+
+# Largest document Intake parses; anything bigger is unknown. Uploads are capped at the same size.
+MAX_CLASSIFY_BYTES = MAX_DOCUMENT_BYTES
+
+BANK_CSV_HEADERS = (
+    # India net-banking layout (tests/golden/in-reco-2026q2/README.md)
+    ("Date", "Narration", "Chq./Ref.No.", "Value Dt", "Withdrawal Amt.", "Deposit Amt.", "Closing Balance"),
+    # Australia layout (tests/golden/au-reco-2026q1)
+    ("Date", "Description", "Debit", "Credit", "Balance"),
+)
+PURCHASE_REGISTER_HEADER = (
+    "Supplier GSTIN",
+    "Supplier Name",
+    "Document Type",
+    "Document Number",
+    "Document Date",
+    "Place of Supply",
+    "Taxable Value",
+    "IGST",
+    "CGST",
+    "SGST",
+    "Cess",
+    "Total",
+)
+
+
+class Content:
+    """One document's bytes with lazily parsed views; a view is None when the bytes are not that
+    kind of file (or are malformed), so each family is parsed at most once per document."""
+
+    def __init__(self, raw: bytes) -> None:
+        self.raw = raw
+
+    @cached_property
+    def csv_header(self) -> tuple[str, ...] | None:
+        """The header row of a well-formed UTF-8 CSV in which every non-blank row has the header's
+        width (a truncated or ragged file has none)."""
+        try:
+            rows = csv.reader(io.StringIO(self.raw.decode("utf-8-sig"), newline=""), strict=True)
+            header = next(rows, None)
+            if not header or any(row and len(row) != len(header) for row in rows):
+                return None
+        except (UnicodeDecodeError, csv.Error):
+            return None
+        return tuple(cell.strip() for cell in header)
+
+    @cached_property
+    def json(self) -> Any:
+        """The parsed JSON value, or None if the bytes are not valid JSON (UTF-8/16/32)."""
+        try:
+            return json.loads(self.raw)
+        except (ValueError, RecursionError):  # JSONDecodeError and UnicodeDecodeError are ValueErrors
+            return None
+
+    @cached_property
+    def xml(self) -> Element | None:
+        """The XML document's root element, parsed with DTDs (and so all entities) forbidden."""
+        try:
+            root: Element = defused_fromstring(self.raw, forbid_dtd=True)
+        except (ParseError, DefusedXmlException, ValueError, RecursionError):
+            return None
+        return root
+
+
+def is_bank_csv(content: Content) -> bool:
+    """A bank statement CSV: the header row is one of the known bank layouts."""
+    return content.csv_header in BANK_CSV_HEADERS
+
+
+def is_purchase_register_csv(content: Content) -> bool:
+    """Lodgr's purchase register CSV: the 12-column register header."""
+    return content.csv_header == PURCHASE_REGISTER_HEADER
+
+
+def is_tally_xml(content: Content) -> bool:
+    """Tally XML: root ``ENVELOPE`` with ``HEADER/TALLYREQUEST`` and at least one ``VOUCHER``."""
+    root = content.xml
+    return (
+        root is not None
+        and root.tag == "ENVELOPE"
+        and root.find("HEADER/TALLYREQUEST") is not None
+        and next(root.iter("VOUCHER"), None) is not None
+    )
+
+
+def is_gstr2b_json(content: Content) -> bool:
+    """GSTR-2B download: a JSON object whose ``data`` object has ``rtnprd`` and a ``docdata`` object."""
+    value = content.json
+    data = value.get("data") if isinstance(value, dict) else None
+    return (
+        isinstance(data, dict)
+        and isinstance(data.get("rtnprd"), str)
+        and isinstance(data.get("docdata"), dict)
+    )
+
+
+def is_xero_bank_transactions_json(content: Content) -> bool:
+    """Xero Accounting API: a JSON object with a top-level ``BankTransactions`` list of objects."""
+    value = content.json
+    transactions = value.get("BankTransactions") if isinstance(value, dict) else None
+    return isinstance(transactions, list) and all(isinstance(t, dict) for t in transactions)
+
+
+@dataclass(frozen=True)
+class Format:
+    name: str
+    doc_type: DocType
+    detect: Callable[[Content], bool]
+
+
+FORMATS: tuple[Format, ...] = (
+    Format("bank_csv", "bank_statement", is_bank_csv),
+    Format("tally_xml", "ledger_export", is_tally_xml),
+    Format("purchase_register_csv", "purchase_register", is_purchase_register_csv),
+    Format("gstr2b_json", "gstr2b", is_gstr2b_json),
+    Format("xero_bank_transactions_json", "ledger_export", is_xero_bank_transactions_json),
+)
+
+
+def classify(raw: bytes) -> Format | None:
+    """The one format whose structure ``raw`` has; None if it is empty, too large, unreadable,
+    matches no format or (ambiguously) more than one."""
+    if not raw or len(raw) > MAX_CLASSIFY_BYTES:
+        return None
+    content = Content(raw)
+    matches = [fmt for fmt in FORMATS if fmt.detect(content)]
+    return matches[0] if len(matches) == 1 else None
