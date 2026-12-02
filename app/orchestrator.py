@@ -18,6 +18,7 @@ from app.agents import AGENTS, Agent, AgentContext
 from app.config import Settings
 from app.documents import DocumentStore
 from app.models import Document, Task
+from app.returns import service as returns
 from app.schemas import AgentResult
 from app.task_types import DocumentClassified, spec_for
 from app.tenant_data import TenantReader
@@ -79,9 +80,10 @@ class Orchestrator:
             return None
         actor = f"agent:{task.agent}"
         try:
-            result = self._run_agent(task)
+            result = self._precheck(task) or self._run_agent(task)
             self._check_emits(task, result)
             classified = self._classification(task, result)
+            draft = self._return_draft(task, result)
         except Exception as exc:  # noqa: BLE001 - any agent failure is recorded, never fatal
             log.warning("task %s (%s) failed: %s", task.id, task.task_type, exc)
             with self.factory.begin() as session:
@@ -91,6 +93,8 @@ class Orchestrator:
 
         with self.factory.begin() as session:
             done = session.get_one(Task, task.id)
+            if draft is not None:
+                result = returns.record_draft(session, draft)
             queue.complete(session, done, result, actor=actor)
             if classified is not None:
                 _record_doc_type(session, task, classified, actor=actor)
@@ -105,6 +109,24 @@ class Orchestrator:
                 )
         log.info("task %s (%s) -> %s", task.id, task.task_type, result.outcome.value)
         return task.id
+
+    def _precheck(self, task: Task) -> AgentResult | None:
+        """A refusal decided before the agent runs: a return draft with no named preparer, or for a
+        return that may no longer be redrafted (app.returns.service)."""
+        if task.task_type != returns.DRAFT_TASK:
+            return None
+        with self.factory() as session:
+            return returns.precheck(session, task)
+
+    def _return_draft(self, task: Task, result: AgentResult) -> returns.PendingDraft | None:
+        """The return draft in Returns Prep's result, validated against its task; the orchestrator
+        records it (agents only read), in the same transaction that stores the result."""
+        if task.task_type != returns.DRAFT_TASK:
+            return None
+        try:
+            return returns.pending_draft(task, result)
+        except returns.DraftContractError as exc:
+            raise AgentContractError(f"agent {task.agent} returned an invalid draft: {exc}") from exc
 
     def _run_agent(self, task: Task) -> AgentResult:
         spec = spec_for(task.task_type)

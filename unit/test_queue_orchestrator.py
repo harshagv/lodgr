@@ -55,6 +55,7 @@ IMPLEMENTED = {
     "document.received": "ISS-0009",
     "document.classified": "ISS-0010",
     "reconcile.requested": "ISS-0010",  # the shared sample payload is kind "bank"
+    "return.draft_requested": "ISS-0024",  # unit/test_returns.py; with no requester it is refused
 }
 
 

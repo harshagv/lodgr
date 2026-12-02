@@ -49,19 +49,29 @@ def is_postgres(session_or_engine: Session | Engine) -> bool:
     return bind.dialect.name == "postgresql"
 
 
+# Tables whose rows are never changed or removed once written: the audit log, and return versions
+# (an approval names an exact version, so its content must stay what was approved).
+_APPEND_ONLY = ("audit_events", "return_versions")
+
 _APPEND_ONLY_SQLITE = [
-    """CREATE TRIGGER IF NOT EXISTS audit_events_no_update BEFORE UPDATE ON audit_events
-       BEGIN SELECT RAISE(ABORT, 'audit_events is append-only'); END""",
-    """CREATE TRIGGER IF NOT EXISTS audit_events_no_delete BEFORE DELETE ON audit_events
-       BEGIN SELECT RAISE(ABORT, 'audit_events is append-only'); END""",
+    f"""CREATE TRIGGER IF NOT EXISTS {table}_no_{op.lower()} BEFORE {op} ON {table}
+       BEGIN SELECT RAISE(ABORT, '{table} is append-only'); END"""
+    for table in _APPEND_ONLY
+    for op in ("UPDATE", "DELETE")
 ]
 
 _APPEND_ONLY_POSTGRES = [
     """CREATE OR REPLACE FUNCTION lodgr_audit_append_only() RETURNS trigger AS $$
-       BEGIN RAISE EXCEPTION 'audit_events is append-only'; END; $$ LANGUAGE plpgsql""",
-    "DROP TRIGGER IF EXISTS audit_events_append_only ON audit_events",
-    """CREATE TRIGGER audit_events_append_only BEFORE UPDATE OR DELETE ON audit_events
+       BEGIN RAISE EXCEPTION '% is append-only', TG_TABLE_NAME; END; $$ LANGUAGE plpgsql""",
+    *(
+        stmt
+        for table in _APPEND_ONLY
+        for stmt in (
+            f"DROP TRIGGER IF EXISTS {table}_append_only ON {table}",
+            f"""CREATE TRIGGER {table}_append_only BEFORE UPDATE OR DELETE ON {table}
        FOR EACH ROW EXECUTE FUNCTION lodgr_audit_append_only()""",
+        )
+    ),
 ]
 
 

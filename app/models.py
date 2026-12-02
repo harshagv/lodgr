@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 
 from sqlalchemy import JSON, ForeignKey, Index, Integer, String, Text, UniqueConstraint
@@ -146,6 +146,65 @@ class ApiToken(Base):
     label: Mapped[str | None] = mapped_column(String(100))
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
     revoked_at: Mapped[datetime | None]
+
+
+class Return(Base):
+    """One return per (client, form, period) (tests/m3_support.py items 5-6). ``version`` is the
+    current version; every version's content is a ``ReturnVersion`` row (app.returns.service)."""
+
+    __tablename__ = "returns"
+    __table_args__ = (
+        UniqueConstraint(
+            "tenant_id", "client_id", "form", "period_start", "period_end", name="uq_returns_period"
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    client_id: Mapped[str] = mapped_column(ForeignKey("clients.id"))
+    jurisdiction: Mapped[str] = mapped_column(String(2))
+    form: Mapped[str] = mapped_column(String(32))
+    period_start: Mapped[date]
+    period_end: Mapped[date]
+    state: Mapped[str] = mapped_column(String(16))  # app.returns.service.ReturnState
+    version: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(default=utcnow, onupdate=utcnow)
+
+
+class ReturnVersion(Base):
+    """One immutable version of a return (database triggers reject UPDATE and DELETE). ``content``
+    is the canonical JSON text whose SHA-256 is ``version``, kept as text so it hashes the same on
+    every read; approvals name a version, so every version stays readable."""
+
+    __tablename__ = "return_versions"
+    __table_args__ = (UniqueConstraint("return_id", "version", name="uq_return_versions"),)
+
+    seq: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    return_id: Mapped[str] = mapped_column(ForeignKey("returns.id"), index=True)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    version: Mapped[str] = mapped_column(String(64))
+    content: Mapped[str] = mapped_column(Text)
+    outcome: Mapped[str] = mapped_column(String(16))  # ok | unknown
+    missing: Mapped[list[str]] = mapped_column(JSON)
+    created_by: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    task_id: Mapped[str | None] = mapped_column(ForeignKey("tasks.id"))  # null for a user's edit
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class ReturnPreparer(Base):
+    """A user who prepared some version of a return (drafted, redrafted or edited it), in the order
+    they joined. Taken only from the authenticated requester, never from a payload: the four-eyes
+    rule compares approvers against these user ids."""
+
+    __tablename__ = "return_preparers"
+    __table_args__ = (UniqueConstraint("return_id", "user_id", name="uq_return_preparers"),)
+
+    seq: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    return_id: Mapped[str] = mapped_column(ForeignKey("returns.id"), index=True)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    added_at: Mapped[datetime] = mapped_column(default=utcnow)
 
 
 class AuditEvent(Base):

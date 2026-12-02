@@ -1,7 +1,8 @@
 """HTTP API.
 
 Requests authenticate with ``Authorization: Bearer <token>`` (app.identity); the firm comes from the
-token. M3 endpoints (``/api/me``, ``/api/users*``, ``/api/tokens*``) accept only a token. The pre-M3
+token. M3 endpoints (``/api/me``, ``/api/users*``, ``/api/tokens*``, ``/api/returns*``) accept only a
+token. The pre-M3
 endpoints (``/api/tasks*``, ``/api/clients/*``) keep the M0 ``X-Lodgr-Tenant`` header only when the
 request has no ``Authorization`` header and the mode is demo or test (tests/m3_support.py item 4);
 with an ``Authorization`` header the token alone decides, and a bad one is 401, never a fallback.
@@ -16,7 +17,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Annotated, Any
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Path, Request, Response, status
+from fastapi import Depends, FastAPI, Header, HTTPException, Path, Query, Request, Response, status
 from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
@@ -33,11 +34,14 @@ from app.documents import MAX_DOCUMENT_BYTES, DocumentIntegrityError, DocumentKe
 from app.identity import PREPARING_ROLES, Role
 from app.masking import install_log_masking, mask_text
 from app.models import ApiToken, Client, ClientProfile, Document, Task, Tenant, User, new_id
+from app.returns import service as returns
 from app.schemas import (
     ClientProfileUpdate,
     ClientProfileView,
     DocumentUploaded,
     DocumentView,
+    ReturnSummary,
+    ReturnView,
     TaskCreate,
     TaskView,
     TokenCreate,
@@ -393,6 +397,15 @@ def _store_upload(
 
 _UPLOAD_ROLES = PREPARING_ROLES | {Role.CLIENT}
 _PROFILE_ROLES = PREPARING_ROLES
+_RETURN_READERS = frozenset(Role) - {Role.CLIENT}  # client users get 403 on every /api/returns route
+
+
+def _return_reader(user: UserDep) -> User:
+    _require_role(user, _RETURN_READERS, "see returns")
+    return user
+
+
+ReturnReaderDep = Annotated[User, Depends(_return_reader)]
 
 
 def _upload_caller(
@@ -567,6 +580,25 @@ def _routes(app: FastAPI) -> None:
             _require_partner(user, "revoke another user's tokens")
         identity.revoke_token(session, row, actor=user.id)
         return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+    # -- returns (M3: bearer token only; another firm's return is 404) -------------------------
+
+    @app.get("/api/returns")
+    def list_returns(
+        session: SessionDep,
+        user: ReturnReaderDep,
+        client_id: Annotated[str | None, Query(min_length=1, max_length=64)] = None,
+    ) -> list[ReturnSummary]:
+        if client_id is not None:
+            _client_or_404(session, user.tenant_id, client_id)
+        return returns.list_returns(session, user.tenant_id, client_id)
+
+    @app.get("/api/returns/{return_id}")
+    def get_return(return_id: IdPath, session: SessionDep, user: ReturnReaderDep) -> ReturnView:
+        ret = returns.find_return(session, user.tenant_id, return_id)
+        if ret is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "unknown return")
+        return returns.return_view(session, ret)
 
     @app.put("/api/clients/{client_id}/profile")
     def put_client_profile(

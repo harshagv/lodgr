@@ -23,11 +23,13 @@ from app.models import Client, ClientProfile, Document
 
 @dataclass(frozen=True)
 class ClientFacts:
-    """A client and its compliance profile; ``profile`` is None when none has been recorded."""
+    """A client and its compliance profile; ``profile`` is None when none has been recorded.
+    ``registration_id`` is the public GSTIN or ABN, None when not recorded."""
 
     id: str
     jurisdiction: str
     profile: dict[str, Any] | None
+    registration_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -68,6 +70,7 @@ class TenantReader:
                     id=client.id,
                     jurisdiction=client.jurisdiction,
                     profile=dict(profile.facts) if profile is not None else None,
+                    registration_id=client.registration_id,
                 )
                 for client, profile in session.execute(query)
             ]

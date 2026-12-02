@@ -223,3 +223,30 @@ class TokenView(BaseModel):
     label: str | None
     created_at: datetime
     revoked_at: datetime | None
+
+
+# -- Returns (tests/m3_support.py item 6) ---------------------------------------------------------
+
+
+class ReturnSummary(BaseModel):
+    """A return as listed by ``GET /api/returns``."""
+
+    return_id: str
+    client_id: str
+    form: str
+    period: str  # "<start>/<end>"
+    state: str
+    version: str
+
+
+class ReturnView(ReturnSummary):
+    """``GET /api/returns/{return_id}``. ``content`` is exactly what ``version`` hashes."""
+
+    jurisdiction: str
+    outcome: str
+    missing: list[str]
+    content: dict[str, Any]
+    prepared_by: list[str]
+    dry_runs: list[dict[str, Any]]
+    approvals: list[dict[str, Any]]
+    exports: list[dict[str, Any]]
