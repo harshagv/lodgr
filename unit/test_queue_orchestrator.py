@@ -47,12 +47,14 @@ def test_registry_is_consistent() -> None:
 
 # Task types whose agent has been built since M0, with the issue that built it. Their own behaviour
 # is tested elsewhere (health_check: unit/test_health_check.py; watchdog: unit/test_watchdog.py; intake:
-# unit/test_intake.py); the rest must still say so.
+# unit/test_intake.py; reconcile kind bank: unit/test_reconcile_bank.py); the rest must still say so.
 IMPLEMENTED = {
     "health_check.requested": "ISS-0005",
     "calendar.build_requested": "ISS-0004",
     "digest.requested": "ISS-0004",
     "document.received": "ISS-0009",
+    "document.classified": "ISS-0010",
+    "reconcile.requested": "ISS-0010",  # the shared sample payload is kind "bank"
 }
 
 

@@ -1,11 +1,11 @@
 """Reconcile agent: dispatches each reconciliation kind to its module in app/reconcile/."""
 
-from app.agents.base import Access, AgentContext, AgentInfo, NotImplementedAgent
-from app.schemas import AgentResult
-from app.task_types import Payload, ReconcileRequested
+from app.agents.base import Access, Agent, AgentContext, AgentInfo
+from app.schemas import AgentResult, Outcome
+from app.task_types import DocumentClassified, Payload, ReconcileRequested
 
 
-class ReconcileAgent(NotImplementedAgent):
+class ReconcileAgent(Agent):
     info = AgentInfo(
         name="reconcile",
         title="Reconcile",
@@ -23,4 +23,11 @@ class ReconcileAgent(NotImplementedAgent):
             from app.reconcile import HANDLERS  # imported here: the kind modules import app.agents
 
             return HANDLERS[payload.kind](ctx, payload)
-        return super().handle(ctx, payload)
+        if isinstance(payload, DocumentClassified):
+            # tests/m2_support.py item 5: accepted; reconciliation runs on reconcile.requested, which
+            # reads the client's classified documents itself.
+            return AgentResult(
+                outcome=Outcome.OK,
+                summary=f"Noted a {payload.doc_type} document; it is used when a reconciliation is requested.",
+            )
+        raise TypeError(f"Reconcile cannot handle {type(payload).__name__}")
