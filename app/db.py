@@ -52,8 +52,8 @@ def is_postgres(session_or_engine: Session | Engine) -> bool:
 # Tables whose rows are never changed or removed once written: the audit log, return versions (an
 # approval names an exact version, so its content must stay what was approved), dry runs (review
 # and export name the dry run of that exact version), approvals and what ended them (a signed
-# record is never rewritten; a reopen adds an invalidation) and the membership history the
-# four-eyes rule reads.
+# record is never rewritten; a reopen adds an invalidation), exports (what was handed to a human
+# to upload, and on what approval and dry run) and the membership history the four-eyes rule reads.
 _APPEND_ONLY = (
     "audit_events",
     "return_versions",
@@ -61,6 +61,7 @@ _APPEND_ONLY = (
     "return_approvals",
     "return_reopenings",
     "return_approval_invalidations",
+    "return_exports",
     "user_memberships",
 )
 

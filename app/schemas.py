@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from enum import StrEnum
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from pydantic import (
     BaseModel,
@@ -312,6 +312,32 @@ class ReopenRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
     reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=400)]
+
+
+class ExportCreate(BaseModel):
+    """``POST /api/returns/{return_id}/exports``: execute = export only. The version, the dry run of
+    exactly that version (required: no export without the dry run the human saw) and the format."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    version: Version
+    dry_run_id: Annotated[str, StringConstraints(min_length=1, max_length=64)]
+    format: Literal["json", "csv"]
+
+
+class ExportView(BaseModel):
+    """An export record (tests/m3_support.py item 7). Never a submission to any portal."""
+
+    export_id: str
+    return_id: str
+    version: str
+    approval_id: str
+    dry_run_id: str
+    format: str
+    sha256: str
+    filename: str
+    exported_by: str
+    exported_at: str  # ISO 8601 UTC
 
 
 class ApprovedBy(BaseModel):

@@ -1,7 +1,9 @@
 """The return workflow (ISS-0027): edits under the red-flag guardrail, the export builder, dry runs
 bound to (return, version), the request-review gate, stale versions, roles and tenancy, audit, and
 the redraft refusal over hand-set figures. Approval and reopen (ISS-0028): every four-eyes refusal
-path, flag acknowledgement, the approval snapshot, invalidation on reopen and append-only records."""
+path, flag acknowledgement, the approval snapshot, invalidation on reopen and append-only records.
+Export (ISS-0029): every refusal of the gate, byte identity with the dry run, the export record,
+re-export rules, the before/after report after an export, and no outbound call."""
 
 from __future__ import annotations
 
@@ -14,9 +16,10 @@ from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, select, text, update
 from sqlalchemy.exc import DatabaseError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -29,6 +32,7 @@ from app.models import (
     ReturnApproval,
     ReturnApprovalInvalidation,
     ReturnDryRun,
+    ReturnExportRecord,
     ReturnReopening,
     ReturnVersion,
     Task,
@@ -37,6 +41,7 @@ from app.models import (
 )
 from app.orchestrator import Orchestrator
 from app.returns import drafting, service, workflow
+from app.returns import export as export_module
 from app.returns.content import (
     ConnectorLine,
     DocumentLine,
@@ -901,3 +906,364 @@ def test_membership_history_and_keys(factory: sessionmaker[Session]) -> None:
         assert identity.memberships_held(s, "firm-a", [user]) == {("ICAI", "990002"), ("CPA", "7")}
         assert identity.memberships_held(s, "firm-b", [user]) == set()
         assert identity.memberships_held(s, "firm-a", []) == set()
+
+
+# -- execute = export only (ISS-0029) -------------------------------------------------------------
+
+
+class Approved:
+    """A return taken through dry run, review and a manager's approval of ``version``."""
+
+    def __init__(self, flow: Flow, factory: sessionmaker[Session]) -> None:
+        v1 = flow.get()["version"]
+        self.draft_version = v1
+        self.draft_run: str = flow.dry_run(v1)["dry_run_id"]
+        self.version: str = flow.edit(v1, [{"field": OTHER, "amount": "12.00", "note": "x"}]).json()[
+            "version"
+        ]
+        run = flow.dry_run(self.version)
+        self.run: str = run["dry_run_id"]
+        self.export_sha256: str = run["export_sha256"]
+        r = flow.post("request-review", {"version": self.version, "dry_run_id": self.run})
+        assert r.status_code == 200, r.text
+        self.manager = _auth(factory, _user(factory, Role.MANAGER, number="990002"))
+        approval = _approve(flow, self.manager, self.version)
+        assert approval.status_code == 201, approval.text
+        self.approval_id: str = approval.json()["approval_id"]
+
+
+def _export(
+    flow: Flow,
+    auth: dict[str, str] | None,
+    version: str,
+    dry_run_id: str | None,
+    fmt: str = "json",
+) -> Any:
+    body: dict[str, Any] = {"version": version, "format": fmt}
+    if dry_run_id is not None:
+        body["dry_run_id"] = dry_run_id
+    return flow.post("exports", body, auth)
+
+
+def _content(flow: Flow, export_id: str, auth: dict[str, str] | None = None) -> Any:
+    return flow.api.get(
+        f"/api/returns/{flow.return_id}/exports/{export_id}/content", headers=auth or flow.auth
+    )
+
+
+def _assert_nothing_exported(flow: Flow, factory: sessionmaker[Session], state: str = "approved") -> None:
+    after = flow.get()
+    assert (after["state"], after["exports"]) == (state, [])
+    assert _audit(factory, "return.exported") == []
+    with factory() as s:
+        assert s.scalars(select(ReturnExportRecord)).first() is None
+
+
+@pytest.fixture
+def approved(flow: Flow, factory: sessionmaker[Session]) -> Approved:
+    return Approved(flow, factory)
+
+
+def _no_network(monkeypatch: pytest.MonkeyPatch) -> None:
+    def refuse(*_a: Any, **_k: Any) -> None:
+        raise AssertionError("an export must never make an outbound call")
+
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", refuse)
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", refuse)
+
+
+def test_the_export_is_the_dry_runs_bytes_recorded_and_never_a_submission(
+    flow: Flow, factory: sessionmaker[Session], approved: Approved, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _no_network(monkeypatch)
+    r = _export(flow, approved.manager, approved.version, approved.run)
+    assert r.status_code == 201, r.text
+    record = r.json()
+    with factory() as s:
+        version_row = s.scalars(select(ReturnVersion).where(ReturnVersion.version == approved.version)).one()
+        built = build_export(flow.return_id, version_row)
+        manager_id = s.scalars(select(User).where(User.role == "manager")).one().id
+    assert record["sha256"] == approved.export_sha256 == built.sha256
+    assert {k: record[k] for k in ("return_id", "version", "approval_id", "dry_run_id", "format")} == {
+        "return_id": flow.return_id,
+        "version": approved.version,
+        "approval_id": approved.approval_id,
+        "dry_run_id": approved.run,
+        "format": "json",
+    }
+    assert record["exported_by"] == manager_id
+    assert record["filename"] == f"GSTR-3B_2026-09-01_2026-09-30_{approved.version[:12]}.json"
+    file = _content(flow, record["export_id"])
+    assert file.status_code == 200 and file.content == built.json_bytes()
+    assert json.loads(file.content)["submitted_to_portal"] is False
+    assert file.headers["content-type"].startswith("application/json")
+    assert file.headers["content-disposition"] == f'attachment; filename="{record["filename"]}"'
+    assert (file.headers["x-content-type-options"], file.headers["cache-control"]) == ("nosniff", "no-store")
+    after = flow.get()
+    assert (after["state"], after["version"], after["exports"]) == ("exported", approved.version, [record])
+    (event,) = _audit(factory, "return.exported")
+    assert (event.actor, event.subject) == (manager_id, flow.return_id)
+    assert event.data == {
+        "export_id": record["export_id"],
+        "version": approved.version,
+        "approval_id": approved.approval_id,
+        "dry_run_id": approved.run,
+        "format": "json",
+        "sha256": record["sha256"],
+        "export_sha256": approved.export_sha256,
+    }
+
+    # CSV from the same builder: its own hash, the dry run's JSON hash still checked.
+    csv_record = _export(flow, flow.auth, approved.version, approved.run, "csv").json()
+    csv_file = _content(flow, csv_record["export_id"])
+    assert csv_file.content == built.csv_bytes()
+    assert csv_record["sha256"] == hashlib.sha256(built.csv_bytes()).hexdigest()
+    assert csv_file.headers["content-type"].startswith("text/csv")
+    assert csv_record["filename"].endswith(".csv")
+
+
+def test_no_export_without_naming_a_dry_run_or_with_a_bad_body(
+    flow: Flow, factory: sessionmaker[Session], approved: Approved
+) -> None:
+    assert _export(flow, approved.manager, approved.version, None).status_code == 422
+    assert _export(flow, approved.manager, approved.version, "").status_code == 422
+    assert _export(flow, approved.manager, approved.version, approved.run, "pdf").status_code == 422
+    body = {"version": approved.version, "dry_run_id": approved.run}
+    assert flow.post("exports", body, approved.manager).status_code == 422  # no format
+    extra = {**body, "format": "json", "submit": True}
+    assert flow.post("exports", extra, approved.manager).status_code == 422
+    assert _export(flow, approved.manager, "not-a-version", approved.run).status_code == 422
+    _assert_nothing_exported(flow, factory)
+
+
+def test_no_export_before_approval(flow: Flow, factory: sessionmaker[Session]) -> None:
+    v1 = flow.get()["version"]
+    version = flow.edit(v1, [{"field": OTHER, "amount": "12.00", "note": "x"}]).json()["version"]
+    run = flow.dry_run(version)["dry_run_id"]
+    assert _export(flow, None, version, run).status_code == 409  # draft
+    flow.post("request-review", {"version": version, "dry_run_id": run})
+    partner = _auth(factory, _user(factory, Role.PARTNER, number="990001"))
+    assert _export(flow, partner, version, run).status_code == 409  # in review, no approval
+    _assert_nothing_exported(flow, factory, "in_review")
+
+
+def test_no_export_of_a_stale_version_or_with_another_versions_dry_run(
+    flow: Flow, factory: sessionmaker[Session], approved: Approved
+) -> None:
+    assert _export(flow, approved.manager, approved.draft_version, approved.run).status_code == 409
+    assert _export(flow, approved.manager, "0" * 64, approved.run).status_code == 409
+    assert _export(flow, approved.manager, approved.version, approved.draft_run).status_code == 409
+    assert _export(flow, approved.manager, approved.version, "no-such-run").status_code == 409
+    _assert_nothing_exported(flow, factory)
+
+
+@pytest.mark.parametrize("tenant", ["firm-a", "firm-b"])
+def test_no_export_with_another_returns_dry_run(
+    flow: Flow, factory: sessionmaker[Session], approved: Approved, tenant: str
+) -> None:
+    """A dry run of the same version (same content, same hash) bound to another return, in this firm
+    or another, never stands in for this return's."""
+    with factory.begin() as s:
+        requester = flow.preparer if tenant == "firm-a" else _user(factory, Role.PREPARER, tenant="firm-b")
+        other = Return(
+            tenant_id=tenant,
+            client_id="a-client" if tenant == "firm-a" else "b-client",
+            jurisdiction="in",
+            form="GSTR-3B",
+            period_start=date(2026, 8, 1),
+            period_end=date(2026, 8, 31),
+            state="approved",
+            version=approved.version,
+        )
+        s.add(other)
+        s.flush()
+        foreign = ReturnDryRun(
+            return_id=other.id,
+            tenant_id=tenant,
+            version=approved.version,
+            export_sha256=approved.export_sha256,
+            report={},
+            created_by=requester,
+        )
+        s.add(foreign)
+        s.flush()
+        foreign_id = foreign.id
+    assert _export(flow, approved.manager, approved.version, foreign_id).status_code == 409
+    _assert_nothing_exported(flow, factory)
+
+
+def test_an_invalidated_approval_or_one_of_another_version_never_exports(
+    flow: Flow, factory: sessionmaker[Session], approved: Approved
+) -> None:
+    assert flow.post("reopen", {"reason": "x"}).status_code == 200
+    assert _export(flow, approved.manager, approved.version, approved.run).status_code == 409  # draft
+    # Even with the state forced back to approved, the only approval is invalidated.
+    with factory.begin() as s:
+        s.get_one(Return, flow.return_id).state = "approved"
+    assert _export(flow, approved.manager, approved.version, approved.run).status_code == 409
+    # A valid approval of another version does not count either.
+    with factory.begin() as s:
+        ret = s.get_one(Return, flow.return_id)
+        ret.state = "in_review"
+    second = _approve(flow, approved.manager, approved.version)
+    assert second.status_code == 201
+    with factory.begin() as s:
+        s.get_one(Return, flow.return_id).version = approved.draft_version  # a stored, unapproved version
+    assert _export(flow, approved.manager, approved.draft_version, approved.draft_run).status_code == 409
+    _assert_nothing_exported(flow, factory)
+
+
+def test_an_export_that_no_longer_matches_its_dry_run_is_refused(
+    flow: Flow, factory: sessionmaker[Session], approved: Approved, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """If the export builder's output changed since the dry run (an upgrade), the human must see
+    the new bytes in a fresh dry run first."""
+    monkeypatch.setattr(export_module, "NOTICE", "changed after the dry run")
+    assert _export(flow, approved.manager, approved.version, approved.run).status_code == 409
+    _assert_nothing_exported(flow, factory)
+    fresh = flow.dry_run(approved.version)["dry_run_id"]
+    r = _export(flow, approved.manager, approved.version, fresh)
+    assert r.status_code == 201 and r.json()["dry_run_id"] == fresh
+
+
+@pytest.mark.parametrize("role", list(Role))
+def test_preparing_roles_export_readers_do_not(
+    flow: Flow, factory: sessionmaker[Session], approved: Approved, role: Role
+) -> None:
+    number = "990077" if role in (Role.PARTNER, Role.MANAGER) else None
+    auth = _auth(factory, _user(factory, role, number=number))
+    r = _export(flow, auth, approved.version, approved.run)
+    if role in (Role.VIEWER, Role.CLIENT):
+        assert r.status_code == 403
+        _assert_nothing_exported(flow, factory)
+    else:
+        assert r.status_code == 201, r.text
+
+
+def test_the_role_that_counts_for_export_is_the_one_now(
+    flow: Flow, factory: sessionmaker[Session], approved: Approved
+) -> None:
+    user = _user(factory, Role.PREPARER)
+    auth = _auth(factory, user)
+    with factory.begin() as s:
+        identity.change_role(
+            s,
+            s.get_one(User, user),
+            role=Role.VIEWER,
+            membership_body=None,
+            membership_number=None,
+            actor="t",
+        )
+    assert _export(flow, auth, approved.version, approved.run).status_code == 403
+    _assert_nothing_exported(flow, factory)
+
+
+def test_another_firm_cannot_export_or_download(
+    flow: Flow, factory: sessionmaker[Session], approved: Approved
+) -> None:
+    other = {
+        **_auth(factory, _user(factory, Role.MANAGER, tenant="firm-b", number="990009")),
+        "X-Lodgr-Tenant": "firm-a",
+    }
+    viewer_b = _auth(factory, _user(factory, Role.VIEWER, tenant="firm-b"))
+    assert _export(flow, other, approved.version, approved.run).status_code == 404
+    assert _export(flow, viewer_b, approved.version, approved.run).status_code == 404  # existence first
+    _assert_nothing_exported(flow, factory)
+    record = _export(flow, approved.manager, approved.version, approved.run).json()
+    assert _content(flow, record["export_id"], other).status_code == 404
+    assert _content(flow, record["export_id"], viewer_b).status_code == 404
+
+
+def test_export_and_download_need_a_token(flow: Flow, approved: Approved) -> None:
+    header_only = {"X-Lodgr-Tenant": "firm-a"}
+    bogus = {"Authorization": "Bearer lodgr_" + "z" * 44}
+    assert _export(flow, header_only, approved.version, approved.run).status_code == 401
+    assert _export(flow, bogus, approved.version, approved.run).status_code == 401
+    record = _export(flow, approved.manager, approved.version, approved.run).json()
+    assert _content(flow, record["export_id"], header_only).status_code == 401
+    assert _content(flow, record["export_id"], bogus).status_code == 401
+
+
+def test_who_may_download_and_unknown_exports(
+    flow: Flow, factory: sessionmaker[Session], approved: Approved
+) -> None:
+    record = _export(flow, approved.manager, approved.version, approved.run).json()
+    viewer = _auth(factory, _user(factory, Role.VIEWER))
+    client = _auth(factory, _user(factory, Role.CLIENT))
+    assert _content(flow, record["export_id"], viewer).status_code == 200
+    assert _content(flow, record["export_id"], client).status_code == 403
+    assert _content(flow, "no-such-export").status_code == 404
+    other_return = flow.api.get(
+        f"/api/returns/{'0' * 32}/exports/{record['export_id']}/content", headers=flow.auth
+    )
+    assert other_return.status_code == 404
+
+
+def test_a_tampered_export_is_never_served(
+    flow: Flow, factory: sessionmaker[Session], approved: Approved
+) -> None:
+    record = _export(flow, approved.manager, approved.version, approved.run).json()
+    with factory.begin() as s:  # someone with disk access drops the guard and edits the file
+        s.execute(text("DROP TRIGGER return_exports_no_update"))
+        s.execute(update(ReturnExportRecord).values(content=b"{}"))
+    assert _content(flow, record["export_id"]).status_code == 500
+
+
+def test_re_export_rules(flow: Flow, factory: sessionmaker[Session], approved: Approved) -> None:
+    first = _export(flow, approved.manager, approved.version, approved.run).json()
+    # Exported: the same approved version may be exported again (another format, another dry run).
+    again = _export(flow, approved.manager, approved.version, approved.run, "csv")
+    assert again.status_code == 201
+    later_run = flow.dry_run(approved.version)
+    assert later_run["report"]["before"]["exported_version"] == approved.version
+    assert later_run["report"]["changes"] == []
+    third = _export(flow, approved.manager, approved.version, later_run["dry_run_id"])
+    assert third.status_code == 201 and third.json()["sha256"] == first["sha256"]
+    assert [e["export_id"] for e in flow.get()["exports"]] == [
+        first["export_id"],
+        again.json()["export_id"],
+        third.json()["export_id"],
+    ]
+    # Reopen: back to draft, approval invalidated; a re-export needs review, a dry run and a fresh
+    # approval of the version then current.
+    assert flow.post("reopen", {"reason": "x"}).status_code == 200
+    assert _export(flow, approved.manager, approved.version, approved.run).status_code == 409
+    run = flow.dry_run(approved.version)["dry_run_id"]
+    flow.post("request-review", {"version": approved.version, "dry_run_id": run})
+    assert _export(flow, approved.manager, approved.version, run).status_code == 409
+    fresh = _approve(flow, approved.manager, approved.version).json()
+    r = _export(flow, approved.manager, approved.version, run)
+    assert r.status_code == 201 and r.json()["approval_id"] == fresh["approval_id"] != approved.approval_id
+    assert len(flow.get()["exports"]) == 4
+
+
+def test_a_dry_run_after_an_export_compares_with_the_exported_version(
+    flow: Flow, factory: sessionmaker[Session], approved: Approved
+) -> None:
+    _export(flow, approved.manager, approved.version, approved.run)
+    flow.post("reopen", {"reason": "x"})
+    v3 = flow.edit(approved.version, [{"field": KNOWN, "amount": "7000.00", "note": "credit note"}]).json()
+    report = flow.dry_run(v3["version"])["report"]
+    assert report["before"] == {
+        "exported_version": approved.version,
+        "figures": {KNOWN: "7250.00", OTHER: "12.00"},
+    }
+    assert report["after"] == {"version": v3["version"], "figures": {KNOWN: "7000.00", OTHER: "12.00"}}
+    assert report["changes"] == [{"field": KNOWN, "before": "7250.00", "after": "7000.00"}]
+
+
+def test_exports_are_append_only(flow: Flow, factory: sessionmaker[Session], approved: Approved) -> None:
+    _export(flow, approved.manager, approved.version, approved.run)
+    with pytest.raises(DatabaseError, match="append-only"), factory.begin() as s:
+        s.execute(update(ReturnExportRecord).values(sha256="0" * 64))
+    with pytest.raises(DatabaseError, match="append-only"), factory.begin() as s:
+        s.execute(delete(ReturnExportRecord))
+
+
+def test_no_export_route_or_task_type_files_anything(flow: Flow) -> None:
+    paths = flow.api.get("/api/openapi.json").json()["paths"]
+    segments = {seg for p in paths if p.startswith("/api/returns") for seg in p.split("/")}
+    assert {"exports", "content"} <= segments
+    assert segments.isdisjoint({"file", "filing", "lodge", "lodgement", "submit", "gstn", "ato"})
+    names = flow.api.get("/api/task-types").json()
+    assert not any(w in n for n in names for w in ("approv", "export", "file", "lodge", "sign"))

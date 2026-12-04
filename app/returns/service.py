@@ -3,8 +3,8 @@
 Agents only read (``TenantReader``). The Returns Prep agent hands back a draft's content; the
 orchestrator records it here, in the transaction that completes the task, as Intake's
 classification is recorded (ISS-0009). User actions on a return (edit, dry run, review: ISS-0027;
-approval and export: ISS-0028, ISS-0029) are in app.returns.workflow, which records versions and
-preparers through this module.
+approval and reopen: ISS-0028; export: ISS-0029) are in app.returns.workflow, which records versions
+and preparers through this module.
 
 Lifecycle. One return per (client, form, period), in state ``draft`` -> ``in_review`` ->
 ``approved`` -> ``exported``. A draft request:
@@ -46,6 +46,7 @@ from app.models import (
     ReturnApproval,
     ReturnApprovalInvalidation,
     ReturnDryRun,
+    ReturnExportRecord,
     ReturnPreparer,
     ReturnVersion,
     Task,
@@ -422,6 +423,54 @@ def valid_approval(session: Session, ret: Return, version: str) -> ReturnApprova
     return found[-1] if found else None
 
 
+def export_rows(session: Session, ret: Return) -> list[ReturnExportRecord]:
+    """The return's exports, oldest first (ISS-0029)."""
+    return list(
+        session.scalars(
+            select(ReturnExportRecord)
+            .where(ReturnExportRecord.return_id == ret.id, ReturnExportRecord.tenant_id == ret.tenant_id)
+            .order_by(ReturnExportRecord.seq)
+        )
+    )
+
+
+def last_export(session: Session, ret: Return) -> ReturnExportRecord | None:
+    """The return's most recent export, or None before the first."""
+    return session.scalar(
+        select(ReturnExportRecord)
+        .where(ReturnExportRecord.return_id == ret.id, ReturnExportRecord.tenant_id == ret.tenant_id)
+        .order_by(ReturnExportRecord.seq.desc())
+        .limit(1)
+    )
+
+
+def find_export(session: Session, ret: Return, export_id: str) -> ReturnExportRecord | None:
+    """This return's export ``export_id`` (None for another return's or firm's)."""
+    return session.scalar(
+        select(ReturnExportRecord).where(
+            ReturnExportRecord.id == export_id,
+            ReturnExportRecord.return_id == ret.id,
+            ReturnExportRecord.tenant_id == ret.tenant_id,
+        )
+    )
+
+
+def export_record(row: ReturnExportRecord) -> dict[str, Any]:
+    """The export record (tests/m3_support.py item 7): ids, version, format and hash; no content."""
+    return {
+        "export_id": row.id,
+        "return_id": row.return_id,
+        "version": row.version,
+        "approval_id": row.approval_id,
+        "dry_run_id": row.dry_run_id,
+        "format": row.format,
+        "sha256": row.sha256,
+        "filename": row.filename,
+        "exported_by": row.exported_by,
+        "exported_at": row.exported_at.replace(tzinfo=UTC).isoformat(),
+    }
+
+
 def return_view(session: Session, ret: Return) -> ReturnView:
     current = version_row(session, ret.tenant_id, ret.id, ret.version)
     if current is None:  # written in the same transaction as the return; never absent
@@ -441,5 +490,5 @@ def return_view(session: Session, ret: Return) -> ReturnView:
         prepared_by=prepared_by(session, ret),
         dry_runs=dry_runs(session, ret),
         approvals=approvals(session, ret),
-        exports=[],  # ISS-0029
+        exports=[export_record(row) for row in export_rows(session, ret)],
     )

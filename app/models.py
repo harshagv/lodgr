@@ -6,7 +6,7 @@ import uuid
 from datetime import UTC, date, datetime
 from typing import Any
 
-from sqlalchemy import JSON, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import JSON, ForeignKey, Index, Integer, LargeBinary, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
@@ -317,3 +317,29 @@ class ReturnApprovalInvalidation(Base):
     tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
     reopening_id: Mapped[str] = mapped_column(ForeignKey("return_reopenings.id"))
     invalidated_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class ReturnExportRecord(Base):
+    """One export of one exact version of a return (execute = export only; tests/m3_support.py
+    items 7-8), append-only. Written only after the gate in app.returns.workflow passed: a valid
+    approval of exactly this version (``approval_id``) and a dry run of exactly this version
+    (``dry_run_id``) whose export SHA-256 matched the bytes built now. ``content`` holds the exact
+    bytes served for download (JSON or CSV from app.returns.export) and ``sha256`` their hash, so
+    the file a human uploads never depends on a later rebuild. Nothing is ever submitted to a
+    portal."""
+
+    __tablename__ = "return_exports"
+
+    seq: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    id: Mapped[str] = mapped_column(String(32), unique=True, default=new_id)
+    return_id: Mapped[str] = mapped_column(ForeignKey("returns.id"), index=True)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    version: Mapped[str] = mapped_column(String(64))
+    dry_run_id: Mapped[str] = mapped_column(ForeignKey("return_dry_runs.id"))
+    approval_id: Mapped[str] = mapped_column(ForeignKey("return_approvals.id"))
+    format: Mapped[str] = mapped_column(String(8))  # json | csv
+    sha256: Mapped[str] = mapped_column(String(64))  # of ``content``
+    filename: Mapped[str] = mapped_column(String(200))
+    content: Mapped[bytes] = mapped_column(LargeBinary)
+    exported_by: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    exported_at: Mapped[datetime] = mapped_column(default=utcnow)

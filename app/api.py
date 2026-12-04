@@ -45,6 +45,8 @@ from app.schemas import (
     DocumentView,
     DryRunCreate,
     DryRunView,
+    ExportCreate,
+    ExportView,
     ReopenRequest,
     ReturnEdit,
     ReturnSummary,
@@ -675,6 +677,41 @@ def _routes(app: FastAPI) -> None:
         except workflow.WorkflowError as exc:
             raise _workflow_error(exc) from exc
         return returns.return_view(session, ret)
+
+    # Execute = export only: a file for a human to upload. No route files, lodges or submits a
+    # return, and nothing here makes an outbound call.
+    @app.post("/api/returns/{return_id}/exports", status_code=status.HTTP_201_CREATED)
+    def export_return(
+        return_id: IdPath, body: ExportCreate, session: SessionDep, user: UserDep
+    ) -> ExportView:
+        try:
+            row = workflow.export(session, user, return_id, body.version, body.dry_run_id, body.format)
+        except workflow.WorkflowError as exc:
+            raise _workflow_error(exc) from exc
+        return ExportView.model_validate(returns.export_record(row))
+
+    @app.get("/api/returns/{return_id}/exports/{export_id}/content")
+    def get_export_content(
+        return_id: IdPath, export_id: IdPath, session: SessionDep, user: ReturnReaderDep
+    ) -> Response:
+        ret = returns.find_return(session, user.tenant_id, return_id)
+        row = returns.find_export(session, ret, export_id) if ret is not None else None
+        if row is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "unknown export")
+        if hashlib.sha256(row.content).hexdigest() != row.sha256:
+            log.error("export %s of return %s failed its integrity check", row.id, row.return_id)
+            raise HTTPException(
+                status.HTTP_500_INTERNAL_SERVER_ERROR, "the stored export failed its integrity check"
+            )
+        return Response(
+            content=row.content,
+            media_type="application/json" if row.format == "json" else "text/csv",
+            headers={
+                "Content-Disposition": f'attachment; filename="{row.filename}"',
+                "X-Content-Type-Options": "nosniff",
+                "Cache-Control": "no-store",
+            },
+        )
 
     @app.put("/api/clients/{client_id}/profile")
     def put_client_profile(

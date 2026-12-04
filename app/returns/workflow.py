@@ -1,7 +1,7 @@
 """User actions on a return: edit, dry run, request review (ISS-0027), approve and reopen
-(ISS-0028) (tests/m3_support.py item 7).
+(ISS-0028), export (ISS-0029) (tests/m3_support.py item 7).
 
-prepare -> **dry run** -> **review** -> **approve** -> execute = export (ISS-0029).
+prepare -> **dry run** -> **review** -> **approve** -> **execute = export**.
 
 - Only the preparing roles (partner, manager, preparer, article) act here; the user always comes
   from the bearer token. Another firm's return is "not found", never "forbidden".
@@ -13,7 +13,8 @@ prepare -> **dry run** -> **review** -> **approve** -> execute = export (ISS-002
   ``prepared_by``. An unknown field, a repeated field or a bad amount changes nothing.
 - **Dry run** (any state; it changes nothing): the export the version would produce
   (app.returns.export, the same builder the export step uses), its SHA-256, and a before/after
-  report with the reversal path, recorded bound to (return, version). No outbound call.
+  report with the reversal path, recorded bound to (return, version). ``before`` is the export of
+  the version last exported (null before the first export). No outbound call.
 - **Request review**: draft -> in_review, only with a dry run of exactly the current version and no
   unknown figure. From then on the return is immutable (edits and redrafts are refused).
 - **Approve** (non-negotiables 1 and 2): in_review -> approved, recording an append-only approval
@@ -29,17 +30,33 @@ prepare -> **dry run** -> **review** -> **approve** -> execute = export (ISS-002
 - **Reopen**: in_review, approved or exported -> draft; every approval still valid is invalidated
   by an appended ``ReturnApprovalInvalidation`` (the approval itself is never changed), so any
   later version, or this one sent for review again, needs a fresh approval.
+- **Export** (execute = export only; non-negotiables 1 and 6): writes the JSON or CSV file a human
+  uploads; Lodgr never files, submits or calls out. In one transaction with the return locked, in
+  this order: another firm's return is not found; the caller is read again from the database and
+  must hold a preparing role now; the return must be ``approved`` or ``exported``; the version named
+  must be the current one; an approval of exactly that version must still be valid
+  (``service.valid_approval``); the dry run named must be of this return, this firm and exactly
+  that version; and the export built now from the stored version (``build_export``, the dry run's
+  own builder) must hash to the dry run's ``export_sha256``, so the file is byte for byte what the
+  dry run showed. Any refusal writes nothing. On success an append-only ``ReturnExportRecord``
+  keeps the bytes served, their SHA-256 and the approval and dry run it relied on, and the return
+  is ``exported``. Exporting again (another format, or the same) needs all of the same; after a
+  reopen the old approval is invalidated, so a re-export needs a fresh review, dry run and
+  approval of the version then current.
 
 Audit: ``return.edited``, ``return.dry_run``, ``return.review_requested``, ``return.approved``,
-``return.reopened``; the actor is the user id; the data names versions, fields, hashes and ids, never
-a note, a flag message or a reopen reason (free text may hold an identifier).
+``return.reopened``, ``return.exported``; the actor is the user id; the data names versions, fields,
+hashes and ids, never a note, a flag message, a reopen reason (free text may hold an identifier) or
+exported content.
 """
 
 from __future__ import annotations
 
+import hashlib
+import re
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -53,6 +70,7 @@ from app.models import (
     ReturnApproval,
     ReturnApprovalInvalidation,
     ReturnDryRun,
+    ReturnExportRecord,
     ReturnReopening,
     ReturnVersion,
     User,
@@ -199,8 +217,7 @@ def dry_run(session: Session, user: User, return_id: str, version: str) -> DryRu
     _require_current(ret, version)
     current, _ = service.current_content(session, ret)
     export = build_export(ret.id, current)
-    # ISS-0029: ``before`` becomes the export of the version last exported, once exports exist.
-    report = dry_run_report(export, before=None)
+    report = dry_run_report(export, before=last_exported(session, ret))
     row = ReturnDryRun(
         tenant_id=ret.tenant_id,
         return_id=ret.id,
@@ -220,6 +237,18 @@ def dry_run(session: Session, user: User, return_id: str, version: str) -> DryRu
         data={"version": row.version, "dry_run_id": row.id, "export_sha256": row.export_sha256},
     )
     return DryRun(row=row, export=export)
+
+
+def last_exported(session: Session, ret: Return) -> ReturnExport | None:
+    """The export of the version last exported (the dry run report's ``before``), rebuilt from that
+    stored, immutable version; None before the first export."""
+    last = service.last_export(session, ret)
+    if last is None:
+        return None
+    row = service.version_row(session, ret.tenant_id, ret.id, last.version)
+    if row is None:  # versions are append-only and an export names a stored one; never absent
+        raise LookupError(f"return {ret.id} has no row for its exported version")
+    return build_export(ret.id, row)
 
 
 def find_dry_run(session: Session, ret: Return, dry_run_id: str) -> ReturnDryRun | None:
@@ -262,10 +291,10 @@ def request_review(session: Session, user: User, return_id: str, version: str, d
 # -- approve and reopen (ISS-0028) ----------------------------------------------------------------
 
 
-def _approver_now(session: Session, user: User) -> User:
+def _user_now(session: Session, user: User) -> User:
     """``user`` read again inside this transaction (PostgreSQL: share-locked, so a role or
-    membership change cannot commit before the approval does): the role that counts is the one
-    held now, not when the token was checked."""
+    membership change cannot commit before the approval or export does): the role that counts is
+    the one held now, not when the token was checked."""
     query = (
         select(User)
         .where(User.id == user.id, User.tenant_id == user.tenant_id)
@@ -323,7 +352,7 @@ def approve(
 ) -> ReturnApproval:
     """Approve ``version`` of the return in review (checks in the module docstring's order)."""
     ret = _lock_return(session, user.tenant_id, return_id)
-    approver = _approver_now(session, user)
+    approver = _user_now(session, user)
     if approver.role not in SIGNING_ROLES:
         raise Forbidden(f"role {approver.role} may not approve returns; a partner or manager signs")
     body, number = approver.membership_body, approver.membership_number
@@ -417,3 +446,79 @@ def reopen(session: Session, user: User, return_id: str, reason: str) -> Return:
         },
     )
     return ret
+
+
+# -- execute = export only (ISS-0029) -------------------------------------------------------------
+
+ExportFormat = Literal["json", "csv"]
+_FILENAME_UNSAFE = re.compile(r"[^A-Za-z0-9._-]+")
+
+
+def export_filename(ret: Return, version: str, fmt: ExportFormat) -> str:
+    """A download name made only of the form, period and version (no client name or identifier)."""
+    stem = f"{ret.form}_{ret.period_start.isoformat()}_{ret.period_end.isoformat()}_{version[:12]}"
+    return f"{_FILENAME_UNSAFE.sub('-', stem)}.{fmt}"
+
+
+def export(
+    session: Session,
+    user: User,
+    return_id: str,
+    version: str,
+    dry_run_id: str,
+    fmt: ExportFormat,
+) -> ReturnExportRecord:
+    """Export ``version`` of the approved return as ``fmt`` (checks in the module docstring's
+    order). Never a submission: this writes a file for a human to upload and calls nothing."""
+    ret = _lock_return(session, user.tenant_id, return_id)
+    exporter = _user_now(session, user)
+    if exporter.role not in PREPARING_ROLES:
+        raise Forbidden(f"role {exporter.role} may not export returns")
+    if ret.state not in (ReturnState.APPROVED.value, ReturnState.EXPORTED.value):
+        raise Conflict(f"this return is {ret.state}; only an approved return can be exported")
+    _require_current(ret, version)
+    approval = service.valid_approval(session, ret, version)
+    if approval is None:
+        raise Conflict("export needs a valid approval of exactly this version; it has none")
+    run = find_dry_run(session, ret, dry_run_id)
+    if run is None or run.version != version:
+        raise Conflict("export needs a dry run of exactly this version of this return")
+    current, _ = service.current_content(session, ret)
+    built = build_export(ret.id, current)
+    if built.document["version"] != version or built.sha256 != run.export_sha256:
+        # The stored version is immutable, so this means the export builder changed since the dry
+        # run (an upgrade): the human must see the new bytes in a fresh dry run first.
+        raise Conflict("the export no longer matches the dry run of this version; run a new dry run")
+    data = built.json_bytes() if fmt == "json" else built.csv_bytes()
+    row = ReturnExportRecord(
+        return_id=ret.id,
+        tenant_id=ret.tenant_id,
+        version=version,
+        dry_run_id=run.id,
+        approval_id=approval.id,
+        format=fmt,
+        sha256=hashlib.sha256(data).hexdigest(),
+        filename=export_filename(ret, version, fmt),
+        content=data,
+        exported_by=exporter.id,
+    )
+    session.add(row)
+    ret.state = ReturnState.EXPORTED.value
+    session.flush()
+    audit.append(
+        session,
+        tenant_id=ret.tenant_id,
+        actor=exporter.id,
+        action="return.exported",
+        subject=ret.id,
+        data={
+            "export_id": row.id,
+            "version": row.version,
+            "approval_id": row.approval_id,
+            "dry_run_id": row.dry_run_id,
+            "format": row.format,
+            "sha256": row.sha256,
+            "export_sha256": run.export_sha256,
+        },
+    )
+    return row
