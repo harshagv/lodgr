@@ -306,6 +306,11 @@ a test); `make dev` works on a clean machine in one command.
   draft holds `edited` or `preparer_entered` figures, so a preparer's work is never silently
   lost. A preparer clears a hand-set figure with PATCH (ISS-0031) to allow the redraft; a redraft
   never carries hand-set figures forward.
+- **Approval policy (human decisions, 2026-12-04).** Any preparing role (partner, manager,
+  preparer, article) may reopen an in-review, approved or exported return; reopening only removes
+  approval and is audited. For four-eyes, a membership is body + normalised number: ICAI 990001
+  and CPA 990001 are different people; the same body and number is the same person, however
+  formatted, across every membership a user holds or has held.
 - **Model access.** Only through `app/model_adapter.py`. The default provider is `none` (refuses);
   tests use the `recorded` provider with fixtures. A live Claude provider (default model
   `claude-opus-5-5`) needs the security agent's sign-off on the `anthropic` dependency.
