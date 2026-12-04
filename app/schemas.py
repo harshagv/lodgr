@@ -295,6 +295,45 @@ class ReviewRequest(BaseModel):
     dry_run_id: Annotated[str, StringConstraints(min_length=1, max_length=64)]
 
 
+class ApprovalCreate(BaseModel):
+    """``POST /api/returns/{return_id}/approve``: the version approved and every flagged field."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    version: Version
+    acknowledged_flags: Annotated[
+        list[Annotated[str, StringConstraints(min_length=1, max_length=64)]], Field(max_length=200)
+    ]
+
+
+class ReopenRequest(BaseModel):
+    """``POST /api/returns/{return_id}/reopen``: why the return goes back to draft."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=400)]
+
+
+class ApprovedBy(BaseModel):
+    user_id: str
+    name: str
+    role: str
+    membership_body: str
+    membership_number: str
+
+
+class ApprovalView(BaseModel):
+    """An approval record (tests/m3_support.py item 7)."""
+
+    approval_id: str
+    return_id: str
+    version: str
+    approved_by: ApprovedBy
+    approved_at: str  # ISO 8601 UTC
+    acknowledged_flags: list[str]
+    status: str  # valid | invalidated
+
+
 class DryRunView(BaseModel):
     """A dry run: the exact export the version would produce, and the before/after report."""
 

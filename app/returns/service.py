@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
+from datetime import UTC
 from enum import StrEnum
 from typing import Any
 
@@ -39,7 +40,18 @@ from sqlalchemy.orm import Session
 from app import audit
 from app.db import is_postgres
 from app.identity import PREPARING_ROLES
-from app.models import Client, Return, ReturnDryRun, ReturnPreparer, ReturnVersion, Task, TaskRequester, User
+from app.models import (
+    Client,
+    Return,
+    ReturnApproval,
+    ReturnApprovalInvalidation,
+    ReturnDryRun,
+    ReturnPreparer,
+    ReturnVersion,
+    Task,
+    TaskRequester,
+    User,
+)
 from app.returns.content import HAND_SET, ReturnContent, canonical_json, period_text, version_of
 from app.schemas import AgentResult, Outcome, ReturnSummary, ReturnView
 from app.task_types import ReturnDraftRequested
@@ -50,7 +62,7 @@ DRAFT_TASK = "return.draft_requested"
 class ReturnState(StrEnum):
     DRAFT = "draft"
     IN_REVIEW = "in_review"  # immutable from here on (ISS-0027)
-    APPROVED = "approved"  # ISS-0028
+    APPROVED = "approved"  # ISS-0028; reopen sends it back to draft
     EXPORTED = "exported"  # ISS-0029
 
 
@@ -87,15 +99,18 @@ def _requester(session: Session, tenant_id: str, task_id: str) -> User | None:
 
 
 def _find(session: Session, tenant_id: str, request: ReturnDraftRequested) -> Return | None:
-    return session.scalar(
-        select(Return).where(
-            Return.tenant_id == tenant_id,
-            Return.client_id == request.client_id,
-            Return.form == request.form,
-            Return.period_start == request.period_start,
-            Return.period_end == request.period_end,
-        )
+    """The return the request names, locked (PostgreSQL) like every workflow action locks it, so a
+    redraft cannot read ``draft`` and then write after a review or approval of that return."""
+    query = select(Return).where(
+        Return.tenant_id == tenant_id,
+        Return.client_id == request.client_id,
+        Return.form == request.form,
+        Return.period_start == request.period_start,
+        Return.period_end == request.period_end,
     )
+    if is_postgres(session):
+        query = query.with_for_update()
+    return session.scalar(query)
 
 
 def _preparer_or_refusal(
@@ -357,6 +372,56 @@ def dry_runs(session: Session, ret: Return) -> list[dict[str, Any]]:
     return [{"dry_run_id": r.id, "version": r.version, "export_sha256": r.export_sha256} for r in rows]
 
 
+def approval_rows(session: Session, ret: Return) -> list[tuple[ReturnApproval, bool]]:
+    """The return's approvals, oldest first, each with whether a reopen invalidated it."""
+    rows = session.execute(
+        select(ReturnApproval, ReturnApprovalInvalidation.seq)
+        .outerjoin(
+            ReturnApprovalInvalidation,
+            (ReturnApprovalInvalidation.approval_id == ReturnApproval.id)
+            & (ReturnApprovalInvalidation.tenant_id == ReturnApproval.tenant_id),
+        )
+        .where(ReturnApproval.return_id == ret.id, ReturnApproval.tenant_id == ret.tenant_id)
+        .order_by(ReturnApproval.seq)
+    )
+    return [(approval, invalidated is not None) for approval, invalidated in rows]
+
+
+def approval_record(approval: ReturnApproval, *, invalidated: bool) -> dict[str, Any]:
+    """The approval record (tests/m3_support.py item 7), from what was stored when it was signed."""
+    return {
+        "approval_id": approval.id,
+        "return_id": approval.return_id,
+        "version": approval.version,
+        "approved_by": {
+            "user_id": approval.approved_by,
+            "name": approval.approver_name,
+            "role": approval.approver_role,
+            "membership_body": approval.membership_body,
+            "membership_number": approval.membership_number,
+        },
+        "approved_at": approval.approved_at.replace(tzinfo=UTC).isoformat(),
+        "acknowledged_flags": list(approval.acknowledged_flags),
+        "status": "invalidated" if invalidated else "valid",
+    }
+
+
+def approvals(session: Session, ret: Return) -> list[dict[str, Any]]:
+    return [approval_record(a, invalidated=gone) for a, gone in approval_rows(session, ret)]
+
+
+def valid_approval(session: Session, ret: Return, version: str) -> ReturnApproval | None:
+    """The approval that lets ``version`` of ``ret`` be exported (ISS-0029), or None.
+
+    Only while the return is ``approved`` or ``exported``, ``version`` is its current version, and
+    an approval of exactly that version was never invalidated. The caller holds the return's lock
+    (app.returns.workflow) so nothing can change between this check and its write."""
+    if ret.state not in (ReturnState.APPROVED, ReturnState.EXPORTED) or version != ret.version:
+        return None
+    found = [a for a, gone in approval_rows(session, ret) if not gone and a.version == version]
+    return found[-1] if found else None
+
+
 def return_view(session: Session, ret: Return) -> ReturnView:
     current = version_row(session, ret.tenant_id, ret.id, ret.version)
     if current is None:  # written in the same transaction as the return; never absent
@@ -375,7 +440,6 @@ def return_view(session: Session, ret: Return) -> ReturnView:
         content=content,
         prepared_by=prepared_by(session, ret),
         dry_runs=dry_runs(session, ret),
-        # Filled by the workflow: approvals (ISS-0028), exports (ISS-0029).
-        approvals=[],
-        exports=[],
+        approvals=approvals(session, ret),
+        exports=[],  # ISS-0029
     )

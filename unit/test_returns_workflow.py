@@ -1,6 +1,7 @@
 """The return workflow (ISS-0027): edits under the red-flag guardrail, the export builder, dry runs
 bound to (return, version), the request-review gate, stale versions, roles and tenancy, audit, and
-the redraft refusal over hand-set figures."""
+the redraft refusal over hand-set figures. Approval and reopen (ISS-0028): every four-eyes refusal
+path, flag acknowledgement, the approval snapshot, invalidation on reopen and append-only records."""
 
 from __future__ import annotations
 
@@ -9,22 +10,33 @@ import hashlib
 import io
 import json
 from collections.abc import Iterator
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.exc import DatabaseError
 from sqlalchemy.orm import Session, sessionmaker
 
 from app import identity, queue
 from app.config import Settings
 from app.identity import MembershipBody, Role
-from app.models import AuditEvent, Return, ReturnDryRun, ReturnVersion, Task, User
+from app.models import (
+    AuditEvent,
+    Return,
+    ReturnApproval,
+    ReturnApprovalInvalidation,
+    ReturnDryRun,
+    ReturnReopening,
+    ReturnVersion,
+    Task,
+    User,
+    UserMembership,
+)
 from app.orchestrator import Orchestrator
-from app.returns import drafting
+from app.returns import drafting, service, workflow
 from app.returns.content import (
     ConnectorLine,
     DocumentLine,
@@ -503,3 +515,389 @@ def test_workflow_routes_need_a_token(flow: Flow) -> None:
     assert flow.edit(v1, [{"field": KNOWN, "amount": "1.00", "note": "x"}], header_only).status_code == 401
     assert flow.post("dry-run", {"version": v1}, header_only).status_code == 401
     assert flow.post("request-review", {"version": v1, "dry_run_id": "x"}, header_only).status_code == 401
+
+
+# -- approve and reopen (ISS-0028) ----------------------------------------------------------------
+
+
+def _in_review(flow: Flow) -> str:
+    """The preparer enters the unknown cess (flagged untraced), dry-runs and requests review."""
+    v1 = flow.get()["version"]
+    version: str = flow.edit(v1, [{"field": OTHER, "amount": "12.00", "note": "x"}]).json()["version"]
+    run = flow.dry_run(version)
+    r = flow.post("request-review", {"version": version, "dry_run_id": run["dry_run_id"]})
+    assert r.status_code == 200, r.text
+    return version
+
+
+def _approve(flow: Flow, auth: dict[str, str], version: str, ack: list[str] | None = None) -> Any:
+    return flow.post(
+        "approve", {"version": version, "acknowledged_flags": [OTHER] if ack is None else ack}, auth
+    )
+
+
+def _raw_user(
+    factory: sessionmaker[Session], role: Role, body: str | None, number: str | None, tenant: str = "firm-a"
+) -> str:
+    """A user stored exactly as given (no API normalisation), with a membership history row."""
+    with factory.begin() as s:
+        return identity.create_user(
+            s,
+            tenant_id=tenant,
+            name=f"{role} (synthetic)",
+            role=role,
+            membership_body=MembershipBody(body) if body else None,
+            membership_number=number,
+            client_id=None,
+            actor="test",
+        ).id
+
+
+def _assert_nothing_approved(flow: Flow, factory: sessionmaker[Session]) -> None:
+    after = flow.get()
+    assert (after["state"], after["approvals"]) == ("in_review", [])
+    assert _audit(factory, "return.approved") == []
+
+
+def test_a_manager_who_prepared_nothing_approves_and_the_record_is_a_snapshot(
+    flow: Flow, factory: sessionmaker[Session]
+) -> None:
+    version = _in_review(flow)
+    manager = _user(factory, Role.MANAGER, number="990002")
+    at = datetime(2026, 12, 4, 9, 30, tzinfo=UTC).replace(tzinfo=None)
+    with factory.begin() as s:
+        row = workflow.approve(s, s.get_one(User, manager), flow.return_id, version, [OTHER], now=at)
+        approval_id = row.id
+    expected = {
+        "approval_id": approval_id,
+        "return_id": flow.return_id,
+        "version": version,
+        "approved_by": {
+            "user_id": manager,
+            "name": "manager (synthetic)",
+            "role": "manager",
+            "membership_body": "ICAI",
+            "membership_number": "990002",
+        },
+        "approved_at": "2026-12-04T09:30:00+00:00",
+        "acknowledged_flags": [OTHER],
+        "status": "valid",
+    }
+    assert flow.get()["approvals"] == [expected] and flow.get()["state"] == "approved"
+    # A later rename, demotion or membership change never alters what was signed.
+    with factory.begin() as s:
+        signer = s.get_one(User, manager)
+        signer.name = "renamed"
+        identity.change_role(
+            s,
+            signer,
+            role=Role.PREPARER,
+            membership_body=MembershipBody.CPA,
+            membership_number="1",
+            actor="t",
+        )
+    assert flow.get()["approvals"] == [expected]
+    (event,) = _audit(factory, "return.approved")
+    assert (event.actor, event.subject) == (manager, flow.return_id)
+    assert event.data == {
+        "approval_id": approval_id,
+        "version": version,
+        "acknowledged_flags": [OTHER],
+        "role": "manager",
+        "membership_body": "ICAI",
+        "membership_number": "990002",
+    }
+
+
+def test_the_approve_route_answers_201_with_the_record(flow: Flow, factory: sessionmaker[Session]) -> None:
+    version = _in_review(flow)
+    partner = _user(factory, Role.PARTNER, number="990001")
+    r = _approve(flow, _auth(factory, partner), version)
+    assert r.status_code == 201, r.text
+    body = r.json()
+    assert (body["version"], body["status"], body["approved_by"]["role"]) == (version, "valid", "partner")
+    assert body["approved_at"].endswith("Z") or body["approved_at"].endswith("+00:00")
+    assert flow.get()["approvals"] == [body]
+
+
+@pytest.mark.parametrize("role", [Role.PREPARER, Role.ARTICLE, Role.CLIENT, Role.VIEWER])
+def test_only_partners_and_managers_approve(flow: Flow, factory: sessionmaker[Session], role: Role) -> None:
+    version = _in_review(flow)
+    other = _auth(factory, _user(factory, role))
+    assert _approve(flow, other, version).status_code == 403
+    _assert_nothing_approved(flow, factory)
+
+
+def test_the_preparer_never_approves_with_any_token_or_role(
+    flow: Flow, factory: sessionmaker[Session]
+) -> None:
+    version = _in_review(flow)
+    with factory.begin() as s:  # promoted after preparing, with a membership of their own
+        identity.change_role(
+            s,
+            s.get_one(User, flow.preparer),
+            role=Role.PARTNER,
+            membership_body=MembershipBody.ICAI,
+            membership_number="990010",
+            actor="test",
+        )
+    for auth in (flow.auth, _auth(factory, flow.preparer)):  # the first token and a second one
+        assert _approve(flow, auth, version).status_code == 403
+    _assert_nothing_approved(flow, factory)
+
+
+def test_a_manager_who_edited_never_approves(flow: Flow, factory: sessionmaker[Session]) -> None:
+    v1 = flow.get()["version"]
+    manager = _user(factory, Role.MANAGER, number="990002")
+    v2 = flow.edit(v1, [{"field": OTHER, "amount": "12.00", "note": "x"}], _auth(factory, manager)).json()
+    run = flow.dry_run(v2["version"])
+    flow.post("request-review", {"version": v2["version"], "dry_run_id": run["dry_run_id"]})
+    assert _approve(flow, _auth(factory, manager), v2["version"]).status_code == 403
+    _assert_nothing_approved(flow, factory)
+
+
+@pytest.mark.parametrize(
+    ("preparer_number", "approver_number"),
+    [("990002", "990 002"), ("ab-990 002", "AB990002"), (" x1 ", "X1")],
+)
+def test_a_second_account_with_the_preparers_membership_is_refused(
+    flow: Flow, factory: sessionmaker[Session], preparer_number: str, approver_number: str
+) -> None:
+    """Stored without the API's normalisation (case, spaces, punctuation differ), so the unique
+    constraint lets both exist; the four-eyes comparison still treats them as one membership."""
+    manager = _raw_user(factory, Role.MANAGER, "ICAI", preparer_number)
+    v1 = flow.get()["version"]
+    version = flow.edit(
+        v1, [{"field": OTHER, "amount": "12.00", "note": "x"}], _auth(factory, manager)
+    ).json()["version"]
+    run = flow.dry_run(version)
+    flow.post("request-review", {"version": version, "dry_run_id": run["dry_run_id"]})
+    twin = _raw_user(factory, Role.PARTNER, "ICAI", approver_number)
+    assert _approve(flow, _auth(factory, twin), version).status_code == 403
+    _assert_nothing_approved(flow, factory)
+    # The same number under another professional body is another membership.
+    other_body = _raw_user(factory, Role.MANAGER, "CPA", approver_number)
+    assert _approve(flow, _auth(factory, other_body), version).status_code == 201
+
+
+def test_moving_the_preparers_membership_to_a_new_account_does_not_help(
+    flow: Flow, factory: sessionmaker[Session]
+) -> None:
+    """The manager who edited gives up their ICAI number; a new account takes it and tries to
+    approve: the history of memberships still links the two."""
+    manager = _user(factory, Role.MANAGER, number="990002")
+    v1 = flow.get()["version"]
+    version = flow.edit(
+        v1, [{"field": OTHER, "amount": "12.00", "note": "x"}], _auth(factory, manager)
+    ).json()["version"]
+    run = flow.dry_run(version)
+    flow.post("request-review", {"version": version, "dry_run_id": run["dry_run_id"]})
+    with factory.begin() as s:
+        identity.change_role(
+            s,
+            s.get_one(User, manager),
+            role=Role.MANAGER,
+            membership_body=MembershipBody.ICAI,
+            membership_number="990099",
+            actor="test",
+        )
+    twin = _user(factory, Role.MANAGER, number="990002")
+    assert _approve(flow, _auth(factory, twin), version).status_code == 403
+    # ... and the other way round: an approver who once held a preparer's current number.
+    with factory.begin() as s:
+        identity.change_role(
+            s,
+            s.get_one(User, twin),
+            role=Role.MANAGER,
+            membership_body=MembershipBody.ICAI,
+            membership_number="990098",
+            actor="test",
+        )
+    assert _approve(flow, _auth(factory, twin), version).status_code == 403
+    _assert_nothing_approved(flow, factory)
+
+
+def test_the_role_that_counts_is_the_one_in_the_database_now(
+    flow: Flow, factory: sessionmaker[Session]
+) -> None:
+    """A manager demoted after their token was checked (the request's User object still says
+    manager) cannot approve: the approver is read again inside the approval transaction."""
+    version = _in_review(flow)
+    manager = _user(factory, Role.MANAGER, number="990002")
+    with factory.begin() as s:
+        stale = s.get_one(User, manager)
+    with factory.begin() as s:
+        identity.change_role(
+            s,
+            s.get_one(User, manager),
+            role=Role.PREPARER,
+            membership_body=None,
+            membership_number=None,
+            actor="t",
+        )
+    assert stale.role == "manager"
+    with pytest.raises(workflow.Forbidden, match="preparer"), factory.begin() as s:
+        workflow.approve(s, stale, flow.return_id, version, [OTHER])
+    _assert_nothing_approved(flow, factory)
+
+
+def test_an_approver_needs_a_membership_on_record(flow: Flow, factory: sessionmaker[Session]) -> None:
+    version = _in_review(flow)
+    with factory.begin() as s:  # seeded outside app.identity, so no membership was enforced
+        s.add(User(id="bare-partner", tenant_id="firm-a", name="bare", role="partner"))
+    assert _approve(flow, _auth(factory, "bare-partner"), version).status_code == 403
+    _assert_nothing_approved(flow, factory)
+
+
+def test_approval_needs_review_the_current_version_and_every_flag(
+    flow: Flow, factory: sessionmaker[Session]
+) -> None:
+    manager = _auth(factory, _user(factory, Role.MANAGER, number="990002"))
+    v1 = flow.get()["version"]
+    assert _approve(flow, manager, v1).status_code == 409  # a draft
+    version = _in_review(flow)
+    assert _approve(flow, manager, v1).status_code == 409  # stale version
+    for ack in ([], [KNOWN], [OTHER, KNOWN], [OTHER, OTHER]):  # missing, wrong, extra, repeated
+        assert _approve(flow, manager, version, ack).status_code == 409
+    assert flow.post("approve", {"version": version}, manager).status_code == 422  # must be explicit
+    _assert_nothing_approved(flow, factory)
+    assert _approve(flow, manager, version).status_code == 201
+    other = _auth(factory, _user(factory, Role.PARTNER, number="990001"))
+    assert _approve(flow, other, version).status_code == 409  # already approved
+    assert len(flow.get()["approvals"]) == 1
+
+
+def test_a_return_without_flags_is_approved_with_an_empty_list(
+    api: TestClient, factory: sessionmaker[Session], settings: Settings, form: TwoFigureForm
+) -> None:
+    form.cess = "0.00"
+    flow = Flow(api, factory, settings)
+    version = flow.get()["version"]
+    run = flow.dry_run(version)
+    flow.post("request-review", {"version": version, "dry_run_id": run["dry_run_id"]})
+    manager = _auth(factory, _user(factory, Role.MANAGER, number="990002"))
+    assert _approve(flow, manager, version, [OTHER]).status_code == 409
+    r = _approve(flow, manager, version, [])
+    assert r.status_code == 201 and r.json()["acknowledged_flags"] == []
+
+
+def test_another_firm_gets_404_approving_or_reopening(flow: Flow, factory: sessionmaker[Session]) -> None:
+    version = _in_review(flow)
+    other = {
+        **_auth(factory, _user(factory, Role.PARTNER, tenant="firm-b", number="990009")),
+        "X-Lodgr-Tenant": "firm-a",
+    }
+    assert _approve(flow, other, version).status_code == 404
+    assert flow.post("reopen", {"reason": "x"}, other).status_code == 404
+    viewer_b = _auth(factory, _user(factory, Role.VIEWER, tenant="firm-b"))
+    assert _approve(flow, viewer_b, version).status_code == 404  # existence first, then role
+    _assert_nothing_approved(flow, factory)
+
+
+def test_approve_and_reopen_need_a_token(flow: Flow) -> None:
+    version = _in_review(flow)
+    header_only = {"X-Lodgr-Tenant": "firm-a"}
+    assert _approve(flow, header_only, version).status_code == 401
+    assert flow.post("reopen", {"reason": "x"}, header_only).status_code == 401
+
+
+def test_reopen_invalidates_every_approval_and_a_fresh_one_is_needed(
+    flow: Flow, factory: sessionmaker[Session]
+) -> None:
+    version = _in_review(flow)
+    manager = _auth(factory, _user(factory, Role.MANAGER, number="990002"))
+    first = _approve(flow, manager, version).json()
+    with factory() as s:
+        ret = s.get_one(Return, flow.return_id)
+        valid = service.valid_approval(s, ret, version)
+        assert valid is not None and valid.id == first["approval_id"]
+        assert service.valid_approval(s, ret, "0" * 64) is None
+    reason = "client sent a revised register; PAN ABCPE1234F"
+    r = flow.post("reopen", {"reason": reason})
+    assert r.status_code == 200 and r.json()["state"] == "draft"
+    assert [(a["approval_id"], a["status"]) for a in r.json()["approvals"]] == [
+        (first["approval_id"], "invalidated")
+    ]
+    with factory() as s:
+        ret = s.get_one(Return, flow.return_id)
+        assert service.valid_approval(s, ret, version) is None
+        (reopening,) = s.scalars(select(ReturnReopening))
+        assert (reopening.from_state, reopening.version, reopening.reopened_by) == (
+            "approved",
+            version,
+            flow.preparer,
+        )
+        assert "ABCPE1234F" not in reopening.reason
+    (event,) = _audit(factory, "return.reopened")
+    assert (event.actor, event.data) == (
+        flow.preparer,
+        {
+            "reopening_id": reopening.id,
+            "from_state": "approved",
+            "version": version,
+            "invalidated_approvals": [first["approval_id"]],
+        },
+    )
+    assert "revised" not in json.dumps(event.data)  # the reason never reaches the audit log
+    assert flow.post("reopen", {"reason": "again"}).status_code == 409  # already a draft
+    # The same version sent for review again needs a fresh approval; the old one stays invalidated.
+    run = flow.dry_run(version)
+    flow.post("request-review", {"version": version, "dry_run_id": run["dry_run_id"]})
+    with factory() as s:
+        assert service.valid_approval(s, s.get_one(Return, flow.return_id), version) is None
+    second = _approve(flow, manager, version).json()
+    assert [(a["approval_id"], a["status"]) for a in flow.get()["approvals"]] == [
+        (first["approval_id"], "invalidated"),
+        (second["approval_id"], "valid"),
+    ]
+
+
+def test_reopen_from_review_and_who_may_reopen(flow: Flow, factory: sessionmaker[Session]) -> None:
+    _in_review(flow)
+    viewer = _auth(factory, _user(factory, Role.VIEWER))
+    assert flow.post("reopen", {"reason": "x"}, viewer).status_code == 403
+    assert flow.post("reopen", {"reason": "  "}).status_code == 422
+    assert flow.post("reopen", {}).status_code == 422
+    r = flow.post("reopen", {"reason": "reviewer sent it back"})
+    assert r.status_code == 200 and (r.json()["state"], r.json()["approvals"]) == ("draft", [])
+    (event,) = _audit(factory, "return.reopened")
+    assert event.data["invalidated_approvals"] == []
+
+
+@pytest.mark.parametrize(
+    "table", [ReturnApproval, ReturnApprovalInvalidation, ReturnReopening, UserMembership]
+)
+def test_approvals_and_their_history_are_append_only(
+    flow: Flow, factory: sessionmaker[Session], table: Any
+) -> None:
+    version = _in_review(flow)
+    manager = _user(factory, Role.MANAGER, number="990002")
+    _approve(flow, _auth(factory, manager), version)
+    flow.post("reopen", {"reason": "x"})
+    with factory() as s:
+        assert s.scalars(select(table)).first() is not None
+    with pytest.raises(DatabaseError, match="append-only"), factory.begin() as s:
+        s.execute(update(table).values(tenant_id="firm-b"))
+    with pytest.raises(DatabaseError, match="append-only"), factory.begin() as s:
+        s.execute(delete(table))
+
+
+def test_membership_history_and_keys(factory: sessionmaker[Session]) -> None:
+    assert identity.membership_key("icai ", " ab-12 3") == ("ICAI", "AB123")
+    assert identity.membership_key("ICAI", "--") is None
+    assert identity.membership_key(None, "1") is None and identity.membership_key("ICAI", None) is None
+    user = _user(factory, Role.MANAGER, number="990002")
+    with factory.begin() as s:
+        target = s.get_one(User, user)
+        identity.change_role(
+            s, target, role=Role.PARTNER, membership_body=None, membership_number=None, actor="t"
+        )
+        identity.change_role(
+            s, target, role=Role.PARTNER, membership_body=MembershipBody.CPA, membership_number="7", actor="t"
+        )
+    with factory() as s:
+        rows = [(m.membership_body, m.membership_number) for m in s.scalars(select(UserMembership))]
+        assert rows == [("ICAI", "990002"), ("CPA", "7")]  # recorded once each, in order
+        assert identity.memberships_held(s, "firm-a", [user]) == {("ICAI", "990002"), ("CPA", "7")}
+        assert identity.memberships_held(s, "firm-b", [user]) == set()
+        assert identity.memberships_held(s, "firm-a", []) == set()

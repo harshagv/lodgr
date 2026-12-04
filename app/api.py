@@ -37,12 +37,15 @@ from app.models import ApiToken, Client, ClientProfile, Document, Task, Tenant, 
 from app.returns import service as returns
 from app.returns import workflow
 from app.schemas import (
+    ApprovalCreate,
+    ApprovalView,
     ClientProfileUpdate,
     ClientProfileView,
     DocumentUploaded,
     DocumentView,
     DryRunCreate,
     DryRunView,
+    ReopenRequest,
     ReturnEdit,
     ReturnSummary,
     ReturnView,
@@ -649,6 +652,26 @@ def _routes(app: FastAPI) -> None:
     ) -> ReturnView:
         try:
             ret = workflow.request_review(session, user, return_id, body.version, body.dry_run_id)
+        except workflow.WorkflowError as exc:
+            raise _workflow_error(exc) from exc
+        return returns.return_view(session, ret)
+
+    @app.post("/api/returns/{return_id}/approve", status_code=status.HTTP_201_CREATED)
+    def approve_return(
+        return_id: IdPath, body: ApprovalCreate, session: SessionDep, user: UserDep
+    ) -> ApprovalView:
+        try:
+            approval = workflow.approve(session, user, return_id, body.version, body.acknowledged_flags)
+        except workflow.WorkflowError as exc:
+            raise _workflow_error(exc) from exc
+        return ApprovalView.model_validate(returns.approval_record(approval, invalidated=False))
+
+    @app.post("/api/returns/{return_id}/reopen")
+    def reopen_return(
+        return_id: IdPath, body: ReopenRequest, session: SessionDep, user: UserDep
+    ) -> ReturnView:
+        try:
+            ret = workflow.reopen(session, user, return_id, body.reason)
         except workflow.WorkflowError as exc:
             raise _workflow_error(exc) from exc
         return returns.return_view(session, ret)

@@ -26,7 +26,7 @@ from sqlalchemy import and_, select
 from sqlalchemy.orm import Session
 
 from app import audit
-from app.models import ApiToken, Tenant, User, new_id, utcnow
+from app.models import ApiToken, Tenant, User, UserMembership, new_id, utcnow
 
 TOKEN_PREFIX = "lodgr_"  # noqa: S105 - a public prefix, not a secret
 _TOKEN_BYTES = 32  # 256 bits; token_urlsafe gives 43 characters
@@ -57,6 +57,58 @@ PersonName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=
 
 SIGNING_ROLES = frozenset({Role.PARTNER, Role.MANAGER})  # must record a membership
 PREPARING_ROLES = frozenset({Role.PARTNER, Role.MANAGER, Role.PREPARER, Role.ARTICLE})
+
+
+def membership_key(body: str | None, number: str | None) -> tuple[str, str] | None:
+    """The form in which two memberships are compared for the four-eyes rule: the body and the
+    number upper-cased, keeping letters and digits only (so case, spaces and punctuation never make
+    a second identity). None when there is no usable membership."""
+    if body is None or number is None:
+        return None
+    key = (body.strip().upper(), "".join(ch for ch in number.upper() if ch.isalnum()))
+    return key if all(key) else None
+
+
+def _record_membership(session: Session, user: User) -> None:
+    """Add the user's current membership to their history (once)."""
+    if user.membership_body is None or user.membership_number is None:
+        return
+    held = session.scalar(
+        select(UserMembership.seq).where(
+            UserMembership.user_id == user.id,
+            UserMembership.membership_body == user.membership_body,
+            UserMembership.membership_number == user.membership_number,
+        )
+    )
+    if held is None:
+        session.add(
+            UserMembership(
+                tenant_id=user.tenant_id,
+                user_id=user.id,
+                membership_body=user.membership_body,
+                membership_number=user.membership_number,
+            )
+        )
+        session.flush()
+
+
+def memberships_held(session: Session, tenant_id: str, user_ids: list[str]) -> set[tuple[str, str]]:
+    """Every membership (as ``membership_key``) that any of ``user_ids`` holds or has held."""
+    if not user_ids:
+        return set()
+    rows = [
+        *session.execute(
+            select(UserMembership.membership_body, UserMembership.membership_number).where(
+                UserMembership.tenant_id == tenant_id, UserMembership.user_id.in_(user_ids)
+            )
+        ),
+        *session.execute(
+            select(User.membership_body, User.membership_number).where(
+                User.tenant_id == tenant_id, User.id.in_(user_ids)
+            )
+        ),
+    ]
+    return {key for body, number in rows if (key := membership_key(body, number)) is not None}
 
 
 class MembershipRequired(ValueError):
@@ -159,6 +211,7 @@ def create_user(
     )
     session.add(user)
     session.flush()
+    _record_membership(session, user)
     audit.append(
         session,
         tenant_id=tenant_id,
@@ -194,6 +247,7 @@ def change_role(
     user.membership_body = membership_body.value if membership_body else None
     user.membership_number = membership_number
     session.flush()
+    _record_membership(session, user)
     audit.append(
         session,
         tenant_id=user.tenant_id,

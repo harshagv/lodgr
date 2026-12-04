@@ -241,3 +241,79 @@ class AuditEvent(Base):
     data: Mapped[dict[str, Any]] = mapped_column(JSON)
     prev_hash: Mapped[str] = mapped_column(String(64))
     hash: Mapped[str] = mapped_column(String(64), unique=True)
+
+
+class UserMembership(Base):
+    """Every membership (body, number) a user has held, in the order recorded (append-only).
+
+    Written by app.identity whenever a user is created or changed with a membership. The four-eyes
+    rule (app.returns.workflow) compares every membership an approver has held with every one a
+    preparer has held, so moving a membership number from one account to another cannot make a
+    second identity for the same professional."""
+
+    __tablename__ = "user_memberships"
+    __table_args__ = (
+        UniqueConstraint("user_id", "membership_body", "membership_number", name="uq_user_memberships"),
+    )
+
+    seq: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    membership_body: Mapped[str] = mapped_column(String(8))
+    membership_number: Mapped[str] = mapped_column(String(32))
+    recorded_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class ReturnApproval(Base):
+    """A sign-off of one exact version of a return (tests/m3_support.py item 7), append-only.
+
+    The approver's name, role and membership are copied here when they approve, so a later rename,
+    demotion or membership change never alters what was signed. Whether it still counts is not
+    stored on the row: a ``ReturnApprovalInvalidation`` records that (reopen), so no row is ever
+    changed."""
+
+    __tablename__ = "return_approvals"
+    __table_args__ = (Index("ix_return_approvals_version", "return_id", "version"),)
+
+    seq: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    id: Mapped[str] = mapped_column(String(32), unique=True, default=new_id)
+    return_id: Mapped[str] = mapped_column(ForeignKey("returns.id"))
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    version: Mapped[str] = mapped_column(String(64))
+    approved_by: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    approver_name: Mapped[str] = mapped_column(String(200))
+    approver_role: Mapped[str] = mapped_column(String(16))
+    membership_body: Mapped[str] = mapped_column(String(8))
+    membership_number: Mapped[str] = mapped_column(String(32))
+    acknowledged_flags: Mapped[list[str]] = mapped_column(JSON)  # sorted field names
+    approved_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class ReturnReopening(Base):
+    """A return sent back to draft (append-only). ``reason`` is the user's text, masked."""
+
+    __tablename__ = "return_reopenings"
+
+    seq: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    id: Mapped[str] = mapped_column(String(32), unique=True, default=new_id)
+    return_id: Mapped[str] = mapped_column(ForeignKey("returns.id"), index=True)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    from_state: Mapped[str] = mapped_column(String(16))
+    version: Mapped[str] = mapped_column(String(64))
+    reason: Mapped[str] = mapped_column(Text)
+    reopened_by: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    reopened_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class ReturnApprovalInvalidation(Base):
+    """An approval that no longer counts, and the reopening that ended it (append-only; at most
+    one per approval)."""
+
+    __tablename__ = "return_approval_invalidations"
+
+    seq: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    approval_id: Mapped[str] = mapped_column(ForeignKey("return_approvals.id"), unique=True)
+    return_id: Mapped[str] = mapped_column(ForeignKey("returns.id"), index=True)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    reopening_id: Mapped[str] = mapped_column(ForeignKey("return_reopenings.id"))
+    invalidated_at: Mapped[datetime] = mapped_column(default=utcnow)
