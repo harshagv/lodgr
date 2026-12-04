@@ -311,6 +311,11 @@ a test); `make dev` works on a clean machine in one command.
   approval and is audited. For four-eyes, a membership is body + normalised number: ICAI 990001
   and CPA 990001 are different people; the same body and number is the same person, however
   formatted, across every membership a user holds or has held.
+- **Client users (human decision, 2026-12-04, ISS-0032).** A `client`-role user must be linked to
+  one client of their own firm (staff never carry a `client_id`). They upload to, list, read and
+  download only their own client's documents and read only their own client's tasks; anything
+  outside that answers exactly like an unknown id (404). They cannot `POST /api/tasks` (an upload is
+  their only way to start work) and cannot list the firm's users. Interface: `tests/m3_support.py`.
 - **Model access.** Only through `app/model_adapter.py`. The default provider is `none` (refuses);
   tests use the `recorded` provider with fixtures. A live Claude provider (default model
   `claude-opus-5-5`) needs the security agent's sign-off on the `anthropic` dependency.
