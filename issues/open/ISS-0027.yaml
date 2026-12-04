@@ -46,7 +46,7 @@ related:
 - ISS-0029
 severity: high
 needs_human: true
-claimed_by: null
+claimed_by: fixer-18
 attempts: []
 notes: |
   Blocked by ISS-0023, ISS-0024 and ISS-0025: every test drafts the golden India return, and
