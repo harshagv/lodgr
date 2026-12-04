@@ -2,8 +2,9 @@
 
 Agents only read (``TenantReader``). The Returns Prep agent hands back a draft's content; the
 orchestrator records it here, in the transaction that completes the task, as Intake's
-classification is recorded (ISS-0009). User actions on a return (edit, dry run, review, approval,
-export: ISS-0027..ISS-0029) go through this module from the API in the same way.
+classification is recorded (ISS-0009). User actions on a return (edit, dry run, review: ISS-0027;
+approval and export: ISS-0028, ISS-0029) are in app.returns.workflow, which records versions and
+preparers through this module.
 
 Lifecycle. One return per (client, form, period), in state ``draft`` -> ``in_review`` ->
 ``approved`` -> ``exported``. A draft request:
@@ -13,7 +14,12 @@ Lifecycle. One return per (client, form, period), in state ``draft`` -> ``in_rev
   that user may no longer prepare, the task is refused and nothing is written;
 - creates the return the first time; while it is a ``draft``, records a new version when the
   content changed and adds the requester to ``prepared_by``; in any other state it is refused and
-  nothing changes.
+  nothing changes;
+- is refused while the current version holds a figure a user set by hand (``edited`` or
+  ``preparer_entered``): a fresh computation would silently discard that work. The refusal names
+  the fields (never their notes). An edited figure set back to its computed amount is
+  ``computed`` again, so the redraft can then go ahead; a preparer-entered figure has no way back
+  yet (an open decision for a human: merging hand-set figures into a redraft is not specified).
 
 Versions are immutable rows (``ReturnVersion``; triggers reject UPDATE and DELETE) holding the
 canonical JSON text whose SHA-256 is the version, so an approval can name exactly what it approved.
@@ -33,8 +39,8 @@ from sqlalchemy.orm import Session
 from app import audit
 from app.db import is_postgres
 from app.identity import PREPARING_ROLES
-from app.models import Client, Return, ReturnPreparer, ReturnVersion, Task, TaskRequester, User
-from app.returns.content import ReturnContent, canonical_json, period_text, version_of
+from app.models import Client, Return, ReturnDryRun, ReturnPreparer, ReturnVersion, Task, TaskRequester, User
+from app.returns.content import HAND_SET, ReturnContent, canonical_json, period_text, version_of
 from app.schemas import AgentResult, Outcome, ReturnSummary, ReturnView
 from app.task_types import ReturnDraftRequested
 
@@ -110,6 +116,12 @@ def _preparer_or_refusal(
             f"This return is {existing.state}, so it cannot be redrafted; it must be reopened first. "
             "Nothing changed."
         )
+    hand_set = hand_set_fields(session, existing) if existing is not None else []
+    if hand_set:
+        return (
+            f"This draft has figures a user set by hand ({', '.join(hand_set)}); a redraft would "
+            "discard them, so it is refused. Nothing changed."
+        )
     return user
 
 
@@ -169,8 +181,6 @@ def record_draft(session: Session, draft: PendingDraft) -> AgentResult:
     if isinstance(found, str):
         return _refused(found)
     preparer = found
-    content = draft.content.as_json()
-    text, version = canonical_json(content), version_of(content)
     ret = _find(session, tenant_id, request)
     created = ret is None
     if ret is None:
@@ -182,27 +192,19 @@ def record_draft(session: Session, draft: PendingDraft) -> AgentResult:
             period_start=request.period_start,
             period_end=request.period_end,
             state=ReturnState.DRAFT.value,
-            version=version,
+            version=version_of(draft.content.as_json()),
         )
         session.add(ret)
         session.flush()
-    new_version = _version_row(session, tenant_id, ret.id, version) is None
-    if new_version:
-        session.add(
-            ReturnVersion(
-                return_id=ret.id,
-                tenant_id=tenant_id,
-                version=version,
-                content=text,
-                outcome=draft.outcome.value,
-                missing=list(draft.missing),
-                created_by=preparer.id,
-                task_id=draft.task_id,
-            )
-        )
-    ret.version = version
-    add_preparer(session, ret, preparer.id)
-    session.flush()
+    version, new_version = store_version(
+        session,
+        ret,
+        draft.content,
+        outcome=draft.outcome,
+        missing=draft.missing,
+        created_by=preparer.id,
+        task_id=draft.task_id,
+    )
     audit.append(
         session,
         tenant_id=tenant_id,
@@ -236,6 +238,55 @@ def record_draft(session: Session, draft: PendingDraft) -> AgentResult:
     )
 
 
+def store_version(
+    session: Session,
+    ret: Return,
+    content: ReturnContent,
+    *,
+    outcome: Outcome,
+    missing: tuple[str, ...],
+    created_by: str,
+    task_id: str | None,
+) -> tuple[str, bool]:
+    """Make ``content`` the return's current version, adding an immutable ``ReturnVersion`` row
+    unless one with that hash exists, and add ``created_by`` to ``prepared_by``. Returns the version
+    and whether its row is new. ``task_id`` is null for a user's edit (app.returns.workflow)."""
+    data = content.as_json()
+    text, version = canonical_json(data), version_of(data)
+    new_version = version_row(session, ret.tenant_id, ret.id, version) is None
+    if new_version:
+        session.add(
+            ReturnVersion(
+                return_id=ret.id,
+                tenant_id=ret.tenant_id,
+                version=version,
+                content=text,
+                outcome=outcome.value,
+                missing=list(missing),
+                created_by=created_by,
+                task_id=task_id,
+            )
+        )
+    ret.version = version
+    add_preparer(session, ret, created_by)
+    session.flush()
+    return version, new_version
+
+
+def current_content(session: Session, ret: Return) -> tuple[ReturnVersion, ReturnContent]:
+    """The row and the validated content of the return's current version."""
+    row = version_row(session, ret.tenant_id, ret.id, ret.version)
+    if row is None:  # written in the same transaction as the return; never absent
+        raise LookupError(f"return {ret.id} has no row for its current version")
+    return row, ReturnContent.model_validate(json.loads(row.content))
+
+
+def hand_set_fields(session: Session, ret: Return) -> list[str]:
+    """The fields of the current version that a user set by hand (edited or preparer-entered)."""
+    _, content = current_content(session, ret)
+    return [f.field for f in content.figures if f.status in HAND_SET]
+
+
 def add_preparer(session: Session, ret: Return, user_id: str) -> None:
     """Add ``user_id`` to the return's ``prepared_by`` (once). Also for ISS-0027's edits."""
     known = session.scalar(
@@ -249,7 +300,7 @@ def add_preparer(session: Session, ret: Return, user_id: str) -> None:
         session.add(ReturnPreparer(return_id=ret.id, tenant_id=ret.tenant_id, user_id=user_id))
 
 
-def _version_row(session: Session, tenant_id: str, return_id: str, version: str) -> ReturnVersion | None:
+def version_row(session: Session, tenant_id: str, return_id: str, version: str) -> ReturnVersion | None:
     return session.scalar(
         select(ReturnVersion).where(
             ReturnVersion.return_id == return_id,
@@ -296,8 +347,18 @@ def list_returns(session: Session, tenant_id: str, client_id: str | None = None)
     ]
 
 
+def dry_runs(session: Session, ret: Return) -> list[dict[str, Any]]:
+    """The return's dry runs, oldest first, each bound to the version it previewed."""
+    rows = session.scalars(
+        select(ReturnDryRun)
+        .where(ReturnDryRun.return_id == ret.id, ReturnDryRun.tenant_id == ret.tenant_id)
+        .order_by(ReturnDryRun.seq)
+    )
+    return [{"dry_run_id": r.id, "version": r.version, "export_sha256": r.export_sha256} for r in rows]
+
+
 def return_view(session: Session, ret: Return) -> ReturnView:
-    current = _version_row(session, ret.tenant_id, ret.id, ret.version)
+    current = version_row(session, ret.tenant_id, ret.id, ret.version)
     if current is None:  # written in the same transaction as the return; never absent
         raise LookupError(f"return {ret.id} has no row for its current version")
     content: dict[str, Any] = json.loads(current.content)
@@ -313,8 +374,8 @@ def return_view(session: Session, ret: Return) -> ReturnView:
         missing=list(current.missing),
         content=content,
         prepared_by=prepared_by(session, ret),
-        # Filled by the workflow: dry runs (ISS-0027), approvals (ISS-0028), exports (ISS-0029).
-        dry_runs=[],
+        dry_runs=dry_runs(session, ret),
+        # Filled by the workflow: approvals (ISS-0028), exports (ISS-0029).
         approvals=[],
         exports=[],
     )

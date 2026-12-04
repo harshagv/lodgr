@@ -250,3 +250,57 @@ class ReturnView(ReturnSummary):
     dry_runs: list[dict[str, Any]]
     approvals: list[dict[str, Any]]
     exports: list[dict[str, Any]]
+
+
+# -- the return workflow (tests/m3_support.py item 7; app.returns.workflow) ------------------------
+
+Version = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
+# A money string with exactly two decimals (no floats, no rounding); bounded so no huge number parses.
+EditedAmount = Annotated[str, StringConstraints(pattern=r"^-?\d+\.\d{2}$", max_length=24)]
+
+
+class FigureEdit(BaseModel):
+    """One figure a user sets by hand. The note is required: it becomes the figure's lineage."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    field: Annotated[str, StringConstraints(min_length=1, max_length=64)]
+    amount: EditedAmount
+    note: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=400)]
+
+
+class ReturnEdit(BaseModel):
+    """``PATCH /api/returns/{return_id}``: edits to the draft at ``version``."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    version: Version
+    figures: Annotated[list[FigureEdit], Field(min_length=1, max_length=100)]
+
+
+class DryRunCreate(BaseModel):
+    """``POST /api/returns/{return_id}/dry-run``."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    version: Version
+
+
+class ReviewRequest(BaseModel):
+    """``POST /api/returns/{return_id}/request-review``: the version and its dry run."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    version: Version
+    dry_run_id: Annotated[str, StringConstraints(min_length=1, max_length=64)]
+
+
+class DryRunView(BaseModel):
+    """A dry run: the exact export the version would produce, and the before/after report."""
+
+    dry_run_id: str
+    return_id: str
+    version: str
+    export: dict[str, Any]
+    export_sha256: str
+    report: dict[str, Any]

@@ -207,6 +207,26 @@ class ReturnPreparer(Base):
     added_at: Mapped[datetime] = mapped_column(default=utcnow)
 
 
+class ReturnDryRun(Base):
+    """A dry run of one exact version of a return (append-only, like versions): the SHA-256 of the
+    export that version would produce (the bytes are rebuilt from the version by
+    app.returns.export) and the before/after report the human saw. Review and export name a dry
+    run, and it counts only for the (return, version) it is bound to."""
+
+    __tablename__ = "return_dry_runs"
+    __table_args__ = (Index("ix_return_dry_runs_version", "return_id", "version"),)
+
+    seq: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    id: Mapped[str] = mapped_column(String(32), unique=True, default=new_id)
+    return_id: Mapped[str] = mapped_column(ForeignKey("returns.id"))
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    version: Mapped[str] = mapped_column(String(64))
+    export_sha256: Mapped[str] = mapped_column(String(64))
+    report: Mapped[dict[str, Any]] = mapped_column(JSON)
+    created_by: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
 class AuditEvent(Base):
     """Hash-chained, append-only (database triggers reject UPDATE and DELETE)."""
 

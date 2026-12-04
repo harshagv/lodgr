@@ -62,6 +62,10 @@ class FigureStatus(StrEnum):
     UNKNOWN = "unknown"  # no amount: a source is missing; the draft's ``missing`` says which
 
 
+# Figures a user set by hand: their amount is not the computation's (red-flagged).
+HAND_SET = frozenset({FigureStatus.EDITED, FigureStatus.PREPARER_ENTERED})
+
+
 class FlagCode(StrEnum):
     DIFFERS_FROM_COMPUTATION = "differs_from_computation"
     UNTRACED = "untraced"
@@ -181,6 +185,46 @@ class Figure(_Frozen):
             rules=rules,
             lineage=(),
         )
+
+    def set_by_hand(self, amount: str, entry: PreparerEntry) -> Figure:
+        """This figure with ``amount`` typed by a user (``entry`` = who, and their note), flagged
+        as the guardrail requires (ISS-0027):
+
+        - the computation gave an amount and ``amount`` differs: ``edited``, keeping
+          ``computed_amount``, its source lines plus ``entry``, flagged ``differs_from_computation``;
+        - the computation gave an amount and ``amount`` equals it: ``computed`` again (sources only);
+        - the computation gave none (unknown, or entered before): ``preparer_entered``, lineage
+          ``entry`` only, flagged ``untraced``.
+
+        Flags the computation raised itself (e.g. ``gst_coding_mismatch``) are kept."""
+        shown = money(Decimal(amount))
+        sources: tuple[Lineage, ...] = tuple(x for x in self.lineage if not isinstance(x, PreparerEntry))
+        flags: tuple[Flag, ...] = tuple(f for f in self.flags if f.code not in _HAND_SET_FLAGS)
+        lineage: tuple[Lineage, ...]
+        if self.computed_amount is None:
+            status, lineage = FigureStatus.PREPARER_ENTERED, (entry,)
+            flags += (Flag(code=FlagCode.UNTRACED, message=_UNTRACED, lineage=(entry,)),)
+        elif Decimal(shown) == Decimal(self.computed_amount):
+            status, lineage = FigureStatus.COMPUTED, sources
+        else:
+            status, lineage = FigureStatus.EDITED, (*sources, entry)
+            message = f"Set by hand; the computation gives {self.computed_amount}."
+            flags += (Flag(code=FlagCode.DIFFERS_FROM_COMPUTATION, message=message, lineage=(entry,)),)
+        return Figure(
+            field=self.field,
+            label=self.label,
+            amount=shown,
+            computed_amount=self.computed_amount,
+            exact_amount=self.exact_amount,
+            status=status,
+            rules=self.rules,
+            lineage=lineage,
+            flags=flags,
+        )
+
+
+_HAND_SET_FLAGS = frozenset({FlagCode.DIFFERS_FROM_COMPUTATION, FlagCode.UNTRACED})
+_UNTRACED = "Entered by hand: no source line and no computation stand behind this amount."
 
 
 class ReturnContent(_Frozen):

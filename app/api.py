@@ -35,13 +35,18 @@ from app.identity import PREPARING_ROLES, Role
 from app.masking import install_log_masking, mask_text
 from app.models import ApiToken, Client, ClientProfile, Document, Task, Tenant, User, new_id
 from app.returns import service as returns
+from app.returns import workflow
 from app.schemas import (
     ClientProfileUpdate,
     ClientProfileView,
     DocumentUploaded,
     DocumentView,
+    DryRunCreate,
+    DryRunView,
+    ReturnEdit,
     ReturnSummary,
     ReturnView,
+    ReviewRequest,
     TaskCreate,
     TaskView,
     TokenCreate,
@@ -232,6 +237,19 @@ def _membership_error(exc: identity.MembershipRequired | identity.MembershipTake
     if isinstance(exc, identity.MembershipTaken):
         return HTTPException(status.HTTP_409_CONFLICT, str(exc))
     return HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc))
+
+
+_WORKFLOW_STATUS: dict[type[workflow.WorkflowError], int] = {
+    workflow.Forbidden: status.HTTP_403_FORBIDDEN,
+    workflow.NotFound: status.HTTP_404_NOT_FOUND,
+    workflow.Conflict: status.HTTP_409_CONFLICT,
+    workflow.InvalidEdit: status.HTTP_422_UNPROCESSABLE_CONTENT,
+}
+
+
+def _workflow_error(exc: workflow.WorkflowError) -> HTTPException:
+    """The HTTP answer to a refused workflow action (the transaction is rolled back)."""
+    return HTTPException(_WORKFLOW_STATUS[type(exc)], str(exc))
 
 
 ClientIdPath = Annotated[str, Path(min_length=1, max_length=64)]
@@ -598,6 +616,41 @@ def _routes(app: FastAPI) -> None:
         ret = returns.find_return(session, user.tenant_id, return_id)
         if ret is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "unknown return")
+        return returns.return_view(session, ret)
+
+    @app.patch("/api/returns/{return_id}")
+    def edit_return(return_id: IdPath, body: ReturnEdit, session: SessionDep, user: UserDep) -> ReturnView:
+        try:
+            ret = workflow.edit(session, user, return_id, body.version, body.figures)
+        except workflow.WorkflowError as exc:
+            raise _workflow_error(exc) from exc
+        return returns.return_view(session, ret)
+
+    @app.post("/api/returns/{return_id}/dry-run", status_code=status.HTTP_201_CREATED)
+    def dry_run_return(
+        return_id: IdPath, body: DryRunCreate, session: SessionDep, user: UserDep
+    ) -> DryRunView:
+        try:
+            run = workflow.dry_run(session, user, return_id, body.version)
+        except workflow.WorkflowError as exc:
+            raise _workflow_error(exc) from exc
+        return DryRunView(
+            dry_run_id=run.row.id,
+            return_id=run.row.return_id,
+            version=run.row.version,
+            export=run.export.document,
+            export_sha256=run.row.export_sha256,
+            report=run.row.report,
+        )
+
+    @app.post("/api/returns/{return_id}/request-review")
+    def request_review(
+        return_id: IdPath, body: ReviewRequest, session: SessionDep, user: UserDep
+    ) -> ReturnView:
+        try:
+            ret = workflow.request_review(session, user, return_id, body.version, body.dry_run_id)
+        except workflow.WorkflowError as exc:
+            raise _workflow_error(exc) from exc
         return returns.return_view(session, ret)
 
     @app.put("/api/clients/{client_id}/profile")

@@ -49,9 +49,10 @@ def is_postgres(session_or_engine: Session | Engine) -> bool:
     return bind.dialect.name == "postgresql"
 
 
-# Tables whose rows are never changed or removed once written: the audit log, and return versions
-# (an approval names an exact version, so its content must stay what was approved).
-_APPEND_ONLY = ("audit_events", "return_versions")
+# Tables whose rows are never changed or removed once written: the audit log, return versions (an
+# approval names an exact version, so its content must stay what was approved) and dry runs (review
+# and export name the dry run of that exact version).
+_APPEND_ONLY = ("audit_events", "return_versions", "return_dry_runs")
 
 _APPEND_ONLY_SQLITE = [
     f"""CREATE TRIGGER IF NOT EXISTS {table}_no_{op.lower()} BEFORE {op} ON {table}
