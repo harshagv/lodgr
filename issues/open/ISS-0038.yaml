@@ -1,0 +1,46 @@
+id: ISS-0038
+title: 'GSTR-3B Table 3.1: credit and debit notes in the sales register make their row unknown, and IGST vs CGST/SGST is never checked against place of supply'
+kind: feature
+milestone: M3
+failing_tests:
+- tests/scenarios/in/test_gstr3b_draft_in.py::test_sales_credit_and_debit_notes_adjust_table_3_1
+- tests/scenarios/in/test_gstr3b_draft_in.py::test_tax_head_inconsistent_with_place_of_supply_is_flagged
+expected: |
+  For a real CA client's month, with treatment and figures fixed by golden cases a practising CA has
+  checked:
+  - Credit notes reduce and debit notes increase the Table 3.1 row of their supply type, in the
+    period the CA's rule puts them (their document date vs the original invoice's), rather than
+    making the whole row unknown.
+  - A line whose tax head does not fit its place of supply (IGST on an intra-state supply, or
+    CGST/SGST on an inter-state one, comparing Place Of Supply with the client's registration
+    state) is flagged red on its row with lineage to the register line, never silently summed.
+actual: |
+  app/returns/sales_register.py:31 reads "Invoice", "Credit Note" and "Debit Note", but
+  app/returns/gstr3b.py:153 SalesRegisterRows maps only the document types in each MAPPINGS entry
+  (gstr3b.py:202); a credit or debit note on a selected supply type yields
+  `missing: mapping.sales_register:<Document Type>/<Supply Type>` and the row is unknown (correct
+  under non-negotiable 5, but most real months have notes). Place of supply is read and discarded
+  (`_pos` at sales_register.py:71): igst, cgst and sgst are summed as the register states them.
+suspected_root_cause: |
+  Not mapped in the first pass (ISS-0025 scope): no golden case or rule notes for notes in
+  Table 3.1 or for the place-of-supply check, so the fixer correctly refused rather than guessed.
+  Needs Team 1 data (rule notes in packs/in/gst/gstr3b_tables/, golden cases) before any code.
+related:
+- ISS-0025
+- ISS-0013
+- ISS-0040
+severity: high
+needs_human: true
+claimed_by: team1
+attempts: []
+notes: |
+  High with needs_human: Table 3.1 figures (wrong tax figure risk), and the treatment needs a
+  practising CA's ruling (timing of notes, and whether a POS mismatch is a flag or makes the row
+  unknown). The purchase side (GSTR-2B debit notes, amendments) is ISS-0013; do not merge them.
+
+  ROUTE: Team 1 first (claimed_by team1): a CA ruling, golden cases (e.g. extend in-gstr3b-2026-09
+  or add a dataset), rule notes and the tests; both failing_tests ids are NOT YET WRITTEN (rename
+  freely and update this list). Team 1 sets claimed_by back to null once the tests exist. The fix
+  then extends MAPPINGS (or the computes: block, ISS-0040) and adds a red flag code.
+
+  Reported by the M3 fixers and reviewers (relayed by the orchestrator, 2026-12-04); checked against main a945e4a by Team 2.

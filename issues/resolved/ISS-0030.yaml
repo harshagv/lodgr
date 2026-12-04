@@ -44,3 +44,13 @@ notes: |
   "zero canary leaks"), plus BAS figures in an export. Note the draft task summary is checked: a
   summary must not quote Xero contact names or descriptions. Golden au-bas-2026q1 still awaits
   CPA sign-off.
+resolved_on: 2026-12-04
+resolved_by_commit: a945e4a1b21b42b4ceea60dd97e8c24cfd415efc
+resolution: |
+  No fix commit of its own: as predicted in the notes, these tests pass once the BAS computation and
+  the whole sign-off chain are on main. They started passing when ISS-0028 (220e4d4, approval and
+  four-eyes) and ISS-0029 (a945e4a, export) landed on top of ISS-0026 (065f5e3, BAS draft);
+  resolved_by_commit names a945e4a, the commit after which all three pass. Resolve pass on main a945e4a (2026-12-04): make test-acceptance 401 passed / 0 failed (results/acceptance.xml); make test-unit 608 passed / 0 failed. All 3 failing tests
+  pass in results/acceptance.xml (1B flag acknowledgement, TPB manager approval and golden JSON
+  export, Australia TFN/bank/token canary). Golden au-bas-2026q1 still awaits a practising CPA's
+  sign-off. Follow-up filed: ISS-0039 (BAS not_prepared list and unchecked-account lines).

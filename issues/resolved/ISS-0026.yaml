@@ -79,3 +79,13 @@ notes: |
   ISS-0016 (one bank account per client, CurrencyCode ignored): a non-AUD organisation must not be
   drafted as AUD; prefer unknown. Share the money/rounding helper rather than adding another
   (ISS-0018).
+resolved_on: 2026-12-04
+resolved_by_commit: 065f5e320a0dc341879a4d66102d826894561ba3
+resolution: |
+  Fixed by 065f5e3 (ISS-0026: BAS draft - G1, 1A, 1B from Xero via the connector, whole-dollar
+  round-down, GST-coding flag, unknown on missing choice/connector/unmapped line; rebased onto main
+  from c29e278): app/returns/bas.py. Resolve pass on main a945e4a (2026-12-04): make test-acceptance 401 passed / 0 failed (results/acceptance.xml); make test-unit 608 passed / 0 failed. All 7 failing tests pass in results/acceptance.xml, and
+  test_m2_connectors_refuse_in_production still passes. Golden au-bas-2026q1 still awaits a
+  practising CPA's sign-off. Follow-ups filed: ISS-0039 (the not_prepared label list needs CPA
+  confirmation; a line whose account is not in the chart is counted with no flag) and ISS-0040
+  (computes: block).

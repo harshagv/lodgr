@@ -71,3 +71,14 @@ notes: |
     sorted; for BAS that includes the gst_coding_mismatch flag on 1B (ISS-0030).
   test_an_unknown_figure_blocks_review_until_entered_and_flagged also exercises ISS-0027's
   request-review and preparer_entered/untraced logic; it is here because it ends in approval.
+resolved_on: 2026-12-04
+resolved_by_commit: 220e4d4945c2b0056b5f3c9e259b0f8b18b8c0e7
+resolution: |
+  Fixed by 220e4d4 (ISS-0028: approval and four-eyes - approve/reopen, append-only approval records
+  with an approver snapshot, invalidation on reopen, membership history): app/returns/workflow.py
+  (approve, reopen, four_eyes_refusal), app/identity.py (membership_key, memberships_held). Matches
+  the human decisions of 2026-12-04 (reopen by any preparing role; membership = body + normalised
+  number). Resolve pass on main a945e4a (2026-12-04): make test-acceptance 401 passed / 0 failed (results/acceptance.xml); make test-unit 608 passed / 0 failed. All 14 failing tests pass in results/acceptance.xml. Follow-ups filed: ISS-0035
+  (membership uniqueness at user creation compares raw numbers and races on PostgreSQL; four-eyes
+  itself compares normalised keys), ISS-0036 (last partner demotion), ISS-0037 (FOR UPDATE / FOR
+  SHARE locks untested on PostgreSQL), ISS-0042 (refused approvals are not audited).

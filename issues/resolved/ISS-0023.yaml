@@ -104,3 +104,14 @@ notes: |
   The requesting user must be available to tasks: ISS-0024 needs POST /api/tasks to record which
   user queued return.draft_requested (the preparer). Coordinate the shape (e.g. a requested_by
   column on Task, set only from the token, never from the payload) with ISS-0024.
+resolved_on: 2026-12-04
+resolved_by_commit: b95de00da46aa138558020ae6df6a76458fc0f5b
+resolution: |
+  Fixed by b95de00 (ISS-0023: users and roles, hashed revocable API tokens, CLI partner bootstrap,
+  bearer auth): app/identity.py, app/api.py, app/__main__.py, app/models.py. Token hashing follows
+  the human decision of 2026-12-02 (unkeyed SHA-256, hmac.compare_digest). Resolve pass on main a945e4a (2026-12-04): make test-acceptance 401 passed / 0 failed (results/acceptance.xml); make test-unit 608 passed / 0 failed. All 14 failing
+  tests pass in results/acceptance.xml, and test_bootstrap_for_an_unknown_firm_is_refused still
+  passes. Follow-ups filed from the M3 reviews of this code: ISS-0032 (client users not scoped to
+  their client), ISS-0033 (membership numbers listed to every role), ISS-0034 (/api/audit/verify
+  unauthenticated), ISS-0035 (membership uniqueness: 500 on a PostgreSQL race, raw comparison),
+  ISS-0036 (the last partner can be demoted).

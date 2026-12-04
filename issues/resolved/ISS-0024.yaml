@@ -73,3 +73,11 @@ notes: |
   endpoints are token-only and tenant-scoped (test_m3_endpoints_need_a_token[/api/returns]).
   Store figures as Decimal-exact money strings (no floats anywhere), and keep every return version
   immutable once written (a new version is a new row) so approvals can name an exact version.
+resolved_on: 2026-12-04
+resolved_by_commit: 532d9475fca51734a901dc50f77de0ce74d2d098
+resolution: |
+  Fixed by 532d947 (ISS-0024: returns core - return record, content-hash versions, preparer from
+  the requester, draft lifecycle, token-only /api/returns): app/returns/service.py, content.py,
+  drafting.py, computation.py, rules.py, app/orchestrator.py, app/models.py. Resolve pass on main a945e4a (2026-12-04): make test-acceptance 401 passed / 0 failed (results/acceptance.xml); make test-unit 608 passed / 0 failed. Both failing
+  tests pass in results/acceptance.xml. Follow-up filed: ISS-0041 (the orchestrator's
+  task-type-specific write hooks, return drafts among them).

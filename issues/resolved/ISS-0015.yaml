@@ -31,3 +31,12 @@ notes: |
   special-casing the name; also make sure a future kind added to the Literal without a module
   gets the same answer. Team 1 may add an acceptance test for the not_implemented contract if
   they want it pinned in tests/; none is needed to fix this.
+resolved_on: 2026-12-04
+resolved_by_commit: 02704ae6e936415d907877aa98f6ee9a470a0438
+resolution: |
+  Fixed by 02704ae (fix(ISS-0015): reconcile kind ais_26as reports not_implemented instead of
+  erroring): app/reconcile/__init__.py dispatch plus app/reconcile/ais_26as.py. The fixer wrote the
+  unit test under the id filed here, plus unit/test_reconcile_dispatch.py::test_every_reconcile_kind_has_a_handler
+  (a future kind added to the Literal without a module is caught). Resolve pass on main a945e4a (2026-12-04): make test-acceptance 401 passed / 0 failed (results/acceptance.xml); make test-unit 608 passed / 0 failed. The failing test is a unit
+  test, so it was checked by node id: `.venv/bin/python -m pytest
+  unit/test_reconcile_dispatch.py::test_ais_26as_is_not_implemented_not_an_error` -> 1 passed.

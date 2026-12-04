@@ -1,0 +1,39 @@
+id: ISS-0034
+title: GET /api/audit/verify needs no authentication and reports on the audit chain of every firm
+kind: bug
+milestone: M3
+failing_tests:
+- unit/test_api.py::test_audit_verify_needs_a_token_and_reveals_no_other_firm
+expected: |
+  The audit trail is per firm and "exportable for peer review" (CLAUDE.md "Audit trail"). Verifying
+  it is an authenticated action (proposal: a partner or manager token; the header path in demo/test
+  mode at most, never in production), and the answer reveals nothing about other firms: no other
+  firm's event count, last hash or failure position. Unauthenticated -> 401, like the M3 endpoints.
+actual: |
+  app/api.py:816 audit_verify takes only a session: no CallerDep/UserDep, so anyone who can reach
+  127.0.0.1:8000 gets `{ok, events, last_hash, first_bad_seq, reason}`. app/audit.py verify() walks
+  every AuditEvent of every firm in seq order (one global hash chain; compute_hash includes
+  tenant_id), so `events` and `last_hash` describe all firms together, and every call is a full
+  scan of the log (a cheap unauthenticated load on a large log).
+suspected_root_cause: |
+  app/api.py audit_verify has been unauthenticated since M0 (no identity existed then) and was not
+  brought under bearer auth in ISS-0023. app/audit.py verify() has no tenant parameter. Because the
+  chain is global, a firm-scoped answer still has to walk the whole chain but should report only
+  ok/failure plus the caller's own event count.
+related:
+- ISS-0023
+severity: medium
+claimed_by: null
+attempts: []
+notes: |
+  Medium: information about other firms (activity volume, chain head) and an unauthenticated
+  full-table scan; no client data, PII or token is exposed. Pre-existing from M0.
+
+  ROUTE: fixer. The failing_tests id above is NOT YET WRITTEN: unit/ is open to anyone (CLAUDE.md
+  conventions), so the fixer adds it with the fix (rename freely and update this list).
+  unit/test_api.py::test_audit_chain_verifies_after_api_use calls the route without credentials;
+  this issue is the written reason to change that test to authenticate (its assertions on ok and
+  events must stay; do not delete or loosen it). Choose the roles in the PR and say why; if the
+  answer must change shape, keep `ok` so the existing test's intent stands.
+
+  Reported by the M3 fixers and reviewers (relayed by the orchestrator, 2026-12-04); checked against main a945e4a by Team 2.

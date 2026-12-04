@@ -26,3 +26,10 @@ notes: |
   ROUTE: fixer. The failing_tests entry is NOT YET WRITTEN: the fixer adds it to unit/ with the
   fix (rename freely and update this list). Team 1 may also seed a canary for the secret key in
   tests/canaries if they want it covered by the leak canaries.
+resolved_on: 2026-12-04
+resolved_by_commit: cc4b836d18cc57b1a2244eb8a8c0aa34c96ed4cf
+resolution: |
+  Fixed by cc4b836 (ISS-0019: keep secret_key and database_url out of the Settings repr):
+  app/config.py (database_url is hidden as well, since it can carry a PostgreSQL password). Resolve pass on main a945e4a (2026-12-04): make test-acceptance 401 passed / 0 failed (results/acceptance.xml); make test-unit 608 passed / 0 failed.
+  The failing test is a unit test, checked by node id: `.venv/bin/python -m pytest
+  unit/test_config_connectors_sim.py::test_settings_repr_hides_the_secret_key` -> 1 passed.

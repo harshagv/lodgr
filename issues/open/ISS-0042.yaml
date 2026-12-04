@@ -1,0 +1,40 @@
+id: ISS-0042
+title: Refused approval and export attempts leave no audit record (the refusal rolls back the transaction)
+kind: feature
+milestone: M3
+failing_tests:
+- unit/test_returns_workflow.py::test_refused_approval_and_export_are_audited
+expected: |
+  Policy to be decided by a human. CLAUDE.md "Audit trail": "every agent action ... and human
+  decision". If refused sign-off attempts count, then a refused approve (four-eyes, role, stale
+  version, unacknowledged flags) or export (no valid approval, wrong dry run) appends one audit
+  event (actor user id, return id, version, refusal reason; masked, no token) that survives the
+  refusal, while the refused action itself still changes nothing.
+actual: |
+  app/returns/workflow.py approve() and export() raise Forbidden / Conflict before their
+  audit.append; app/api.py _session (line 110) runs each request in `factory.begin()`, so the
+  exception rolls back everything, and a refused four-eyes attempt (e.g. a preparer trying to sign
+  their own return) is visible only in the HTTP response.
+suspected_root_cause: |
+  By design of the current transaction model: one transaction per request. Recording a refusal
+  needs a second, separate transaction (after the rollback) that appends to the audit chain, which
+  must keep the chain's ordering (app/audit.py append: BEGIN IMMEDIATE on SQLite,
+  pg_advisory_xact_lock on PostgreSQL).
+related:
+- ISS-0028
+- ISS-0029
+severity: low
+needs_human: true
+claimed_by: null
+attempts: []
+notes: |
+  needs_human (policy): whether refused sign-off attempts are audited, which ones (all refusals or
+  only four-eyes/role refusals), and whether repeated refusals are rate-limited in the log. Low:
+  no refused action takes effect today, so nothing is bypassed; this is about evidence for peer
+  and quality-control review.
+
+  ROUTE: human decision first, then a fixer. The failing_tests id is NOT YET WRITTEN: the fixer adds
+  it in unit/ (rename freely and update this list). Keep the refusal's HTTP answer unchanged and
+  never write the refused approval or export row.
+
+  Reported by the M3 fixers and reviewers (relayed by the orchestrator, 2026-12-04); checked against main a945e4a by Team 2.

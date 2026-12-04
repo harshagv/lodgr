@@ -73,3 +73,12 @@ notes: |
     owned by an earlier issue, fix it there in the same spirit, do not mask only the test's values.
   test_approval_is_not_reachable_without_a_token and test_editing_after_approval_needs_a_fresh_approval
   check ISS-0028's approval rules too; they are here because they end with an export.
+resolved_on: 2026-12-04
+resolved_by_commit: a945e4a1b21b42b4ceea60dd97e8c24cfd415efc
+resolution: |
+  Fixed by a945e4a (ISS-0029: execute = export only - JSON/CSV export gated on a valid approval and
+  a dry run of exactly that version, byte-identical to the dry run, append-only export records,
+  before/after against the last export): app/returns/workflow.py export(), app/api.py exports routes.
+  Resolve pass on main a945e4a (2026-12-04): make test-acceptance 401 passed / 0 failed (results/acceptance.xml); make test-unit 608 passed / 0 failed. All 12 failing tests pass in results/acceptance.xml, including the India PII/token canary
+  and the approve/download tenancy canary. Follow-ups filed: ISS-0037 (export's row lock untested on
+  PostgreSQL) and ISS-0042 (refused exports are not audited).

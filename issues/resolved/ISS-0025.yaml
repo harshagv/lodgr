@@ -118,3 +118,13 @@ notes: |
 
   Lineage: register locators line:N (1-based file line, header is line 1) and GSTR-2B JSON pointers
   /data/docdata/...; money as exact Decimal strings, never floats.
+resolved_on: 2026-12-04
+resolved_by_commit: 763b00d652fe89df2ef2372d1aaee746b5f6f622
+resolution: |
+  Fixed by 763b00d (ISS-0025: GSTR-3B draft - sales_register_csv Intake format, Tables
+  3.1(a)(b)(c)(e) from the sales register, 4(A)(5) from the M2 ITC match): app/returns/gstr3b.py,
+  app/returns/sales_register.py, app/document_formats.py. Resolve pass on main a945e4a (2026-12-04): make test-acceptance 401 passed / 0 failed (results/acceptance.xml); make test-unit 608 passed / 0 failed. All 15 failing tests pass in
+  results/acceptance.xml, including the three tenancy canaries. Golden in-gstr3b-2026-09 still awaits
+  a practising CA's sign-off. Follow-ups filed: ISS-0038 (credit/debit notes in the sales register
+  make their 3.1 row unknown; IGST vs CGST/SGST not checked against place of supply) and ISS-0040
+  (the pack schema has no computes: block, so the row mapping lives in a code table).

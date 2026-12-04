@@ -1,0 +1,57 @@
+id: ISS-0032
+title: 'A client-role user is not scoped to their own client (users.client_id is stored but never enforced): they can upload to, list and download every client''s documents and read any task of the firm'
+kind: bug
+milestone: M3
+failing_tests:
+- tests/canaries/test_client_scope.py::test_client_user_reaches_only_their_own_client
+expected: |
+  CLAUDE.md "Data protection": per-client tenancy; roles: "client (uploads and confirms)". A user
+  with role client belongs to one client of the firm (users.client_id) and, with their token:
+  - can upload to, list, and read the metadata and content of documents of THAT client only;
+    another client's documents are 404 (existence not revealed, as for another firm's ids);
+  - cannot read tasks of other clients (GET /api/tasks/{id}), nor staff-only tasks;
+  - a client user cannot be created without a client_id (422), so "client of nobody" cannot exist.
+  Exact rules (404 vs 403, which tasks a client may see at all, whether a client may list its own
+  returns later) are for Team 1 to fix in the interface.
+actual: |
+  Checked on main a945e4a:
+  - app/api.py:421 `_UPLOAD_ROLES = PREPARING_ROLES | {Role.CLIENT}`; _upload_caller checks the role
+    and that the client exists in the firm (_client_or_404), never that it is the user's client_id.
+    A client user can upload into any client's document set (which then feeds Intake, Reconcile and
+    the GSTR-3B/BAS drafts of that client).
+  - app/api.py:770 list_documents, :781 get_document and :787 get_document_content use CallerDep
+    with no role or client_id check: a client user lists and downloads every client's documents
+    (bank statements, Form 16, AIS/26AS, invoices).
+  - app/api.py:510 get_task filters by tenant only: a client user reads any task's result and
+    summary in the firm.
+  - app/api.py:530 create_user and app/identity.py:198 create_user accept role client with
+    client_id null.
+  Returns are NOT exposed: app/api.py:423 `_RETURN_READERS = frozenset(Role) - {Role.CLIENT}` gives
+  a client user 403 on every /api/returns route (corrects the report this was filed from).
+suspected_root_cause: |
+  Missing interface and check: tests/m3_support.py item 1 defines client_id on the user object
+  ("optional, for client users; may be null") but no rule that scopes a client user, and
+  item 4 says "uploads and profiles work with a token as with the header". app/api.py has no
+  client_id check on the document and task routes listed above; app/identity.py create_user does
+  not require client_id for role client.
+related:
+- ISS-0023
+- ISS-0033
+- ISS-0014
+severity: high
+needs_human: true
+claimed_by: team1
+attempts: []
+notes: |
+  High with needs_human: a tenancy breach inside a firm (one client's documents readable by another
+  client of the same firm), which is a data-protection duty under the DPDP Act / Privacy Act, not
+  just a role nicety. A human should confirm the client-user rules before the interface is set.
+
+  ROUTE: Team 1 first (claimed_by team1). Team 1 extends tests/m3_support.py item 1/4 with the
+  client-user rules and writes the canary; the failing_tests id above is NOT YET WRITTEN (rename
+  freely and update this list). Team 1 sets claimed_by back to null once the test exists, so a
+  fixer can claim it. The fix then belongs in app/api.py (one helper that maps a client user to
+  their client and 404s on any other, used by every /api/clients/{id}/* and task route) and
+  app/identity.py (client_id required for role client).
+
+  Reported by the M3 fixers and reviewers (relayed by the orchestrator, 2026-12-04); checked against main a945e4a by Team 2.

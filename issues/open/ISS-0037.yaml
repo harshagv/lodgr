@@ -1,0 +1,51 @@
+id: ISS-0037
+title: CI's PostgreSQL job runs only the queue test; the M3 workflow row locks (FOR UPDATE on returns, FOR SHARE on users) have never run on PostgreSQL
+kind: feature
+milestone: M3
+failing_tests:
+- unit/test_returns_postgres.py::test_concurrent_approve_and_edit_never_both_commit
+expected: |
+  CLAUDE.md "Databases": production uses PostgreSQL. Every concurrency guarantee M3 relies on is
+  exercised against a real PostgreSQL in CI: two concurrent approvals of one return, an edit or
+  reopen racing an approval or export, a role change racing an approval (FOR SHARE on the user), a
+  redraft racing an edit, concurrent bootstraps; and the acceptance suite (or at least the M3
+  scenarios and canaries) passes on PostgreSQL as it does on SQLite.
+actual: |
+  .github/workflows/gate.yml job postgres-queue runs `python -m pytest unit -q -m postgres`, and the
+  only postgres-marked test is unit/test_postgres_queue.py (pyproject.toml addopts deselect the
+  marker elsewhere). Every lock below is behind `if is_postgres(session)` and so has never executed:
+  - app/returns/workflow.py:121 _lock_return (FOR UPDATE) for edit, dry run, request-review,
+    approve, reopen and export; :294 _user_now (FOR SHARE on the user row);
+  - app/returns/service.py:112 and :192 (FOR UPDATE on the return and the client in drafting and
+    redrafting);
+  - app/identity.py:308 (FOR UPDATE on the firm in bootstrap_partner);
+  - the audit chain's pg_advisory_xact_lock under these concurrent M3 writes (app/audit.py append).
+  The acceptance harness assumes SQLite: tests/m3_support.py:569 and :578 open the database file via
+  database_url.removeprefix("sqlite:///"), so tests/ cannot simply be pointed at PostgreSQL.
+suspected_root_cause: |
+  Test selection and CI, not app code: no postgres-marked tests for the M3 workflow, and no CI job
+  that runs tests/ against PostgreSQL. Whether the locks are correct is unknown — not run.
+related:
+- ISS-0027
+- ISS-0028
+- ISS-0029
+- ISS-0035
+severity: medium
+claimed_by: orchestrator
+attempts: []
+notes: |
+  Medium: an untested lock could let two approvals or an edit and an approval both commit in
+  production (four-eyes and "approve the exact version" depend on them), but no failure is known.
+
+  ROUTE: orchestrator / human (claimed_by orchestrator), because it touches .github/ and test
+  selection, which neither fixers (.github/ is off limits) nor Team 2 may change. Two parts:
+  1. Unit level, no .github change needed: postgres-marked tests in unit/ already run in CI's
+     postgres-queue job (`pytest unit -m postgres`). A fixer may add them, starting with the
+     failing_tests id above (NOT YET WRITTEN; rename freely and update this list). If the
+     orchestrator wants this part done by a fixer, set claimed_by to null.
+  2. Acceptance level: a CI job running tests/ (or a marked subset) on PostgreSQL. Needs Team 1 for
+     a PG-mode harness in tests/m3_support.py (the two SQLite-file helpers) or a marker for the
+     tests that inspect the database file, then a .github/workflows/gate.yml change by the
+     orchestrator.
+
+  Reported by the M3 fixers and reviewers (relayed by the orchestrator, 2026-12-04); checked against main a945e4a by Team 2.

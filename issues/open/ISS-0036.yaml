@@ -1,0 +1,39 @@
+id: ISS-0036
+title: A partner can demote the firm's last partner, leaving no one to manage users and re-opening the CLI partner bootstrap
+kind: bug
+milestone: M3
+failing_tests:
+- unit/test_identity.py::test_the_last_partner_cannot_be_demoted
+expected: |
+  Policy to be decided by a human. The likely rule: PATCH /api/users/{id} that would leave the firm
+  with no partner is refused (409, nothing changed, nothing audited as a role change), including
+  when two partners demote each other concurrently; a firm that has had a partner never re-enters
+  the bootstrap state.
+actual: |
+  app/identity.py:231 change_role checks only the membership rules; app/api.py:550 update_user lets
+  any partner change any user's role, including their own and the last partner's. After that:
+  - no user of the firm can manage users or tokens of others (_require_partner), and
+  - app/identity.py:300 bootstrap_partner finds no partner and will mint a new partner and token for
+    whoever runs `python -m app bootstrap-partner` on the host (tests/m3_support.py item 3 refuses
+    bootstrap only "when the firm ... already has a partner").
+suspected_root_cause: |
+  app/identity.py change_role has no "at least one partner remains" check; bootstrap_partner treats
+  "no partner now" as "never bootstrapped". A fix needs the same lock bootstrap_partner already
+  takes (Tenant row FOR UPDATE on PostgreSQL) so two concurrent demotions cannot both pass.
+related:
+- ISS-0023
+- ISS-0035
+severity: low
+needs_human: true
+claimed_by: null
+attempts: []
+notes: |
+  needs_human (policy): refuse the last-partner demotion, or allow it and keep bootstrap closed
+  once a firm has had a partner (e.g. a firm flag), or both. Low: re-bootstrapping needs shell
+  access to the host, which already implies full control of the deployment.
+
+  ROUTE: human decision first, then a fixer. The failing_tests id is NOT YET WRITTEN: the fixer adds
+  it in unit/ with the fix (rename freely and update this list). If the decision changes the HTTP
+  interface (a new 409 on PATCH /api/users), Team 1 may pin it in tests/canaries/test_auth_tokens.py.
+
+  Reported by the M3 fixers and reviewers (relayed by the orchestrator, 2026-12-04); checked against main a945e4a by Team 2.

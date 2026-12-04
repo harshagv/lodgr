@@ -1,0 +1,52 @@
+id: ISS-0035
+title: 'Membership uniqueness is a read-then-write check on raw strings: a PostgreSQL race returns 500 instead of 409, and differently punctuated numbers create two identities in one firm'
+kind: bug
+milestone: M3
+failing_tests:
+- unit/test_identity_postgres.py::test_concurrent_duplicate_memberships_get_409_not_500
+- unit/test_identity.py::test_membership_numbers_are_unique_however_formatted
+expected: |
+  tests/m3_support.py item 1: "a (body, number) pair is unique within a firm (409 on a duplicate),
+  so one professional cannot hold two identities in the firm". Human decision (CLAUDE.md
+  "Approval policy", 2026-12-04): "the same body and number is the same person, however
+  formatted". So:
+  - two concurrent POST /api/users (or PATCH promotions) with the same membership on PostgreSQL:
+    one 201/200, the other 409; never a 500;
+  - ICAI "990001" then ICAI "99-0001" (or "990 001") in one firm: the second is 409.
+actual: |
+  app/identity.py:163 check_membership SELECTs for a holder of (tenant, body, number) and then the
+  caller INSERTs/UPDATEs. On SQLite writes are serialised (BEGIN IMMEDIATE) so this holds; on
+  PostgreSQL two transactions can both find no holder, and the second commit hits
+  uq_users_membership (app/models.py:124). Nothing in app/ catches IntegrityError, so the request
+  ends in a 500.
+  The check and the constraint compare the stored strings, which app/identity.py MembershipNumber
+  only strips and upper-cases; membership_key (app/identity.py:62) also drops spaces and
+  punctuation. So "99-0001" and "990001" pass both and become two users of the firm.
+  Four-eyes is NOT bypassed: app/returns/workflow.py four_eyes_refusal compares membership_key over
+  every membership held (memberships_held), so the two identities still cannot approve each other's
+  work. The gap is the firm-level uniqueness rule only.
+suspected_root_cause: |
+  app/identity.py check_membership (pre-check rather than relying on a constraint) and
+  app/models.py uq_users_membership (on raw membership_number rather than the normalised key).
+  One fix covers both: store the normalised key (membership_key) in its own column with the unique
+  constraint on (tenant_id, body, key), and map the IntegrityError from create_user/change_role to
+  MembershipTaken (409), keeping check_membership only for a friendly early answer.
+related:
+- ISS-0023
+- ISS-0028
+- ISS-0037
+severity: low
+claimed_by: null
+attempts: []
+notes: |
+  Low: no figure, approval or tenancy is affected (four-eyes holds on the normalised key); the
+  visible effects are a 500 under a rare race and a duplicate identity the interface forbids.
+
+  ROUTE: fixer. Both failing_tests ids are NOT YET WRITTEN: the fixer adds them in unit/ with the
+  fix (rename freely and update this list). Mark the race test `pytest.mark.postgres` (see
+  unit/test_postgres_queue.py): CI's postgres-queue job already runs `pytest unit -m postgres`, so
+  it needs no .github change. A schema change needs a migration path for existing rows; say in the
+  PR how existing duplicates (if any) are reported rather than silently merged.
+
+  The race was reported by the M3 fixers and reviewers (relayed by the orchestrator); the formatting gap was found by Team 2
+  while checking it against the code.

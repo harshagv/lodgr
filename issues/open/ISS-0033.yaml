@@ -1,0 +1,38 @@
+id: ISS-0033
+title: GET /api/users returns every user's membership number (and name and role) to every role, including client and viewer
+kind: bug
+milestone: M3
+failing_tests:
+- tests/canaries/test_auth_tokens.py::test_users_listing_hides_membership_numbers_from_clients_and_viewers
+expected: |
+  Membership numbers (ICAI / CPA / TPB) are needed on sign-off records and by partners managing
+  users; a client or viewer user has no need to see them. The firm's user listing shows only what
+  each role needs (which fields, and whether a client user may list the firm's staff at all, is a
+  human decision, then a Team 1 interface).
+actual: |
+  app/api.py:523 list_users takes any authenticated user (UserDep, no role check) and returns
+  _user_view for every user of the firm, which includes membership_body, membership_number and
+  client_id. A client user (an outside party) therefore sees every partner's and manager's
+  membership number, plus every other client user's client_id.
+suspected_root_cause: |
+  By interface: tests/m3_support.py item 1 defines `GET /api/users -> 200 list of the firm's users`
+  with the full user object for every caller. app/api.py list_users and _user_view implement that
+  exactly; there is no per-role view.
+related:
+- ISS-0023
+- ISS-0032
+severity: medium
+needs_human: true
+claimed_by: team1
+attempts: []
+notes: |
+  Medium with needs_human: a policy question. Membership numbers are partly public (ICAI and TPB
+  registers are searchable), so a human decides which roles see them and whether client users list
+  staff at all. Not high: no PAN, TFN, bank number or token is involved.
+
+  ROUTE: human decision, then Team 1 (claimed_by team1) updates tests/m3_support.py item 1 with a
+  per-role user view and writes the test; the failing_tests id above is NOT YET WRITTEN (rename
+  freely and update this list). Team 1 sets claimed_by back to null once the test exists. Keep
+  /api/me returning the caller's own full record.
+
+  Reported by the M3 fixers and reviewers (relayed by the orchestrator, 2026-12-04); checked against main a945e4a by Team 2.

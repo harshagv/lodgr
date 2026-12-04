@@ -70,3 +70,13 @@ notes: |
   compare against the current version before any write (409 if stale), inside the same transaction.
   The before/after report and the reversal text are part of non-negotiable 1 (dry run first); keep
   the reversal text honest: an export can be superseded by reopening, not recalled from a portal.
+resolved_on: 2026-12-04
+resolved_by_commit: 8488e3164af4cdfd442a1c7e2c5e8ba0078da519
+resolution: |
+  Fixed by 8488e31 (ISS-0027: return workflow - PATCH edits under the red-flag guardrail, dry run
+  with export preview and before/after report bound to (return, version), request-review gate,
+  reader 403 / other-firm 404): app/returns/workflow.py, app/returns/export.py, app/api.py. Resolve pass on main a945e4a (2026-12-04): make test-acceptance 401 passed / 0 failed (results/acceptance.xml); make test-unit 608 passed / 0 failed.
+  All 9 failing tests pass in results/acceptance.xml; test_other_firm_cannot_run_any_workflow_step
+  now passes against the real approve/reopen/export routes (ISS-0028, ISS-0029), not vacuously.
+  Follow-ups: ISS-0031 (clear a hand-set figure; filed by the orchestrator with a human decision,
+  with Team 1) and ISS-0037 (the workflow row locks never run on PostgreSQL in CI).
