@@ -58,7 +58,7 @@ related:
 - ISS-0014
 severity: high
 needs_human: true
-claimed_by: null
+claimed_by: fixer-21
 attempts: []
 notes: |
   High with needs_human: a tenancy breach inside a firm (one client's documents readable by another
