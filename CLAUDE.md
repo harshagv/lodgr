@@ -302,6 +302,10 @@ a test); `make dev` works on a clean machine in one command.
   unkeyed SHA-256 of each token is stored, and lookups compare with `hmac.compare_digest`. Not keyed
   with `LODGR_SECRET_KEY`, so rotating that key never invalidates tokens. Standard library only.
   After creation a token never appears in any response, log, audit event, task payload or repr.
+- **Redrafting over hand edits (human decision, 2026-12-04).** A redraft is refused while the
+  draft holds `edited` or `preparer_entered` figures, so a preparer's work is never silently
+  lost. A preparer clears a hand-set figure with PATCH (ISS-0031) to allow the redraft; a redraft
+  never carries hand-set figures forward.
 - **Model access.** Only through `app/model_adapter.py`. The default provider is `none` (refuses);
   tests use the `recorded` provider with fixtures. A live Claude provider (default model
   `claude-opus-5-5`) needs the security agent's sign-off on the `anthropic` dependency.

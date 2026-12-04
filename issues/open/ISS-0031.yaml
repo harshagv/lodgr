@@ -1,0 +1,38 @@
+id: ISS-0031
+title: A hand-set return figure cannot be cleared, so a redraft over it stays refused for good
+kind: feature
+milestone: M3
+failing_tests:
+- tests/scenarios/test_return_guardrails.py::test_clearing_a_hand_set_figure_allows_a_redraft
+expected: |
+  A preparer can clear a hand-set figure with PATCH, returning it to what the computation gives
+  (an `edited` figure back to `computed`; a `preparer_entered` figure back to `unknown`, with its
+  `missing` entry restored). Clearing makes a new immutable version, is audited (masked, user id
+  as actor, no note text), adds the user to prepared_by, and is refused outside `draft` like any
+  edit. Once no figure is hand-set, a redraft is allowed and recomputes from the current sources.
+actual: |
+  Since ISS-0027 (8488e31) a redraft is refused while the current version has any `edited` or
+  `preparer_entered` figure, so a preparer's edits are never silently lost. An `edited` figure can
+  be set back to its computed amount, but a `preparer_entered` figure has no way back to `unknown`:
+  e.g. ITC typed in by hand before the GSTR-2B was uploaded blocks every later redraft.
+suspected_root_cause: |
+  Missing interface: tests/m3_support.py defines PATCH as setting amounts only, with no way to
+  clear a figure. app/returns/workflow.py edit() and app/returns/content.py Figure.set_by_hand()
+  have nothing to undo a hand-set figure; app/returns/service.py refuses the redraft (by design).
+related:
+- ISS-0027
+- ISS-0028
+severity: medium
+claimed_by: team1
+attempts: []
+notes: |
+  HUMAN DECISION (2026-12-04): resolve this by letting PATCH clear a hand-set figure, as in
+  `expected`. The alternative (a redraft that carries hand-set figures forward) was rejected,
+  because stale hand figures could survive new source data.
+
+  ROUTE: Team 1 first (claimed_by team1). Team 1 extends the PATCH interface in
+  tests/m3_support.py (e.g. a figure entry with `clear: true` instead of `amount`) and writes the
+  failing test; the id above is NOT YET WRITTEN (rename freely and update this list). Team 1 sets
+  claimed_by back to null when the test exists, so a fixer can claim it.
+
+  Filed by the orchestrator from fixer-18's ISS-0027 report.
