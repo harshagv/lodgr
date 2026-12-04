@@ -84,3 +84,20 @@ a test run: `app.config.load_settings({"LODGR_MODE": "test", "DATABASE_URL": "sq
   reconciliation plus synthetic sales, served by the simulator) hold expected drafts and exports.
 - AU tests that need Xero start the simulator against `tests/golden/au-bas-2026q1/sim` (or a
   modified copy under the test's tmp_path for canary and injection cases).
+
+## Harness (added for M3: client users, ISS-0032)
+
+- **Per-client tenancy inside a firm.** A `client`-role user has a `client_id` naming one client
+  of the same firm, and staff roles have none: `POST /api/users` / `PATCH /api/users/{id}` to role
+  `client` without a `client_id` is 422, with an unknown or another firm's client 404; a staff
+  role with a `client_id` is 422; a change to a staff role clears it. Nothing is written on a
+  refusal. The full rules are in `tests/m3_support.py` item 1 ("Client users").
+- With a client user's token: upload to, list, read and download **their own client's**
+  documents only; read only tasks whose payload names their client; never `POST /api/tasks`
+  (403; an upload queues Intake itself); `GET /api/users` is 403 (`GET /api/me` shows their
+  `client_id`). Another client of the firm, and a task of another client or of no client (e.g.
+  the digest), answer **exactly as an unknown id** (404, same body), never 403, so a client user
+  cannot enumerate the firm's clients. Returns, profile writes, user management and other users'
+  tokens stay 403. Staff roles and the M0 header path are unchanged.
+- `seed_firm` creates its client user with the dataset's client as `client_id`; tests are in
+  `tests/canaries/test_client_scoping.py`.

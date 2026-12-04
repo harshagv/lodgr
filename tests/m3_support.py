@@ -17,14 +17,52 @@ Interfaces (defined by Team 1 for M3; Team 3 builds them)
    (non-empty, at most 32 characters; no format is checked); a (body, number) pair is unique within
    a firm (409 on a duplicate), so one professional cannot hold two identities in the firm.
    A user object is ``{"user_id", "tenant_id", "name", "role", "membership_body",
-   "membership_number", "client_id"}`` (``client_id`` optional, for client users; may be null).
+   "membership_number", "client_id"}``. ``client_id`` is set **exactly when the role is
+   ``client``**: it names the one client of the same firm the client user belongs to, and is null
+   for every staff role (partner, manager, preparer, article, viewer).
 
    - ``POST /api/users`` (partner only) ``{"name", "role", "membership_body"?,
      "membership_number"?, "client_id"?}`` -> **201** user. Partner/manager without membership
-     details -> 422. Any other role calling -> 403.
+     details -> 422. Any other role calling -> 403. Role ``client`` with ``client_id`` absent or
+     null -> **422**; with an unknown client or another firm's client -> **404**; a staff role
+     with a non-null ``client_id`` -> **422**. A refused request creates no user and writes no
+     ``user.created`` audit event.
    - ``PATCH /api/users/{user_id}`` (partner only) ``{"role", "membership_body"?,
-     "membership_number"?}`` -> 200 user; promotion to partner/manager needs membership details.
-   - ``GET /api/users`` -> 200 list of the firm's users; ``GET /api/me`` -> 200 the caller.
+     "membership_number"?, "client_id"?}`` -> 200 user; promotion to partner/manager needs
+     membership details. Changing a user to role ``client`` needs a ``client_id`` of the firm
+     (absent or null -> **422**, unless the user already is a client user, whose ``client_id`` is
+     then kept; unknown or another firm's client -> **404**); this is also how a partner moves a
+     client user to another client. Changing a client user to a staff role sets ``client_id`` to
+     null; a non-null ``client_id`` with a staff role -> **422**. A refused request changes
+     nothing (role and ``client_id`` as before, no ``user.role_changed`` audit event).
+   - ``GET /api/users`` -> 200 list of the firm's users, for a staff caller; a client user gets
+     **403** (the list would name the firm's other clients through their client users);
+     ``GET /api/me`` -> 200 the caller (a client user sees their own ``client_id``).
+
+   **Client users (ISS-0032; CLAUDE.md "Human-in-the-loop and safety": roles "client (uploads
+   and confirms)", data protection "per-client tenancy").** A request authenticated by a client
+   user's token reaches its own client (``client_id``) and nothing else of the firm:
+
+   - Documents (tests/m2_support.py items 1-2): ``POST /api/clients/{own}/documents`` -> 201 (the
+     upload queues ``document.received``, i.e. uploads trigger Intake); ``GET
+     /api/clients/{own}/documents``, ``.../{document_id}`` and ``.../{document_id}/content`` -> 200
+     for that client's documents (all of them, whoever uploaded them).
+   - **Any other client is indistinguishable from a client that does not exist**: every
+     ``/api/clients/{client_id}/...`` route above, for another client of the same firm, answers
+     exactly as it does for an unknown client id (same status, **404**, and the same body), never
+     403. A refused upload stores nothing, queues nothing and writes no ``document.uploaded``
+     audit event. Another firm's client stays 404 as at M2.
+   - Tasks: ``GET /api/tasks/{task_id}`` -> 200 only for a task whose payload ``client_id`` is the
+     user's client; any other task of the firm (another client's, or one that concerns no client,
+     e.g. ``digest.requested``) answers exactly as an unknown task id (404, same body). A client
+     user may **not** ``POST /api/tasks`` at all (403 for every task type, own client included):
+     their only way to start work is an upload, which queues Intake itself.
+   - Unchanged (403, whatever client id is named, so they reveal nothing either):
+     ``PUT /api/clients/{id}/profile``, every ``/api/returns`` route (item 7), ``POST`` and
+     ``PATCH /api/users``, and another user's tokens (item 2). A client user may issue, list and
+     revoke their own tokens.
+   - Staff roles are not scoped by client: partner, manager, preparer, article and viewer reach
+     every client of their firm exactly as before, and the M0 header path (item 4) is unchanged.
 
 2. API tokens (secrets: "API tokens encrypted, shown once, revocable").
 
@@ -58,7 +96,8 @@ Interfaces (defined by Team 1 for M3; Team 3 builds them)
      ``X-Lodgr-Tenant`` (422 if absent, 404 if unknown). Production never accepts the header
      (production stays refused through M3, so the M0 production tests stand).
    - With a token, ``POST /api/tasks`` needs role partner, manager, preparer or article (403
-     otherwise); uploads and profiles work with a token as with the header.
+     otherwise); uploads and profiles work with a token as with the header, except that a client
+     user is scoped to their own client (item 1, "Client users").
    - ``return.draft_requested`` needs a named preparer: through the header-only path it is still
      accepted (202, so test_contract/test_tenancy stand) but the task finishes with outcome
      ``refused`` and no return is created.
@@ -316,12 +355,19 @@ def bootstrap_partner(h: Harness, tenant_id: str, person: tuple[str, str | None,
 
 
 def create_user(
-    h: Harness, by: Actor, person: tuple[str, str | None, str | None], role: str
+    h: Harness,
+    by: Actor,
+    person: tuple[str, str | None, str | None],
+    role: str,
+    client_id: str | None = None,
 ) -> httpx.Response:
+    """``POST /api/users``; ``client_id`` is sent only when given (item 1: client users need one)."""
     name, body, number = person
     payload: dict[str, Any] = {"name": name, "role": role}
     if body is not None:
         payload |= {"membership_body": body, "membership_number": number}
+    if client_id is not None:
+        payload["client_id"] = client_id
     return h.api.post("/api/users", headers=by.auth, json=payload)
 
 
@@ -329,8 +375,14 @@ def issue_token(h: Harness, by: Actor, user_id: str, label: str = "test") -> htt
     return h.api.post(f"/api/users/{user_id}/tokens", headers=by.auth, json={"label": label})
 
 
-def new_actor(h: Harness, partner: Actor, person: tuple[str, str | None, str | None], role: str) -> Actor:
-    r = create_user(h, partner, person, role)
+def new_actor(
+    h: Harness,
+    partner: Actor,
+    person: tuple[str, str | None, str | None],
+    role: str,
+    client_id: str | None = None,
+) -> Actor:
+    r = create_user(h, partner, person, role, client_id)
     assert r.status_code == 201, f"POST /api/users -> {r.status_code} {r.text[:300]}"
     user_id = str(r.json()["user_id"])
     t = issue_token(h, partner, user_id)
@@ -355,7 +407,8 @@ class Firm:
 
 def seed_firm(h: Harness, dataset_id: str, people: dict[str, tuple[str, str | None, str | None]]) -> Firm:
     """Seed the dataset's firm and client (ORM, as at M0), bootstrap its partner, create one user of
-    every role, and record the client profile with the partner's token."""
+    every role, and record the client profile with the partner's token. The client user belongs to
+    the dataset's client (item 1: a client user needs a ``client_id``)."""
     dataset: dict[str, Any] = load_json(golden(dataset_id) / "clients.json")
     tenant_id = h.seed_dataset(dataset)
     client = dataset["clients"][0]
@@ -365,7 +418,7 @@ def seed_firm(h: Harness, dataset_id: str, people: dict[str, tuple[str, str | No
     )
     assert r.status_code == 200, f"PUT profile with a bearer token -> {r.status_code} {r.text[:300]}"
     actors = {
-        key: new_actor(h, partner, people[key], role)
+        key: new_actor(h, partner, people[key], role, str(client["id"]) if role == "client" else None)
         for key, role in (
             ("manager", "manager"),
             ("manager2", "manager"),

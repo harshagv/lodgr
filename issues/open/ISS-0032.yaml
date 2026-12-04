@@ -3,7 +3,25 @@ title: 'A client-role user is not scoped to their own client (users.client_id is
 kind: bug
 milestone: M3
 failing_tests:
-- tests/canaries/test_client_scope.py::test_client_user_reaches_only_their_own_client
+- 'tests/canaries/test_client_scoping.py::test_client_user_needs_a_client_of_the_firm[absent]'
+- 'tests/canaries/test_client_scoping.py::test_client_user_needs_a_client_of_the_firm[null]'
+- 'tests/canaries/test_client_scoping.py::test_staff_user_cannot_carry_a_client_id[partner]'
+- 'tests/canaries/test_client_scoping.py::test_staff_user_cannot_carry_a_client_id[manager]'
+- 'tests/canaries/test_client_scoping.py::test_staff_user_cannot_carry_a_client_id[preparer]'
+- 'tests/canaries/test_client_scoping.py::test_staff_user_cannot_carry_a_client_id[article]'
+- 'tests/canaries/test_client_scoping.py::test_staff_user_cannot_carry_a_client_id[viewer]'
+- 'tests/canaries/test_client_scoping.py::test_changing_a_user_to_client_needs_a_client_of_the_firm[absent]'
+- 'tests/canaries/test_client_scoping.py::test_changing_a_user_to_client_needs_a_client_of_the_firm[other_firm]'
+- 'tests/canaries/test_client_scoping.py::test_changing_a_user_to_client_needs_a_client_of_the_firm[unknown]'
+- 'tests/canaries/test_client_scoping.py::test_partner_can_make_a_user_a_client_user'
+- 'tests/canaries/test_client_scoping.py::test_changing_a_client_user_to_staff_clears_client_id'
+- 'tests/canaries/test_client_scoping.py::test_client_user_cannot_upload_to_another_client[same_firm]'
+- 'tests/canaries/test_client_scoping.py::test_another_clients_documents_look_like_a_nonexistent_clients[content]'
+- 'tests/canaries/test_client_scoping.py::test_another_clients_documents_look_like_a_nonexistent_clients[list]'
+- 'tests/canaries/test_client_scoping.py::test_another_clients_documents_look_like_a_nonexistent_clients[metadata]'
+- 'tests/canaries/test_client_scoping.py::test_client_user_cannot_read_tasks_outside_their_client[other_client]'
+- 'tests/canaries/test_client_scoping.py::test_client_user_cannot_read_tasks_outside_their_client[firm_level]'
+- 'tests/canaries/test_client_scoping.py::test_client_user_sees_themselves_but_not_the_firms_users'
 expected: |
   CLAUDE.md "Data protection": per-client tenancy; roles: "client (uploads and confirms)". A user
   with role client belongs to one client of the firm (users.client_id) and, with their token:
@@ -40,17 +58,25 @@ related:
 - ISS-0014
 severity: high
 needs_human: true
-claimed_by: team1
+claimed_by: null
 attempts: []
 notes: |
   High with needs_human: a tenancy breach inside a firm (one client's documents readable by another
   client of the same firm), which is a data-protection duty under the DPDP Act / Privacy Act, not
   just a role nicety. A human should confirm the client-user rules before the interface is set.
 
-  ROUTE: Team 1 first (claimed_by team1). Team 1 extends tests/m3_support.py item 1/4 with the
-  client-user rules and writes the canary; the failing_tests id above is NOT YET WRITTEN (rename
-  freely and update this list). Team 1 sets claimed_by back to null once the test exists, so a
-  fixer can claim it. The fix then belongs in app/api.py (one helper that maps a client user to
+  ROUTE: Team 1 wrote the interface (tests/m3_support.py item 1 "Client users", item 4;
+  tests/README.md "client users, ISS-0032") and the canaries in
+  tests/canaries/test_client_scoping.py (2026-12-04, branch tests/iss-0032-client-scoping);
+  claimed_by is null so a fixer can claim it. failing_tests lists the cases that fail on
+  0a6fcb9; the other cases in that file pass today and guard what must not regress (own-client
+  access, cross-firm 404s, the existing 403s, staff roles unscoped). seed_firm now creates its
+  client user with the dataset's client_id, so the M3 suite keeps passing once client_id is
+  required. Interface decisions a human should confirm (needs_human): another client and a task
+  outside the client answer exactly as an unknown id (404, same body); a client user may not
+  POST /api/tasks at all (uploads queue Intake); GET /api/users is 403 for a client user; a staff
+  role never carries a client_id (422) and a change to a staff role clears it; PATCH /api/users
+  takes client_id. The fix then belongs in app/api.py (one helper that maps a client user to
   their client and 404s on any other, used by every /api/clients/{id}/* and task route) and
   app/identity.py (client_id required for role client).
 
