@@ -23,7 +23,7 @@ suspected_root_cause: |
 related:
 - ISS-0023
 severity: medium
-claimed_by: null
+claimed_by: fixer-24
 attempts: []
 notes: |
   Medium: information about other firms (activity volume, chain head) and an unauthenticated
