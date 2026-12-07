@@ -1,13 +1,17 @@
 """Money for the bank reconciliation: Decimal in, exact two-decimal strings out, never a float.
 
 Amounts in a source document must already be whole paise (at most two decimals); anything else is
-unreadable rather than rounded, so no figure is ever made to fit.
+unreadable rather than rounded, so no figure is ever made to fit. Formatting is the shared
+:func:`app.reconcile.shared.money`; only the India statement and Tally cell rule lives here.
 """
 
 from __future__ import annotations
 
 import re
 from decimal import Decimal
+
+from app.reconcile.shared import money as money
+from app.reconcile.shared import read_amount
 
 # Optional sign, digits, optional point and at most two decimals. No grouping commas, exponents,
 # currency symbols or NaN/Infinity: those make the cell unreadable, never guessed.
@@ -23,18 +27,7 @@ def parse_amount(text: str | None, *, blank_is_zero: bool = False) -> Decimal:
     cell = (text or "").strip()
     if not cell and blank_is_zero:
         return Decimal("0.00")
-    if not _AMOUNT.match(cell):
+    amount = read_amount(cell, _AMOUNT)
+    if amount is None:
         raise UnreadableAmount("not an exact amount")
-    return Decimal(cell)
-
-
-def money(value: Decimal) -> str:
-    """``value`` as a two-decimal string (``-22420.50``); zero is always ``0.00``.
-
-    Every value reaching here is a sum of whole-paise amounts, so the format never rounds.
-    """
-    if value == 0:
-        return "0.00"
-    if value != value.quantize(Decimal("0.01")):
-        raise ValueError("amount is not in whole paise")
-    return f"{value:.2f}"
+    return amount

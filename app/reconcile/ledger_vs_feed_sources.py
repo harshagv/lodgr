@@ -23,7 +23,9 @@ from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-CENT = Decimal("0.01")
+from app.reconcile.shared import money as money
+from app.reconcile.shared import read_amount, to_cents
+
 AU_BANK_HEADER = ("Date", "Description", "Debit", "Credit", "Balance")
 # A CSV amount: digits, optionally with thousands separators, at most two decimals.
 _CSV_AMOUNT = re.compile(r"^-?(\d{1,3}(,\d{3})+|\d+)(\.\d{1,2})?$")
@@ -33,20 +35,16 @@ class MalformedSource(ValueError):
     """A source is not in the shape this reconciliation reads; its figures are unknown."""
 
 
-def money(amount: Decimal) -> str:
-    """An amount as an exact two-decimal string (never ``-0.00``)."""
-    quantized = amount.quantize(CENT)
-    return f"{abs(quantized) if quantized == 0 else quantized:f}"
-
-
-def _exact(text: str) -> Decimal:
+def _exact(amount: Decimal) -> Decimal:
+    """``amount`` held to the cent; one that is not finite, not exact to the cent or too large for
+    Decimal arithmetic is malformed."""
     try:
-        amount = Decimal(text)
-        if amount.is_finite() and amount == amount.quantize(CENT):
-            return amount.quantize(CENT)
+        cents = to_cents(amount)
     except InvalidOperation:
-        pass
-    raise MalformedSource("an amount is not exact to the cent")
+        cents = None
+    if cents is None:
+        raise MalformedSource("an amount is not exact to the cent")
+    return cents
 
 
 def _csv_amount(cell: str, *, signed: bool = False) -> Decimal | None:
@@ -54,16 +52,17 @@ def _csv_amount(cell: str, *, signed: bool = False) -> Decimal | None:
     text = cell.strip()
     if not text:
         return None
-    if not _CSV_AMOUNT.match(text) or (text.startswith("-") and not signed):
+    amount = read_amount(text, _CSV_AMOUNT)
+    if amount is None or (text.startswith("-") and not signed):
         raise MalformedSource("a statement amount is not a plain amount")
-    return _exact(text.replace(",", ""))
+    return _exact(amount)
 
 
 def _json_amount(value: Any) -> Decimal:
     """A JSON number (Xero sends amounts as numbers) exact to the cent."""
     if isinstance(value, bool) or not isinstance(value, int | float):
         raise MalformedSource("a Xero amount is not a number")
-    return _exact(str(value))
+    return _exact(Decimal(str(value)))
 
 
 def _text(record: Mapping[str, Any], key: str) -> str:

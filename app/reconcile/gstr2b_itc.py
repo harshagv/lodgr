@@ -45,6 +45,7 @@ from app.reconcile.gstr2b_documents import (
     read_gstr2b,
     read_purchase_register,
 )
+from app.reconcile.shared import money
 from app.schemas import AgentResult, Outcome
 from app.task_types import ReconcileRequested
 from app.tenant_data import ClientFacts, DocumentInfo, TenantReader
@@ -155,11 +156,6 @@ def match(register: list[TaxDocument], gstr2b: list[TaxDocument]) -> list[Pair]:
 
 
 # -- Output ---------------------------------------------------------------------------------------
-
-
-def money(value: Decimal) -> str:
-    """An exact two-decimal string (every figure here is already in whole paise)."""
-    return f"{value:.2f}"
 
 
 def _side(doc: TaxDocument | None) -> dict[str, str] | None:

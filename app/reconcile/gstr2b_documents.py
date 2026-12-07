@@ -28,10 +28,10 @@ from typing import Any, Literal
 
 from app.document_formats import PURCHASE_REGISTER_HEADER
 from app.documents import MAX_DOCUMENT_BYTES
+from app.reconcile.shared import CENT, Lineage, document_ref, line_locator, read_amount, to_cents
 
 DocumentType = Literal["invoice", "credit_note"]
 TAX_HEADS = ("igst", "cgst", "sgst", "cess")
-CENT = Decimal("0.01")
 MONEY_LIMIT = Decimal(10) ** 15  # sanity bound on any one figure, not a statutory value
 
 REGISTER_TYPES: dict[str, DocumentType] = {"Invoice": "invoice", "Credit Note": "credit_note"}
@@ -90,8 +90,8 @@ class TaxDocument:
     def signed_itc(self) -> Decimal:
         return self.sign * self.amounts.itc
 
-    def lineage(self) -> dict[str, str]:
-        return {"document_id": self.document_id, "locator": self.locator}
+    def lineage(self) -> Lineage:
+        return document_ref(self.document_id, self.locator)
 
 
 def check_size(raw: bytes) -> None:
@@ -128,10 +128,10 @@ def parse_dmy(value: Any, where: str) -> date:
 
 
 def register_money(value: str, where: str) -> Decimal:
-    text = value.strip()
-    if not REGISTER_MONEY.match(text):
+    amount = read_amount(value.strip(), REGISTER_MONEY)
+    if amount is None:
         raise UnreadableDocument(f"{where}: a money value is not a plain non-negative amount")
-    return Decimal(text).quantize(CENT)
+    return amount.quantize(CENT)  # the pattern allows at most two decimals, so this never rounds
 
 
 def read_purchase_register(raw: bytes, document_id: str) -> list[TaxDocument]:
@@ -163,7 +163,7 @@ def read_purchase_register(raw: bytes, document_id: str) -> list[TaxDocument]:
                     date=parse_dmy(when, where),
                     amounts=Amounts(*money),
                     document_id=document_id,
-                    locator=f"line:{line}",
+                    locator=line_locator(line),
                 )
             )
     except (UnicodeDecodeError, csv.Error):
@@ -225,13 +225,10 @@ def read_gstr2b(raw: bytes) -> Gstr2b:
 def _json_money(item: dict[str, Any], key: str, where: str) -> Decimal:
     value = item.get(key)
     # bool is not a Decimal, so true/false never pass as 1/0
-    if (
-        not isinstance(value, Decimal)
-        or not Decimal(0) <= value < MONEY_LIMIT
-        or value != value.quantize(CENT)
-    ):
+    cents = to_cents(value) if isinstance(value, Decimal) and Decimal(0) <= value < MONEY_LIMIT else None
+    if cents is None:
         raise UnreadableDocument(f"{where}/{key}: not a non-negative amount with at most two decimals")
-    return abs(value).quantize(CENT)  # abs: JSON -0 is 0
+    return abs(cents)  # abs: JSON -0 is 0
 
 
 def _json_list(container: dict[str, Any], key: str, where: str) -> list[Any]:

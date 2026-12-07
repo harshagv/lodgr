@@ -20,17 +20,18 @@ only, never narrations, party names or account details.
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
+from functools import partial
 from itertools import pairwise
 from typing import Any
 
 from app.agents.base import AgentContext
 from app.connectors import ConnectorNotVerified
-from app.reconcile.bank_money import money
 from app.reconcile.bank_statement_in import UnreadableStatement, parse_statement
+from app.reconcile.shared import Lineage, connector_ref, document_ref, line_locator, money
 from app.reconcile.tally import BankVoucher, TallyUnavailable, UnreadableExport, bank_vouchers, fetch_export
 from app.schemas import AgentResult, Outcome
 from app.task_types import ReconcileRequested
@@ -40,7 +41,7 @@ CURRENCY = "INR"
 MAX_TIMING_DAYS = 7
 CATEGORIES = ("timing_difference", "missing_in_books", "missing_in_bank", "duplicate", "amount_mismatch")
 ZERO = Decimal("0.00")
-Lineage = dict[str, str]
+Source = Callable[[str], Lineage]  # a voucher source's lineage entry for a locator
 Identity = tuple[date, Decimal, str, str]  # date, signed amount, party ledger, narration
 
 
@@ -190,7 +191,7 @@ def _bank_lines(
             continue
         for row in parsed:
             if _in_period(row.date, payload):
-                ref = {"document_id": doc.id, "locator": f"line:{row.line}"}
+                ref = document_ref(doc.id, line_locator(row.line))
                 keyed.append(
                     ((row.date, index, row.line), BankLine(ref, row.date, row.amount, row.closing_balance))
                 )
@@ -211,13 +212,13 @@ def _bank_lines(
 
 def _voucher_sources(
     ctx: AgentContext, exports: list[DocumentInfo], company: str | None, bank_ledger: str
-) -> list[tuple[Lineage, list[BankVoucher]]]:
+) -> list[tuple[Source, list[BankVoucher]]]:
     """Bank-ledger vouchers per source: the uploaded Tally exports, else the tally connector."""
-    sources: list[tuple[Lineage, list[BankVoucher]]] = []
+    sources: list[tuple[Source, list[BankVoucher]]] = []
     unreadable: list[str] = []
     for doc in exports:
         try:
-            sources.append(({"document_id": doc.id}, bank_vouchers(_content(ctx, doc), bank_ledger)))
+            sources.append((partial(document_ref, doc.id), bank_vouchers(_content(ctx, doc), bank_ledger)))
         except UnreadableExport:
             unreadable.append(f"document:{doc.id}")
     if unreadable:
@@ -225,7 +226,10 @@ def _voucher_sources(
     if not exports and company is not None:
         try:
             sources.append(
-                ({"connector": "tally"}, bank_vouchers(fetch_export(ctx.settings, company), bank_ledger))
+                (
+                    partial(connector_ref, "tally"),
+                    bank_vouchers(fetch_export(ctx.settings, company), bank_ledger),
+                )
             )
         except (TallyUnavailable, UnreadableExport) as exc:
             raise Unknown(
@@ -240,11 +244,11 @@ def _voucher_sources(
 
 
 def _book_entries(
-    sources: list[tuple[Lineage, list[BankVoucher]]], payload: ReconcileRequested
+    sources: list[tuple[Source, list[BankVoucher]]], payload: ReconcileRequested
 ) -> list[BookEntry]:
     """In-period bank-ledger vouchers in date order (source, then file order within a date)."""
     keyed = [
-        ((v.date, index, v.position), BookEntry({**source, "locator": f"voucher:{v.position}"}, v))
+        ((v.date, index, v.position), BookEntry(source(f"voucher:{v.position}"), v))
         for index, (source, vouchers) in enumerate(sources)
         for v in vouchers
         if _in_period(v.date, payload)

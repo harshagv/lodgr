@@ -40,10 +40,10 @@ from app.reconcile.ledger_vs_feed_sources import (
     MalformedSource,
     StatementLine,
     XeroBank,
-    money,
     parse_statement,
     parse_xero,
 )
+from app.reconcile.shared import Lineage, connector_ref, document_ref, line_locator, money
 from app.schemas import AgentResult, Outcome
 from app.task_types import ReconcileRequested
 
@@ -107,12 +107,12 @@ def _pair(left: Sequence[_Dated], right: Sequence[_Dated]) -> tuple[list[int | N
     return partners, {j for j in partners if j is not None}
 
 
-def _statement_ref(line: StatementLine) -> dict[str, str]:
-    return {"document_id": line.document_id, "locator": f"line:{line.line}"}
+def _statement_ref(line: StatementLine) -> Lineage:
+    return document_ref(line.document_id, line_locator(line.line))
 
 
-def _xero_ref(locator: str) -> dict[str, str]:
-    return {"connector": XERO, "locator": locator}
+def _xero_ref(locator: str) -> Lineage:
+    return connector_ref(XERO, locator)
 
 
 def reconcile_lines(
@@ -133,7 +133,7 @@ def reconcile_lines(
         category: str,
         when: date,
         amount: Decimal,
-        lineage: list[dict[str, str]],
+        lineage: list[Lineage],
         fix: str | None = None,
         **extra: str | None,
     ) -> None:
