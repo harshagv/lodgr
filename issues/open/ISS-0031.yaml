@@ -24,7 +24,7 @@ related:
 - ISS-0027
 - ISS-0028
 severity: medium
-claimed_by: null
+claimed_by: fixer-25
 attempts: []
 notes: |
   HUMAN DECISION (2026-12-04): resolve this by letting PATCH clear a hand-set figure, as in
