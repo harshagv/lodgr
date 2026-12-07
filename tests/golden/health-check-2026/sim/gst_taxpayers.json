@@ -10,5 +10,14 @@
   "24ZZZCH2106F1ZJ": {"legal_name": "Golden Missing Returns Pvt Ltd", "status": "Active", "registration_date": "2026-07-01", "taxpayer_type": "Regular", "filing_frequency": "monthly",
     "filings": [{"return": "GSTR-1", "period": "2026-07", "filed_on": "2026-08-10"}, {"return": "GSTR-3B", "period": "2026-07", "filed_on": "2026-08-19"},
                 {"return": "GSTR-1", "period": "2026-08", "filed_on": "2026-09-11"}, {"return": "GSTR-3B", "period": "2026-08", "filed_on": "2026-09-18"},
-                {"return": "GSTR-1", "period": "2026-09", "filed_on": "2026-10-09"}]}
+                {"return": "GSTR-1", "period": "2026-09", "filed_on": "2026-10-09"}]},
+  "29ZZZCH2107G1Z6": {"legal_name": "Golden Cancelled Monthly Traders Pvt Ltd", "status": "Cancelled", "registration_date": "2026-05-01", "cancellation_date": "2026-08-16", "taxpayer_type": "Regular", "filing_frequency": "monthly",
+    "filings": [{"return": "GSTR-1", "period": "2026-05", "filed_on": "2026-06-10"}, {"return": "GSTR-3B", "period": "2026-05", "filed_on": "2026-06-19"},
+                {"return": "GSTR-1", "period": "2026-06", "filed_on": "2026-07-11"}, {"return": "GSTR-3B", "period": "2026-06", "filed_on": "2026-07-20"},
+                {"return": "GSTR-1", "period": "2026-08", "filed_on": "2026-09-10"}]},
+  "27ZZZCH2108H1Z7": {"legal_name": "Golden Suspended Monthly Works Pvt Ltd", "status": "Suspended", "registration_date": "2026-05-01", "taxpayer_type": "Regular", "filing_frequency": "monthly",
+    "filings": [{"return": "GSTR-1", "period": "2026-05", "filed_on": "2026-06-10"}, {"return": "GSTR-3B", "period": "2026-05", "filed_on": "2026-06-19"},
+                {"return": "GSTR-1", "period": "2026-06", "filed_on": "2026-07-10"}, {"return": "GSTR-3B", "period": "2026-06", "filed_on": "2026-07-19"}]},
+  "33ZZZCH2109J1Z8": {"legal_name": "Golden Cancelled Undated Pvt Ltd", "status": "Cancelled", "registration_date": "2026-05-01", "taxpayer_type": "Regular", "filing_frequency": "monthly",
+    "filings": [{"return": "GSTR-1", "period": "2026-05", "filed_on": "2026-06-10"}, {"return": "GSTR-3B", "period": "2026-05", "filed_on": "2026-06-19"}]}
 }

@@ -96,8 +96,20 @@ def test_gstin_not_found_is_unknown_never_active(
 #   GSTR-1 and GSTR-3B month from the later of the registration month and twelve months before
 #   ``as_of`` whose due date (monthly rules in.gst.gstr1.monthly.due / in.gst.gstr3b.monthly.due)
 #   is before ``as_of`` and that has no filing in the record, as ``{return, period, due_date,
-#   days_overdue}`` (``[]`` when none); with any other or no frequency, or without ``as_of``,
-#   ``unfiled`` is ``null`` (unknown: a QRMP filer's months are not monthly returns).
+#   days_overdue}`` ordered by period, then GSTR-1 before GSTR-3B (``[]`` when none); with any
+#   other or no frequency, or without ``as_of``, ``unfiled`` is ``null`` (unknown: a QRMP filer's
+#   months are not monthly returns).
+# - Inactive registrations (ISS-0044, Team 1 contract 2026-12-08). A **Cancelled** monthly filer
+#   whose record gives ``cancellation_date`` (the taxpayer search's "Effective Date of
+#   Cancellation", the first day the registration no longer has effect) still owes the returns of
+#   every month it was registered for, in whole or part (CGST Act s.29(3); Circular
+#   69/43/2018-GST paras 5 and 8; rule 61 "for each month, or part thereof"): ``unfiled`` is the
+#   list above restricted to months whose first day is before ``cancellation_date``; months wholly
+#   after it are never listed. The final return GSTR-10 (s.45) is not judged (no pack rule, and its
+#   due date runs from the cancellation order's date, which the lookup does not give). A Cancelled
+#   record without ``cancellation_date``, and every **Suspended** record (the taxpayer search shows
+#   no suspension date, and rule 21A(3) lifts the section 39 returns only for the period of
+#   suspension), give ``unfiled: null`` (unknown) with a non-empty ``unfiled_detail``.
 
 
 class _HangingGstLookup:
@@ -202,3 +214,56 @@ def test_unfiled_gst_return_is_flagged(
     ]
     assert no_frequency.get("status") == "active" and "unfiled" in no_frequency
     assert no_frequency["unfiled"] is None
+
+
+def test_unfiled_returns_of_an_inactive_registration(
+    harness_factory: Callable[..., Harness], start_simulator: Callable[..., str]
+) -> None:
+    """Golden: health-check-2026 (README "ISS-0044": 29ZZZCH2107G1Z6, 27ZZZCH2108H1Z7,
+    33ZZZCH2109J1Z8; checked_by null). Contract: ISS-0021 block above, "Inactive registrations".
+    Sources:
+    - CGST Act s.29(3) as restated in Circular No. 69/43/2018-GST (26 Oct 2018) paras 5 and 8
+      (cancellation does not affect liability for acts before the date of cancellation) and para 7
+      (s.45 final return GSTR-10 within three months of the effective date of cancellation or the
+      order date): https://gstcouncil.gov.in/sites/default/files/2024-06/circular-no-69_new.pdf
+    - CGST Rules rule 21A(3) as inserted by Notification No. 03/2019-Central Tax (29 Jan 2019): a
+      suspended person "shall not be required to furnish any return under section 39" during the
+      suspension: https://gstcouncil.gov.in/sites/default/files/2024-05/notfctn-03-central-tax-english-2019.pdf
+    - Circular No. 145/01/2021-GST para 4(b) (a person suspended for non-filing "may file all the
+      due returns"): https://gstcouncil.gov.in/sites/default/files/2024-06/circular_refund_145_12_2020.pdf
+    - GST portal taxpayer search fields ("Effective Date of Cancellation"; no suspension date):
+      https://tutorial.gst.gov.in/userguide/taxpayersdashboard/Search_Taxpayer.htm
+    - Due dates: rule 61 (GSTR-3B by the 20th, "for each month, or part thereof"),
+      https://taxinformation.cbic.gov.in/content/html/tax_repository/gst/rules/cgst_rules/active/chapter8/rule61_v1.00.html,
+      and Notification 83/2020-CT (GSTR-1 by the 11th),
+      https://gstcouncil.gov.in/sites/default/files/2024-05/notfctn-83-central-tax-english-2020.pdf.
+
+    As of 25 Oct 2026: the registration cancelled with effect from 16 Aug 2026 still owes July's
+    GSTR-1 and GSTR-3B and August's GSTR-3B (August was a part month), but nothing for September,
+    which an active filer of the same record would owe. The suspended filer and the cancelled one
+    without a date are unknown (null), never [] and never a list.
+
+    Fails on main 3213b3e: app/agents/health_check.py check_one() gives ``unfiled: null`` for every
+    registration that is not active, including the cancelled one with a date.
+    """
+    h = harness_factory(LODGR_SIM_URL=start_simulator(golden(DATASET) / "sim"))
+    h.seed_tenant("firm-hc", "Synthetic firm (golden health-check-2026)")
+    ids = ["29ZZZCH2107G1Z6", "27ZZZCH2108H1Z7", "33ZZZCH2109J1Z8"]
+    task = h.run_task(
+        "firm-hc", "health_check.requested", {"jurisdiction": "in", "identifiers": ids, "as_of": "2026-10-25"}
+    )
+    results = (task["result"] or {}).get("data", {}).get("results")
+    assert isinstance(results, list) and [r.get("identifier") for r in results] == ids, task["summary"]
+    cancelled, suspended, undated = results
+    assert [(r.get("status"), r.get("late_filings")) for r in results] == [("inactive", [])] * 3
+
+    assert cancelled.get("unfiled") == [
+        {"return": "GSTR-1", "period": "2026-07", "due_date": "2026-08-11", "days_overdue": 75},
+        {"return": "GSTR-3B", "period": "2026-07", "due_date": "2026-08-20", "days_overdue": 66},
+        {"return": "GSTR-3B", "period": "2026-08", "due_date": "2026-09-20", "days_overdue": 35},
+    ], f"cancelled w.e.f. 2026-08-16: {cancelled!r}"
+
+    for unknown in (suspended, undated):
+        assert "unfiled" in unknown and unknown["unfiled"] is None, unknown
+        detail = unknown.get("unfiled_detail")
+        assert isinstance(detail, str) and detail.strip(), f"unknown needs an unfiled_detail: {unknown!r}"

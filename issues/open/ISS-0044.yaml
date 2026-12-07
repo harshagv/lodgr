@@ -28,7 +28,7 @@ related:
 - ISS-0021
 - ISS-0005
 severity: low
-claimed_by: team1
+claimed_by: null
 attempts: []
 notes: |
   Raised by the ISS-0021 reviewers (relayed by the orchestrator, 2026-12-08) and checked by Team 2
@@ -40,3 +40,25 @@ notes: |
   update this list). If Team 1 confirms null, the new scenario passes on main today and this issue
   is resolved once it is merged; if Team 1 asks for the months before cancellation, the scenario
   fails until a fixer claims this issue.
+
+  TEAM 1 (2026-12-08, branch tests/2026-12-08-contracts): decided by the sources, the second
+  option for Cancelled and null for Suspended. Contract (ISS-0021 block in
+  tests/scenarios/in/test_health_check_in.py, "Inactive registrations"): a Cancelled monthly filer
+  whose record gives `cancellation_date` (the taxpayer search's "Effective Date of Cancellation",
+  first day without effect) gets `unfiled` = the ISS-0021 list restricted to months whose first
+  day is before that date (whole or part months: CGST Act s.29(3), Circular 69/43/2018-GST paras 5
+  and 8, rule 61 "for each month, or part thereof"); months wholly after it are never listed;
+  GSTR-10 (s.45) is not judged. A Cancelled record without `cancellation_date`, and every
+  Suspended record (the official taxpayer-search tutorial lists no suspension date; rule 21A(3)
+  lifts s.39 returns only during the suspension, whose start is unknown), keep `unfiled: null`
+  with a non-empty `unfiled_detail`. Golden: three new synthetic records in
+  tests/golden/health-check-2026/sim/gst_taxpayers.json (README "ISS-0044", checked_by null):
+  29ZZZCH2107G1Z6 (Cancelled w.e.f. 2026-08-16 -> GSTR-1 Jul 75 days, GSTR-3B Jul 66, GSTR-3B Aug
+  35; not Sep), 27ZZZCH2108H1Z7 (Suspended -> null), 33ZZZCH2109J1Z8 (Cancelled, no date -> null).
+  The test FAILS on main 3213b3e for the intended reason (check_one gives unfiled null for every
+  non-active status, so the dated cancelled filer's list is missing): fixer work, claimed_by null.
+  Expected fix: in app/agents/health_check.py, for status Cancelled with a parseable
+  cancellation_date, run unfiled_returns with the months capped below that date; everything else
+  inactive stays null. unit/test_health_check.py::test_agent_reports_unfiled_only_when_it_can_judge
+  has no Cancelled case and its Suspended case (null, "registration not active") already matches
+  this contract, so no unit test needs loosening.

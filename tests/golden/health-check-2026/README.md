@@ -45,3 +45,22 @@ filing frequency was not verified); a record without it gives `unfiled: null`. T
 look-back window is Team 1's choice. The time-budget test serves these records from a
 test-owned lookup that never answers for 33ZZZCH2105E1ZN.
 
+## ISS-0044 (added 2026-12-08, awaiting CA sign-off)
+
+checked_by: null (these three records and their expected `unfiled` values)
+
+`sim/gst_taxpayers.json` gains three monthly filers (`filing_frequency: "monthly"`, registered
+1 May 2026) whose registration is not active. Expected with `as_of` 2026-10-25:
+
+| Identifier | Simulator record | Expected `unfiled` |
+|---|---|---|
+| 29ZZZCH2107G1Z6 | Cancelled, `cancellation_date` 2026-08-16; GSTR-1 and GSTR-3B for May and Jun filed on time, GSTR-1 for Aug filed 10 Sep; nothing for Jul, no GSTR-3B for Aug, nothing for Sep | GSTR-1 Jul (due 11 Aug, 75 days), GSTR-3B Jul (due 20 Aug, 66 days), GSTR-3B Aug (due 20 Sep, 35 days); **not** Sep (wholly after cancellation); no late filings |
+| 27ZZZCH2108H1Z7 | Suspended (no date: the public search shows none); May and Jun filed on time | `null` (unknown) with `unfiled_detail` |
+| 33ZZZCH2109J1Z8 | Cancelled, no `cancellation_date`; May filed | `null` (unknown) with `unfiled_detail` |
+
+`cancellation_date` models the taxpayer search's "Effective Date of Cancellation" (listed among the
+pre-login fields at https://tutorial.gst.gov.in/userguide/taxpayersdashboard/Search_Taxpayer.htm;
+the same page lists no suspension date). It is the first day the registration no longer has
+effect, so August 2026 (registered 1-15 August) is a month "or part thereof" for which returns
+are owed (CGST rule 61), and September is not. The date was chosen mid-month so the golden data
+does not depend on the first-of-month boundary.
