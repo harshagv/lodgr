@@ -81,3 +81,22 @@ notes: |
   app/identity.py (client_id required for role client).
 
   Reported by the M3 fixers and reviewers (relayed by the orchestrator, 2026-12-04); checked against main a945e4a by Team 2.
+resolved_on: 2026-12-07
+resolved_by_commit: 64bf93e27bced8a7900620678b83094582b474cb
+resolution: |
+  Fixed by 64bf93e (fix(ISS-0032): scope client-role users to their own client): app/api.py
+  applies identity.client_scope inside the queries of _client_or_404, _document_or_404 and the new
+  _task_or_404 (the task's payload client_id), so another client of the firm, or a task naming no
+  client, takes the same 404 path as an unknown id; uploads are checked before the body is read
+  and again when stored. app/identity.py check_client requires a client_id of the firm exactly for
+  role client (422 / 404) and change_role clears it on a staff role; GET /api/users is gated on
+  STAFF_ROLES; PATCH /api/users takes client_id. Unit tests in unit/test_identity_client_scope.py.
+  resolved_by_commit names 64bf93e rather than the follow-up a2a9394 (which only renames
+  unit/test_client_scoping.py to unit/test_identity_client_scope.py so that one pytest run over
+  unit/ and tests/ collects, made necessary by the gate change d154a8d): checked by running
+  tests/canaries/test_client_scoping.py on a clean export of each commit, 19 failed / 19 passed
+  at its parent 4497af3 and 38 passed at 64bf93e.
+  Resolve pass on main d154a8d (2026-12-07): make test-acceptance 439 passed / 0 failed
+  (results/acceptance.xml); make test-unit 633 passed / 0 failed (1 deselected, the postgres
+  marker). Each of the 19 failing_tests ids was run individually on d154a8d and passes. Follow-up:
+  the JSON-path filter _task_or_404 uses has run only on SQLite (recorded in ISS-0037).

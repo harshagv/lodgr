@@ -22,6 +22,14 @@ actual: |
   - the audit chain's pg_advisory_xact_lock under these concurrent M3 writes (app/audit.py append).
   The acceptance harness assumes SQLite: tests/m3_support.py:569 and :578 open the database file via
   database_url.removeprefix("sqlite:///"), so tests/ cannot simply be pointed at PostgreSQL.
+  Added on main d154a8d (2026-12-07): ISS-0032's fix (64bf93e) scopes GET /api/tasks/{id} for a
+  client user in app/api.py:326 (_task_or_404) with
+  `identity.client_scope(caller.user, Task.payload["client_id"].as_string())`, a JSON path
+  extraction in the WHERE clause (app/models.py:90 payload is a generic sqlalchemy JSON column).
+  It has only ever run on SQLite (JSON_EXTRACT); on PostgreSQL it compiles to the json ->>
+  operator, and its semantics for this filter (payload without client_id, JSON null, a non-string
+  value) are untested there, so a mismatch would either leak another client's task to a client
+  user or 404 their own. No unit or acceptance test runs it on PostgreSQL.
 suspected_root_cause: |
   Test selection and CI, not app code: no postgres-marked tests for the M3 workflow, and no CI job
   that runs tests/ against PostgreSQL. Whether the locks are correct is unknown — not run.
@@ -30,6 +38,7 @@ related:
 - ISS-0028
 - ISS-0029
 - ISS-0035
+- ISS-0032
 severity: medium
 claimed_by: orchestrator
 attempts: []
