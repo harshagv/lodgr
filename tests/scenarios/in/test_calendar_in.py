@@ -29,12 +29,16 @@ import pytest
 
 from app.rules_engine import load_pack
 from tests.acceptance_support import (
+    CALENDAR_KEYS,
     ROOT,
     Harness,
     build_calendar,
     calendar_entries,
     check_calendar_against_golden,
     expected_files,
+    golden,
+    load_json,
+    project,
     seed_golden_firm,
 )
 
@@ -95,3 +99,56 @@ def test_calendar_is_sorted_by_due_date_then_rule_id(harness: Harness) -> None:
     keys = [(e.get("due_date"), e.get("rule_id"), e.get("period")) for e in entries]
     assert keys == sorted(keys)
     assert len(keys) == 11
+
+
+# -- ISS-0022: profile facts are typed by what the packs' applies_if compare them with -------------
+#
+# Interface (contract chosen by Team 1 for ISS-0022): ``PUT /api/clients/{id}/profile`` refuses
+# (**422**, the response body naming the key) a fact whose JSON type differs from the type of the
+# values that the active pack of the client's jurisdiction compares it with in ``applies_if``: a
+# boolean key (tds_deductor, gst_registered, employer, ...) must be ``true``/``false``, a string key
+# (gst_scheme, itr_category, principal_place_of_business_state, where a rule lists several
+# accepted strings) must be one string. A refused PUT stores nothing: the previous profile stays.
+# Keys no rule compares (tally_bank_ledger, lodged, ...) are typed as before.
+
+MISTYPED = {
+    "string_for_boolean": ("tds_deductor", "true"),
+    "number_for_boolean": ("gst_registered", 1),
+    "boolean_for_string": ("gst_scheme", True),
+    "list_for_string": ("principal_place_of_business_state", ["Karnataka"]),
+}
+
+
+@pytest.mark.parametrize("case", sorted(MISTYPED))
+def test_profile_fact_of_the_wrong_type_is_refused_not_ignored(harness: Harness, case: str) -> None:
+    """Golden: in-calendar-2026 (in-cal-kaveri; expected/calendar_kaveri_2026-12-20.json). Sources:
+    packs/in applies_if (e.g. packs/in/income_tax/tds_deposit_2026_rules.yaml ``tds_deductor:
+    true``, packs/in/gst/gstr3b_monthly.yaml ``gst_registered: true, gst_scheme: monthly``) and
+    CLAUDE.md non-negotiables 3 and 5: a deadline is never dropped because a fact was stored as
+    the wrong type (the string "true" never equals the boolean true). The mistyped PUT is 422 and
+    names the key; the client's earlier, correctly typed profile is kept, so the calendar still
+    equals the golden one (TDS deposit, Form 138/140, GSTR-1/3B all present)."""
+    tenant_id, dataset = seed_golden_firm(harness, DATASET)
+    kaveri = next(c for c in dataset["clients"] if c["id"] == "in-cal-kaveri")
+    key, value = MISTYPED[case]
+    r = harness.put_profile(tenant_id, "in-cal-kaveri", {**kaveri["profile"], key: value})
+    assert r.status_code == 422, f"{key}={value!r} was accepted ({r.status_code}): {r.text[:200]}"
+    assert key in r.text, f"the 422 must name the key {key}: {r.text[:300]}"
+    want = load_json(golden(DATASET) / "expected" / "calendar_kaveri_2026-12-20.json")
+    task = build_calendar(harness, tenant_id, "in-cal-kaveri", want["as_of"], want["horizon_days"])
+    assert task["outcome"] == want["outcome"], task["summary"]
+    assert [project(e, CALENDAR_KEYS) for e in calendar_entries(task)] == want["calendar"]
+
+
+def test_correctly_typed_profile_and_keys_no_rule_reads_are_accepted(harness: Harness) -> None:
+    """Golden: in-calendar-2026 (in-cal-kaveri). Source: tests/README.md (client facts go through
+    ``PUT /api/clients/{id}/profile``) and the ISS-0022 contract above: typing applies only to keys
+    the pack compares, so the golden profile plus a free-text fact no rule reads
+    (``tally_bank_ledger``, used by M2 reconciliation) is still 200 and stored as sent. Control
+    for test_profile_fact_of_the_wrong_type_is_refused_not_ignored (a fix must not refuse more)."""
+    tenant_id, dataset = seed_golden_firm(harness, DATASET)
+    kaveri = next(c for c in dataset["clients"] if c["id"] == "in-cal-kaveri")
+    profile = {**kaveri["profile"], "tally_bank_ledger": "ZZZ Bank Current Account"}
+    r = harness.put_profile(tenant_id, "in-cal-kaveri", profile)
+    assert r.status_code == 200, r.text[:300]
+    assert r.json()["profile"] == profile

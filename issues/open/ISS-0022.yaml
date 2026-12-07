@@ -25,7 +25,7 @@ related:
 - ISS-0003
 - ISS-0004
 severity: medium
-claimed_by: team1
+claimed_by: null
 attempts: []
 notes: |
   Reported by the Watchdog / profile reviewers. Medium as triaged: it needs a mistyped fact to
@@ -39,3 +39,13 @@ notes: |
   tests/canaries/test_tenancy.py::test_firm_cannot_set_another_firms_client_profile (profile PUT)
   and the calendar scenarios in tests/scenarios/in/test_calendar_in.py. The rules engine needs
   100% branch coverage, so the fixer adds unit tests for any new branch in applies().
+
+  TEAM 1 (2026-12-07, branch tests/2026-12-07-followups): contract chosen: refuse at PUT (422
+  naming the key; nothing stored) when a fact's JSON type differs from the type the client's
+  jurisdiction pack compares it with in applies_if (bool keys must be booleans; string keys, incl.
+  those whose rules list several accepted strings, must be one string); keys no rule compares are
+  typed as before. Test parametrised over string/number/list/bool mismatches; all 4 fail now.
+  Control test_correctly_typed_profile_and_keys_no_rule_reads_are_accepted passes now and must keep
+  passing. NOTE for the fixer: unit/test_client_profile.py::test_values_are_never_coerced asserts
+  {"gst_registered": "true"} -> 200 ("Per-key typing is not enforced yet"); this issue is the
+  recorded reason to change that unit test (CLAUDE.md "Two test trees").
