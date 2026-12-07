@@ -18,6 +18,8 @@ from pydantic import (
 )
 
 from app.identity import MembershipBody, MembershipNumber, PersonName, Role
+from app.returns.content import ReturnContent
+from app.task_types import DocType, Id, ReturnDraftRequested
 
 
 class Outcome(StrEnum):
@@ -44,6 +46,40 @@ class AgentResult(BaseModel):
     data: dict[str, Any] = Field(default_factory=dict)
     missing: list[str] = Field(default_factory=list)
     emits: list[EmittedTask] = Field(default_factory=list)
+
+
+# -- Proposed writes (ISS-0041) --------------------------------------------------------------------
+# Agents only read. A write an agent's work calls for is a typed proposal read from its result; the
+# orchestrator checks each against the task (its firm, client and the object it names) and applies
+# it in the transaction that completes the task (app.orchestrator.apply_writes). Each task type
+# names the kinds its result may propose (``TaskSpec.writes`` in app/task_types.py).
+
+
+class ProposedWrite(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    kind: str
+
+
+class ClassifyDocument(ProposedWrite):
+    """Set ``doc_type`` on document ``document_id`` of client ``client_id`` (Intake, ISS-0009)."""
+
+    kind: Literal["document.classify"] = "document.classify"
+    client_id: Id
+    document_id: Id
+    doc_type: DocType
+
+
+class DraftReturn(ProposedWrite):
+    """Record ``content`` as the current version of the return ``request`` names (Returns Prep,
+    ISS-0024; recorded by app.returns.service.record_draft)."""
+
+    kind: Literal["return.draft"] = "return.draft"
+    request: ReturnDraftRequested
+    content: ReturnContent
+    outcome: Outcome
+    missing: tuple[str, ...]
+    summary: str
 
 
 class TaskCreate(BaseModel):

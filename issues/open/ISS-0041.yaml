@@ -3,7 +3,7 @@ title: The orchestrator applies agent results through task-type-specific write h
 kind: feature
 milestone: M3
 failing_tests:
-- unit/test_orchestrator.py::test_agent_writes_go_through_one_validated_apply_step
+- unit/test_proposed_writes.py::test_agent_writes_go_through_one_validated_apply_step
 expected: |
   CLAUDE.md "Agents": agents talk only through the typed task queue and write a structured result;
   no agent calls another's internals. One general path: an agent's result may carry typed proposed

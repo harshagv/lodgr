@@ -1,8 +1,8 @@
 """The returns service: the only code that writes returns (tests/m3_support.py items 4-6).
 
-Agents only read (``TenantReader``). The Returns Prep agent hands back a draft's content; the
-orchestrator records it here, in the transaction that completes the task, as Intake's
-classification is recorded (ISS-0009). User actions on a return (edit, dry run, review: ISS-0027;
+Agents only read (``TenantReader``). The Returns Prep agent hands back a draft's content, read as a
+``DraftReturn`` proposed write; the orchestrator's one apply step records it here, in the
+transaction that completes the task, as it records Intake's classification (ISS-0009, ISS-0041). User actions on a return (edit, dry run, review: ISS-0027;
 approval and reopen: ISS-0028; export: ISS-0029) are in app.returns.workflow, which records versions
 and preparers through this module.
 
@@ -30,7 +30,6 @@ from __future__ import annotations
 
 import json
 from collections.abc import Collection
-from dataclasses import dataclass
 from datetime import UTC
 from enum import StrEnum
 from typing import Any
@@ -63,7 +62,7 @@ from app.returns.content import (
     period_text,
     version_of,
 )
-from app.schemas import AgentResult, Outcome, ReturnSummary, ReturnView
+from app.schemas import AgentResult, DraftReturn, Outcome, ReturnSummary, ReturnView
 from app.task_types import ReturnDraftRequested
 
 DRAFT_TASK = "return.draft_requested"
@@ -81,19 +80,6 @@ REDRAFTABLE = frozenset({ReturnState.DRAFT})
 
 class DraftContractError(ValueError):
     """The agent's draft does not fit the task that asked for it."""
-
-
-@dataclass(frozen=True)
-class PendingDraft:
-    """A validated draft, ready to be recorded for ``task``."""
-
-    task_id: str
-    tenant_id: str
-    request: ReturnDraftRequested
-    content: ReturnContent
-    outcome: Outcome
-    missing: tuple[str, ...]
-    summary: str
 
 
 def _requester(session: Session, tenant_id: str, task_id: str) -> User | None:
@@ -162,9 +148,10 @@ def precheck(session: Session, task: Task) -> AgentResult | None:
     return _refused(found) if isinstance(found, str) else None
 
 
-def pending_draft(task: Task, result: AgentResult) -> PendingDraft | None:
-    """The draft in the agent's result, validated against the task; None when the agent drafted
-    nothing (an unsupported form, a refusal, no such client). Raises DraftContractError."""
+def pending_draft(task: Task, result: AgentResult) -> DraftReturn | None:
+    """The draft the agent's result proposes (its ``data.content``), checked against the task; None
+    when the agent drafted nothing (an unsupported form, a refusal, no such client). Raises
+    DraftContractError."""
     raw = result.data.get("content")
     if raw is None:
         return None
@@ -173,36 +160,46 @@ def pending_draft(task: Task, result: AgentResult) -> PendingDraft | None:
         content = ReturnContent.model_validate(raw)
     except ValidationError as exc:
         raise DraftContractError(f"the draft's content is invalid: {exc}") from exc
-    asked = (request.client_id, request.jurisdiction.value, request.form)
-    if (content.client_id, content.jurisdiction, content.form) != asked or content.period != period_text(
-        request.period_start, request.period_end
-    ):
-        raise DraftContractError("the draft is not for the client, form and period the task names")
-    unknown = content.unknown or bool(result.missing)
-    if result.outcome not in (Outcome.OK, Outcome.UNKNOWN) or unknown != (result.outcome is Outcome.UNKNOWN):
-        raise DraftContractError(f"a draft's outcome is ok, or unknown with missing; got {result.outcome}")
-    return PendingDraft(
-        task_id=task.id,
-        tenant_id=task.tenant_id,
+    draft = DraftReturn(
         request=request,
         content=content,
         outcome=result.outcome,
         missing=tuple(result.missing),
         summary=result.summary,
     )
+    check_draft(task, draft)
+    return draft
 
 
-def record_draft(session: Session, draft: PendingDraft) -> AgentResult:
-    """Record ``draft`` in the caller's transaction and return the task's result: ``data`` is
-    ``{return_id, version, state, created, new_version}``; refused when the checks fail now."""
-    tenant_id, request = draft.tenant_id, draft.request
+def check_draft(task: Task, draft: DraftReturn) -> None:
+    """Raise DraftContractError unless ``draft`` is for exactly the client, form and period ``task``
+    names, with an outcome that fits its figures (ok, or unknown with missing)."""
+    request = ReturnDraftRequested.model_validate(task.payload)
+    content = draft.content
+    asked = (request.client_id, request.jurisdiction.value, request.form)
+    if (
+        draft.request != request
+        or (content.client_id, content.jurisdiction, content.form) != asked
+        or content.period != period_text(request.period_start, request.period_end)
+    ):
+        raise DraftContractError("the draft is not for the client, form and period the task names")
+    unknown = content.unknown or bool(draft.missing)
+    if draft.outcome not in (Outcome.OK, Outcome.UNKNOWN) or unknown != (draft.outcome is Outcome.UNKNOWN):
+        raise DraftContractError(f"a draft's outcome is ok, or unknown with missing; got {draft.outcome}")
+
+
+def record_draft(session: Session, task: Task, draft: DraftReturn) -> AgentResult:
+    """Record ``draft`` for ``task`` in the caller's transaction and return the task's result:
+    ``data`` is ``{return_id, version, state, created, new_version}``; refused when the checks fail
+    now. The orchestrator calls this only through its apply step, after ``check_draft``."""
+    tenant_id, task_id, request = task.tenant_id, task.id, draft.request
     # Lock the client row (PostgreSQL) so two drafts of one client are recorded one after the other.
     client_query = select(Client.id).where(Client.id == request.client_id, Client.tenant_id == tenant_id)
     if is_postgres(session):
         client_query = client_query.with_for_update()
     if session.scalar(client_query) is None:
         return _refused("This firm has no such client. Nothing was drafted.")
-    found = _preparer_or_refusal(session, tenant_id, draft.task_id, request)
+    found = _preparer_or_refusal(session, tenant_id, task_id, request)
     if isinstance(found, str):
         return _refused(found)
     preparer = found
@@ -228,7 +225,7 @@ def record_draft(session: Session, draft: PendingDraft) -> AgentResult:
         outcome=draft.outcome,
         missing=draft.missing,
         created_by=preparer.id,
-        task_id=draft.task_id,
+        task_id=task_id,
     )
     audit.append(
         session,
@@ -245,7 +242,7 @@ def record_draft(session: Session, draft: PendingDraft) -> AgentResult:
             "missing": list(draft.missing),
             "created": created,
             "new_version": new_version,
-            "task_id": draft.task_id,
+            "task_id": task_id,
         },
     )
     recorded = "a new return" if created else ("a new version" if new_version else "an unchanged version")

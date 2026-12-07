@@ -118,19 +118,23 @@ class PracticeReportRequested(_Period):
 
 @dataclass(frozen=True)
 class TaskSpec:
+    """``writes`` names the kinds of proposed write (app.schemas.ProposedWrite) a result of this
+    task type may carry; the orchestrator refuses any other kind and writes nothing (ISS-0041)."""
+
     task_type: str
     agent: str
     payload: type[Payload]
+    writes: tuple[str, ...] = ()
 
 
 TASK_TYPES: dict[str, TaskSpec] = {
     spec.task_type: spec
     for spec in (
         TaskSpec("health_check.requested", "health_check", HealthCheckRequested),
-        TaskSpec("document.received", "intake", DocumentReceived),
+        TaskSpec("document.received", "intake", DocumentReceived, writes=("document.classify",)),
         TaskSpec("document.classified", "reconcile", DocumentClassified),
         TaskSpec("reconcile.requested", "reconcile", ReconcileRequested),
-        TaskSpec("return.draft_requested", "returns_prep", ReturnDraftRequested),
+        TaskSpec("return.draft_requested", "returns_prep", ReturnDraftRequested, writes=("return.draft",)),
         TaskSpec("calendar.build_requested", "watchdog", CalendarBuildRequested),
         TaskSpec("digest.requested", "watchdog", DigestRequested),
         TaskSpec("notice.received", "notice_desk", NoticeReceived),
