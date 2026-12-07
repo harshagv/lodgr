@@ -41,8 +41,12 @@ class _Period(Payload):
 
 
 class HealthCheckRequested(Payload):
+    """``as_of`` (optional) is the date unfiled GST returns are judged at; without it they are
+    unknown. It is passed in, never read from the clock, so a report can be reproduced."""
+
     jurisdiction: Jurisdiction
     identifiers: list[Identifier] = Field(min_length=1, max_length=1000)
+    as_of: date | None = None
 
 
 class DocumentReceived(Payload):

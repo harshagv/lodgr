@@ -152,3 +152,23 @@ def test_model_adapters(tmp_path: Path) -> None:
 
     with pytest.raises(ModelUnavailable):
         get_adapter(make_settings(tmp_path, LODGR_MODEL_PROVIDER="anthropic"))
+
+
+def test_health_check_budget_setting(tmp_path: Path) -> None:
+    from app.agents.health_check import LOOKUP_TIMEOUT
+    from app.config import HEALTH_CHECK_BUDGET_DEFAULT, HEALTH_CHECK_BUDGET_MAX
+    from app.orchestrator import LEASE
+
+    # The whole check plus one lookup in flight must end well before the task lease runs out.
+    assert LEASE.total_seconds() > HEALTH_CHECK_BUDGET_MAX + LOOKUP_TIMEOUT
+    assert make_settings(tmp_path).health_check_budget_seconds == HEALTH_CHECK_BUDGET_DEFAULT
+    assert make_settings(tmp_path, LODGR_HEALTH_CHECK_BUDGET_SECONDS="").health_check_budget_seconds == (
+        HEALTH_CHECK_BUDGET_DEFAULT
+    )
+    ok = make_settings(tmp_path, LODGR_HEALTH_CHECK_BUDGET_SECONDS=" 1.5 ")
+    assert ok.health_check_budget_seconds == 1.5 and check(ok) == []
+    with pytest.raises(ConfigError, match="LODGR_HEALTH_CHECK_BUDGET_SECONDS"):
+        make_settings(tmp_path, LODGR_HEALTH_CHECK_BUDGET_SECONDS="ten minutes")
+    for bad in ("0", "-5", "nan", "inf", str(HEALTH_CHECK_BUDGET_MAX + 1)):
+        settings = make_settings(tmp_path, LODGR_HEALTH_CHECK_BUDGET_SECONDS=bad)
+        assert any("LODGR_HEALTH_CHECK_BUDGET_SECONDS" in p for p in check(settings)), bad

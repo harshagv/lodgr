@@ -29,6 +29,7 @@ def _check_config() -> int:
     print(f"database: {settings.database_url.split('@')[-1]}")  # never print credentials
     print(f"listen: {settings.host}:{settings.port}")
     print(f"model provider: {settings.model_provider}")
+    print(f"health check budget: {settings.health_check_budget_seconds:g}s")
     print(f"outbound hosts: {', '.join(settings.outbound_hosts()) or '(none)'}")
     for problem in problems:
         print(f"PROBLEM: {problem}", file=sys.stderr)

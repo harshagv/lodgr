@@ -6,6 +6,7 @@ and sign-off gates do not exist yet, and pretending otherwise would break non-ne
 
 from __future__ import annotations
 
+import math
 import os
 import secrets
 from collections.abc import Mapping
@@ -19,6 +20,12 @@ ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_MODEL = "claude-opus-5-5"
 MODEL_PROVIDERS = ("none", "recorded", "anthropic")
 ANTHROPIC_API_HOST = "api.anthropic.com"
+
+# Health Check overall time budget for one bulk check (ISS-0021). The ceiling keeps a whole check,
+# plus one lookup still in flight, well inside the orchestrator's 10-minute task lease
+# (app/orchestrator.LEASE), so a slow portal can never get a running check reaped as stale.
+HEALTH_CHECK_BUDGET_DEFAULT = 300.0
+HEALTH_CHECK_BUDGET_MAX = 540.0
 
 
 class Mode(StrEnum):
@@ -48,6 +55,8 @@ class Settings:
     documents_dir: Path
     # Empty in demo mode means "use var/document.key" (app.documents.resolve_key). Kept out of repr.
     document_key: str = field(repr=False)
+    # Seconds one Health Check may spend on lookups; identifiers not looked up by then are unknown.
+    health_check_budget_seconds: float
 
     @property
     def is_production(self) -> bool:
@@ -125,6 +134,12 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
     except ValueError as exc:
         raise ConfigError("LODGR_PORT must be an integer") from exc
 
+    raw_budget = env.get("LODGR_HEALTH_CHECK_BUDGET_SECONDS", "").strip()
+    try:
+        health_check_budget = float(raw_budget) if raw_budget else HEALTH_CHECK_BUDGET_DEFAULT
+    except ValueError as exc:
+        raise ConfigError("LODGR_HEALTH_CHECK_BUDGET_SECONDS must be a number of seconds") from exc
+
     return Settings(
         mode=mode,
         database_url=database_url,
@@ -138,6 +153,7 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         model_fixtures_dir=Path(env.get("LODGR_MODEL_FIXTURES", str(ROOT / "tests" / "fixtures" / "model"))),
         documents_dir=Path(env.get("LODGR_DOCUMENTS_DIR", "").strip() or ROOT / "var" / "documents"),
         document_key=document_key,
+        health_check_budget_seconds=health_check_budget,
     )
 
 
@@ -158,6 +174,12 @@ def check(settings: Settings) -> list[str]:
         )
     if not 1 <= settings.port <= 65535:
         problems.append("LODGR_PORT must be between 1 and 65535")
+    budget = settings.health_check_budget_seconds
+    if not (math.isfinite(budget) and 0 < budget <= HEALTH_CHECK_BUDGET_MAX):
+        problems.append(
+            f"LODGR_HEALTH_CHECK_BUDGET_SECONDS must be more than 0 and at most {HEALTH_CHECK_BUDGET_MAX:g}"
+            f" (got {budget:g})"
+        )
     if not settings.packs_dir.is_dir():
         problems.append(f"LODGR_PACKS_DIR does not exist: {settings.packs_dir}")
     if settings.document_key:
