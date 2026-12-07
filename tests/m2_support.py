@@ -14,8 +14,9 @@ Interfaces (defined by Team 1 for M2; Team 3 builds them):
    "task_id"}``. ``document_id`` matches ``app.task_types.Id`` (``^[A-Za-z0-9_.:-]{1,64}$``);
    ``sha256`` is the lower-case hex SHA-256 of the exact bytes received; ``size`` is their length.
    The upload enqueues exactly one ``document.received`` task (``task_id``) with payload
-   ``{client_id, source, filename, content_type, sha256}`` (the schema already in
-   app/task_types.py). Unknown firm or another firm's / unknown client: **404**, nothing stored,
+   ``{client_id, document_id, source, filename, content_type, sha256}`` (ISS-0017: the stored
+   document's own id, so Intake never has to guess which of several uploads of the same bytes the
+   task is about). Unknown firm or another firm's / unknown client: **404**, nothing stored,
    nothing queued. FastAPI needs ``python-multipart`` (or an equivalent parser) to read the body; a
    new runtime dependency needs the security reviewer's sign-off (requirements.txt header).
 
@@ -32,8 +33,13 @@ Interfaces (defined by Team 1 for M2; Team 3 builds them):
    ``LODGR_DOCUMENTS_DIR`` (tests point it inside their tmp_path; see acceptance_support). Neither
    that directory nor the database may hold the plaintext.
 
-4. Intake (``document.received`` -> AgentResult). The stored document is the one with that
-   ``client_id`` and ``sha256`` for the task's firm. Machine-readable formats are classified from
+4. Intake (``document.received`` -> AgentResult). The stored document is the one named by
+   ``document_id`` (an optional payload field, ISS-0017) for the task's firm and ``client_id``,
+   and its stored SHA-256 must equal the payload's ``sha256``; a ``document_id`` that is not a
+   stored document of that client, or whose bytes have another SHA-256, is ``unknown`` with
+   ``missing: ["document:<document_id>"]`` and nothing is classified. A payload without
+   ``document_id`` (only ever submitted by hand; uploads always carry it) keeps the M2 lookup by
+   ``client_id`` and ``sha256``. Machine-readable formats are classified from
    their **structure only**, with no model call (the filename and content type never decide):
 
    | format | doc_type | recognised by |

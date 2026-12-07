@@ -232,3 +232,74 @@ def test_upload_rejects_unknown_firm(harness: Harness) -> None:
     _, client_id = seed_reco_firm(harness, DATASET)
     r = upload(harness, "firm-does-not-exist", client_id, "bank_2026-07.csv", b"x")
     assert r.status_code == 404
+
+
+# -- ISS-0017: document.received names the stored document ------------------------------------------
+
+
+def _received(client_id: str, document_id: str, content: bytes) -> dict[str, Any]:
+    return {
+        "client_id": client_id,
+        "document_id": document_id,
+        "source": "portal",
+        "filename": "bank_2026-07.csv",
+        "content_type": "text/csv",
+        "sha256": hashlib.sha256(content).hexdigest(),
+    }
+
+
+def test_document_received_carries_the_document_id(harness: Harness) -> None:
+    """Golden: in-reco-2026q2 (bank_2026-07.csv uploaded twice). Sources: tests/m2_support.py items
+    1 and 4 (ISS-0017) and CLAUDE.md non-negotiable 5 (Intake never guesses which document a task
+    is about). Each upload's own task classifies exactly its own document (data.document_id is the
+    upload's id), and a ``document.received`` naming the second upload's ``document_id`` is
+    accepted (202) and classifies exactly that document, even though an identical document of the
+    same client was stored first."""
+    tenant_id, client_id = seed_reco_firm(harness, DATASET)
+    content = document_bytes(DATASET, "bank_2026-07.csv")
+    first = upload_ok(harness, tenant_id, client_id, "bank_2026-07.csv", content)
+    second = upload_ok(harness, tenant_id, client_id, "bank_2026-07.csv", content)
+    assert first["document_id"] != second["document_id"]
+    r = harness.submit(
+        tenant_id, "document.received", _received(client_id, str(second["document_id"]), content)
+    )
+    assert r.status_code == 202, f"document.received with document_id -> {r.status_code}: {r.text[:300]}"
+    harness.drain()
+    for body in (first, second):
+        task = _intake_result(harness, tenant_id, body)
+        assert (task["result"] or {}).get("data", {}).get("document_id") == body["document_id"]
+    named = harness.task(tenant_id, str(r.json()["id"]))
+    assert named["status"] == "done", named["error"]
+    assert (named["result"] or {}).get("data", {}).get("document_id") == second["document_id"]
+    listed = harness.api.get(f"/api/clients/{client_id}/documents", headers=harness.headers(tenant_id)).json()
+    assert [d["doc_type"] for d in listed] == ["bank_statement", "bank_statement"]
+
+
+@pytest.mark.parametrize("case", ["another_clients_document", "bytes_of_another_document"])
+def test_document_received_for_a_document_it_does_not_match_is_unknown(harness: Harness, case: str) -> None:
+    """Golden: in-reco-2026q2 (bank_2026-07.csv, bank_2026-08.csv). Sources: tests/m2_support.py
+    item 4 (ISS-0017), CLAUDE.md non-negotiable 5 and "Data protection" (per-client tenancy). A
+    ``document.received`` whose ``document_id`` is another client's document, or whose
+    ``sha256`` is not that document's, classifies nothing: outcome unknown with
+    ``document:<document_id>`` in missing; the named document's metadata is unchanged."""
+    tenant_id, client_id = seed_reco_firm(harness, DATASET)
+    harness.seed_client(tenant_id, "in-reco-other", "ZZZ Other Client", "in", None)
+    july = document_bytes(DATASET, "bank_2026-07.csv")
+    august = document_bytes(DATASET, "bank_2026-08.csv")
+    body = upload_ok(harness, tenant_id, client_id, "bank_2026-07.csv", july)
+    harness.drain()
+    doc_id = str(body["document_id"])
+    payload = (
+        _received("in-reco-other", doc_id, july)
+        if case == "another_clients_document"
+        else _received(client_id, doc_id, august)
+    )
+    r = harness.submit(tenant_id, "document.received", payload)
+    assert r.status_code == 202, f"document.received with document_id -> {r.status_code}: {r.text[:300]}"
+    harness.drain()
+    task = harness.task(tenant_id, str(r.json()["id"]))
+    assert task["outcome"] == "unknown", task["summary"]
+    assert f"document:{doc_id}" in (task["result"] or {}).get("missing", [])
+    assert (task["result"] or {}).get("emits", []) in ([], None)
+    meta = harness.api.get(f"/api/clients/{client_id}/documents/{doc_id}", headers=harness.headers(tenant_id))
+    assert meta.json()["doc_type"] == "bank_statement"

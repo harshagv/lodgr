@@ -4,6 +4,7 @@ kind: feature
 milestone: M2
 failing_tests:
 - tests/scenarios/in/test_intake_in.py::test_document_received_carries_the_document_id
+- tests/scenarios/in/test_intake_in.py::test_document_received_for_a_document_it_does_not_match_is_unknown
 expected: |
   The document.received payload carries the stored document's document_id (plus client_id and
   sha256), and Intake classifies exactly that document. Two uploads of the same bytes, each with
@@ -22,7 +23,7 @@ related:
 - ISS-0008
 - ISS-0009
 severity: low
-claimed_by: team1
+claimed_by: null
 attempts: []
 notes: |
   Reported by the ISS-0008 / ISS-0009 reviewers. Low: needs duplicate uploads and concurrent
@@ -35,3 +36,11 @@ notes: |
   test: tests/scenarios/in/test_intake_in.py::test_upload_returns_document_id_sha256_and_queues_document_received.
   A postgres-marked concurrency test is optional. Then a fixer adds document_id to
   DocumentReceived, the upload route and Intake's lookup (still tenant- and client-scoped).
+
+  TEAM 1 (2026-12-07, branch tests/2026-12-07-followups): interface extended in tests/m2_support.py
+  items 1 and 4: the upload queues document.received with document_id; document_id is an OPTIONAL
+  payload field (so the M0/M2 contract, tenancy and canary tests and unit/payloads.py that submit
+  payloads without it stand), and when present Intake classifies exactly that document of that
+  client or reports unknown (missing document:<id>) if it is another client's or its sha256 differs.
+  Two tests (3 cases) fail now with 422 extra_forbidden on document_id. The tests observe the id
+  through Intake's result (GET /api/tasks shows no payload); no postgres concurrency test added.
