@@ -2,7 +2,8 @@
 
 Steps (any failure fails the gate):
   roles      branch role may only touch its own paths; no new skip/xfail markers anywhere
-  build      ruff, mypy --strict, unit tests, 100% branch coverage of the rules engine
+  build      ruff, mypy --strict, unit/ and tests/ collected together (catches duplicate test
+             module names that separate runs miss), unit tests, 100% rules-engine branch coverage
   issues     issue files are well-formed (scripts/issues_lint.py)
   rules      every pack rule loads, cites an https source, has its fixture
   deps       pip-audit on requirements.txt (needs network; --offline skips it and says so)
@@ -108,12 +109,37 @@ def step_roles(gate: Gate, base: str) -> None:
             gate.fail("roles", f"new skip/xfail/deselect marker: {line[1:].strip()[:120]}")
 
 
+def collect_together(gate: Gate, paths: tuple[str, ...] = ("unit", "tests"), cwd: Path = ROOT) -> None:
+    """Collect every test tree in one pytest run.
+
+    The gate runs unit/ and acceptance separately, so two test modules with the same basename
+    (e.g. unit/test_x.py and tests/canaries/test_x.py) pass each run alone yet break a combined
+    `pytest unit tests` with "import file mismatch". Collecting them together catches that and
+    any other cross-tree collection error.
+    """
+    cmd = [PY, "-m", "pytest", *paths, "--collect-only", "-q", "-p", "no:cacheprovider"]
+    print(f"$ {' '.join(cmd)}", flush=True)
+    proc = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, check=False)  # noqa: S603
+    lines = proc.stdout.splitlines()
+    if proc.returncode == 0:
+        print(f"  {lines[-1] if lines else 'collected'}", flush=True)
+        return
+    print(proc.stdout + proc.stderr, flush=True)
+    gate.fail("build", f"collecting {' + '.join(paths)} together failed (duplicate test module names?)")
+
+
 def step_build(gate: Gate) -> None:
-    print("\n== build: lint, types, unit tests, rules-engine coverage", flush=True)
+    print("\n== build: lint, types, collection, unit tests, rules-engine coverage", flush=True)
     checks = [
         ("ruff", [PY, "-m", "ruff", "check", "."]),
         ("ruff-format", [PY, "-m", "ruff", "format", "--check", "."]),
         ("mypy", [PY, "-m", "mypy"]),
+    ]
+    for name, cmd in checks:
+        if run(cmd) != 0:
+            gate.fail("build", f"{name} failed")
+    collect_together(gate)
+    checks = [
         ("unit", [PY, "-m", "pytest", "unit", "-q", "-p", "no:cacheprovider"]),
         (
             "rules-coverage",
