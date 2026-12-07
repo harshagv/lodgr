@@ -11,29 +11,54 @@ The firm of a request comes from its token's row, never from a header.
 
 Client users (CLAUDE.md "Client users", ISS-0032): a ``client``-role user belongs to exactly one
 client of their firm (``check_client``) and reaches only that client (``client_scope``).
+
+Memberships (ISS-0035; CLAUDE.md "Approval policy", 2026-12-04): a membership is its body and
+normalised number (``membership_key``), so ICAI 990001, 99-0001 and 990 001 are one membership and
+CPA 990001 another. Within a firm one user holds it: the unique constraint on ``MembershipHolder``
+decides, also between concurrent transactions on PostgreSQL, and a write it refuses is answered with
+``MembershipTaken`` (409) like the early ``check_membership``. The history ``UserMembership`` keeps
+every membership a user has held, as entered.
 """
 
 from __future__ import annotations
 
 import hashlib
 import hmac
+import logging
 import re
 import secrets
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
+from functools import partial
 from typing import Annotated, Any
 
 from pydantic import StringConstraints
-from sqlalchemy import ColumnElement, and_, false, select, true
+from sqlalchemy import ColumnElement, and_, false, select, text, true
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import QueryableAttribute, Session
 
 from app import audit
-from app.models import ApiToken, Client, Tenant, User, UserMembership, new_id, utcnow
+from app.db import is_postgres
+from app.models import (
+    ApiToken,
+    Client,
+    MembershipHolder,
+    Tenant,
+    User,
+    UserMembership,
+    new_id,
+    utcnow,
+)
+
+log = logging.getLogger("lodgr.identity")
 
 TOKEN_PREFIX = "lodgr_"  # noqa: S105 - a public prefix, not a secret
 _TOKEN_BYTES = 32  # 256 bits; token_urlsafe gives 43 characters
 _TOKEN_SHAPE = re.compile(rf"^{TOKEN_PREFIX}[A-Za-z0-9_-]{{43}}$")
+_PG_HOLDERS_LOCK_KEY = 7_316_035  # arbitrary, fixed: serialises backfill_membership_holders
 
 
 class Role(StrEnum):
@@ -109,6 +134,96 @@ def _record_membership(session: Session, user: User) -> None:
             )
         )
         session.flush()
+
+
+def _hold_membership(session: Session, user: User) -> None:
+    """Make ``user``'s ``MembershipHolder`` row match their current membership (none when they have
+    no usable one). The flush raises IntegrityError when another user of the firm holds it."""
+    key = membership_key(user.membership_body, user.membership_number)
+    row = session.get(MembershipHolder, user.id)
+    if key is None:
+        if row is not None:
+            session.delete(row)
+    elif row is None:
+        session.add(
+            MembershipHolder(
+                user_id=user.id, tenant_id=user.tenant_id, membership_body=key[0], membership_key=key[1]
+            )
+        )
+    else:
+        row.membership_body, row.membership_key = key
+    session.flush()
+
+
+@contextmanager
+def _membership_write(session: Session, recheck: Callable[[], None]) -> Iterator[None]:
+    """Run a user write in a savepoint. If the database refuses it (IntegrityError), the savepoint
+    is rolled back and ``recheck`` (``check_membership`` again) runs: on PostgreSQL a transaction
+    that read before a concurrent one committed the same membership only finds out here, and the
+    answer is then MembershipTaken (409), never a 500. Any other refusal is raised unchanged."""
+    try:
+        with session.begin_nested():
+            yield
+    except IntegrityError:
+        recheck()
+        raise
+
+
+def backfill_membership_holders(session: Session) -> list[tuple[str, str, str]]:
+    """Give every user with a usable membership and no ``MembershipHolder`` row one (databases
+    created before ISS-0035), oldest user first. A user whose membership, normalised, is already
+    held by another user of the firm is not merged or changed: they keep their membership as entered
+    and are returned and logged as ``(tenant_id, user_id, holder's user_id)``, once per startup until
+    a partner gives them another membership (until then the firm cannot give theirs to anyone else,
+    and changing them answers 409). Safe to run repeatedly and concurrently."""
+    if is_postgres(session):
+        session.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": _PG_HOLDERS_LOCK_KEY})
+    holders = {
+        (tenant, body, key): user_id
+        for user_id, tenant, body, key in session.execute(
+            select(
+                MembershipHolder.user_id,
+                MembershipHolder.tenant_id,
+                MembershipHolder.membership_body,
+                MembershipHolder.membership_key,
+            )
+        )
+    }
+    unheld = session.scalars(
+        select(User)
+        .outerjoin(MembershipHolder, MembershipHolder.user_id == User.id)
+        .where(
+            MembershipHolder.user_id.is_(None),
+            User.membership_body.is_not(None),
+            User.membership_number.is_not(None),
+        )
+        .order_by(User.created_at, User.id)
+    ).all()
+    duplicates: list[tuple[str, str, str]] = []
+    for user in unheld:
+        key = membership_key(user.membership_body, user.membership_number)
+        if key is None:
+            continue
+        holder = holders.setdefault((user.tenant_id, *key), user.id)
+        if holder != user.id:
+            duplicates.append((user.tenant_id, user.id, holder))
+            continue
+        session.add(
+            MembershipHolder(
+                user_id=user.id, tenant_id=user.tenant_id, membership_body=key[0], membership_key=key[1]
+            )
+        )
+    session.flush()
+    for tenant, user_id, holder in duplicates:
+        log.warning(
+            "firm %s: user %s holds the same membership (however formatted) as user %s; nothing was"
+            " merged: a partner should give user %s their own membership (ISS-0035)",
+            tenant,
+            user_id,
+            holder,
+            user_id,
+        )
+    return duplicates
 
 
 def memberships_held(session: Session, tenant_id: str, user_ids: list[str]) -> set[tuple[str, str]]:
@@ -197,20 +312,27 @@ def check_membership(
     *,
     user_id: str | None = None,
 ) -> None:
-    """Raise MembershipRequired or MembershipTaken; ``user_id`` is the user being changed, if any."""
+    """Raise MembershipRequired or MembershipTaken; ``user_id`` is the user being changed, if any.
+
+    An early, friendly answer only: the unique constraints decide (``_membership_write``)."""
     if (body is None) != (number is None):
         raise MembershipRequired("membership_body and membership_number go together")
     if role in SIGNING_ROLES and body is None:
         raise MembershipRequired(f"a {role} needs membership_body and membership_number")
-    if body is None:
+    if body is None or number is None:
         return
-    holder = session.scalar(
-        select(User.id).where(
-            User.tenant_id == tenant_id,
-            User.membership_body == body.value,
-            User.membership_number == number,
+    key = membership_key(body.value, number)
+    if key is None:  # no letter or digit to normalise: compared as entered (no format is checked)
+        query = select(User.id).where(
+            User.tenant_id == tenant_id, User.membership_body == body.value, User.membership_number == number
         )
-    )
+    else:
+        query = select(MembershipHolder.user_id).where(
+            MembershipHolder.tenant_id == tenant_id,
+            MembershipHolder.membership_body == key[0],
+            MembershipHolder.membership_key == key[1],
+        )
+    holder = session.scalar(query)
     if holder is not None and holder != user_id:
         raise MembershipTaken("this membership number already belongs to a user of the firm")
 
@@ -252,8 +374,11 @@ def create_user(
         membership_number=membership_number,
         client_id=client_id,
     )
-    session.add(user)
-    session.flush()
+    recheck = partial(check_membership, session, tenant_id, role, membership_body, membership_number)
+    with _membership_write(session, recheck):
+        session.add(user)
+        session.flush()
+        _hold_membership(session, user)
     _record_membership(session, user)
     audit.append(
         session,
@@ -289,13 +414,19 @@ def change_role(
     if client_id is None and role is Role.CLIENT and user.role == Role.CLIENT:
         client_id = user.client_id
     check_client(session, user.tenant_id, role, client_id)
-    check_membership(session, user.tenant_id, role, membership_body, membership_number, user_id=user.id)
+    tenant_id, user_id = user.tenant_id, user.id
+    check_membership(session, tenant_id, role, membership_body, membership_number, user_id=user_id)
     before = user.role
-    user.role = role.value
-    user.membership_body = membership_body.value if membership_body else None
-    user.membership_number = membership_number
-    user.client_id = client_id
-    session.flush()
+    recheck = partial(
+        check_membership, session, tenant_id, role, membership_body, membership_number, user_id=user_id
+    )
+    with _membership_write(session, recheck):
+        user.role = role.value
+        user.membership_body = membership_body.value if membership_body else None
+        user.membership_number = membership_number
+        user.client_id = client_id
+        session.flush()
+        _hold_membership(session, user)
     _record_membership(session, user)
     audit.append(
         session,

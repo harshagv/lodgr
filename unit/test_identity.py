@@ -9,6 +9,7 @@ import json
 import logging
 import os
 import sqlite3
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 from unittest import mock
@@ -24,8 +25,9 @@ from app import identity
 from app.__main__ import main
 from app.api import _resolve_caller
 from app.config import Settings
+from app.db import init_db, make_engine
 from app.masking import mask_text
-from app.models import ApiToken, AuditEvent, TaskRequester, User
+from app.models import ApiToken, AuditEvent, MembershipHolder, TaskRequester, User
 from app.schemas import TokenIssued
 
 DIGEST = {"task_type": "digest.requested", "payload": {"as_of": "2026-12-20"}}
@@ -364,3 +366,155 @@ def test_token_appears_only_in_its_creation_response(
         assert all(h not in text for text in seen) and h not in audit
     shown = TokenIssued.model_validate(issued)
     assert issued["token"] not in repr(shown)
+
+
+# -- a membership is unique in a firm however formatted, also under a race (ISS-0035) -------------
+
+
+def test_membership_numbers_are_unique_however_formatted(
+    api: TestClient, settings: Settings, factory: sessionmaker[Session]
+) -> None:
+    """CLAUDE.md "Approval policy" (2026-12-04): the same body and number is the same person,
+    however formatted; tests/m3_support.py item 1: a (body, number) pair is unique within a firm."""
+    partner = boot(settings)  # ICAI 990001
+    p = bearer(partner["token"])
+    for number in ("99-0001", "990 001", "99/00.01", " 990001 "):
+        dup = {
+            "name": "Twin (synthetic)",
+            "role": "manager",
+            "membership_body": "ICAI",
+            "membership_number": number,
+        }
+        assert api.post("/api/users", headers=p, json=dup).status_code == 409, number
+    prep = add_user(api, partner["token"], "preparer")
+    promote = {"role": "manager", "membership_body": "ICAI", "membership_number": "99 00-01"}
+    assert api.patch(f"/api/users/{prep['user_id']}", headers=p, json=promote).status_code == 409
+    # Another body is another membership, and another firm may hold the same one.
+    cpa = add_user(api, partner["token"], "manager", membership_body="CPA", membership_number="99-0001")
+    assert cpa["membership_number"] == "99-0001"  # kept as entered
+    boot(settings, "firm-b", "99-0001")
+    # The holder may write their own number differently; it stays theirs.
+    mine = {"role": "partner", "membership_body": "ICAI", "membership_number": "990-001"}
+    assert api.patch(f"/api/users/{partner['user_id']}", headers=p, json=mine).status_code == 200
+    with factory() as s:
+        firm_a = s.scalars(select(User).where(User.tenant_id == "firm-a")).all()
+        assert sorted(u.role for u in firm_a) == ["manager", "partner", "preparer"]
+        held = identity.memberships_held(s, "firm-a", [partner["user_id"]])
+    assert held == {("ICAI", "990001")}
+
+
+def test_a_membership_taken_between_check_and_write_is_409_and_writes_nothing(
+    api: TestClient, settings: Settings, factory: sessionmaker[Session]
+) -> None:
+    """What PostgreSQL does when another transaction commits the membership after this one's
+    check_membership read: the write is refused by the database and answered 409, never 500."""
+    partner = boot(settings)
+    p = bearer(partner["token"])
+    prep = add_user(api, partner["token"], "preparer")
+    real = identity.check_membership
+
+    def stale_first_read(*args: Any, **kwargs: Any) -> None:
+        stale_first_read.calls += 1  # type: ignore[attr-defined]
+        if stale_first_read.calls > 1:  # type: ignore[attr-defined]
+            real(*args, **kwargs)
+
+    for method, url, body in (
+        ("post", "/api/users", {"name": "Twin (synthetic)", "role": "manager"}),
+        ("patch", f"/api/users/{prep['user_id']}", {"role": "manager"}),
+    ):
+        for number in ("990001", "99-0001"):
+            stale_first_read.calls = 0  # type: ignore[attr-defined]
+            with mock.patch.object(identity, "check_membership", stale_first_read):
+                json_body = {**body, "membership_body": "ICAI", "membership_number": number}
+                r = api.request(method, url, headers=p, json=json_body)
+            assert r.status_code == 409, (method, number, r.text)
+            assert stale_first_read.calls == 2  # type: ignore[attr-defined]
+    with factory() as s:
+        assert len(s.scalars(select(User).where(User.tenant_id == "firm-a")).all()) == 2
+        assert s.get_one(User, prep["user_id"]).role == "preparer"
+        actions = s.scalars(select(AuditEvent.action).order_by(AuditEvent.seq)).all()
+    assert actions.count("user.created") == 1 and "user.role_changed" not in actions
+
+
+def test_init_db_gives_existing_users_their_holder_and_reports_twins_without_merging(
+    settings: Settings, factory: sessionmaker[Session], caplog: pytest.LogCaptureFixture
+) -> None:
+    """A database from before ISS-0035: no membership_holders table, and two users of one firm
+    whose numbers differ only in formatting."""
+    engine = make_engine(settings.database_url)
+    MembershipHolder.__table__.drop(engine)  # type: ignore[attr-defined]
+    rows = [
+        ("first", "firm-a", "ICAI", "990001"),
+        ("twin", "firm-a", "ICAI", "99-0001"),
+        ("cpa", "firm-a", "CPA", "99-0001"),
+        ("other-firm", "firm-b", "ICAI", "99-0001"),
+        ("dashes", "firm-a", "TPB", "--"),
+        ("no-membership", "firm-a", None, None),
+    ]
+    with factory.begin() as s:
+        for i, (user_id, tenant, body, number) in enumerate(rows):
+            at = datetime(2026, 12, 1, 9, i)
+            s.add(
+                User(
+                    id=user_id,
+                    tenant_id=tenant,
+                    name="x",
+                    role="manager",
+                    membership_body=body,
+                    membership_number=number,
+                    created_at=at,
+                )
+            )
+    caplog.set_level(logging.WARNING, "lodgr.identity")
+    init_db(engine)
+    init_db(engine)  # again: nothing new, the twin is reported again
+    with factory() as s:
+        held = {
+            (h.user_id, h.tenant_id, h.membership_body, h.membership_key)
+            for h in s.scalars(select(MembershipHolder))
+        }
+        assert held == {
+            ("first", "firm-a", "ICAI", "990001"),
+            ("cpa", "firm-a", "CPA", "990001"),
+            ("other-firm", "firm-b", "ICAI", "990001"),
+        }
+        twin = s.get_one(User, "twin")
+        assert (twin.membership_body, twin.membership_number) == ("ICAI", "99-0001")  # not merged
+    reports = [r.getMessage() for r in caplog.records if "user twin" in r.getMessage()]
+    assert len(reports) == 2 and "user first" in reports[0]
+    assert not any(n in r for r in reports for n in ("990001", "99-0001"))  # ids only, no numbers
+    with factory.begin() as s, pytest.raises(identity.MembershipTaken):
+        identity.create_user(
+            s,
+            tenant_id="firm-a",
+            name="Third (synthetic)",
+            role=identity.Role.MANAGER,
+            membership_body=identity.MembershipBody.ICAI,
+            membership_number="990 001",
+            client_id=None,
+            actor="test",
+        )
+    # The twin keeps their membership until a partner gives them their own; then they hold it.
+    with factory.begin() as s:
+        twin = s.get_one(User, "twin")
+        with pytest.raises(identity.MembershipTaken):
+            identity.change_role(
+                s,
+                twin,
+                role=identity.Role.PARTNER,
+                membership_body=None,
+                membership_number=None,
+                actor="test",
+            )
+    with factory.begin() as s:
+        identity.change_role(
+            s,
+            s.get_one(User, "twin"),
+            role=identity.Role.MANAGER,
+            membership_body=identity.MembershipBody.ICAI,
+            membership_number="990002",
+            actor="test",
+        )
+    with factory() as s:
+        assert s.get_one(MembershipHolder, "twin").membership_key == "990002"
+        assert identity.backfill_membership_holders(s) == []

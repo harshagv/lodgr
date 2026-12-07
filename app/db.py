@@ -88,14 +88,18 @@ _APPEND_ONLY_POSTGRES = [
 
 
 def init_db(engine: Engine) -> None:
-    """Create tables and the append-only guard on the audit log. Safe to call repeatedly."""
+    """Create tables and the append-only guard on the audit log, and fill in what a table added
+    since a database was created needs from existing rows. Safe to call repeatedly."""
     from app import models  # noqa: F401  (registers the tables on Base.metadata)
+    from app.identity import backfill_membership_holders  # identity imports this module
 
     Base.metadata.create_all(engine)
     statements = _APPEND_ONLY_POSTGRES if engine.dialect.name == "postgresql" else _APPEND_ONLY_SQLITE
     with engine.begin() as conn:
         for stmt in statements:
             conn.execute(text(stmt))
+    with Session(engine) as session, session.begin():
+        backfill_membership_holders(session)  # ISS-0035: users created before membership_holders
 
 
 def make_session_factory(engine: Engine) -> sessionmaker[Session]:

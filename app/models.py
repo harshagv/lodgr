@@ -117,7 +117,8 @@ class TaskRequester(Base):
 
 class User(Base):
     """A person in one firm with one role (app.identity.Role). A membership (body, number) pair is
-    held by at most one user of a firm, so one professional cannot have two identities there."""
+    held by at most one user of a firm, so one professional cannot have two identities there: the
+    number as entered is kept here, and uniqueness however it is formatted is ``MembershipHolder``."""
 
     __tablename__ = "users"
     __table_args__ = (
@@ -132,6 +133,29 @@ class User(Base):
     membership_number: Mapped[str | None] = mapped_column(String(32))
     client_id: Mapped[str | None] = mapped_column(ForeignKey("clients.id"))  # for client users
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class MembershipHolder(Base):
+    """The user of a firm who currently holds a membership, keyed by its normalised form
+    (``app.identity.membership_key``: ICAI 990001, 99-0001 and 990 001 are one key; CPA 990001 is
+    another). The unique constraint is what makes a membership belong to one user of a firm, also
+    between concurrent transactions; ``app.identity.check_membership`` only answers early. One row
+    per user with a usable membership, kept in step with ``User`` by app.identity (not append-only:
+    ``UserMembership`` is the history).
+
+    A separate table rather than a column on ``users`` because ``init_db`` only creates missing
+    tables; ``init_db`` fills it in for users created before it existed (ISS-0035)."""
+
+    __tablename__ = "membership_holders"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "membership_body", "membership_key", name="uq_membership_holders"),
+    )
+
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    membership_body: Mapped[str] = mapped_column(String(8))
+    # Upper-casing can lengthen a character (at most to 3), so a 32-character number fits in 96.
+    membership_key: Mapped[str] = mapped_column(String(96))
 
 
 class ApiToken(Base):

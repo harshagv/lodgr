@@ -681,18 +681,23 @@ def _approve(flow: Flow, auth: dict[str, str], version: str, ack: list[str] | No
 def _raw_user(
     factory: sessionmaker[Session], role: Role, body: str | None, number: str | None, tenant: str = "firm-a"
 ) -> str:
-    """A user stored exactly as given (no API normalisation), with a membership history row."""
+    """A user stored exactly as given (no API normalisation), with a membership history row.
+
+    Written as rows, not through app.identity, which since ISS-0035 refuses a membership another
+    user of the firm holds however formatted: a database from before then may still hold such
+    twins (init_db reports them and merges nothing), and four-eyes must hold for them too."""
     with factory.begin() as s:
-        return identity.create_user(
-            s,
-            tenant_id=tenant,
-            name=f"{role} (synthetic)",
-            role=role,
-            membership_body=MembershipBody(body) if body else None,
-            membership_number=number,
-            client_id=None,
-            actor="test",
-        ).id
+        user = User(tenant_id=tenant, name=f"{role} (synthetic)", role=role.value)
+        user.membership_body, user.membership_number = body, number
+        s.add(user)
+        s.flush()
+        if body is not None and number is not None:
+            s.add(
+                UserMembership(
+                    tenant_id=tenant, user_id=user.id, membership_body=body, membership_number=number
+                )
+            )
+        return user.id
 
 
 def _assert_nothing_approved(flow: Flow, factory: sessionmaker[Session]) -> None:

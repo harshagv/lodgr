@@ -5,6 +5,8 @@ milestone: M3
 failing_tests:
 - unit/test_identity_postgres.py::test_concurrent_duplicate_memberships_get_409_not_500
 - unit/test_identity.py::test_membership_numbers_are_unique_however_formatted
+- unit/test_identity.py::test_a_membership_taken_between_check_and_write_is_409_and_writes_nothing
+- unit/test_identity.py::test_init_db_gives_existing_users_their_holder_and_reports_twins_without_merging
 expected: |
   tests/m3_support.py item 1: "a (body, number) pair is unique within a firm (409 on a duplicate),
   so one professional cannot hold two identities in the firm". Human decision (CLAUDE.md
