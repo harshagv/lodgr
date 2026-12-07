@@ -22,6 +22,7 @@ from app.reconcile.gstr2b_documents import (
     TaxDocument,
     UnreadableDocument,
     gstr2b_documents,
+    own_gstin,
     read_gstr2b,
     read_purchase_register,
 )
@@ -41,8 +42,14 @@ def register_csv(*rows: str) -> bytes:
     return (HEADER + "".join(row + "\n" for row in rows)).encode()
 
 
-def statement(rtnprd: str = "092026", **docdata: Any) -> bytes:
-    return json.dumps({"data": {"gstin": "29ZZZFN4321K1ZH", "rtnprd": rtnprd, "docdata": docdata}}).encode()
+OWN = "29ZZZFN4321K1ZH"  # the client's registration (synthetic)
+
+
+def statement(rtnprd: str = "092026", gstin: str | None = OWN, **docdata: Any) -> bytes:
+    data: dict[str, Any] = {"gstin": gstin, "rtnprd": rtnprd, "docdata": docdata}
+    if gstin is None:
+        del data["gstin"]
+    return json.dumps({"data": data}).encode()
 
 
 def inv(number: str, **kw: Any) -> dict[str, Any]:
@@ -295,9 +302,10 @@ class Stub:
 
     docs: list[tuple[DocumentInfo, bytes | None]]
     has_client: bool = True
+    registration_id: str | None = OWN  # the GSTIN statement() is generated for (ISS-0014)
 
     def client(self, client_id: str) -> ClientFacts | None:
-        return ClientFacts(client_id, "in", None) if self.has_client else None
+        return ClientFacts(client_id, "in", None, self.registration_id) if self.has_client else None
 
     def documents(self, client_id: str) -> list[DocumentInfo]:
         return [d for d, _ in self.docs]
@@ -424,3 +432,96 @@ def test_a_malformed_document_of_a_month_outside_the_period_is_not_read(settings
         stored("oct", "gstr2b", october),
     ]
     assert run(settings, docs).outcome == "ok"
+
+
+# -- ISS-0014: only the client's own GSTR-2B is used ----------------------------------------------
+
+SISTER = "29ZZZFN4322L1ZE"  # another registration (synthetic)
+
+
+@pytest.mark.parametrize(
+    ("value", "found"),
+    [
+        (OWN, OWN),
+        (f"  {OWN.lower()}\n", OWN),
+        (None, None),
+        ("", None),
+        ("   ", None),
+        (OWN[:-1], None),
+        (OWN + "X", None),
+        ("29-ZZZFN4321K1Z", None),
+        (29, None),
+        (["29ZZZFN4321K1ZH"], None),
+    ],
+)
+def test_own_gstin_is_trimmed_upper_cased_or_none(value: Any, found: str | None) -> None:
+    assert own_gstin(value) == found
+
+
+def test_the_statement_gstin_is_read_and_absent_is_none() -> None:
+    assert read_gstr2b(statement(gstin=f" {SISTER.lower()} ")).gstin == SISTER
+    assert read_gstr2b(statement(gstin=None)).gstin is None
+    assert read_gstr2b(statement(gstin=12)).gstin is None  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("gstin", [SISTER, None, "", "not a gstin"])
+def test_a_statement_not_of_the_clients_gstin_is_not_used(settings: Settings, gstin: str | None) -> None:
+    other = statement(gstin=gstin, b2b=[{"ctin": A, "inv": [inv("I1")]}])
+    result = run(settings, [stored("r", "purchase_register", REGISTER), stored("other", "gstr2b", other)])
+    assert (result.outcome, result.missing, result.data) == ("unknown", ["document.gstr2b"], {})
+    assert "1 GSTR-2B statement(s)" in result.summary
+
+
+def test_another_gstins_statement_beside_the_clients_own_is_not_a_duplicate(settings: Settings) -> None:
+    sister = statement(gstin=SISTER, b2b=[{"ctin": A, "inv": [inv("I1", cgst=91, sgst=91)]}])
+    docs = [
+        stored("r", "purchase_register", REGISTER),
+        stored("sister", "gstr2b", sister),
+        stored("g", "gstr2b", GSTR2B),
+    ]
+    result = run(settings, docs)
+    assert result.outcome == "ok", result.summary
+    assert (result.data["matched_count"], result.data["mismatches"]) == (1, [])
+    assert "sister" not in str(result.data)
+    assert result.data["totals"]["gstr2b_itc"]["total"] == "180.00"
+    assert "1 GSTR-2B statement(s)" in result.summary
+
+
+def test_registration_and_statement_gstin_compare_after_trimming_and_upper_casing(
+    settings: Settings,
+) -> None:
+    raw = statement(gstin=OWN.lower(), b2b=[{"ctin": A, "inv": [inv("I1")]}])
+    docs = [stored("r", "purchase_register", REGISTER), stored("g", "gstr2b", raw)]
+    result = run(settings, docs, registration_id=f" {OWN.lower()} ")
+    assert result.outcome == "ok", result.summary
+    assert "not used" not in result.summary
+
+
+def test_another_gstins_statement_outside_the_period_is_not_mentioned(settings: Settings) -> None:
+    october = statement("102026", gstin=SISTER)
+    docs = [
+        stored("r", "purchase_register", REGISTER),
+        stored("g", "gstr2b", GSTR2B),
+        stored("o", "gstr2b", october),
+    ]
+    result = run(settings, docs)
+    assert result.outcome == "ok" and "not used" not in result.summary
+
+
+@pytest.mark.parametrize("registration_id", [None, "", "  ", "45900000029"])
+def test_a_client_without_a_gstin_on_record_is_unknown(
+    settings: Settings, registration_id: str | None
+) -> None:
+    docs = [stored("r", "purchase_register", REGISTER), stored("g", "gstr2b", GSTR2B)]
+    result = run(settings, docs, registration_id=registration_id)
+    assert (result.outcome, result.missing, result.data) == ("unknown", ["client.registration_id"], {})
+
+
+def test_without_a_gstin_on_record_every_gap_is_named(settings: Settings) -> None:
+    result = run(settings, [], registration_id=None)
+    assert result.missing == ["client.registration_id", "document.purchase_register"]
+
+
+def test_without_a_gstin_on_record_an_unreadable_statement_is_still_named(settings: Settings) -> None:
+    docs = [stored("r", "purchase_register", REGISTER), stored("bad", "gstr2b", b"[]")]
+    assert run(settings, docs, registration_id=None).missing == ["document:bad"]

@@ -178,13 +178,23 @@ def _reject_constant(name: str) -> Any:
     raise ValueError(name)
 
 
+def own_gstin(value: Any) -> str | None:
+    """A registered person's own GSTIN (a statement's ``data.gstin`` or a client's
+    ``registration_id``) trimmed and upper-cased; None when absent or not 15 letters and digits, so
+    a missing or garbled GSTIN never compares equal to anything (ISS-0014)."""
+    text = value.strip().upper() if isinstance(value, str) else ""
+    return text if GSTIN.match(text) else None
+
+
 @dataclass(frozen=True)
 class Gstr2b:
-    """A GSTR-2B statement: its return period and the (validated on demand) document data."""
+    """A GSTR-2B statement: its return period, the GSTIN it was generated for (``data.gstin``, None
+    when absent or unreadable) and the (validated on demand) document data."""
 
     year: int
     month: int
     docdata: dict[str, Any]
+    gstin: str | None = None
 
     @property
     def rtnprd(self) -> str:
@@ -192,7 +202,8 @@ class Gstr2b:
 
 
 def read_gstr2b(raw: bytes) -> Gstr2b:
-    """The statement's ``data.rtnprd`` (MMYYYY) and ``data.docdata``; numbers parsed as Decimal."""
+    """The statement's ``data.rtnprd`` (MMYYYY), ``data.docdata`` and ``data.gstin`` (whose statement
+    it is; see :func:`own_gstin`); numbers parsed as Decimal."""
     check_size(raw)
     try:
         value = json.loads(raw, parse_float=Decimal, parse_int=Decimal, parse_constant=_reject_constant)
@@ -203,7 +214,12 @@ def read_gstr2b(raw: bytes) -> Gstr2b:
     found = RTNPRD.match(rtnprd) if isinstance(rtnprd, str) else None
     if not isinstance(data, dict) or found is None or not isinstance(data.get("docdata"), dict):
         raise UnreadableDocument("/data: no MMYYYY rtnprd and docdata object")
-    return Gstr2b(year=int(found.group(2)), month=int(found.group(1)), docdata=data["docdata"])
+    return Gstr2b(
+        year=int(found.group(2)),
+        month=int(found.group(1)),
+        docdata=data["docdata"],
+        gstin=own_gstin(data.get("gstin")),
+    )
 
 
 def _json_money(item: dict[str, Any], key: str, where: str) -> Decimal:

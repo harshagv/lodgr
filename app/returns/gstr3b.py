@@ -145,7 +145,7 @@ class Sources:
         """The M2 GSTR-2B ITC match for the period (app.reconcile.gstr2b_itc), unchanged."""
         r = self._request
         try:
-            return match_period(r.data, r.client.id, r.period_start, r.period_end)
+            return match_period(r.data, r.client, r.period_start, r.period_end)
         except MatchUnknown as unknown:
             return Gap(tuple(unknown.missing))
 

@@ -2,8 +2,11 @@
 
 ``reconcile.requested {kind: "gstr2b_itc"}`` compares the client's purchase register rows dated in
 the period with the documents of the GSTR-2B statement(s) whose ``rtnprd`` month lies in the period
-(interface: tests/scenarios/in/test_itc_match_in.py and tests/m2_support.py item 5; arithmetic:
-tests/golden/in-reco-2026q2/README.md). Documents are read only through the firm-scoped
+and whose ``data.gstin`` is the client's own registration (``clients.registration_id``; ISS-0014).
+A GSTR-2B is generated for one registered person, so a statement of any other GSTIN, or naming
+none, is never used; a client with no GSTIN on record cannot be matched at all (interface:
+tests/scenarios/in/test_itc_match_in.py, tests/canaries/test_document_tenancy.py and
+tests/m2_support.py item 5; arithmetic: tests/golden/in-reco-2026q2/README.md). Documents are read only through the firm-scoped
 ``ctx.data``; nothing here calls a model, and no figure comes from anywhere but the two documents.
 
 Matching, in this order, each document used at most once:
@@ -38,12 +41,13 @@ from app.reconcile.gstr2b_documents import (
     TaxDocument,
     UnreadableDocument,
     gstr2b_documents,
+    own_gstin,
     read_gstr2b,
     read_purchase_register,
 )
 from app.schemas import AgentResult, Outcome
 from app.task_types import ReconcileRequested
-from app.tenant_data import DocumentInfo, TenantReader
+from app.tenant_data import ClientFacts, DocumentInfo, TenantReader
 
 Category = Literal["matched", "amount_mismatch", "gstin_mismatch", "missing_in_gstr2b", "missing_in_register"]
 
@@ -282,18 +286,33 @@ def _register_rows(data: TenantReader, client_id: str, start: date, end: date) -
     return [row for row in rows if start <= row.date <= end]
 
 
-def _gstr2b_rows(
-    data: TenantReader, client_id: str, start: date, end: date
-) -> tuple[list[TaxDocument], list[str]]:
-    """The documents of the GSTR-2B statements for the period's months, and the months (MM/YYYY)
-    that have no statement."""
+@dataclass(frozen=True)
+class Gstr2bRows:
+    """The documents of the client's own GSTR-2B statements for the period, the months (MM/YYYY)
+    with no such statement, and how many statements for the period's months were not used because
+    their ``data.gstin`` is not the client's (or is absent)."""
+
+    rows: list[TaxDocument]
+    absent: list[str]
+    not_own: int
+
+
+def _gstr2b_rows(data: TenantReader, client_id: str, gstin: str | None, start: date, end: date) -> Gstr2bRows:
+    """Read every GSTR-2B of the client (an unreadable one makes the run unknown, as its month and
+    GSTIN cannot be known), then keep only the statements of ``gstin`` for the period's months
+    (none when ``gstin`` is None: a statement naming no GSTIN never matches a client without one)."""
     wanted = months(start, end)
     statements: dict[tuple[int, int], list[tuple[DocumentInfo, Gstr2b]]] = defaultdict(list)
+    not_own = 0
     for doc in classified_documents(data, client_id, "gstr2b"):
         with _readable(doc, "GSTR-2B"):
             statement = read_gstr2b(document_bytes(data, doc))
-        if (statement.year, statement.month) in wanted:
-            statements[(statement.year, statement.month)].append((doc, statement))
+        if (statement.year, statement.month) not in wanted:
+            continue
+        if gstin is None or statement.gstin != gstin:
+            not_own += 1  # another registration's statement: no figure, no lineage, not a duplicate
+            continue
+        statements[(statement.year, statement.month)].append((doc, statement))
     rows: list[TaxDocument] = []
     for (year, month), found in sorted(statements.items()):
         if len(found) > 1:
@@ -306,7 +325,7 @@ def _gstr2b_rows(
         with _readable(doc, "GSTR-2B"):
             rows += gstr2b_documents(statement, doc.id)
     absent = [f"{month:02d}/{year}" for year, month in wanted if (year, month) not in statements]
-    return rows, absent
+    return Gstr2bRows(rows=rows, absent=absent, not_own=not_own)
 
 
 @dataclass(frozen=True)
@@ -316,30 +335,53 @@ class PeriodMatch:
     register: list[TaxDocument]
     gstr2b: list[TaxDocument]
     pairs: list[Pair]
+    not_own_gstr2b: int = 0  # statements of another (or no) GSTIN for the period, not used
 
 
-def match_period(data: TenantReader, client_id: str, start: date, end: date) -> PeriodMatch:
-    """Read the client's purchase register rows and GSTR-2B documents for ``start``..``end`` through
-    the firm-scoped ``data`` and match them. Raises :class:`MatchUnknown` when a side is absent or
-    unreadable. Shared by the Reconcile kind below and the GSTR-3B draft (Table 4(A)(5))."""
-    register = _register_rows(data, client_id, start, end)
-    gstr2b, absent_months = _gstr2b_rows(data, client_id, start, end)
+def _not_own_note(count: int) -> str:
+    if not count:
+        return ""
+    return (
+        f" {count} GSTR-2B statement(s) for the period name a GSTIN other than the client's "
+        "registration, or none, and were not used."
+    )
+
+
+def match_period(data: TenantReader, client: ClientFacts, start: date, end: date) -> PeriodMatch:
+    """Read the client's purchase register rows and its own GSTR-2B documents for ``start``..``end``
+    through the firm-scoped ``data`` and match them. Raises :class:`MatchUnknown` when a side is
+    absent or unreadable, or the client has no GSTIN on record. Shared by the Reconcile kind below
+    and the GSTR-3B draft (Table 4(A)(5))."""
+    register = _register_rows(data, client.id, start, end)
+    gstin = own_gstin(client.registration_id)
+    # Read the statements even without a GSTIN, so an unreadable one is still reported.
+    found = _gstr2b_rows(data, client.id, gstin, start, end)
     gaps: dict[str, str] = {}
+    if gstin is None:
+        gaps["client.registration_id"] = (
+            "the client has no GSTIN on record, so no GSTR-2B can be shown to be its own"
+        )
     if not register:
         gaps["document.purchase_register"] = "no purchase register row is dated in the period"
-    if absent_months:
-        gaps["document.gstr2b"] = f"no GSTR-2B for {', '.join(absent_months)}"
+    if gstin is not None and found.absent:
+        gaps["document.gstr2b"] = f"no GSTR-2B of the client's GSTIN for {', '.join(found.absent)}"
     if gaps:
         raise MatchUnknown(
-            f"Cannot match ITC: {'; '.join(gaps.values())}. Upload it and run the match again.", list(gaps)
+            f"Cannot match ITC: {'; '.join(gaps.values())}. Record or upload it and run the match again."
+            + (_not_own_note(found.not_own) if gstin is not None else ""),
+            list(gaps),
         )
-    return PeriodMatch(register=register, gstr2b=gstr2b, pairs=match(register, gstr2b))
+    gstr2b = found.rows
+    return PeriodMatch(
+        register=register, gstr2b=gstr2b, pairs=match(register, gstr2b), not_own_gstr2b=found.not_own
+    )
 
 
 def _prepare(ctx: AgentContext, payload: ReconcileRequested) -> AgentResult:
-    if ctx.data.client(payload.client_id) is None:
+    client = ctx.data.client(payload.client_id)
+    if client is None:
         raise MatchUnknown("This firm has no client with that id, so nothing was reconciled.", ["client"])
-    found = match_period(ctx.data, payload.client_id, payload.period_start, payload.period_end)
+    found = match_period(ctx.data, client, payload.period_start, payload.period_end)
     register, gstr2b, pairs = found.register, found.gstr2b, found.pairs
     matched = [entry(p) for p in pairs if p.category == "matched"]
     mismatches = [entry(p) for p in pairs if p.category != "matched"]
@@ -350,6 +392,7 @@ def _prepare(ctx: AgentContext, payload: ReconcileRequested) -> AgentResult:
             f"Matched {len(matched)} documents; {len(mismatches)} mismatches held for the preparer. "
             f"Eligible ITC INR {total['eligible_itc']['total']} of INR {total['register_itc']['total']} "
             f"in the register; INR {total['itc_on_hold']['total']} on hold. Prepared for review, not filed."
+            + _not_own_note(found.not_own_gstr2b)
         ),
         data={
             "kind": payload.kind,

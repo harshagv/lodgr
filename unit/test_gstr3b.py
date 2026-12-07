@@ -90,7 +90,8 @@ def statement(rtnprd: str = "092026") -> bytes:
         | {"cgst": 9, "sgst": 9, "cess": 0}
     ]
     docdata = {"b2b": [{"ctin": A, "inv": inv}], "cdnr": [{"ctin": A, "nt": nt}]}
-    return json.dumps({"data": {"rtnprd": rtnprd, "docdata": docdata}}).encode()
+    # data.gstin is the client's registration in draft(): only its own statement is used (ISS-0014)
+    return json.dumps({"data": {"gstin": "29ZZZFN4321K1ZH", "rtnprd": rtnprd, "docdata": docdata}}).encode()
 
 
 @dataclass
@@ -323,6 +324,14 @@ def test_no_gstr2b_leaves_4_a_5_unknown_never_zero(settings: Settings) -> None:
     assert result.missing == ("document.gstr2b",)
     assert unknown_rows(figs) == {"4(A)(5)"}
     assert figs["3.1(a).taxable_value"].amount == "1500.50"
+
+
+def test_a_gstr2b_of_another_gstin_leaves_4_a_5_unknown(settings: Settings) -> None:
+    """ISS-0014: Table 4(A)(5) uses the M2 match, which reads only the client's own statement."""
+    sister = statement().replace(b"29ZZZFN4321K1ZH", b"29ZZZFN4322L1ZE")
+    result, figs = draft(settings, [*ALL[:2], stored("g", "gstr2b", sister)])
+    assert result.missing == ("document.gstr2b",)
+    assert unknown_rows(figs) == {"4(A)(5)"}
 
 
 def test_no_rule_version_in_effect_leaves_every_figure_unknown_without_rules(settings: Settings) -> None:
