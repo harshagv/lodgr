@@ -6,6 +6,11 @@ token. The pre-M3
 endpoints (``/api/tasks*``, ``/api/clients/*``) keep the M0 ``X-Lodgr-Tenant`` header only when the
 request has no ``Authorization`` header and the mode is demo or test (tests/m3_support.py item 4);
 with an ``Authorization`` header the token alone decides, and a bad one is 401, never a fallback.
+
+Per-client tenancy (ISS-0032): a client user reaches only their own client. Every client, document
+and task lookup goes through ``_client_or_404``, ``_document_or_404`` or ``_task_or_404``, which put
+``identity.client_scope`` inside the query, so another client of the firm takes the same 404 path
+as an id that does not exist.
 """
 
 from __future__ import annotations
@@ -31,7 +36,7 @@ from app.config import Mode, Settings, check, load_settings
 from app.connectors import CONNECTORS
 from app.db import init_db, make_engine, make_session_factory
 from app.documents import MAX_DOCUMENT_BYTES, DocumentIntegrityError, DocumentKeyError, DocumentStore
-from app.identity import PREPARING_ROLES, Role
+from app.identity import PREPARING_ROLES, STAFF_ROLES, Role
 from app.masking import install_log_masking, mask_text
 from app.models import ApiToken, Client, ClientProfile, Document, Task, Tenant, User, new_id
 from app.returns import service as returns
@@ -145,6 +150,10 @@ class Caller:
         """The audit actor: the user id, or ``api`` on the header path (as at M0)."""
         return self.user.id if self.user is not None else "api"
 
+    @classmethod
+    def of(cls, user: User) -> Caller:
+        return cls(tenant_id=user.tenant_id, user=user)
+
 
 def _token_user(session: Session, authorization: str) -> User:
     """The user of an ``Authorization: Bearer`` header; 401, all alike, when it is malformed,
@@ -238,9 +247,25 @@ def _token_view(row: ApiToken) -> TokenView:
     )
 
 
-def _membership_error(exc: identity.MembershipRequired | identity.MembershipTaken) -> HTTPException:
+_UserRefused = (
+    identity.MembershipRequired,
+    identity.MembershipTaken,
+    identity.ClientIdInvalid,
+    identity.UnknownClient,
+)
+
+
+def _user_error(
+    exc: identity.MembershipRequired
+    | identity.MembershipTaken
+    | identity.ClientIdInvalid
+    | identity.UnknownClient,
+) -> HTTPException:
+    """The answer to a refused user create or change (nothing has been written)."""
     if isinstance(exc, identity.MembershipTaken):
         return HTTPException(status.HTTP_409_CONFLICT, str(exc))
+    if isinstance(exc, identity.UnknownClient):
+        return HTTPException(status.HTTP_404_NOT_FOUND, "unknown client")
     return HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc))
 
 
@@ -261,22 +286,49 @@ ClientIdPath = Annotated[str, Path(min_length=1, max_length=64)]
 IdPath = Annotated[str, Path(min_length=1, max_length=64)]
 
 
-def _client_or_404(session: Session, tenant_id: str, client_id: str) -> Client:
-    client = session.scalar(select(Client).where(Client.id == client_id, Client.tenant_id == tenant_id))
+def _client_or_404(session: Session, caller: Caller, client_id: str) -> Client:
+    """The caller's firm's client ``client_id`` if the caller may reach it; one 404 otherwise."""
+    client = session.scalar(
+        select(Client).where(
+            Client.id == client_id,
+            Client.tenant_id == caller.tenant_id,
+            identity.client_scope(caller.user, Client.id),
+        )
+    )
     if client is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "unknown client")
     return client
 
 
-def _document_or_404(session: Session, tenant_id: str, client_id: str, document_id: str) -> Document:
+def _document_or_404(session: Session, caller: Caller, client_id: str, document_id: str) -> Document:
+    """The document ``document_id`` of the caller's firm's client ``client_id`` if the caller may
+    reach that client; one 404 otherwise."""
     doc = session.scalar(
         select(Document).where(
-            Document.id == document_id, Document.client_id == client_id, Document.tenant_id == tenant_id
+            Document.id == document_id,
+            Document.client_id == client_id,
+            Document.tenant_id == caller.tenant_id,
+            identity.client_scope(caller.user, Document.client_id),
         )
     )
     if doc is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "unknown document")
     return doc
+
+
+def _task_or_404(session: Session, caller: Caller, task_id: str) -> Task:
+    """The caller's firm's task ``task_id`` if the caller may reach the client its payload names (a
+    client user: their own client only, so never a task that names no client); one 404 otherwise."""
+    task = session.scalar(
+        select(Task).where(
+            Task.id == task_id,
+            Task.tenant_id == caller.tenant_id,
+            identity.client_scope(caller.user, Task.payload["client_id"].as_string()),
+        )
+    )
+    if task is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "unknown task")
+    return task
 
 
 def _document_view(doc: Document) -> DocumentView:
@@ -369,7 +421,7 @@ def _store_upload(
     meta = upload.meta
     tenant_id = caller.tenant_id
     with factory.begin() as session:
-        client = _client_or_404(session, tenant_id, meta.client_id)
+        client = _client_or_404(session, caller, meta.client_id)
         doc = Document(
             id=new_id(),
             tenant_id=tenant_id,
@@ -420,7 +472,7 @@ def _store_upload(
 
 _UPLOAD_ROLES = PREPARING_ROLES | {Role.CLIENT}
 _PROFILE_ROLES = PREPARING_ROLES
-_RETURN_READERS = frozenset(Role) - {Role.CLIENT}  # client users get 403 on every /api/returns route
+_RETURN_READERS = STAFF_ROLES  # client users get 403 on every /api/returns route
 
 
 def _return_reader(user: UserDep) -> User:
@@ -438,11 +490,12 @@ def _upload_caller(
     x_lodgr_tenant: str | None,
     client_id: str,
 ) -> Caller:
-    """Authenticate an upload and check its client, in a short session of its own."""
+    """Authenticate an upload and check its client (scoped: a client user's other client is 404), in
+    a short session of its own, before any of the body is read."""
     with factory() as session:
         caller = _resolve_caller(session, settings, authorization, x_lodgr_tenant)
         _require_role(caller.user, _UPLOAD_ROLES, "upload documents")
-        _client_or_404(session, caller.tenant_id, client_id)
+        _client_or_404(session, caller, client_id)
         return caller
 
 
@@ -480,9 +533,7 @@ def _routes(app: FastAPI) -> None:
         tenant_id = caller.tenant_id
         client_id = body.payload.get("client_id")
         if isinstance(client_id, str):
-            client = session.get(Client, client_id)
-            if client is None or client.tenant_id != tenant_id:
-                raise HTTPException(status.HTTP_404_NOT_FOUND, "unknown client")
+            _client_or_404(session, caller, client_id)
         try:
             task = queue.enqueue(
                 session,
@@ -508,10 +559,7 @@ def _routes(app: FastAPI) -> None:
 
     @app.get("/api/tasks/{task_id}")
     def get_task(task_id: str, session: SessionDep, caller: CallerDep) -> TaskView:
-        task = session.scalar(select(Task).where(Task.id == task_id, Task.tenant_id == caller.tenant_id))
-        if task is None:
-            raise HTTPException(status.HTTP_404_NOT_FOUND, "unknown task")
-        return TaskView.model_validate(task)
+        return TaskView.model_validate(_task_or_404(session, caller, task_id))
 
     # -- users and API tokens (M3: bearer token only) ---------------------------------------
 
@@ -521,6 +569,8 @@ def _routes(app: FastAPI) -> None:
 
     @app.get("/api/users")
     def list_users(session: SessionDep, user: UserDep) -> list[UserView]:
+        # A client user may not: the list names the firm's other clients through their users.
+        _require_role(user, STAFF_ROLES, "list the firm's users")
         users = session.scalars(
             select(User).where(User.tenant_id == user.tenant_id).order_by(User.created_at, User.id)
         )
@@ -529,8 +579,6 @@ def _routes(app: FastAPI) -> None:
     @app.post("/api/users", status_code=status.HTTP_201_CREATED)
     def create_user(body: UserCreate, session: SessionDep, user: UserDep) -> UserView:
         _require_partner(user, "manage users")
-        if body.client_id is not None:
-            _client_or_404(session, user.tenant_id, body.client_id)
         try:
             created = identity.create_user(
                 session,
@@ -542,8 +590,8 @@ def _routes(app: FastAPI) -> None:
                 client_id=body.client_id,
                 actor=user.id,
             )
-        except (identity.MembershipRequired, identity.MembershipTaken) as exc:
-            raise _membership_error(exc) from exc
+        except _UserRefused as exc:
+            raise _user_error(exc) from exc
         return _user_view(created)
 
     @app.patch("/api/users/{user_id}")
@@ -557,10 +605,11 @@ def _routes(app: FastAPI) -> None:
                 role=body.role,
                 membership_body=body.membership_body,
                 membership_number=body.membership_number,
+                client_id=body.client_id,
                 actor=user.id,
             )
-        except (identity.MembershipRequired, identity.MembershipTaken) as exc:
-            raise _membership_error(exc) from exc
+        except _UserRefused as exc:
+            raise _user_error(exc) from exc
         return _user_view(target)
 
     def _own_or_partner(session: Session, user: User, user_id: str, what: str) -> User:
@@ -613,7 +662,7 @@ def _routes(app: FastAPI) -> None:
         client_id: Annotated[str | None, Query(min_length=1, max_length=64)] = None,
     ) -> list[ReturnSummary]:
         if client_id is not None:
-            _client_or_404(session, user.tenant_id, client_id)
+            _client_or_404(session, Caller.of(user), client_id)
         return returns.list_returns(session, user.tenant_id, client_id)
 
     @app.get("/api/returns/{return_id}")
@@ -722,9 +771,7 @@ def _routes(app: FastAPI) -> None:
     ) -> ClientProfileView:
         _require_role(caller.user, _PROFILE_ROLES, "change client profiles")
         tenant_id = caller.tenant_id
-        client = session.scalar(select(Client).where(Client.id == client_id, Client.tenant_id == tenant_id))
-        if client is None:
-            raise HTTPException(status.HTTP_404_NOT_FOUND, "unknown client")
+        client = _client_or_404(session, caller, client_id)
         facts = body.facts()
         row = session.scalar(
             select(ClientProfile).where(
@@ -769,7 +816,7 @@ def _routes(app: FastAPI) -> None:
     @app.get("/api/clients/{client_id}/documents")
     def list_documents(client_id: ClientIdPath, session: SessionDep, caller: CallerDep) -> list[DocumentView]:
         tenant_id = caller.tenant_id
-        client = _client_or_404(session, tenant_id, client_id)
+        client = _client_or_404(session, caller, client_id)
         docs = session.scalars(
             select(Document)
             .where(Document.tenant_id == tenant_id, Document.client_id == client.id)
@@ -781,7 +828,7 @@ def _routes(app: FastAPI) -> None:
     def get_document(
         client_id: ClientIdPath, document_id: ClientIdPath, session: SessionDep, caller: CallerDep
     ) -> DocumentView:
-        return _document_view(_document_or_404(session, caller.tenant_id, client_id, document_id))
+        return _document_view(_document_or_404(session, caller, client_id, document_id))
 
     @app.get("/api/clients/{client_id}/documents/{document_id}/content")
     def get_document_content(
@@ -791,11 +838,10 @@ def _routes(app: FastAPI) -> None:
         session: SessionDep,
         caller: CallerDep,
     ) -> Response:
-        tenant_id = caller.tenant_id
-        doc = _document_or_404(session, tenant_id, client_id, document_id)
+        doc = _document_or_404(session, caller, client_id, document_id)
         store: DocumentStore = request.app.state.documents
         try:
-            data = store.get(tenant_id, doc.client_id, doc.id)
+            data = store.get(caller.tenant_id, doc.client_id, doc.id)
         except DocumentIntegrityError as exc:
             log.error("document %s could not be read from the store: %s", doc.id, exc)
             raise HTTPException(

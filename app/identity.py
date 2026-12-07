@@ -8,6 +8,9 @@ the stored digest is compared with ``hmac.compare_digest``. The plaintext exists
 ``IssuedToken`` handed back once to the caller that created it (kept out of its repr).
 
 The firm of a request comes from its token's row, never from a header.
+
+Client users (CLAUDE.md "Client users", ISS-0032): a ``client``-role user belongs to exactly one
+client of their firm (``check_client``) and reaches only that client (``client_scope``).
 """
 
 from __future__ import annotations
@@ -19,14 +22,14 @@ import secrets
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
-from typing import Annotated
+from typing import Annotated, Any
 
 from pydantic import StringConstraints
-from sqlalchemy import and_, select
-from sqlalchemy.orm import Session
+from sqlalchemy import ColumnElement, and_, false, select, true
+from sqlalchemy.orm import QueryableAttribute, Session
 
 from app import audit
-from app.models import ApiToken, Tenant, User, UserMembership, new_id, utcnow
+from app.models import ApiToken, Client, Tenant, User, UserMembership, new_id, utcnow
 
 TOKEN_PREFIX = "lodgr_"  # noqa: S105 - a public prefix, not a secret
 _TOKEN_BYTES = 32  # 256 bits; token_urlsafe gives 43 characters
@@ -57,6 +60,22 @@ PersonName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=
 
 SIGNING_ROLES = frozenset({Role.PARTNER, Role.MANAGER})  # must record a membership
 PREPARING_ROLES = frozenset({Role.PARTNER, Role.MANAGER, Role.PREPARER, Role.ARTICLE})
+STAFF_ROLES = frozenset(Role) - {Role.CLIENT}  # the firm's own people: never scoped to a client
+
+
+def client_scope(
+    user: User | None, client: ColumnElement[Any] | QueryableAttribute[Any]
+) -> ColumnElement[bool]:
+    """Per-client tenancy inside a firm (ISS-0032), as a WHERE clause on ``client`` (a column or
+    expression holding a client id): true for a staff user and for the header path (no user); for a
+    client user, ``client`` is their own client, so a row of any other client (or of none: a NULL
+    ``client`` never matches) is filtered out exactly like a row that does not exist. A client user
+    without a client (which ``check_client`` no longer lets anyone create) reaches nothing."""
+    if user is None or user.role != Role.CLIENT:
+        return true()
+    if user.client_id is None:
+        return false()
+    return client == user.client_id
 
 
 def membership_key(body: str | None, number: str | None) -> tuple[str, str] | None:
@@ -117,6 +136,15 @@ class MembershipRequired(ValueError):
 
 class MembershipTaken(ValueError):
     """Another user of the firm already holds this membership (body, number)."""
+
+
+class ClientIdInvalid(ValueError):
+    """``client_id`` is set exactly when the role is client: missing for a client user, or given
+    for a staff user."""
+
+
+class UnknownClient(LookupError):
+    """The firm has no such client (another firm's client looks the same)."""
 
 
 class BootstrapRefused(RuntimeError):
@@ -187,6 +215,20 @@ def check_membership(
         raise MembershipTaken("this membership number already belongs to a user of the firm")
 
 
+def check_client(session: Session, tenant_id: str, role: Role, client_id: str | None) -> None:
+    """Raise ClientIdInvalid or UnknownClient unless ``client_id`` names a client of the firm for a
+    client user and is None for a staff user."""
+    if role is not Role.CLIENT:
+        if client_id is not None:
+            raise ClientIdInvalid(f"a {role} has no client_id; only client users belong to a client")
+        return
+    if client_id is None:
+        raise ClientIdInvalid("a client user needs the client_id of a client of the firm")
+    found = session.scalar(select(Client.id).where(Client.id == client_id, Client.tenant_id == tenant_id))
+    if found is None:
+        raise UnknownClient("unknown client")
+
+
 def create_user(
     session: Session,
     *,
@@ -199,6 +241,7 @@ def create_user(
     actor: str,
     action: str = "user.created",
 ) -> User:
+    check_client(session, tenant_id, role, client_id)
     check_membership(session, tenant_id, role, membership_body, membership_number)
     user = User(
         id=new_id(),
@@ -236,16 +279,22 @@ def change_role(
     membership_body: MembershipBody | None,
     membership_number: str | None,
     actor: str,
+    client_id: str | None = None,
 ) -> User:
-    """Set ``user``'s role; membership details not given are kept."""
+    """Set ``user``'s role; membership details not given are kept, and so is a client user's
+    client when none is given and they stay a client user. A staff role clears the client."""
     if membership_body is None and membership_number is None and user.membership_body is not None:
         membership_body = MembershipBody(user.membership_body)
         membership_number = user.membership_number
+    if client_id is None and role is Role.CLIENT and user.role == Role.CLIENT:
+        client_id = user.client_id
+    check_client(session, user.tenant_id, role, client_id)
     check_membership(session, user.tenant_id, role, membership_body, membership_number, user_id=user.id)
     before = user.role
     user.role = role.value
     user.membership_body = membership_body.value if membership_body else None
     user.membership_number = membership_number
+    user.client_id = client_id
     session.flush()
     _record_membership(session, user)
     audit.append(
@@ -259,6 +308,7 @@ def change_role(
             "to": user.role,
             "membership_body": user.membership_body,
             "membership_number": user.membership_number,
+            "client_id": user.client_id,
         },
     )
     return user

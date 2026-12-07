@@ -238,7 +238,7 @@ def _user(
             role=role,
             membership_body=MembershipBody.ICAI if number else None,
             membership_number=number,
-            client_id=None,
+            client_id="a-client" if role is Role.CLIENT else None,  # ISS-0032: client users have one
             actor="test",
         ).id
 

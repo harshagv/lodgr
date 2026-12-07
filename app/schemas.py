@@ -164,10 +164,11 @@ class DocumentUploaded(BaseModel):
 # -- Users and API tokens (tests/m3_support.py items 1-2) ------------------------------------------
 
 Label = Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)]
+ClientId = Annotated[str, StringConstraints(min_length=1, max_length=64)]
 
 
 class UserCreate(BaseModel):
-    """Body of ``POST /api/users`` (membership rules: app.identity.check_membership)."""
+    """Body of ``POST /api/users`` (rules: app.identity.check_membership and check_client)."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -175,17 +176,19 @@ class UserCreate(BaseModel):
     role: Role
     membership_body: MembershipBody | None = None
     membership_number: MembershipNumber | None = None
-    client_id: Annotated[str, StringConstraints(min_length=1, max_length=64)] | None = None
+    client_id: ClientId | None = None
 
 
 class UserUpdate(BaseModel):
-    """Body of ``PATCH /api/users/{user_id}``; membership details not given are kept."""
+    """Body of ``PATCH /api/users/{user_id}``; membership details not given are kept, and so is a
+    client user's ``client_id`` while they stay a client user (app.identity.change_role)."""
 
     model_config = ConfigDict(extra="forbid")
 
     role: Role
     membership_body: MembershipBody | None = None
     membership_number: MembershipNumber | None = None
+    client_id: ClientId | None = None
 
 
 class UserView(BaseModel):
