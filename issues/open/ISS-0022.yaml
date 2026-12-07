@@ -25,7 +25,7 @@ related:
 - ISS-0003
 - ISS-0004
 severity: medium
-claimed_by: null
+claimed_by: fixer-23
 attempts: []
 notes: |
   Reported by the Watchdog / profile reviewers. Medium as triaged: it needs a mistyped fact to
