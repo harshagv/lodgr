@@ -33,7 +33,7 @@ that is the bank account).
 |---|---|---|
 | `documents/bank_2026-0{7,8,9}.csv` | Net-banking statement CSV: `Date,Narration,Chq./Ref.No.,Value Dt,Withdrawal Amt.,Deposit Amt.,Closing Balance`, dates DD/MM/YYYY | Lodgr's chosen layout (modelled on common Indian bank exports; banks publish no standard). Bank parsers per bank come later |
 | `documents/tally_daybook_2026q2.xml` | Tally XML: `ENVELOPE/HEADER (VERSION 1, TALLYREQUEST Import, TYPE Data, ID Vouchers)/BODY/DESC/DATA/TALLYMESSAGE/VOUCHER`, `DATE` as YYYYMMDD, `VOUCHERTYPENAME`, `VOUCHERNUMBER`, `PARTYLEDGERNAME`, `NARRATION`, ledger lines with `LEDGERNAME`, `ISDEEMEDPOSITIVE`, `AMOUNT` | https://help.tallysolutions.com/sample-xml/ ("Sales Transaction – As Voucher": the party ledger is `ISDEEMEDPOSITIVE Yes` with a negative `AMOUNT`, the other side `No` with a positive one; `DATE` 20160401). Export of transactions: https://help.tallysolutions.com/tally-prime/data-management/export-data-in-tally/ |
-| `documents/purchase_register_2026-09.csv` | Lodgr's purchase register layout: `Supplier GSTIN,...,Taxable Value,IGST,CGST,SGST,Cess,Total`; Document Type `Invoice` or `Credit Note`, values positive | Lodgr's chosen layout (the books side; no statutory format) |
+| `documents/purchase_register_2026-09.csv` | Lodgr's purchase register layout: `Supplier GSTIN,...,Taxable Value,IGST,CGST,SGST,Cess,Total`; Document Type `Invoice`, `Credit Note` or `Debit Note` (ISS-0013), values positive | Lodgr's chosen layout (the books side; no statutory format) |
 | `documents/gstr2b_092026.json` | GSTR-2B JSON as downloaded from the GST portal: `data.{gstin, rtnprd, version, gendt, docdata.{b2b[].inv[], cdnr[].nt[]}}`; supplier `ctin`, `trdnm`, `supfildt`, `supprd`; document `inum`/`ntnum`, `dt` (DD-MM-YYYY), `val`, `pos`, `rev`, `itcavl`, `txval`, `igst`, `cgst`, `sgst`, `cess` | Tables and JSON download: https://tutorial.gst.gov.in/userguide/returns/Manual_gstr2b.htm and https://tutorial.gst.gov.in/userguide/returns/FAQ_gstr2b.htm. **Field names not verified against an official schema**: GSTN's API specification (developer.gst.gov.in) did not render as an HTML page Team 1 could read, so the field names follow the portal download as Team 1 knows it. A CA should compare it with a real GSTR-2B download. `itcsumm` (the portal's summary) is deliberately omitted so the match must be computed from documents |
 
 Lineage locators: `line:<n>` (CSV, header = line 1), `voucher:<n>` (n-th `VOUCHER` in the XML),
@@ -105,6 +105,35 @@ Totals (IGST / CGST / SGST / cess / total):
 Judgement a CA must confirm: amount and GSTIN mismatches are held in full rather than claimed at
 the lower figure. Lodgr reports both sides and never chooses one; whether the preparer then
 claims the lower figure is their call.
+
+## 3. ITC match variants for ISS-0013 (added 2026-12-07, awaiting CA sign-off)
+
+Each variant is the September register and/or statement above with one change, so each test
+isolates one document kind. Generated from the base files; every other byte is unchanged. The
+JSON field names of the added sections (`b2ba`/`cdnra` with `oinum`/`oidt`/`onttyp`/`ontnum`/
+`ontdt`, `isd[].doclist[]` with `doctyp`/`docnum`/`docdt`/`itcelg`, `impg[]` and
+`impgsez[].boe[]` with `refdt`/`portcode`/`boenum`/`boedt`/`isamd`/`recdt`) follow the GSTR-2B
+download as Team 1 knows it and are **not verified against an official GSTN schema** (as above).
+
+| Variant | Files | Change | Expected |
+|---|---|---|---|
+| 3a debit note | `purchase_register_2026-09_debit_note.csv`, `gstr2b_092026_debit_note.json` | register line 9 and `cdnr/0/nt/1` (`typ` "D"): SS/DN/0007, ZZZ Steel Traders, 25 Sep, taxable 5,000.00, CGST 450.00, SGST 450.00 | matched debit note, +900.00. Register ITC 59,422.21 / 12,150.00 / 12,150.00 / 0.00 / **83,722.21**; GSTR-2B 48,784.21 / 14,670.00 / 14,670.00 / 0.00 / **78,124.21**; eligible 46,400.00 / 8,550.00 / 8,550.00 / 0.00 / **63,500.00**; on hold unchanged **20,222.21** |
+| 3b register debit note only | `purchase_register_2026-09_debit_note.csv` with the base statement | as 3a, register side only | SS/DN/0007 **missing_in_gstr2b** 900.00; eligible **62,600.00**; on hold 13,022.21 / 4,050.00 / 4,050.00 / 0.00 / **21,122.21** |
+| 3c reverse charge | `purchase_register_2026-09_reverse_charge.csv`, `gstr2b_092026_reverse_charge.json` | VL/889 (a goods transport agency) booked at register line 9 (CGST 720.00, SGST 720.00) and `b2b/3/inv/0` `rev` "Y" | **not matched, pending a CA ruling**: listed in `not_matched` (reason `reverse_charge`), counted in no total; register ITC **82,822.21**, GSTR-2B 48,784.21 / 13,500.00 / 13,500.00 / 0.00 / **75,784.21**, eligible **62,600.00** (never 64,040.00), on hold **20,222.21**; outcome unknown, `ruling.gstr2b_reverse_charge` |
+| 3d amendments | `gstr2b_092026_b2ba.json`, `gstr2b_092026_cdnra.json` | `b2ba/0/inv/0`: HF-2026-071 (Hosur Fasteners, original 20 Aug) amended to taxable 22,000.00, CGST 1,980.00, SGST 1,980.00; `cdnra/0/nt/0`: credit note SS/CN/0019 (Steel Traders, 18 Aug) amended to taxable 4,000.00, CGST 360.00, SGST 360.00 | pending a CA ruling: `not_matched` (reason `amendment`); the rest of the match and all totals exactly as section 2; `ruling.gstr2b_amendments` |
+| 3e ISD | `gstr2b_092026_isd.json` | `isd/0/doclist/0`: ISD invoice ISD/26/0042 from 27ZZZCN7007G1ZV, IGST 3,600.00 | pending: `not_matched` (reason `isd`); rest as section 2; `ruling.gstr2b_isd` |
+| 3f imports | `gstr2b_092026_impg.json`, `gstr2b_092026_impgsez.json` | `impg/0`: bill of entry 7012345, INMAA1, taxable 1,50,000.00, IGST 27,000.00; `impgsez/0/boe/0`: bill of entry 7023456 from SEZ unit 33ZZZCE8008H1Z6, taxable 50,000.00, IGST 9,000.00 | pending: `not_matched` (reason `import_of_goods`); rest as section 2; `ruling.gstr2b_imports` |
+
+Sources: CGST Act s.16(2)(a) and CGST Rules rule 36(4) (ITC on a tax invoice **or debit note**);
+GSTN GSTR-2B FAQ, https://tutorial.gst.gov.in/userguide/returns/FAQ_gstr2b.htm (debit notes in
+Part A with invoices; reverse charge to GSTR-3B 3.1(d) and 4(A)(3) on payment of tax; ISD to
+4(A)(4); imports from ICEGATE to 4(A)(1); amendments in the next open GSTR-2B as revised details
+with the delta in the summary).
+
+**Rulings a CA must give before these become figures:** the ITC treatment and timing of
+reverse-charge documents, of amendments to an earlier period's document, of ISD credit, and of
+imports (including the register row a bill of entry is matched with). Until then Lodgr reports
+them, with lineage, as not matched and the run as unknown.
 
 ## Expected outputs
 

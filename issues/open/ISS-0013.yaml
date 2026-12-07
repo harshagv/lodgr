@@ -4,11 +4,11 @@ kind: feature
 milestone: M2
 failing_tests:
 - tests/scenarios/in/test_itc_match_in.py::test_debit_notes_increase_itc
-- tests/scenarios/in/test_itc_match_in.py::test_amended_documents_replace_the_original
-- tests/scenarios/in/test_itc_match_in.py::test_isd_credit_is_matched
-- tests/scenarios/in/test_itc_match_in.py::test_import_of_goods_itc_is_matched
-- tests/scenarios/in/test_itc_match_in.py::test_reverse_charge_invoice_is_not_ordinary_itc
 - tests/scenarios/in/test_itc_match_in.py::test_register_debit_note_is_read
+- tests/scenarios/in/test_itc_match_in.py::test_reverse_charge_invoice_is_not_ordinary_itc
+- tests/scenarios/in/test_itc_match_in.py::test_amended_documents_are_set_aside_for_a_ruling
+- tests/scenarios/in/test_itc_match_in.py::test_isd_credit_is_set_aside_for_a_ruling
+- tests/scenarios/in/test_itc_match_in.py::test_import_of_goods_itc_is_set_aside_for_a_ruling
 expected: |
   A real GSTR-2B download reconciles, or is reported unknown section by section, for every
   document kind a CA firm's clients routinely have, with treatment and figures fixed by golden
@@ -37,7 +37,7 @@ related:
 - ISS-0014
 - ISS-0020
 severity: high
-claimed_by: team1
+claimed_by: null
 attempts: []
 needs_human: true
 notes: |
@@ -59,3 +59,14 @@ notes: |
   the GSTR-2B field names (still unverified against an official GSTN schema, see ISS-0011) need
   a practising CA's ruling before Team 1 fixes expected figures. Whether rev "Y" should be
   refused (unknown) until ruled is a decision Team 1 can make now with a smaller test.
+
+  TEAM 1 (2026-12-07, branch tests/2026-12-07-followups): tests written (ids above; amendments
+  parametrised over b2ba/cdnra, imports over impg/impgsez), golden variants in
+  tests/golden/in-reco-2026q2/documents/*_{debit_note,reverse_charge,b2ba,cdnra,isd,impg,impgsez}.*
+  (README section 3, checked_by null). Debit notes have figures (CGST Act s.16(2)(a), rule 36(4)).
+  Reverse charge, amendments, ISD and imports are NOT given figures: the statement stays readable,
+  the B2B/CDNR match is exactly golden, each such document is listed in data.not_matched with
+  lineage and counted in no total, and the outcome is unknown with ruling.gstr2b_<topic> missing
+  (contract in the test module docstring and tests/m2_support.py). A practising CA's ruling is
+  still needed on those four treatments before Team 1 turns them into figures. All 8 fail now
+  (typ D / Debit Note / extra sections refused as unreadable; rev Y counted as ordinary ITC).

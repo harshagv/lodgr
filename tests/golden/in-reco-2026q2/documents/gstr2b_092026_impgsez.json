@@ -1,0 +1,224 @@
+{
+  "chksum": "synthetic-not-a-real-checksum",
+  "data": {
+    "gstin": "29ZZZFN4321K1ZH",
+    "rtnprd": "092026",
+    "version": "1.0",
+    "gendt": "14-10-2026",
+    "docdata": {
+      "b2b": [
+        {
+          "ctin": "29ZZZCS1001A1ZG",
+          "trdnm": "ZZZ Steel Traders",
+          "supfildt": "10-10-2026",
+          "supprd": "092026",
+          "inv": [
+            {
+              "inum": "SS/26-27/0451",
+              "typ": "R",
+              "dt": "05-09-2026",
+              "val": 118000,
+              "pos": "29",
+              "rev": "N",
+              "itcavl": "Y",
+              "rsn": "",
+              "diffprcnt": 1,
+              "srctyp": "",
+              "irn": "",
+              "irngendate": "",
+              "txval": 100000,
+              "igst": 0,
+              "cgst": 9000,
+              "sgst": 9000,
+              "cess": 0
+            }
+          ]
+        },
+        {
+          "ctin": "27ZZZCM2002B1ZL",
+          "trdnm": "ZZZ Machine Tools",
+          "supfildt": "09-10-2026",
+          "supprd": "092026",
+          "inv": [
+            {
+              "inum": "MT-7781",
+              "typ": "R",
+              "dt": "08-09-2026",
+              "val": 295000,
+              "pos": "29",
+              "rev": "N",
+              "itcavl": "Y",
+              "rsn": "",
+              "diffprcnt": 1,
+              "srctyp": "",
+              "irn": "",
+              "irngendate": "",
+              "txval": 250000,
+              "igst": 45000,
+              "cgst": 0,
+              "sgst": 0,
+              "cess": 0
+            }
+          ]
+        },
+        {
+          "ctin": "33ZZZFK3003C1ZJ",
+          "trdnm": "ZZZ Kanchi Packaging",
+          "supfildt": "11-10-2026",
+          "supprd": "092026",
+          "inv": [
+            {
+              "inum": "KP/0915",
+              "typ": "R",
+              "dt": "12-09-2026",
+              "val": 15629.81,
+              "pos": "29",
+              "rev": "N",
+              "itcavl": "Y",
+              "rsn": "",
+              "diffprcnt": 1,
+              "srctyp": "",
+              "irn": "",
+              "irngendate": "",
+              "txval": 13245.6,
+              "igst": 2384.21,
+              "cgst": 0,
+              "sgst": 0,
+              "cess": 0
+            }
+          ]
+        },
+        {
+          "ctin": "29ZZZPV5005E1Z2",
+          "trdnm": "ZZZ Vrishabhavathi Logistics",
+          "supfildt": "08-10-2026",
+          "supprd": "092026",
+          "inv": [
+            {
+              "inum": "VL/889",
+              "typ": "R",
+              "dt": "15-09-2026",
+              "val": 9440,
+              "pos": "29",
+              "rev": "N",
+              "itcavl": "Y",
+              "rsn": "",
+              "diffprcnt": 1,
+              "srctyp": "",
+              "irn": "",
+              "irngendate": "",
+              "txval": 8000,
+              "igst": 0,
+              "cgst": 720,
+              "sgst": 720,
+              "cess": 0
+            }
+          ]
+        },
+        {
+          "ctin": "29ZZZCM2002B1ZH",
+          "trdnm": "ZZZ Machine Tools",
+          "supfildt": "11-10-2026",
+          "supprd": "092026",
+          "inv": [
+            {
+              "inum": "MT-7802",
+              "typ": "R",
+              "dt": "22-09-2026",
+              "val": 70800,
+              "pos": "29",
+              "rev": "N",
+              "itcavl": "Y",
+              "rsn": "",
+              "diffprcnt": 1,
+              "srctyp": "",
+              "irn": "",
+              "irngendate": "",
+              "txval": 60000,
+              "igst": 0,
+              "cgst": 5400,
+              "sgst": 5400,
+              "cess": 0
+            }
+          ]
+        },
+        {
+          "ctin": "07ZZZCD6006F1ZC",
+          "trdnm": "ZZZ Yamuna Digital",
+          "supfildt": "07-10-2026",
+          "supprd": "092026",
+          "inv": [
+            {
+              "inum": "YD/26/3344",
+              "typ": "R",
+              "dt": "18-09-2026",
+              "val": 9177.77,
+              "pos": "29",
+              "rev": "N",
+              "itcavl": "Y",
+              "rsn": "",
+              "diffprcnt": 1,
+              "srctyp": "",
+              "irn": "",
+              "irngendate": "",
+              "txval": 7777.77,
+              "igst": 1400,
+              "cgst": 0,
+              "sgst": 0,
+              "cess": 0
+            }
+          ]
+        }
+      ],
+      "cdnr": [
+        {
+          "ctin": "29ZZZCS1001A1ZG",
+          "trdnm": "ZZZ Steel Traders",
+          "supfildt": "10-10-2026",
+          "supprd": "092026",
+          "nt": [
+            {
+              "ntnum": "SS/CN/0032",
+              "typ": "C",
+              "suptyp": "R",
+              "dt": "20-09-2026",
+              "val": 11800,
+              "pos": "29",
+              "rev": "N",
+              "itcavl": "Y",
+              "rsn": "",
+              "diffprcnt": 1,
+              "srctyp": "",
+              "irn": "",
+              "irngendate": "",
+              "txval": 10000,
+              "igst": 0,
+              "cgst": 900,
+              "sgst": 900,
+              "cess": 0
+            }
+          ]
+        }
+      ],
+      "impgsez": [
+        {
+          "ctin": "33ZZZCE8008H1Z6",
+          "trdnm": "ZZZ Ennore SEZ Unit",
+          "boe": [
+            {
+              "refdt": "12-09-2026",
+              "portcode": "INMAA6",
+              "boenum": "7023456",
+              "boedt": "10-09-2026",
+              "isamd": "N",
+              "recdt": "13-09-2026",
+              "txval": 50000,
+              "igst": 9000,
+              "cess": 0
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

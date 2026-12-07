@@ -90,7 +90,9 @@ Interfaces (defined by Team 1 for M2; Team 3 builds them):
    **Unknown means unknown:** a required input that is absent makes the outcome ``unknown`` with
    ``missing`` naming it: ``document.<doc_type>`` (e.g. ``document.gstr2b``),
    ``profile.<key>``, ``client.<field>`` for a fact of the client record itself (e.g.
-   ``client.registration_id``), or ``connector.<name>`` when the connector cannot be reached.
+   ``client.registration_id``), ``connector.<name>`` when the connector cannot be reached, or
+   ``ruling.<topic>`` when the input is present but its treatment awaits a practising CA's or
+   CPA's ruling that Lodgr does not make (e.g. ``ruling.gstr2b_reverse_charge``; ISS-0013).
 """
 
 from __future__ import annotations
