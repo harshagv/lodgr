@@ -30,7 +30,7 @@ related:
 - ISS-0016
 severity: high
 needs_human: true
-claimed_by: team1
+claimed_by: null
 attempts: []
 notes: |
   High with needs_human: a 1B or 1A figure whose GST coding was never checked reaches approval
@@ -44,3 +44,11 @@ notes: |
   claimed_by back to null once the tests exist.
 
   Reported by the M3 fixers and reviewers (relayed by the orchestrator, 2026-12-04); checked against main a945e4a by Team 2.
+
+  TEAM 1 (2026-12-07, branch tests/2026-12-07-followups): both tests written (ids unchanged).
+  not_prepared is now pinned exactly to expected/bas_draft.json `not_prepared` (41 labels incl.
+  G21-G24, F1-F4, 1C-1F, 6A/6B, 7, 7A, 7C, 7D); the ATO instruction pages refused automated fetch
+  (403), so the list is Team 1's transcription, NOT read off the official page: a practising CPA
+  must still confirm it (README "Labels of the BAS"). New flag code gst_coding_unchecked
+  (tests/m3_support.py item 6) on every label a line on an account missing from the chart is
+  counted in; amounts not pinned (counted-with-flag vs unknown awaits a CPA ruling). Both fail now.

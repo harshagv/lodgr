@@ -163,13 +163,16 @@ Interfaces (defined by Team 1 for M3; Team 3 builds them)
      ``differs_from_computation`` (edited amount != computed_amount), ``untraced``
      (preparer_entered: no source and no computation), ``gst_coding_mismatch`` (a BAS line whose
      TaxType overrides its account's default; the line is in ``lineage``),
-     ``tax_head_place_of_supply_mismatch`` (GSTR-3B 3.1(a): a Taxable sales-register line whose
+     ``gst_coding_unchecked`` (a BAS line whose AccountCode is not in the organisation's chart
+     of accounts, so its coding cannot be checked; on every label the line is counted in, the
+     line in ``lineage``; ISS-0039), ``tax_head_place_of_supply_mismatch`` (GSTR-3B 3.1(a): a Taxable sales-register line whose
      tax head does not fit its Place Of Supply against the State of the client's GSTIN, IGST Act
      s.7(1)/s.8(1); on each tax column holding the line's tax, the line in ``lineage``; ISS-0038).
      Never a silent number:
      every non-null ``amount`` is either equal to ``computed_amount`` or flagged.
    ``not_prepared``: the rows/labels this pass does not draft (GSTR-3B 3.1(d), 3.1.1, 3.2, 4(A)(1)-
-   (4), 4(B), 4(C), 4(D), 5, 5.1, 6.1; BAS G2, G3, G10, G11 ...). They have no figure, never zero.
+   (4), 4(B), 4(C), 4(D), 5, 5.1, 6.1; BAS: exactly the labels in golden au-bas-2026q1
+   ``expected/bas_draft.json`` ``not_prepared``, ISS-0039). They have no figure, never zero.
    Unknown: no sales register -> every 3.1 figure ``unknown``, missing ``document.sales_register``;
    no GSTR-2B / purchase register -> 4(A)(5) unknown (``document.gstr2b`` /
    ``document.purchase_register``); no rule version in effect for the period -> missing

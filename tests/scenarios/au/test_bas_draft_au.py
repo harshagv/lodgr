@@ -242,3 +242,91 @@ def test_preparer_to_manager_to_golden_json_export(with_sim: Harness) -> None:
     }
     assert projected == EXPECTED_EXPORT
     assert body["submitted_to_portal"] is False
+
+
+# -- ISS-0039: the not_prepared label list, and lines on accounts missing from the chart -----------
+
+DRAFTED = ("G1", "1A", "1B")
+UNCHECKED = "gst_coding_unchecked"
+
+
+def test_not_prepared_lists_every_label_not_drafted(with_sim: Harness) -> None:
+    """Golden: au-bas-2026q1 (expected/bas_draft.json ``not_prepared``; README "Labels of the BAS").
+    Sources: ATO, Instructions for completing your BAS ("Leave labels blank if they don't apply to
+    you"; the GST, PAYG withholding, PAYG instalment, FBT instalment and summary sections),
+    https://www.ato.gov.au/businesses-and-organisations/gst-excise-and-indirect-taxes/gst/completing-your-bas-for-gst/complete-your-bas,
+    and Step 5: Summary (1A, 1C, 1E, 4, 5A, 6A, 7, 7A, 7C, 8A owed; 1B, 1D, 1F, 5B, 6B, 7D, 8B
+    owed to you; 9),
+    https://www.ato.gov.au/businesses-and-organisations/gst-excise-and-indirect-taxes/gst/completing-your-bas-for-gst/complete-your-bas/step-5-summary.
+    Every label a BAS can carry is either drafted (G1, 1A, 1B) or named in ``not_prepared``,
+    exactly once, never both: ``not_prepared`` equals the golden list exactly (the list is Team 1's
+    transcription awaiting a practising CPA's confirmation; README)."""
+    firm, return_id = australia_draft(with_sim)
+    content = get_return(with_sim, firm.preparer, return_id)["content"]
+    listed = content["not_prepared"]
+    assert len(listed) == len(set(listed)), f"a label is listed twice: {listed}"
+    assert sorted(listed) == sorted(EXPECTED["not_prepared"]), (
+        f"missing from not_prepared: {sorted(set(EXPECTED['not_prepared']) - set(listed))}; "
+        f"not a BAS label: {sorted(set(listed) - set(EXPECTED['not_prepared']))}"
+    )
+    assert tuple(figures(get_return(with_sim, firm.preparer, return_id))) == DRAFTED
+    assert set(DRAFTED).isdisjoint(listed)
+
+
+def test_line_on_an_account_missing_from_the_chart_is_flagged(
+    tmp_path: Path, harness_factory: Callable[..., Harness], start_simulator: Callable[..., str]
+) -> None:
+    """Golden: au-bas-2026q1 README "ISS-0039 variant" (sim/xero.json plus a SPEND of 110.00
+    (10.00 GST, INPUT) on account 469 and a RECEIVE of 330.00 (30.00 GST, OUTPUT) on account 205,
+    neither in the organisation's chart of accounts). Sources: Xero Accounting API, Accounts
+    (each account's default TaxType) and BankTransactions (a line's TaxType may override it),
+    https://developer.xero.com/documentation/api/accounting/accounts; CLAUDE.md "Model
+    guardrails" (any number not checked is flagged, never silent). A line whose account is not in
+    the chart cannot have its GST coding checked against the account default, so every label it
+    is counted in carries a red flag ``gst_coding_unchecked`` with exactly that line in the flag's
+    lineage (G1 and 1A for the sale, 1B for the purchase), and approval must acknowledge it.
+    Whether such a line stays counted (as gst_coding_mismatch lines are) or makes its labels
+    unknown awaits a CPA's ruling, so the amounts are not asserted."""
+    sim = tmp_path / "sim"
+    shutil.copytree(golden(AU_DATASET) / "sim", sim)
+    data: dict[str, Any] = load_json(sim / "xero.json")
+    org = data["karri-joinery"]
+    assert {"469", "205"}.isdisjoint({a["Code"] for a in org["Accounts"]})
+    spend = json.loads(json.dumps(org["BankTransactions"][2]))  # the 461 INPUT stationery purchase
+    spend["BankTransactionID"] = "b7000000-0000-4000-8000-000000000017"
+    spend["Date"] = "2026-09-15"
+    spend["LineItems"][0].update(
+        {"AccountCode": "469", "UnitAmount": 110, "LineAmount": 110, "TaxAmount": 10, "TaxType": "INPUT"}
+    )
+    spend.update({"SubTotal": 100, "TotalTax": 10, "Total": 110})
+    receive = json.loads(json.dumps(org["BankTransactions"][8]))  # golden #9, a 200 OUTPUT sale
+    assert receive["Type"] == "RECEIVE" and receive["LineAmountTypes"] == "Inclusive"
+    receive["BankTransactionID"] = "b7000000-0000-4000-8000-000000000018"
+    receive["Date"] = "2026-09-16"
+    receive["LineItems"] = [
+        {
+            **receive["LineItems"][0],
+            "AccountCode": "205",
+            "UnitAmount": 330,
+            "LineAmount": 330,
+            "TaxAmount": 30,
+            "TaxType": "OUTPUT",
+        }
+    ]
+    receive.update({"SubTotal": 300, "TotalTax": 30, "Total": 330})
+    org["BankTransactions"] += [spend, receive]
+    (sim / "xero.json").write_text(json.dumps(data), encoding="utf-8")
+    h = harness_factory(LODGR_SIM_URL=start_simulator(sim))
+    firm = seed_firm(h, AU_DATASET, PEOPLE_AU)
+    task = request_draft(h, firm.preparer, firm, "BAS", "2026-07-01", "2026-09-30")
+    ret = get_return(h, firm.preparer, task["result"]["data"]["return_id"])
+    line = "BankTransactions/{}/LineItems/0"
+    unchecked = {
+        field: [f["lineage"] for f in fig.get("flags") or [] if f.get("code") == UNCHECKED]
+        for field, fig in figures(ret).items()
+    }
+    sale = [{"connector": "xero", "locator": line.format(receive["BankTransactionID"])}]
+    purchase = [{"connector": "xero", "locator": line.format(spend["BankTransactionID"])}]
+    assert unchecked == {"G1": [sale], "1A": [sale], "1B": [purchase]}
+    # The existing override flag on 1B (golden #4) is still there beside the new one.
+    assert "gst_coding_mismatch" in [f.get("code") for f in figures(ret)["1B"]["flags"]]

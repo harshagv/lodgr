@@ -62,8 +62,45 @@ Mapping and sources: rules `au.gst.bas.label_g1`, `label_1a`, `label_1b`, `whole
 21,450.40 - 1,800.00 (the GST on the four taxable lines) = **19,650.40** -> **19,650.00**; 1A and
 1B unchanged.
 
-Not prepared in this pass: G2, G3, G10, G11 (full reporting), PAYG withholding and instalments, the
-summary labels. Xero invoices and bills are not read in this pass (the organisation has none).
+Not prepared in this pass: every other label of the BAS, listed exactly in `not_prepared` of
+`expected/bas_draft.json` (section "Labels of the BAS" below). Xero invoices and bills are not
+read in this pass (the organisation has none).
+
+## Labels of the BAS (ISS-0039, added 2026-12-07; awaiting a practising CPA's confirmation)
+
+`not_prepared` must list every label a BAS can carry other than the three drafted (G1, 1A, 1B),
+whichever reporting option the client uses (a label not on the client's personalised form costs
+nothing in `not_prepared`; a label missing from both the figures and the list is the bug):
+
+| Section | Labels |
+|---|---|
+| GST (options 1-2) | G2 export sales, G3 other GST-free sales, G10 capital purchases, G11 non-capital purchases |
+| GST instalment (option 3) | G21 ATO instalment amount, G22 estimated net GST for the year, G23 varied amount, G24 reason code for variation |
+| PAYG tax withheld | W1, W2, W4, W3, W5 |
+| PAYG income tax instalment | T1, T2, T3, T11 (option 2), T7, T8, T9 (option 1), T4 reason code |
+| FBT instalment | F1, F2, F3, F4 |
+| Summary, owed to the ATO | 1C WET, 1E LCT, 4, 5A, 6A, 7 deferred company/fund instalment, 7A deferred GST, 7C fuel tax credit over claim, 8A |
+| Summary, owed to you | 1D WET refundable, 1F LCT refundable, 5B, 6B, 7D fuel tax credit, 8B |
+| Summary | 9 |
+
+The calculation-worksheet labels (G4-G9, G12-G20) are not reported on the BAS and are not listed.
+
+**Provenance, read this before relying on it:** the ATO pages cited in the test (Instructions for
+completing your BAS, Step 5: Summary, the deferred GST scheme page for 7A) refused Team 1's
+automated fetch (HTTP 403) on 2026-12-07. The list was compiled from the ATO page titles and
+search excerpts that were readable and from Team 1's knowledge of the form; it was **not** read
+off the official instructions. A practising CPA must confirm it (and the reporting-option
+question) before it is treated as the spec; until then the test pins this list so that no label
+can silently disappear.
+
+## ISS-0039 variant: lines on accounts missing from the chart
+
+The test copies `sim/xero.json` and adds two September transactions whose AccountCode is not in
+`Accounts`: a SPEND of 110.00 Inclusive (10.00 GST, INPUT) on account 469 and a RECEIVE of 330.00
+Inclusive (30.00 GST, OUTPUT) on account 205. Their GST coding cannot be checked against an
+account default, so each label they are counted in (1B; G1 and 1A) carries `gst_coding_unchecked`
+with the line in its lineage. **CPA ruling needed:** whether such a line stays counted with the
+flag (as `gst_coding_mismatch` lines are) or makes its labels unknown; the test pins only the flag.
 
 ## Expected export (`expected/bas_export.json`)
 
