@@ -217,6 +217,7 @@ def test_upload_list_read_and_download(api: TestClient, factory: sessionmaker[Se
     assert (task.task_type, task.status) == ("document.received", "queued")
     assert task.payload == {
         "client_id": "a-client",
+        "document_id": body["document_id"],  # ISS-0017: the task names the stored document
         "source": "email",
         "filename": "bank.csv",
         "content_type": "text/csv",

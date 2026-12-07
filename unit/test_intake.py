@@ -13,11 +13,14 @@ from sqlalchemy.orm import Session, sessionmaker
 from app import audit, queue
 from app.agents import AGENTS, Agent, AgentContext, AgentInfo
 from app.agents.base import Access
+from app.agents.intake import IntakeAgent
 from app.config import Settings
+from app.documents import DocumentStore
 from app.models import AuditEvent, Document, Task
 from app.orchestrator import Orchestrator
 from app.schemas import AgentResult, Outcome
-from app.task_types import Payload
+from app.task_types import DocumentReceived, Payload
+from app.tenant_data import TenantReader
 
 HEADERS = {"X-Lodgr-Tenant": "firm-a"}
 BANK = b"Date,Description,Debit,Credit,Balance\n01/07/2026,FEE,22.00,,10.00\n"
@@ -187,3 +190,112 @@ def test_orchestrator_refuses_a_classification_outside_the_task_or_contract(
     assert task.status == "queued" and "AgentContractError" in (task.error or "")
     with factory() as s:
         assert [d.doc_type for d in s.scalars(select(Document))] == [None, None]
+
+
+# -- ISS-0017: document.received names the stored document by document_id --------------------------
+
+
+def _intake(
+    factory: sessionmaker[Session], settings: Settings, tenant_id: str, payload: dict[str, Any]
+) -> AgentResult:
+    """Run Intake directly (no orchestrator, so nothing is recorded between calls)."""
+    ctx = AgentContext(
+        tenant_id=tenant_id,
+        task_id="t",
+        settings=settings,
+        data=TenantReader(factory, tenant_id, DocumentStore.open(settings)),
+    )
+    return IntakeAgent().handle(ctx, DocumentReceived.model_validate(payload))
+
+
+def _received(document_id: str | None, content: bytes = BANK, client_id: str = "a-client") -> dict[str, Any]:
+    payload: dict[str, Any] = {
+        "client_id": client_id,
+        "source": "portal",
+        "filename": "x.csv",
+        "content_type": "text/csv",
+        "sha256": hashlib.sha256(content).hexdigest(),
+    }
+    if document_id is not None:
+        payload["document_id"] = document_id
+    return payload
+
+
+def test_upload_queues_the_stored_documents_id(api: TestClient, factory: sessionmaker[Session]) -> None:
+    body = _upload(api, BANK)
+    with factory() as s:
+        task = s.get_one(Task, body["task_id"])
+    assert task.payload["document_id"] == body["document_id"]
+
+
+def test_concurrent_tasks_for_duplicate_uploads_each_classify_their_own_document(
+    api: TestClient, factory: sessionmaker[Session], settings: Settings
+) -> None:
+    """Two workers run both uploads' tasks before either result is recorded (the PostgreSQL race):
+    each task still names, and classifies, its own document."""
+    uploads = [_upload(api, BANK) for _ in range(2)]
+    with factory() as s:
+        payloads = [s.get_one(Task, u["task_id"]).payload for u in reversed(uploads)]
+    ids = [_intake(factory, settings, "firm-a", p).data["document_id"] for p in payloads]
+    assert ids == [u["document_id"] for u in reversed(uploads)]
+
+
+def test_payload_without_document_id_keeps_the_sha256_lookup(
+    api: TestClient, factory: sessionmaker[Session], settings: Settings
+) -> None:
+    doc = _upload(api, BANK)["document_id"]
+    result = _intake(factory, settings, "firm-a", _received(None))
+    assert (result.outcome, result.data["document_id"]) == (Outcome.OK, doc)
+
+
+@pytest.mark.parametrize(
+    "case", ["no_such_document", "another_firms_document", "another_client", "other_bytes"]
+)
+def test_named_document_that_does_not_match_is_unknown_and_recorded_nowhere(
+    api: TestClient, factory: sessionmaker[Session], settings: Settings, case: str
+) -> None:
+    own = _upload(api, BANK)["document_id"]
+    r = api.post(
+        "/api/clients/b-client/documents",
+        headers={"X-Lodgr-Tenant": "firm-b"},
+        files={"file": ("b.csv", BANK, "text/csv")},
+    )
+    other_firms = r.json()["document_id"]
+    payload = {
+        "no_such_document": _received("doc-of-nobody"),
+        "another_firms_document": _received(other_firms),
+        "another_client": _received(own, client_id="b-client"),
+        "other_bytes": _received(own, content=NOT_A_FORMAT),
+    }[case]
+    named = payload["document_id"]
+    result = _intake(factory, settings, "firm-a", payload)
+    assert result.outcome == Outcome.UNKNOWN
+    assert result.data == {"document_id": None, "doc_type": "unknown", "format": None}
+    assert (result.emits, result.missing) == ([], [f"document:{named}"])
+
+    def recorded() -> tuple[list[str | None], int]:
+        with factory() as s:
+            doc_types = [d.doc_type for d in s.scalars(select(Document).order_by(Document.id))]
+            events = s.scalars(select(AuditEvent).where(AuditEvent.action == "document.classified")).all()
+            return doc_types, len(events)
+
+    while Orchestrator(factory, settings, worker_id="w1").run_once() is not None:  # both uploads
+        pass
+    before = recorded()
+    with factory.begin() as s:
+        task_id = queue.enqueue(
+            s, tenant_id="firm-a", task_type="document.received", payload=payload, actor="test"
+        ).id
+    task = _run(factory, settings)
+    assert (task.id, task.outcome) == (task_id, "unknown")
+    assert recorded() == before  # the orchestrator recorded nothing on any document
+
+
+def test_document_id_is_optional_but_validated() -> None:
+    assert DocumentReceived.model_validate(_received(None)).document_id is None
+    assert DocumentReceived.model_validate(_received("doc-1")).document_id == "doc-1"
+    for bad in ("", "../x", "a" * 65):
+        with pytest.raises(ValueError):
+            DocumentReceived.model_validate(_received(bad))
+    with pytest.raises(ValueError):
+        DocumentReceived.model_validate({**_received("doc-1"), "documentid": "doc-1"})

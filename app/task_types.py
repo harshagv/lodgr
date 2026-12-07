@@ -46,7 +46,12 @@ class HealthCheckRequested(Payload):
 
 
 class DocumentReceived(Payload):
+    """A document to classify. ``document_id`` names the stored document (ISS-0017); uploads always
+    set it. It is optional so payloads queued before it existed, or submitted by hand without it,
+    still validate; Intake then falls back to the lookup by ``client_id`` and ``sha256``."""
+
     client_id: Id
+    document_id: Id | None = None
     source: Literal["email", "portal", "whatsapp"]
     filename: Annotated[str, StringConstraints(min_length=1, max_length=255)]
     content_type: Annotated[str, StringConstraints(min_length=1, max_length=100)]

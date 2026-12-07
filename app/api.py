@@ -496,7 +496,9 @@ def _store_upload(
             session,
             tenant_id=tenant_id,
             task_type="document.received",
-            payload=meta.model_dump(mode="json"),
+            # The stored document's own id (ISS-0017), so Intake classifies exactly this upload
+            # even when the same bytes were uploaded before and another worker runs that task.
+            payload={**meta.model_dump(mode="json"), "document_id": doc.id},
             actor=caller.actor,
             requested_by=caller.user.id if caller.user is not None else None,
         )
