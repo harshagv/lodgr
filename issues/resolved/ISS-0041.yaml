@@ -1,0 +1,64 @@
+id: ISS-0041
+title: The orchestrator applies agent results through task-type-specific write hooks (doc_type for document.received, return drafts) instead of one validated "proposed write" mechanism
+kind: feature
+milestone: M3
+failing_tests:
+- unit/test_proposed_writes.py::test_agent_writes_go_through_one_validated_apply_step
+expected: |
+  CLAUDE.md "Agents": agents talk only through the typed task queue and write a structured result;
+  no agent calls another's internals. One general path: an agent's result may carry typed proposed
+  writes (schema per task type, in app/task_types.py), and the orchestrator validates each against
+  the task (tenant, client, document or return it names) and applies it in the task's transaction,
+  audited the same way for every kind.
+actual: |
+  app/orchestrator.py has one hook per case: :43 _record_doc_type and :164 _classification write
+  Document.doc_type for document.received, and :121 _return_draft turns a return.draft_requested
+  result into a returns.PendingDraft written by app/returns/service.py. Each new agent that needs
+  to write will add another branch to the orchestrator.
+suspected_root_cause: |
+  app/orchestrator.py grew a special case per milestone (M2 Intake, M3 Returns Prep). Works and is
+  tested today; this is a refactor before M4 adds Notice Desk, Audit Assist and Practice Desk
+  writes.
+related:
+- ISS-0017
+- ISS-0024
+severity: low
+claimed_by: fixer-30
+attempts: []
+notes: |
+  Low: refactor, no behaviour change. Every existing unit and acceptance test must stay green
+  unchanged (in particular the M2 Intake classification tests and the M3 drafting tests).
+
+  ROUTE: fixer. The failing_tests id is NOT YET WRITTEN: the fixer adds it in unit/ (rename freely
+  and update this list). ISS-0017 (document.received should carry the document id) touches the same
+  doc_type hook; if both are in flight, coordinate or do ISS-0017 first. Prefer to wait until M4
+  shows a third writer, so the general shape is not designed from two cases.
+
+  Reported by the M3 fixers and reviewers (relayed by the orchestrator, 2026-12-04); checked against main a945e4a by Team 2.
+resolved_on: 2026-12-08
+resolved_by_commit: 570d4514a597dd4849e5f1c99e91e14c7a8b0bef
+resolution: |
+  Fixed by 570d451 (fix(ISS-0041): apply agent-proposed writes through one validated step; rebased,
+  this is its SHA on main): each TaskSpec in app/task_types.py declares the proposed-write kinds its
+  result may carry (document.received: document.classify; return.draft_requested: return.draft);
+  the kinds are typed models in app/schemas.py (ProposedWrite, ClassifyDocument, DraftReturn);
+  app/orchestrator.py WRITE_KINDS maps each kind to read / check / apply, and apply_writes() runs in
+  the transaction that completes the task, refusing an unregistered or undeclared kind and checking
+  every proposal against the task before applying any (an AgentContractError rolls back and fails
+  the task). returns.PendingDraft is replaced by schemas.DraftReturn; record_draft takes the task.
+  The fixer wrote unit/test_proposed_writes.py and renamed the failing_tests id (it was
+  unit/test_orchestrator.py::..., NOT YET WRITTEN).
+  Checked: unit/test_proposed_writes.py::test_agent_writes_go_through_one_validated_apply_step
+  passes on main b9d93e6. Run from 570d451 against a clean export of its parent 544567b it fails at
+  collection (app.orchestrator has no WRITE_KINDS / apply_writes; TaskSpec has no writes), the
+  structural change the issue asked for.
+  Resolve pass on main b9d93e6 (2026-12-08): make test-unit 755 passed (5 deselected);
+  make test-acceptance 457 passed / 18 failed (none of this issue's; every M2 Intake and M3
+  drafting test still green). CI run 47825255638 (push, head b9d93e6) success.
+  Reviewer points:
+  - Audit order: document.classified is now appended just before task.completed (it was just
+    after: before 570d451, _record_doc_type ran after queue.complete); this is the same order
+    return.drafted already had. Event names, data and actors are unchanged.
+  - The classification ownership check (_check_classification: the document belongs to the task's
+    firm and the client its payload names) moved from a separate read session into the write
+    transaction, so the check and the doc_type update see the same state.

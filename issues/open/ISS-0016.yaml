@@ -21,8 +21,9 @@ actual: |
   with no chart account or no tax rate). The golden data never triggers them, so their names,
   amounts and suggested fixes are untested. app/reconcile/ledger_vs_feed_sources.py parse_xero()
   reads a single BankAccount per organisation and drops transactions on other accounts; every
-  uploaded statement is treated as that one account's. CurrencyCode is never read, and the result
-  is always labelled currency "AUD".
+  uploaded statement is treated as that one account's. The bank account's CurrencyCode is never
+  read (each transaction's is kept in BankTransaction.currency, which ledger_vs_feed.py does not
+  use), and the result is always labelled currency "AUD".
   How the six scenarios fail on main 819eb1f (unchanged by the fixes since 702c779):
   - the three category scenarios: data.totals has no not_on_statement_total /
     unmatched_transaction_total / gst_coding_unchecked_total, and unexplained_difference does not
@@ -33,9 +34,12 @@ actual: |
     the run is unknown with missing [connector.xero], neither the named account reconciled nor
     profile.xero_bank_account reported;
   - the USD account is labelled "AUD" (ledger_vs_feed.py CURRENCY).
+  Rechecked on main b9d93e6 (after the ISS-0018 refactor 544567b, which moved the money and lineage
+  helpers into app/reconcile/shared.py): the six fail the same way; the functions and lines named
+  here are unchanged by it.
 suspected_root_cause: |
   Spec gap (Team 1), then app code: app/reconcile/ledger_vs_feed.py SUGGESTED_FIX keys, CURRENCY = "AUD", and the
-  flag() calls at lines 173, 177 and 186; app/reconcile/ledger_vs_feed_sources.py parse_xero()
+  flag() calls at lines 173, 177 and 185; app/reconcile/ledger_vs_feed_sources.py parse_xero()
   (single BankAccount by AccountID, no CurrencyCode). The client profile has only
   xero_organisation, no bank-account selector.
 related:

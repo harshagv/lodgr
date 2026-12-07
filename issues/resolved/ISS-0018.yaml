@@ -1,0 +1,64 @@
+id: ISS-0018
+title: 'Duplicate money and lineage helpers across the reconcile kinds (bank_money.py, gstr2b_*.py, ledger_vs_feed_sources.py)'
+kind: feature
+milestone: M2
+failing_tests:
+- unit/test_reconcile_money.py::test_every_kind_uses_the_shared_money_helper
+expected: |
+  One shared helper module in app/reconcile/ for exact two-decimal Decimal money (parse,
+  quantize, format as a two-decimal string) and lineage refs, used by every reconcile kind, as
+  the ISS-0010 notes planned ("a small shared helper for two-decimal Decimal money and lineage
+  refs"). No behaviour change: all acceptance and unit tests keep passing.
+actual: |
+  Each kind has its own copy: app/reconcile/bank_money.py (parse_amount, money),
+  app/reconcile/gstr2b_documents.py (_register_money, _json_money, CENT),
+  app/reconcile/gstr2b_itc.py (money), app/reconcile/ledger_vs_feed_sources.py (money, CENT,
+  _CSV_AMOUNT, _json_amount), each with slightly different validation.
+suspected_root_cause: |
+  ISS-0010, ISS-0011 and ISS-0012 were fixed in parallel in separate modules, so each wrote its
+  own helpers.
+related:
+- ISS-0010
+- ISS-0011
+- ISS-0012
+severity: low
+claimed_by: fixer-29
+attempts: []
+notes: |
+  Reported by the code-review agent across the three reconcile merges. Low: cleanup, no wrong
+  figure today, but three money parsers drift apart over time and the next kind would add a
+  fourth.
+
+  ROUTE: fixer. The failing_tests entry is NOT YET WRITTEN: the fixer adds a unit test for the
+  shared helper in unit/ (rename freely and update this list). This is a refactor: the full
+  golden suite must stay byte-for-byte identical (merge gate step 4), and the existing unit tests
+  in unit/test_reconcile_*.py may not be loosened. Where the copies differ (e.g. thousands
+  separators allowed in the AU CSV, negatives refused in GSTR-2B JSON), keep each kind's
+  validation explicit rather than unifying it silently.
+resolved_on: 2026-12-08
+resolved_by_commit: 544567b33bc79c2f4f083fa904c1f36575ec7bd5
+resolution: |
+  Fixed by 544567b (fix(ISS-0018): move reconcile money and lineage helpers into
+  app/reconcile/shared.py): one module app/reconcile/shared.py (CENT, Lineage, read_amount,
+  to_cents, money, line_locator, document_ref, connector_ref) used by bank.py, bank_money.py,
+  gstr2b_documents.py, gstr2b_itc.py, ledger_vs_feed.py and ledger_vs_feed_sources.py; each kind's
+  own cell rule stays explicit (bank signed without commas, register unsigned, AU CSV with grouping
+  commas, GSTR-2B JSON non-negative Decimal, Xero JSON number). bank_money.money and
+  ledger_vs_feed_sources.money stay importable as re-exports. The fixer wrote
+  unit/test_reconcile_money.py with the fix (the failing_tests id above is theirs).
+  Checked: unit/test_reconcile_money.py::test_every_kind_uses_the_shared_money_helper passes on
+  main b9d93e6. Run from 544567b against a clean export of its parent 9cf407e it fails at
+  collection (no app.reconcile.shared). Behaviour at 9cf407e, checked directly: three distinct
+  formatters; gstr2b_itc.money gives "-0.00" for Decimal("-0.00"), rounds Decimal("1.005") to
+  "1.00" without complaint and formats the float 1.5; the test requires "0.00", InexactAmount and
+  TypeError for every kind.
+  Resolve pass on main b9d93e6 (2026-12-08): make test-unit 755 passed (5 deselected, postgres);
+  make test-acceptance 457 passed / 18 failed (none of this issue's). CI run 47825255638 (push,
+  head b9d93e6, gate and postgres-queue both success).
+  Reviewer points:
+  - One output change: a zero-tax credit note in the GSTR-2B ITC match now prints "0.00" where it
+    printed "-0.00", the same as the bank and ledger_vs_feed kinds already did. No acceptance or
+    golden test changed result (the fixer's comparison with main: 455 passed, the same 20 failing
+    with the same messages).
+  - shared.money now raises TypeError for anything that is not a Decimal (gstr2b_itc.money used to
+    format a float), and InexactAmount for a value not exact to the cent (it used to round).

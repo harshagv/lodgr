@@ -1,0 +1,42 @@
+id: ISS-0044
+title: 'Health Check: the unfiled-returns contract does not say what a cancelled or suspended monthly filer gets (the code gives unfiled: null, pinned only by a unit test)'
+kind: feature
+milestone: M1
+failing_tests:
+- tests/scenarios/in/test_health_check_in.py::test_unfiled_returns_of_an_inactive_registration
+expected: |
+  Team 1's ISS-0021 contract (tests/scenarios/in/test_health_check_in.py, "ISS-0021" comment block)
+  states what `unfiled` is for a Cancelled or Suspended GSTIN whose record says filing_frequency
+  "monthly", and an acceptance scenario with a golden record pins it. Either:
+  - null (unknown) with unfiled_detail, as the code does now; or
+  - the monthly returns due before the cancellation / suspension date and never filed (a cancelled
+    registrant still owes the returns of the periods it was registered for), which needs that date
+    in the simulated lookup record.
+actual: |
+  app/agents/health_check.py check_one(): with as_of set and a status other than active, `unfiled`
+  stays null and unfiled_detail is "registration not active: unfiled returns unknown", even for a
+  monthly record. The contract text lists unfiled months for any monthly record with no inactive
+  carve-out, so the code departs from its letter. The behaviour is pinned only by the fixer's unit
+  test unit/test_health_check.py::test_agent_reports_unfiled_only_when_it_can_judge (Suspended
+  case); no acceptance scenario covers it, and the golden data (tests/golden/health-check-2026) has
+  no inactive monthly filer with as_of.
+suspected_root_cause: |
+  Spec gap (Team 1), not a code fault: the ISS-0021 contract was written for active registrations,
+  and the fixer chose unknown for inactive ones (b9d93e6). The lookup record gives no cancellation
+  or suspension date, so the second option also needs a simulator field.
+related:
+- ISS-0021
+- ISS-0005
+severity: low
+claimed_by: team1
+attempts: []
+notes: |
+  Raised by the ISS-0021 reviewers (relayed by the orchestrator, 2026-12-08) and checked by Team 2
+  against main b9d93e6. Low: Health Check is the free lead-generation report, and null is unknown,
+  never a wrong list; the question is whether the report should show a cancelled firm's missed
+  returns, which are among the red flags a prospect most needs to see.
+
+  ROUTE: Team 1 first (claimed_by team1). The failing_tests id is NOT YET WRITTEN (rename freely and
+  update this list). If Team 1 confirms null, the new scenario passes on main today and this issue
+  is resolved once it is merged; if Team 1 asks for the months before cancellation, the scenario
+  fails until a fixer claims this issue.

@@ -41,3 +41,34 @@ notes: |
   `unfiled` judged only for records with filing_frequency "monthly" (else null). Golden record
   24ZZZCH2106F1ZJ added (README "ISS-0021", checked_by null). Both fail now (10.1 s with a 1 s
   budget; as_of refused with 422). The budget test spends ~10 s per run until fixed.
+resolved_on: 2026-12-08
+resolved_by_commit: b9d93e6ffb2cf296b4aa65007c20b45668cc108d
+resolution: |
+  Fixed by b9d93e6 (fix(ISS-0021): overall time budget for Health Check and unfiled GST returns;
+  rebased, this is its SHA on main): LODGR_HEALTH_CHECK_BUDGET_SECONDS (app/config.py, default 300)
+  with a LookupBudget in app/agents/health_check.py that runs lookups on one worker thread against a
+  fixed monotonic deadline, cuts each lookup's timeout to the time left and abandons one still in
+  flight; identifiers not looked up in time are unknown with late_filings null and the task still
+  finishes; data carries time_budget {seconds, not_looked_up_in_time}. HealthCheckRequested takes
+  an optional as_of; unfiled_returns() lists GSTR-1 / GSTR-3B months with a passed due date
+  (in.gst.gstr1.monthly.due, in.gst.gstr3b.monthly.due) and no filing, for a monthly filer.
+  Checked: both failing_tests pass on main b9d93e6. Both fail on a clean export of its parent
+  570d451 ("the bulk check took 10.1s with a 1-second budget"; as_of refused with 422
+  extra_forbidden), as Team 1 recorded.
+  Resolve pass on main b9d93e6 (2026-12-08): make test-unit 755 passed (5 deselected);
+  make test-acceptance 457 passed / 18 failed (none of this issue's). CI run 47825255638 (push,
+  head b9d93e6) success.
+  Reviewer points:
+  - An inactive (Cancelled or Suspended) registration gets unfiled: null with unfiled_detail
+    "registration not active: unfiled returns unknown", even when its record says
+    filing_frequency "monthly". Team 1's contract (tests/scenarios/in/test_health_check_in.py,
+    "ISS-0021" block) lists unfiled months for any monthly record and has no inactive carve-out, so
+    this departs from its letter; it is pinned only by the fixer's unit test
+    (unit/test_health_check.py::test_agent_reports_unfiled_only_when_it_can_judge, the Suspended
+    case). Unknown rather than a possibly wrong list is the safe side, but whether returns due
+    before cancellation or suspension should be listed is a spec decision: routed to Team 1 as
+    ISS-0044.
+  - The budget is capped: app/config.py check() requires 0 < budget <= 540 s
+    (HEALTH_CHECK_BUDGET_MAX), so a whole check plus one lookup still in flight ends inside the
+    orchestrator's 10-minute task lease and is never reaped as stale. Team 1's contract allowed up
+    to 900; a deployment cannot set more than 540.

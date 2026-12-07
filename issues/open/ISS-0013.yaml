@@ -34,6 +34,10 @@ actual: |
   - `rev` is never read: the rev "Y" invoice is matched as ordinary ITC, outcome ok (eligible ITC
     INR 64040.00) where unknown with ruling.gstr2b_reverse_charge is expected. This is the possible
     wrong eligible_itc figure; the same match_period() also feeds GSTR-3B Table 4(A)(5).
+  Rechecked on main b9d93e6 (after the ISS-0018 refactor 544567b, which moved the money and lineage
+  helpers into app/reconcile/shared.py): all 8 cases fail with the same messages; GSTR2B_SECTIONS,
+  _gstr2b_document, REGISTER_TYPES, read_purchase_register, _gstr2b_rows, totals and match_period
+  are still where named above.
 suspected_root_cause: |
   Missing golden cases and spec (Team 1), then app code. app/reconcile/gstr2b_documents.py:
   GSTR2B_SECTIONS lists only b2b and cdnr, _gstr2b_document refuses typ other than "C" and never
