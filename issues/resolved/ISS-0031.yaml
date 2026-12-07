@@ -44,3 +44,20 @@ notes: |
   missing entry restored; 422 for a computed figure or clear+amount; 409 outside draft; audited as
   return.edited with the user id as actor). Two tests written; both fail now (the schema rejects
   `clear` with 422, so the clear and the 409 case fail).
+resolved_on: 2026-12-07
+resolved_by_commit: db818a5de9e995c6de001c2b273355f5c036e558
+resolution: |
+  Fixed by db818a5 (fix(ISS-0031): let PATCH clear a hand-set return figure so a redraft can
+  follow): app/schemas.py FigureEdit accepts {field, clear: true, note?} (clear with amount, or
+  neither, is 422); app/returns/content.py Figure.cleared() (edited -> computed, preparer_entered
+  -> unknown, anything else NotHandSet -> 422); app/returns/workflow.py edit() applies clears in
+  the same locked, draft-only transaction and restores the `missing` entries from the draft
+  (app/returns/service.py drafted_missing()); the return.edited audit event gains `cleared`.
+  Checked by running both failing_tests on a clean export of its parent 672d985: both fail (422,
+  the schema rejects `clear`); both pass at db818a5 and on main c6125f7.
+  Resolve pass on main c6125f7 (2026-12-07): make test-unit 693 passed (5 deselected, postgres);
+  make test-acceptance 455 passed / 20 failed (none of this issue's).
+  Reviewer point, judged not an open defect (tests/m3_support.py item 7: "note optional and never
+  audited"): a clear's note is accepted but stored nowhere (a cleared figure has no user lineage
+  and the audit never holds note text). The audit still records who cleared which fields (actor =
+  user id, `cleared` lists the fields).

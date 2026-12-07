@@ -52,3 +52,31 @@ notes: |
 
   The race was reported by the M3 fixers and reviewers (relayed by the orchestrator); the formatting gap was found by Team 2
   while checking it against the code.
+resolved_on: 2026-12-07
+resolved_by_commit: c6125f78189922296587dda8a3e553c23cc78fde
+resolution: |
+  Fixed by c6125f7 (fix(ISS-0035): membership uniqueness on the normalised key, enforced by the
+  database; rebased, this is its SHA on main): app/models.py MembershipHolder with UNIQUE
+  (tenant_id, membership_body, membership_key); app/identity.py create_user and change_role write
+  the holder row in a savepoint and map its IntegrityError to MembershipTaken (409);
+  check_membership (the early answer) compares the normalised key; app/db.py init_db backfills
+  holder rows for existing users. The fixer wrote the tests with the fix and added two ids to
+  failing_tests (the list above is theirs).
+  Checked: the three unit/test_identity.py tests, run from c6125f7 against a clean export of its
+  parent 4a595f5 (with the import of the new MembershipHolder stubbed, since it does not exist
+  there), all fail (99-0001 accepted with 201; an IntegrityError instead of 409; no holder
+  table); all pass at c6125f7 and on main.
+  The postgres-marked test (unit/test_identity_postgres.py, 4 parametrised cases) is deselected
+  locally (no PostgreSQL here). Evidence it passes on main: CI run 47796892670 (gate, push, head
+  c6125f78189922296587dda8a3e553c23cc78fde, conclusion success), job postgres-queue,
+  `python -m pytest unit -q -m postgres` -> "5 passed, 693 deselected" with
+  LODGR_TEST_DATABASE_URL set; `-m postgres` collects exactly those 4 cases plus
+  unit/test_postgres_queue.py::test_concurrent_claims_never_share_a_task, so none was skipped.
+  Its fail-before was not observed (no PostgreSQL locally; the file did not exist before c6125f7).
+  Resolve pass on main c6125f7 (2026-12-07): make test-unit 693 passed (5 deselected, postgres);
+  make test-acceptance 455 passed / 20 failed (none of this issue's).
+  Reviewer point, as the issue asked (existing duplicates reported, not silently merged):
+  pre-existing duplicate memberships (twins formatted differently in one firm) are not merged or
+  changed; init_db logs them (firm and user ids, no numbers) at every startup until a partner
+  gives the twin another membership. Four-eyes still holds for such twins (memberships_held on the
+  normalised key).

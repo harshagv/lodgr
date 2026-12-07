@@ -44,3 +44,22 @@ notes: |
   client or reports unknown (missing document:<id>) if it is another client's or its sha256 differs.
   Two tests (3 cases) fail now with 422 extra_forbidden on document_id. The tests observe the id
   through Intake's result (GET /api/tasks shows no payload); no postgres concurrency test added.
+resolved_on: 2026-12-07
+resolved_by_commit: 4a595f52a163bd5792a12b72a13d9887d8dc894f
+resolution: |
+  Fixed by 4a595f5 (fix(ISS-0017): document.received names the stored document by document_id;
+  rebased, this is its SHA on main): app/task_types.py DocumentReceived gains an optional
+  document_id; app/api.py _store_upload queues it with the stored document's id;
+  app/agents/intake.py classifies exactly that document of the task's firm and client and
+  requires its stored sha256 to match, else unknown with missing [document:<id>] and nothing
+  recorded. unit/test_intake.py reproduces the duplicate-upload race (no postgres-marked test was
+  required). Checked by running both failing_tests (3 cases) on a clean export of its parent
+  db818a5: all 3 fail (422 extra_forbidden on document_id); all pass at 4a595f5 and on main
+  c6125f7.
+  Resolve pass on main c6125f7 (2026-12-07): make test-unit 693 passed (5 deselected, postgres);
+  make test-acceptance 455 passed / 20 failed (none of this issue's).
+  Reviewer point, judged not an open defect (document_id is optional by Team 1's contract,
+  tests/m2_support.py items 1 and 4): a hand-submitted document.received payload without
+  document_id keeps the old (client_id, sha256) lookup, so the original race (duplicate uploads,
+  two PostgreSQL workers, one row classified twice and the other left unclassified) remains
+  possible for such payloads. Every upload now queues document_id, so the upload path is closed.
