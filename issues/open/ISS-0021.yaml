@@ -21,7 +21,7 @@ suspected_root_cause: |
 related:
 - ISS-0005
 severity: low
-claimed_by: team1
+claimed_by: null
 attempts: []
 notes: |
   Reported by the Health Check reviewers after ISS-0005. Low: Health Check is the free
@@ -34,3 +34,10 @@ notes: |
   above are NOT YET WRITTEN (rename freely and update this list). Closest existing test:
   tests/scenarios/in/test_health_check_in.py::test_gstin_health_check_matches_golden. Then Team 1
   sets claimed_by to null and a fixer claims it.
+
+  TEAM 1 (2026-12-07, branch tests/2026-12-07-followups): both tests written (ids unchanged);
+  contract in tests/scenarios/in/test_health_check_in.py: setting LODGR_HEALTH_CHECK_BUDGET_SECONDS
+  (unlooked-up identifiers unknown/null, task done), and an optional as_of with per-result
+  `unfiled` judged only for records with filing_frequency "monthly" (else null). Golden record
+  24ZZZCH2106F1ZJ added (README "ISS-0021", checked_by null). Both fail now (10.1 s with a 1 s
+  budget; as_of refused with 422). The budget test spends ~10 s per run until fixed.

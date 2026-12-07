@@ -18,9 +18,14 @@ Interface (``health_check.requested`` {jurisdiction: "in", identifiers} -> Agent
 
 from __future__ import annotations
 
+import socket
+import threading
+import time
 from collections.abc import Callable
 
 import httpx
+import uvicorn
+from fastapi import FastAPI, HTTPException
 
 from tests.acceptance_support import Harness, golden, load_json, project
 
@@ -76,3 +81,124 @@ def test_gstin_not_found_is_unknown_never_active(
     assert isinstance(results, list) and len(results) == 1, task["summary"]
     assert results[0].get("status") == "unknown"
     assert results[0].get("late_filings") is None
+
+
+# -- ISS-0021: an overall time budget, and GST returns never filed ----------------------------------
+#
+# Interface (Team 1 contract for ISS-0021):
+# - Setting ``LODGR_HEALTH_CHECK_BUDGET_SECONDS`` (a positive number of seconds; the default is the
+#   deployment's choice, at most 900 for 1,000 identifiers): a bulk check finishes within the budget
+#   plus one lookup's own timeout at most. Every identifier not looked up by then, including one
+#   whose lookup was still in flight, is ``unknown`` with ``late_filings: null`` (never active), and
+#   the task still finishes ``done``.
+# - ``health_check.requested`` takes an optional ``as_of`` (ISO date). With ``as_of``, each found
+#   GSTIN's result has ``unfiled``: when the record says ``filing_frequency: "monthly"``, every
+#   GSTR-1 and GSTR-3B month from the later of the registration month and twelve months before
+#   ``as_of`` whose due date (monthly rules in.gst.gstr1.monthly.due / in.gst.gstr3b.monthly.due)
+#   is before ``as_of`` and that has no filing in the record, as ``{return, period, due_date,
+#   days_overdue}`` (``[]`` when none); with any other or no frequency, or without ``as_of``,
+#   ``unfiled`` is ``null`` (unknown: a QRMP filer's months are not monthly returns).
+
+
+class _HangingGstLookup:
+    """A GST lookup on a loopback port that answers from the golden records but never answers for
+    one GSTIN until the test ends (like a portal that stops responding)."""
+
+    def __init__(self, hang: str) -> None:
+        records = load_json(golden(DATASET) / "sim" / "gst_taxpayers.json")
+        self.release = threading.Event()
+        app = FastAPI()
+
+        @app.get("/gst/taxpayers/{gstin}")
+        def taxpayer(gstin: str) -> dict[str, object]:
+            if gstin == hang:
+                self.release.wait(30)
+            if gstin not in records:
+                raise HTTPException(404, {"simulated": True, "error": "GSTIN not found"})
+            return {"simulated": True, "gstin": gstin, **records[gstin]}
+
+        self._sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self._sock.bind(("127.0.0.1", 0))
+        self.url = f"http://127.0.0.1:{self._sock.getsockname()[1]}"
+        self._server = uvicorn.Server(uvicorn.Config(app, log_level="warning", lifespan="off"))
+        self._thread = threading.Thread(
+            target=self._server.run, kwargs={"sockets": [self._sock]}, daemon=True
+        )
+
+    def __enter__(self) -> _HangingGstLookup:
+        self._thread.start()
+        deadline = time.monotonic() + 15
+        while not self._server.started:
+            assert time.monotonic() < deadline, "the test lookup server did not start"
+            time.sleep(0.02)
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.release.set()
+        self._server.should_exit = True
+        self._thread.join(timeout=15)
+        self._sock.close()
+
+
+def test_bulk_check_finishes_within_its_time_budget(harness_factory: Callable[..., Harness]) -> None:
+    """Golden: health-check-2026 (sim/gst_taxpayers.json records; expected/in.json statuses).
+    Source: CLAUDE.md "Agents" (Health Check bulk-checks up to 1,000 GSTINs) and non-negotiable 5
+    (unknown means unknown). With ``LODGR_HEALTH_CHECK_BUDGET_SECONDS=1`` and a lookup that never
+    answers for 33ZZZCH2105E1ZN (third of five), the task is done in under 6 seconds (well inside
+    the 10-second per-lookup timeout, so a check without an overall budget fails): the two
+    identifiers before it are exactly as golden, it is ``unknown`` with ``late_filings`` null, and
+    each one after it is either its golden result or ``unknown``/null, never anything else."""
+    want = {r["identifier"]: r for r in load_json(golden(DATASET) / "expected" / "in.json")["results"]}
+    ids = ["29ZZZCH2101A1ZO", "07ZZZFH2102B1ZL", "33ZZZCH2105E1ZN", "29ZZZPH2103C1ZR", "27ZZZCH2104D1ZJ"]
+    with _HangingGstLookup(hang="33ZZZCH2105E1ZN") as lookup:
+        h = harness_factory(LODGR_SIM_URL=lookup.url, LODGR_HEALTH_CHECK_BUDGET_SECONDS="1")
+        h.seed_tenant("firm-hc", "Synthetic firm (golden health-check-2026)")
+        r = h.submit("firm-hc", "health_check.requested", {"jurisdiction": "in", "identifiers": ids})
+        assert r.status_code == 202, r.text[:300]
+        started = time.monotonic()
+        h.drain()
+        elapsed = time.monotonic() - started
+        task = h.task("firm-hc", str(r.json()["id"]))
+    assert elapsed < 6, f"the bulk check took {elapsed:.1f}s with a 1-second budget"
+    assert task["status"] == "done", task["error"]
+    results = (task["result"] or {}).get("data", {}).get("results")
+    assert isinstance(results, list) and [x.get("identifier") for x in results] == ids, task["summary"]
+    got = [project(x, RESULT_KEYS) for x in results]
+    assert got[:2] == [want[i] for i in ids[:2]]
+    assert (got[2]["status"], got[2]["late_filings"]) == ("unknown", None)
+    for entry in got[3:]:
+        assert entry == want[entry["identifier"]] or (entry["status"], entry["late_filings"]) == (
+            "unknown",
+            None,
+        )
+
+
+def test_unfiled_gst_return_is_flagged(
+    harness_factory: Callable[..., Harness], start_simulator: Callable[..., str]
+) -> None:
+    """Golden: health-check-2026 (24ZZZCH2106F1ZJ: monthly filer registered 1 Jul 2026 with
+    GSTR-1 for Jul-Sep and GSTR-3B for Jul-Aug filed on time, GSTR-3B for September never filed;
+    README "ISS-0021"). Sources: CGST Rules rule 61 (GSTR-3B by the 20th of the following month),
+    https://taxinformation.cbic.gov.in/content/html/tax_repository/gst/rules/cgst_rules/active/chapter8/rule61_v1.00.html,
+    and Notification 83/2020-CT (GSTR-1 by the 11th),
+    https://gstcouncil.gov.in/sites/default/files/2024-05/notfctn-83-central-tax-english-2020.pdf.
+    As of 25 Oct 2026 the September GSTR-3B (due 20 Oct) is unfiled, 5 days overdue; October's
+    returns are not yet due. 29ZZZCH2101A1ZO's record states no filing frequency, so its
+    ``unfiled`` is null (unknown), not []."""
+    h = harness_factory(LODGR_SIM_URL=start_simulator(golden(DATASET) / "sim"))
+    h.seed_tenant("firm-hc", "Synthetic firm (golden health-check-2026)")
+    payload = {
+        "jurisdiction": "in",
+        "identifiers": ["24ZZZCH2106F1ZJ", "29ZZZCH2101A1ZO"],
+        "as_of": "2026-10-25",
+    }
+    task = h.run_task("firm-hc", "health_check.requested", payload)
+    results = (task["result"] or {}).get("data", {}).get("results")
+    assert isinstance(results, list) and len(results) == 2, task["summary"]
+    missing_returns, no_frequency = results
+    assert (missing_returns.get("status"), missing_returns.get("late_filings")) == ("active", [])
+    assert missing_returns.get("unfiled") == [
+        {"return": "GSTR-3B", "period": "2026-09", "due_date": "2026-10-20", "days_overdue": 5}
+    ]
+    assert no_frequency.get("status") == "active" and "unfiled" in no_frequency
+    assert no_frequency["unfiled"] is None

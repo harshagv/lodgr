@@ -32,3 +32,16 @@ Late filings for a GSTIN are judged against the monthly-filer rules (`in.gst.gst
 publishes no lodgment history, so late filing for an ABN is unknown (`null`), not "none".
 
 `expected/in.json` and `expected/au.json` list one result per identifier in input order.
+
+## ISS-0021 (added 2026-12-07, awaiting CA sign-off)
+
+`sim/gst_taxpayers.json` gains **24ZZZCH2106F1ZJ** ("Golden Missing Returns Pvt Ltd", Active,
+registered 1 Jul 2026, `filing_frequency: "monthly"`): GSTR-1 for Jul (filed 10 Aug), Aug (11 Sep,
+on the due date) and Sep (9 Oct); GSTR-3B for Jul (19 Aug) and Aug (18 Sep); **no GSTR-3B for
+September**. With `as_of` 2026-10-25: September GSTR-3B (due 20 Oct, rule 61) is **unfiled, 5
+days overdue**; October's GSTR-1 (11 Nov) and GSTR-3B (20 Nov) are not yet due; no late filings.
+`filing_frequency` is a simulator field Team 1 added (whether the public taxpayer search shows a
+filing frequency was not verified); a record without it gives `unfiled: null`. The 12-month
+look-back window is Team 1's choice. The time-budget test serves these records from a
+test-owned lookup that never answers for 33ZZZCH2105E1ZN.
+
