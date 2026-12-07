@@ -23,7 +23,7 @@ related:
 - ISS-0017
 - ISS-0024
 severity: low
-claimed_by: null
+claimed_by: fixer-30
 attempts: []
 notes: |
   Low: refactor, no behaviour change. Every existing unit and acceptance test must stay green
