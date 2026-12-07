@@ -22,8 +22,10 @@ from app.rules_engine import (
     RulePack,
     UnverifiedRule,
     load_pack,
+    mistyped_facts,
 )
 from app.rules_engine.lint import lint, main
+from app.rules_engine.obligation import fact_types
 
 
 def rule(**overrides: Any) -> dict[str, Any]:
@@ -371,6 +373,35 @@ def test_applies_if(tmp_path: Path) -> None:
         due_on(pack, "2026-09-01", "2026-09-30", profile={"gst_registered": True, "cycle": None})
     assert sorted(missing.value.fields) == ["cycle", "state"]
     assert "au.x.due" in str(missing.value)
+
+
+def test_fact_types_come_from_applies_if_values_and_list_items() -> None:
+    rules = [
+        Rule.model_validate(rule(applies_if={"gst_registered": True, "state": ["NSW", "VIC"]})),
+        Rule.model_validate(rule(applies_if={"gst_registered": False, "employees": 0, "band": [1, "large"]})),
+        Rule.model_validate(rule()),  # no applies_if: types nothing
+    ]
+    assert fact_types(rules) == {
+        "gst_registered": frozenset({bool}),
+        "state": frozenset({str}),
+        "employees": frozenset({int}),
+        "band": frozenset({int, str}),
+    }
+    assert fact_types([]) == {}
+
+
+def test_mistyped_facts_are_exact_type_mismatches_on_compared_keys_only() -> None:
+    rules = [Rule.model_validate(rule(applies_if={"gst_registered": True, "state": ["NSW"], "employees": 0}))]
+    good = {"gst_registered": False, "state": "QLD", "employees": 3, "note": "free text", "other": ["x"]}
+    assert mistyped_facts(rules, good) == {}
+    assert mistyped_facts(rules, {"gst_registered": None, "state": None}) == {}  # null is unknown
+    bad = {"gst_registered": "true", "state": ["NSW"], "employees": False, "note": True}
+    assert mistyped_facts(rules, bad) == {
+        "gst_registered": frozenset({bool}),
+        "state": frozenset({str}),
+        "employees": frozenset({int}),  # a boolean is not a number here
+    }
+    assert mistyped_facts(rules, {"gst_registered": 1}) == {"gst_registered": frozenset({bool})}
 
 
 def test_event_rules_count_calendar_and_business_days(tmp_path: Path) -> None:

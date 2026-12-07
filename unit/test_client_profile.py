@@ -42,11 +42,44 @@ def test_own_client_profile_is_stored_with_types_as_sent(
         assert row.facts["employees"] == 0 and row.facts["employees"] is not False
 
 
-def test_values_are_never_coerced(api: TestClient) -> None:
-    # Per-key typing is not enforced yet; what is guaranteed is that a value keeps its JSON type.
+def test_values_are_never_coerced(api: TestClient, factory: sessionmaker[Session]) -> None:
+    # ISS-0022: a fact the pack's applies_if compares is typed by it, and a mistyped value is
+    # refused (never coerced: "true" does not become true), so no deadline is silently dropped.
+    assert put(api, A, "a-client", {"gst_registered": True}).status_code == 200
     r = put(api, A, "a-client", {"gst_registered": "true", "employees": "0"})
+    assert r.status_code == 422
+    assert "profile.gst_registered: expected boolean" in r.json()["detail"]
+    assert "employees" not in r.json()["detail"]
+    with factory() as s:
+        row = s.get(ClientProfile, "a-client")
+        assert row is not None and row.facts == {"gst_registered": True}  # nothing stored
+        assert len(s.scalars(select(AuditEvent).where(AuditEvent.action == "client.profile_set")).all()) == 1
+    # A key no rule compares keeps the JSON type it was sent with.
+    r = put(api, A, "a-client", {"gst_registered": True, "employees": "0"})
     assert r.status_code == 200
-    assert r.json()["profile"] == {"gst_registered": "true", "employees": "0"}
+    assert r.json()["profile"] == {"gst_registered": True, "employees": "0"}
+
+
+@pytest.mark.parametrize(
+    ("client_id", "headers", "profile", "named"),
+    [
+        ("a-client", A, {"gst_scheme": True, "tds_deductor": 1}, ["gst_scheme", "tds_deductor"]),
+        (
+            "a-client",
+            A,
+            {"principal_place_of_business_state": ["Karnataka"]},
+            ["principal_place_of_business_state"],
+        ),
+        ("b-client", B, {"employer": "yes", "bas_cycle": "quarterly"}, ["employer"]),
+    ],
+)
+def test_facts_are_typed_by_the_clients_own_pack(
+    api: TestClient, client_id: str, headers: dict[str, str], profile: dict[str, Any], named: list[str]
+) -> None:
+    r = put(api, headers, client_id, profile)
+    assert r.status_code == 422
+    detail = r.json()["detail"]
+    assert [key for key in profile if f"profile.{key}:" in detail] == named
 
 
 def test_put_replaces_the_whole_profile(api: TestClient, factory: sessionmaker[Session]) -> None:

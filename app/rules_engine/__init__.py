@@ -8,7 +8,7 @@ from app.rules_engine.loader import (
     UnverifiedRule,
     load_pack,
 )
-from app.rules_engine.obligation import MissingProfileData, Obligation, PeriodError
+from app.rules_engine.obligation import MissingProfileData, Obligation, PeriodError, mistyped_facts
 from app.rules_engine.schema import HolidayCalendar, Rule
 
 __all__ = [
@@ -23,4 +23,5 @@ __all__ = [
     "RulePack",
     "UnverifiedRule",
     "load_pack",
+    "mistyped_facts",
 ]

@@ -4,7 +4,7 @@ fixtures"). Pure functions of their arguments: no clock, no network, no rule val
 from __future__ import annotations
 
 import calendar
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Any
@@ -51,6 +51,29 @@ def applies(rule: Rule, profile: Mapping[str, Any]) -> bool:
     if absent:
         raise MissingProfileData(rule.id, absent)
     return True
+
+
+def fact_types(rules: Iterable[Rule]) -> dict[str, frozenset[type]]:
+    """For each profile key some rule's ``applies_if`` compares, the types of the values it is
+    compared with (for a list, its items: the profile value must equal one of them)."""
+    types: dict[str, set[type]] = {}
+    for rule in rules:
+        for key, wanted in rule.applies_if.items():
+            types.setdefault(key, set()).update(map(type, wanted if isinstance(wanted, list) else [wanted]))
+    return {key: frozenset(found) for key, found in types.items()}
+
+
+def mistyped_facts(rules: Iterable[Rule], profile: Mapping[str, Any]) -> dict[str, frozenset[type]]:
+    """Profile facts whose type no ``applies_if`` in ``rules`` compares the key with, mapped to the
+    types that would be compared. Such a value can never equal the rule's (the string "true" is not
+    the boolean true), so it would silently make rules not apply. Null (unknown) values and keys no
+    rule compares are never mistyped. Types are exact: a boolean is not a number here."""
+    types = fact_types(rules)
+    return {
+        key: types[key]
+        for key, value in profile.items()
+        if value is not None and key in types and type(value) not in types[key]
+    }
 
 
 def months_after(on: date, months: int) -> tuple[int, int]:

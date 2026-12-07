@@ -73,7 +73,8 @@ class TaskView(BaseModel):
 # -- Client profile -------------------------------------------------------------------------------
 # Rule ``applies_if`` compares profile facts by plain equality, so a fact must keep the JSON type it
 # was sent with: the string "true" is not the boolean true and would silently drop a deadline.
-# Strict types reject coercion; nested objects are refused except in ``lodged``.
+# Strict types reject coercion; nested objects are refused except in ``lodged``. The PUT route also
+# refuses a fact whose type differs from what the client's pack compares it with (ISS-0022).
 
 LODGED_KEY = "lodged"
 

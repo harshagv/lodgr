@@ -41,6 +41,7 @@ from app.masking import install_log_masking, mask_text
 from app.models import ApiToken, Client, ClientProfile, Document, Task, Tenant, User, new_id
 from app.returns import service as returns
 from app.returns import workflow
+from app.rules_engine import load_pack, mistyped_facts
 from app.schemas import (
     ApprovalCreate,
     ApprovalView,
@@ -298,6 +299,23 @@ def _client_or_404(session: Session, caller: Caller, client_id: str) -> Client:
     if client is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "unknown client")
     return client
+
+
+_JSON_TYPE_NAMES = {bool: "boolean", str: "string", int: "integer", float: "number"}
+
+
+def _check_fact_types(settings: Settings, client: Client, facts: dict[str, Any]) -> None:
+    """422 naming every fact whose JSON type differs from what the client's jurisdiction pack
+    compares it with in ``applies_if``: such a fact could never match, so it would silently drop
+    the client's deadlines. Values are refused, never coerced."""
+    mistyped = mistyped_facts(load_pack(settings.packs_dir, client.jurisdiction).rules, facts)
+    problems = [
+        f"profile.{key}: expected {' or '.join(sorted(_JSON_TYPE_NAMES.get(t, t.__name__) for t in types))}, "
+        f"the type the {client.jurisdiction} pack's applies_if compares it with"
+        for key, types in sorted(mistyped.items())
+    ]
+    if problems:
+        raise _unprocessable("; ".join(problems))
 
 
 def _document_or_404(session: Session, caller: Caller, client_id: str, document_id: str) -> Document:
@@ -766,6 +784,7 @@ def _routes(app: FastAPI) -> None:
     def put_client_profile(
         client_id: Annotated[str, Path(min_length=1, max_length=64)],
         body: ClientProfileUpdate,
+        request: Request,
         session: SessionDep,
         caller: CallerDep,
     ) -> ClientProfileView:
@@ -773,6 +792,7 @@ def _routes(app: FastAPI) -> None:
         tenant_id = caller.tenant_id
         client = _client_or_404(session, caller, client_id)
         facts = body.facts()
+        _check_fact_types(request.app.state.settings, client, facts)
         row = session.scalar(
             select(ClientProfile).where(
                 ClientProfile.client_id == client.id, ClientProfile.tenant_id == tenant_id
