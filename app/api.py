@@ -6,6 +6,7 @@ token. The pre-M3
 endpoints (``/api/tasks*``, ``/api/clients/*``) keep the M0 ``X-Lodgr-Tenant`` header only when the
 request has no ``Authorization`` header and the mode is demo or test (tests/m3_support.py item 4);
 with an ``Authorization`` header the token alone decides, and a bad one is 401, never a fallback.
+``/api/audit/verify`` follows the pre-M3 rule but is 401 when neither header is sent (ISS-0034).
 
 Per-client tenancy (ISS-0032): a client user reaches only their own client. Every client, document
 and task lookup goes through ``_client_or_404``, ``_document_or_404`` or ``_task_or_404``, which put
@@ -201,8 +202,32 @@ def _user(session: SessionDep, authorization: AuthorizationHeader = None) -> Use
     return _token_user(session, authorization)
 
 
+def _resolve_audit_caller(
+    session: Session, settings: Settings, authorization: str | None, x_lodgr_tenant: str | None
+) -> Caller:
+    """``GET /api/audit/verify`` (ISS-0034): the pre-M3 rule (a token; the header path in demo and
+    test modes only), except that a request with neither header is 401 like the M3 endpoints."""
+    if authorization is None and x_lodgr_tenant is None:
+        raise _unauthorized()
+    return _resolve_caller(session, settings, authorization, x_lodgr_tenant)
+
+
+def _audit_caller(
+    request: Request,
+    session: SessionDep,
+    authorization: AuthorizationHeader = None,
+    x_lodgr_tenant: TenantHeader = None,
+) -> Caller:
+    return _resolve_audit_caller(session, request.app.state.settings, authorization, x_lodgr_tenant)
+
+
 CallerDep = Annotated[Caller, Depends(_caller)]
 UserDep = Annotated[User, Depends(_user)]
+AuditCallerDep = Annotated[Caller, Depends(_audit_caller)]
+
+# Who may verify the firm's audit trail (ISS-0034, proposal pending a human decision): the roles
+# that review and sign, since verification is the peer-review / quality-control check.
+AUDIT_VERIFY_ROLES = frozenset({Role.PARTNER, Role.MANAGER})
 
 
 def _require_role(user: User | None, roles: frozenset[Role], what: str) -> None:
@@ -879,15 +904,15 @@ def _routes(app: FastAPI) -> None:
         )
 
     @app.get("/api/audit/verify")
-    def audit_verify(session: SessionDep) -> dict[str, Any]:
-        report = audit.verify(session)
-        return {
-            "ok": report.ok,
-            "events": report.events,
-            "last_hash": report.last_hash,
-            "first_bad_seq": report.first_bad_seq,
-            "reason": report.reason,
-        }
+    def audit_verify(session: SessionDep, caller: AuditCallerDep) -> dict[str, Any]:
+        """Whether the audit chain verifies, and how many of its events are the caller's firm's.
+
+        The chain is one chain across firms, so ``ok`` covers all of it; nothing else in the answer
+        depends on another firm's events (no chain head, global count or failure position).
+        """
+        _require_role(caller.user, AUDIT_VERIFY_ROLES, "verify the audit trail")
+        report = audit.verify_for_firm(session, caller.tenant_id)
+        return {"ok": report.ok, "events": report.events}
 
     @app.get("/api/trust")
     def trust(request: Request) -> dict[str, Any]:

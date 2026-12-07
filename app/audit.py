@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from app.db import is_postgres
@@ -106,3 +106,24 @@ def verify(session: Session) -> ChainReport:
             return ChainReport(False, count, prev, ev.seq, "event content does not match its hash")
         prev = ev.hash
     return ChainReport(True, count, prev)
+
+
+@dataclass(frozen=True)
+class FirmChainReport:
+    """What one firm may learn about the chain: whether it verifies, and how many of the events in
+    it are the firm's own. Nothing that depends on another firm's events (their count, the chain
+    head, a failure's position or cause) is in it."""
+
+    ok: bool
+    events: int
+
+
+def verify_for_firm(session: Session, tenant_id: str) -> FirmChainReport:
+    """Verify the whole chain (it is one chain across firms, so a firm's events are only as sound
+    as every link before them) and report it in firm terms. ``events`` is the firm's own total,
+    counted separately so a failure does not reveal where in the log it happened."""
+    ok = verify(session).ok
+    events = session.scalar(
+        select(func.count()).select_from(AuditEvent).where(AuditEvent.tenant_id == tenant_id)
+    )
+    return FirmChainReport(ok=ok, events=events or 0)
