@@ -49,6 +49,7 @@ from app.returns.content import (
     FigureStatus,
     Flag,
     FlagCode,
+    NotHandSet,
     PreparerEntry,
     ReturnContent,
     RuleRef,
@@ -479,6 +480,142 @@ def test_a_redraft_never_discards_hand_set_figures(
         KNOWN: "computed",
         OTHER: "computed",
     }
+
+
+# -- clearing a hand-set figure (ISS-0031) --------------------------------------------------------
+
+
+def test_clearing_an_edited_figure_makes_it_computed_again() -> None:
+    coding = Flag(
+        code=FlagCode.GST_CODING_MISMATCH,
+        message="TaxType overrides the account",
+        lineage=(ConnectorLine(connector="xero", locator="/BankTransactions/1"),),
+    )
+    edited = _computed(flags=(coding,)).set_by_hand("7000.00", ENTRY)
+    assert edited.cleared() == _computed(flags=(coding,))  # sources only, the computation's flag kept
+
+
+def test_clearing_a_preparer_entered_figure_makes_it_unknown_again() -> None:
+    unknown = Figure.unknown(OTHER, "Cess", (RULE_REF,))
+    cleared = unknown.set_by_hand("12.00", ENTRY).cleared()
+    assert cleared == unknown
+    assert (cleared.amount, cleared.computed_amount, cleared.lineage, cleared.flags) == (None, None, (), ())
+
+
+def test_only_a_hand_set_figure_can_be_cleared() -> None:
+    for fig in (_computed(), Figure.unknown(OTHER, "Cess", (RULE_REF,))):
+        with pytest.raises(NotHandSet):
+            fig.cleared()
+
+
+def test_a_partial_clear_restores_what_is_missing_and_is_audited(
+    flow: Flow, factory: sessionmaker[Session], settings: Settings
+) -> None:
+    v1 = flow.get()["version"]
+    hand = [
+        {"field": OTHER, "amount": "12.00", "note": "client's letter"},
+        {"field": KNOWN, "amount": "7000.00", "note": "credit note"},
+    ]
+    v2 = flow.edit(v1, hand).json()
+    assert (v2["outcome"], v2["missing"]) == ("ok", [])
+    run2 = flow.dry_run(v2["version"])
+    article = _user(factory, Role.ARTICLE)
+    r = flow.edit(
+        v2["version"], [{"field": OTHER, "clear": True, "note": "wrong letter"}], _auth(factory, article)
+    )
+    assert r.status_code == 200, r.text
+    v3 = r.json()
+    assert v3["version"] not in (v1, v2["version"]) and v3["version"] == version_of(v3["content"])
+    assert (v3["outcome"], v3["missing"], v3["state"]) == ("unknown", ["document.sales_register"], "draft")
+    assert v3["prepared_by"] == [flow.preparer, article]
+    figs = {f["field"]: f for f in v3["content"]["figures"]}
+    assert (figs[OTHER]["status"], figs[OTHER]["amount"], figs[OTHER]["lineage"]) == ("unknown", None, [])
+    assert figs[KNOWN]["status"] == "edited"  # not named, so untouched
+    with factory() as s:
+        row = s.scalars(select(ReturnVersion).where(ReturnVersion.version == v3["version"])).one()
+        assert (row.created_by, row.task_id, row.missing) == (article, None, ["document.sales_register"])
+    event = _audit(factory, "return.edited")[-1]
+    assert (event.actor, event.subject) == (article, flow.return_id)
+    assert event.data == {
+        "from_version": v2["version"],
+        "version": v3["version"],
+        "fields": [OTHER],
+        "new_version": True,
+        "cleared": [OTHER],
+    }
+    assert "letter" not in json.dumps(event.data)  # notes never reach the audit log
+    # A clear is a new version: the dry run of the version before no longer counts.
+    stale = flow.post("request-review", {"version": v3["version"], "dry_run_id": run2["dry_run_id"]})
+    assert stale.status_code == 409
+    # Still hand-set (KNOWN): the redraft is refused. Cleared too: back to the draft, redraft allowed.
+    assert _draft(factory, settings, flow.preparer)["outcome"] == "refused"
+    v4 = flow.edit(v3["version"], [{"field": KNOWN, "clear": True}]).json()
+    assert v4["version"] == v1 and (v4["outcome"], v4["missing"]) == ("unknown", ["document.sales_register"])
+    assert _draft(factory, settings, flow.preparer)["outcome"] == "unknown"
+
+
+def test_a_clear_finds_the_draft_it_sits_on_when_versions_repeat(
+    flow: Flow, factory: sessionmaker[Session], settings: Settings, form: TwoFigureForm
+) -> None:
+    """Draft A (cess unknown), redraft C (cess computed), redraft back to A: A's row is reused, so
+    the newest drafted row (C) lists nothing missing. Clearing cess must still restore A's list."""
+    form.cess = "0.00"
+    assert _draft(factory, settings, flow.preparer)["outcome"] == "ok"
+    form.cess = None
+    assert _draft(factory, settings, flow.preparer)["outcome"] == "unknown"
+    v1 = flow.get()["version"]
+    hand = [
+        {"field": OTHER, "amount": "12.00", "note": "x"},
+        {"field": KNOWN, "amount": "7000.00", "note": "y"},
+    ]
+    v2 = flow.edit(v1, hand).json()["version"]
+    v3 = flow.edit(v2, [{"field": OTHER, "clear": True}]).json()
+    assert (v3["outcome"], v3["missing"]) == ("unknown", ["document.sales_register"])
+
+
+@pytest.mark.parametrize(
+    "figures",
+    [
+        [{"field": KNOWN, "clear": True}],  # computed: nothing to clear
+        [{"field": OTHER, "clear": True}],  # unknown: nothing to clear
+        [{"field": KNOWN, "clear": True, "amount": "7000.00", "note": "x"}],
+        [{"field": KNOWN, "clear": False}],
+        [{"field": KNOWN, "clear": "true"}],
+        [{"field": KNOWN, "clear": None}],
+        [{"field": KNOWN, "note": "x"}],
+        [{"field": KNOWN, "clear": True, "note": ""}],
+    ],
+)
+def test_invalid_clears_are_422_and_change_nothing(
+    flow: Flow, factory: sessionmaker[Session], figures: list[dict[str, Any]]
+) -> None:
+    before = flow.get()
+    assert flow.edit(before["version"], figures).status_code == 422
+    after = flow.get()
+    assert (after["version"], after["prepared_by"]) == (before["version"], before["prepared_by"])
+    assert _audit(factory, "return.edited") == []
+
+
+def test_a_clear_with_an_invalid_one_beside_it_changes_nothing(
+    flow: Flow, factory: sessionmaker[Session]
+) -> None:
+    v1 = flow.get()["version"]
+    v2 = flow.edit(v1, [{"field": OTHER, "amount": "12.00", "note": "x"}]).json()["version"]
+    both = [{"field": OTHER, "clear": True}, {"field": KNOWN, "clear": True}]
+    assert flow.edit(v2, both).status_code == 422
+    assert flow.get()["version"] == v2 and len(_audit(factory, "return.edited")) == 1
+
+
+def test_a_clear_is_refused_outside_draft(flow: Flow, factory: sessionmaker[Session]) -> None:
+    v1 = flow.get()["version"]
+    v2 = flow.edit(v1, [{"field": OTHER, "amount": "12.00", "note": "x"}]).json()["version"]
+    run = flow.dry_run(v2)
+    assert flow.post("request-review", {"version": v2, "dry_run_id": run["dry_run_id"]}).status_code == 200
+    assert flow.edit(v2, [{"field": OTHER, "clear": True}]).status_code == 409
+    assert flow.edit(v1, [{"field": OTHER, "clear": True}]).status_code == 409
+    after = flow.get()
+    assert (after["state"], after["version"]) == ("in_review", v2)
+    assert len(_audit(factory, "return.edited")) == 1
 
 
 @pytest.mark.parametrize("role", [Role.VIEWER, Role.CLIENT])

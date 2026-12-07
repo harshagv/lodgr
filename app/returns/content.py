@@ -222,6 +222,34 @@ class Figure(_Frozen):
             flags=flags,
         )
 
+    def cleared(self) -> Figure:
+        """This hand-set figure returned to what the computation gave (ISS-0031): an ``edited``
+        figure is ``computed`` again (its computed amount, its source lines only, no hand-set
+        flag); a ``preparer_entered`` figure is ``unknown`` again (no amount, never zero; no user
+        lineage, no flag). Flags the computation raised itself are kept. Raises NotHandSet for a
+        figure no user set."""
+        if self.status not in HAND_SET:
+            raise NotHandSet(
+                f"{self.field} is {self.status.value}, not set by hand; there is nothing to clear"
+            )
+        if self.computed_amount is None:
+            return Figure.unknown(self.field, self.label, self.rules)
+        return Figure(
+            field=self.field,
+            label=self.label,
+            amount=self.computed_amount,
+            computed_amount=self.computed_amount,
+            exact_amount=self.exact_amount,
+            status=FigureStatus.COMPUTED,
+            rules=self.rules,
+            lineage=tuple(x for x in self.lineage if not isinstance(x, PreparerEntry)),
+            flags=tuple(f for f in self.flags if f.code not in _HAND_SET_FLAGS),
+        )
+
+
+class NotHandSet(ValueError):
+    """Only a figure a user set by hand (edited or preparer-entered) can be cleared (ISS-0031)."""
+
 
 _HAND_SET_FLAGS = frozenset({FlagCode.DIFFERS_FROM_COMPUTATION, FlagCode.UNTRACED})
 _UNTRACED = "Entered by hand: no source line and no computation stand behind this amount."

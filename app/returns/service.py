@@ -17,9 +17,10 @@ Lifecycle. One return per (client, form, period), in state ``draft`` -> ``in_rev
   nothing changes;
 - is refused while the current version holds a figure a user set by hand (``edited`` or
   ``preparer_entered``): a fresh computation would silently discard that work. The refusal names
-  the fields (never their notes). An edited figure set back to its computed amount is
-  ``computed`` again, so the redraft can then go ahead; a preparer-entered figure has no way back
-  yet (an open decision for a human: merging hand-set figures into a redraft is not specified).
+  the fields (never their notes). A preparer clears a hand-set figure with PATCH (ISS-0031; human
+  decision 2026-12-04): an edited figure is ``computed`` again, a preparer-entered one ``unknown``
+  again, so once none is hand-set the redraft goes ahead and recomputes everything from the
+  current sources. A redraft never carries a hand-set figure forward.
 
 Versions are immutable rows (``ReturnVersion``; triggers reject UPDATE and DELETE) holding the
 canonical JSON text whose SHA-256 is the version, so an approval can name exactly what it approved.
@@ -28,6 +29,7 @@ canonical JSON text whose SHA-256 is the version, so an approval can name exactl
 from __future__ import annotations
 
 import json
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import UTC
 from enum import StrEnum
@@ -53,7 +55,14 @@ from app.models import (
     TaskRequester,
     User,
 )
-from app.returns.content import HAND_SET, ReturnContent, canonical_json, period_text, version_of
+from app.returns.content import (
+    HAND_SET,
+    FigureStatus,
+    ReturnContent,
+    canonical_json,
+    period_text,
+    version_of,
+)
 from app.schemas import AgentResult, Outcome, ReturnSummary, ReturnView
 from app.task_types import ReturnDraftRequested
 
@@ -295,6 +304,33 @@ def current_content(session: Session, ret: Return) -> tuple[ReturnVersion, Retur
     if row is None:  # written in the same transaction as the return; never absent
         raise LookupError(f"return {ret.id} has no row for its current version")
     return row, ReturnContent.model_validate(json.loads(row.content))
+
+
+def drafted_missing(session: Session, ret: Return, unknown: Collection[str]) -> tuple[str, ...]:
+    """What the computation said is missing for the figures ``unknown`` (ISS-0031): the ``missing``
+    of the latest drafted version (made by a draft task, not a user's edit) in which every one of
+    them is unknown; empty if there is none.
+
+    A redraft is refused while any figure is hand-set and never carries one forward, so a
+    preparer-entered figure cleared back to ``unknown`` was unknown in the draft it was entered
+    over, and lacks what that draft listed. Versions are deduplicated by hash (a redraft that comes
+    back to earlier content reuses that row), so the newest drafted row is not always that draft:
+    a row in which one of these figures was computed is skipped."""
+    rows = session.scalars(
+        select(ReturnVersion)
+        .where(
+            ReturnVersion.return_id == ret.id,
+            ReturnVersion.tenant_id == ret.tenant_id,
+            ReturnVersion.task_id.is_not(None),
+        )
+        .order_by(ReturnVersion.seq.desc())
+    )
+    wanted = set(unknown)
+    for row in rows:
+        drafted = ReturnContent.model_validate(json.loads(row.content))
+        if wanted <= {f.field for f in drafted.figures if f.status is FigureStatus.UNKNOWN}:
+            return tuple(row.missing)
+    return ()
 
 
 def hand_set_fields(session: Session, ret: Return) -> list[str]:

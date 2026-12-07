@@ -9,8 +9,12 @@ prepare -> **dry run** -> **review** -> **approve** -> **execute = export**.
   conflict. The return row is locked (PostgreSQL ``FOR UPDATE``; SQLite serialises every
   transaction with ``BEGIN IMMEDIATE``) and every check runs in the transaction that writes.
 - **Edit** (draft only): the figures named are set by hand (``Figure.set_by_hand`` applies the
-  red-flag guardrail) and recorded as a new immutable version made by the editor, who joins
-  ``prepared_by``. An unknown field, a repeated field or a bad amount changes nothing.
+  red-flag guardrail) or cleared (``clear: true``, ISS-0031: ``Figure.cleared`` returns a hand-set
+  figure to what the computation gave, an edited one to ``computed`` and a preparer-entered one to
+  ``unknown``, restoring what is missing), and recorded as a new immutable version made by the
+  editor, who joins ``prepared_by``. An unknown field, a repeated field, a bad amount or clearing a
+  figure no user set changes nothing. A clear is an edit like any other: a new version, so earlier
+  dry runs no longer match it, and only in ``draft`` (where no approval is valid).
 - **Dry run** (any state; it changes nothing): the export the version would produce
   (app.returns.export, the same builder the export step uses), its SHA-256, and a before/after
   report with the reversal path, recorded bound to (return, version). ``before`` is the export of
@@ -77,7 +81,7 @@ from app.models import (
     utcnow,
 )
 from app.returns import service
-from app.returns.content import FigureStatus, PreparerEntry, ReturnContent
+from app.returns.content import FigureStatus, NotHandSet, PreparerEntry, ReturnContent
 from app.returns.export import ReturnExport, build_export
 from app.returns.service import ReturnState
 from app.schemas import FigureEdit, Outcome
@@ -161,30 +165,56 @@ def edit(session: Session, user: User, return_id: str, version: str, edits: list
     if unknown:
         raise InvalidEdit(f"this return has no figure {', '.join(unknown)}")
     for e in edits:
-        figures[e.field] = figures[e.field].set_by_hand(
-            e.amount, PreparerEntry(user_id=user.id, note=mask_text(e.note))
-        )
+        if e.clear:
+            try:
+                figures[e.field] = figures[e.field].cleared()
+            except NotHandSet as exc:
+                raise InvalidEdit(str(exc)) from exc
+        elif e.amount is not None and e.note is not None:  # always, by FigureEdit's validator
+            figures[e.field] = figures[e.field].set_by_hand(
+                e.amount, PreparerEntry(user_id=user.id, note=mask_text(e.note))
+            )
+        else:
+            raise InvalidEdit("setting a figure needs an amount and a note")
     edited = ReturnContent.model_validate(
         {**content.model_dump(), "figures": [figures[f.field] for f in content.figures]}
     )
-    # Unknown while any figure is: what is missing stays listed until no figure needs it.
+    # Unknown while any figure is: what is missing stays listed until no figure needs it. Once every
+    # unknown figure was entered by hand that list is empty, so a clear that makes a figure unknown
+    # again restores what the computation said is missing (unknown means unknown, never unexplained).
     still_unknown = edited.unknown
+    missing: tuple[str, ...] = ()
+    if still_unknown:
+        missing = tuple(current.missing) or service.drafted_missing(
+            session, ret, [f.field for f in edited.figures if f.status is FigureStatus.UNKNOWN]
+        )
+        if not missing:  # a computation never leaves a figure unknown without saying what it lacks
+            raise LookupError(f"return {ret.id}: an unknown figure but no record of what is missing")
     new, created = service.store_version(
         session,
         ret,
         edited,
         outcome=Outcome.UNKNOWN if still_unknown else Outcome.OK,
-        missing=tuple(current.missing) if still_unknown else (),
+        missing=missing,
         created_by=user.id,
         task_id=None,
     )
+    data: dict[str, Any] = {
+        "from_version": version,
+        "version": new,
+        "fields": sorted(named),
+        "new_version": created,
+    }
+    cleared = sorted(e.field for e in edits if e.clear)
+    if cleared:
+        data["cleared"] = cleared  # which of ``fields`` went back to the computation (ISS-0031)
     audit.append(
         session,
         tenant_id=ret.tenant_id,
         actor=user.id,
         action="return.edited",
         subject=ret.id,
-        data={"from_version": version, "version": new, "fields": sorted(named), "new_version": created},
+        data=data,
     )
     return ret
 

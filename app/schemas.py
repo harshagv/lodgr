@@ -14,6 +14,7 @@ from pydantic import (
     StrictInt,
     StringConstraints,
     field_validator,
+    model_validator,
 )
 
 from app.identity import MembershipBody, MembershipNumber, PersonName, Role
@@ -264,13 +265,26 @@ EditedAmount = Annotated[str, StringConstraints(pattern=r"^-?\d+\.\d{2}$", max_l
 
 
 class FigureEdit(BaseModel):
-    """One figure a user sets by hand. The note is required: it becomes the figure's lineage."""
+    """One figure a user sets by hand (``amount`` and ``note``: the note is required, it becomes
+    the figure's lineage), or clears (``clear: true`` and no amount; ISS-0031). A clear's note is
+    optional and kept nowhere: a cleared figure has no user lineage and the audit never holds a
+    note."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
 
     field: Annotated[str, StringConstraints(min_length=1, max_length=64)]
-    amount: EditedAmount
-    note: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=400)]
+    amount: EditedAmount | None = None
+    note: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=400)] | None = None
+    clear: Literal[True] | None = None
+
+    @model_validator(mode="after")
+    def _set_or_clear(self) -> FigureEdit:
+        if self.clear:
+            if self.amount is not None:
+                raise ValueError("a figure is either set (amount and note) or cleared, not both")
+        elif self.amount is None or self.note is None:
+            raise ValueError("setting a figure needs an amount and a note")
+        return self
 
 
 class ReturnEdit(BaseModel):
