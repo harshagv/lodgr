@@ -49,3 +49,22 @@ notes: |
   passing. NOTE for the fixer: unit/test_client_profile.py::test_values_are_never_coerced asserts
   {"gst_registered": "true"} -> 200 ("Per-key typing is not enforced yet"); this issue is the
   recorded reason to change that unit test (CLAUDE.md "Two test trees").
+resolved_on: 2026-12-07
+resolved_by_commit: 2d7f8981e4dc681da342711e1242fb5f8730c3ab
+resolution: |
+  Fixed by 2d7f898 (fix(ISS-0022): type client profile facts by the packs' applies_if; refuse
+  mistypes at PUT), Team 1's contract: app/rules_engine/obligation.py fact_types() derives each
+  compared key's types from the pack's applies_if values and mistyped_facts() returns non-null
+  facts of any other exact type; app/api.py put_client_profile refuses with 422 naming every
+  mistyped key (nothing stored, nothing audited) before writing. unit/test_client_profile.py
+  test_values_are_never_coerced changed as this issue's notes authorised. Checked on a clean export
+  of each commit: test_profile_fact_of_the_wrong_type_is_refused_not_ignored fails 4/4 at its
+  parent aa796e0 and passes 4/4 at 2d7f898.
+  Resolve pass on main 819eb1f (2026-12-07): make test-acceptance 450 passed / 25 failed (none of
+  this issue's); make test-unit 667 passed. The failing_tests id (4 cases) was run individually on
+  819eb1f and passes.
+  Follow-up (fixer-23, checked by Team 2): the check guards only the PUT. Profiles stored before
+  2d7f898, or made mistyped later by a pack change, are never re-checked, and
+  rules_engine.applies() still treats a mistyped stored value as "does not apply"
+  (packs/README.md "applies_if" documents equality), so the Watchdog can still drop a deadline
+  silently. Filed as ISS-0043 (Team 1 first).

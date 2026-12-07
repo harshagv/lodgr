@@ -20,13 +20,20 @@ expected: |
     the tax is paid under reverse charge, GSTR-3B Table 4(A)(3)), not as ordinary B2B ITC;
   - the purchase register's "Debit Note" document type is read.
 actual: |
-  app/reconcile/gstr2b_documents.py reads only docdata.b2b[].inv[] and docdata.cdnr[].nt[] with
-  typ "C". Any other non-empty docdata section (b2ba, cdnra, isd, impg, impgsez, ...) and a note
-  with typ "D" raise UnreadableDocument, so the whole statement is unknown; the register's
-  REGISTER_TYPES accepts only "Invoice" and "Credit Note" ("Document Type is neither Invoice nor
-  Credit Note"). Refusing is correct under non-negotiable 5, but most real statements will be
-  refused. The `rev` field is never read: a b2b invoice with rev "Y" is counted as ordinary
-  matched ITC, which may be a wrong eligible_itc figure.
+  Checked on main 819eb1f (after the ISS-0014 fix aa796e0). Every golden variant statement carries
+  the client's own data.gstin (29ZZZFN4321K1ZH), so it now passes the GSTIN check in
+  app/reconcile/gstr2b_itc.py _gstr2b_rows() and fails only afterwards, when
+  app/reconcile/gstr2b_documents.py gstr2b_documents() reads its sections:
+  - b2ba, cdnra, isd, impg, impgsez: "has a section other than b2b and cdnr" -> UnreadableDocument,
+    the run is unknown with missing [document:<id>] instead of the expected ruling.gstr2b_<topic>
+    with the B2B/CDNR match kept (5 cases fail on that assertion).
+  - typ "D" notes: _gstr2b_document() refuses any typ other than "C"; the debit-note tests fail even
+    earlier, because read_purchase_register() refuses the register's "Debit Note" row ("line 9:
+    Document Type is neither Invoice nor Credit Note"; REGISTER_TYPES has only Invoice and Credit
+    Note), so the outcome is unknown, not ok.
+  - `rev` is never read: the rev "Y" invoice is matched as ordinary ITC, outcome ok (eligible ITC
+    INR 64040.00) where unknown with ruling.gstr2b_reverse_charge is expected. This is the possible
+    wrong eligible_itc figure; the same match_period() also feeds GSTR-3B Table 4(A)(5).
 suspected_root_cause: |
   Missing golden cases and spec (Team 1), then app code. app/reconcile/gstr2b_documents.py:
   GSTR2B_SECTIONS lists only b2b and cdnr, _gstr2b_document refuses typ other than "C" and never

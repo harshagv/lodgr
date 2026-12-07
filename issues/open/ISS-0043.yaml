@@ -1,0 +1,52 @@
+id: ISS-0043
+title: 'A mistyped profile fact already stored (before the ISS-0022 PUT check, or after a pack change) still makes a rule "not apply": the deadline is dropped silently'
+kind: bug
+milestone: M1
+failing_tests:
+- tests/scenarios/in/test_calendar_in.py::test_stored_mistyped_profile_fact_is_reported_not_dropped
+expected: |
+  A client's deadline is never dropped silently because of a fact's type (the ISS-0022 expected,
+  for every path, not only PUT). When the Watchdog builds a calendar from a stored profile in which
+  a fact's JSON type is not one the jurisdiction pack's applies_if compares that key with (for
+  example tds_deductor: "true" stored before 2d7f898, or a key whose type a later pack version
+  changed), the obligation is not treated as "does not apply": it is reported unknown with the key
+  named (e.g. missing profile.<key>, or a distinct marker Team 1 chooses), so a person corrects the
+  profile.
+actual: |
+  Checked on main 819eb1f. 2d7f898 (ISS-0022) refuses a mistyped fact only at
+  PUT /api/clients/{id}/profile (app/api.py put_client_profile -> _check_fact_types ->
+  rules_engine.mistyped_facts). Nothing re-checks a profile already in client_profiles: rows
+  written before 2d7f898 keep any string "true", and a pack change that alters which type a key is
+  compared with (or starts comparing a key no rule read before) leaves stored profiles unchecked.
+  app/rules_engine/loader.py (`if profile is not None and not applies(rule, profile)`) calls
+  app/rules_engine/obligation.py applies(), which still compares by equality
+  (`value != wanted`): "true" != True, so the rule "does not apply" and the Watchdog
+  (app/agents/watchdog.py) omits the obligation with no warning. No test covers a stored mistyped
+  profile (the ISS-0022 scenario exercises the PUT only).
+suspected_root_cause: |
+  app/rules_engine/obligation.py applies() treats a value of the wrong type as a definite mismatch
+  rather than unknown; mistyped_facts() exists (same file) but only app/api.py put_client_profile
+  calls it. packs/README.md "applies_if" documents plain equality ("if any key present in the
+  profile does not match, the rule does not apply"), which is why fixer-23 left applies() as it is:
+  changing it needs Team 1 to amend that contract first.
+related:
+- ISS-0022
+- ISS-0003
+- ISS-0004
+severity: high
+claimed_by: team1
+attempts: []
+notes: |
+  Follow-up reported by fixer-23 on ISS-0022 (2d7f898), checked by Team 2 against main 819eb1f.
+  High per agents/team2.md: the outcome is a missed deadline with no warning. Reachable today by
+  any profile stored before 2d7f898 and by any later pack change to a key's applies_if type.
+
+  ROUTE: Team 1 first (claimed_by team1). The failing_tests id above is NOT YET WRITTEN (rename
+  freely and update this list). Team 1 decides the contract and amends packs/README.md
+  "applies_if": a stored fact whose type no applies_if compares the key with is unknown (reported,
+  never "does not apply"), and with which `missing` entry. The test can seed a client_profiles row
+  directly (bypassing the PUT check, as a pre-2d7f898 row would be) with tds_deductor: "true" and
+  assert the TDS obligations appear as unknown naming the key. Then Team 1 sets claimed_by back to
+  null and a fixer claims it; the fix is in applies() (or the loader, using mistyped_facts()), and
+  the rules engine keeps 100% branch coverage. Not needed: a data migration, if the unknown path
+  makes the bad row visible.

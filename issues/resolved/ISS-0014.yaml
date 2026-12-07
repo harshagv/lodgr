@@ -53,3 +53,20 @@ notes: |
   is unknown with `client.registration_id` missing; another GSTIN's statement uploaded beside the
   client's own is ignored, not treated as a second statement. All fail now (matched as ok, or the
   extra statement makes the run ambiguous). Routed to a fixer (claimed_by null).
+resolved_on: 2026-12-07
+resolved_by_commit: aa796e09919f6c78e9bb6e2eff087d4ca5387791
+resolution: |
+  Fixed by aa796e0 (fix(ISS-0014): use a GSTR-2B only when its data.gstin is the client's
+  registration): app/reconcile/gstr2b_documents.py own_gstin() normalises a GSTIN (else None) and
+  Gstr2b carries the statement's data.gstin; app/reconcile/gstr2b_itc.py match_period() takes the
+  ClientFacts and keeps only in-period statements whose GSTIN is the client's registration_id
+  (others contribute no figure or lineage and are not counted as a second statement; a month with
+  no own statement is missing document.gstr2b; a client without a usable registration_id is unknown
+  with client.registration_id); app/returns/gstr3b.py passes the client, so Table 4(A)(5) gets the
+  same check. Checked on a clean export of each commit: the 4 failing_tests ids (6 cases) fail 6/6
+  at its parent d452cee and pass 6/6 at aa796e0.
+  Resolve pass on main 819eb1f (2026-12-07): make test-acceptance 450 passed / 25 failed (all 25
+  listed in open issues; none of this issue's); make test-unit 667 passed (1 deselected, the
+  postgres marker). Each failing_tests id was run individually on 819eb1f and passes.
+  Effect on ISS-0013: its golden variant statements carry the client's GSTIN, so they now pass this
+  check and fail only on the unsupported sections (ISS-0013 `actual` updated).
