@@ -21,7 +21,7 @@ suspected_root_cause: |
 related:
 - ISS-0005
 severity: low
-claimed_by: null
+claimed_by: fixer-28
 attempts: []
 notes: |
   Reported by the Health Check reviewers after ISS-0005. Low: Health Check is the free
