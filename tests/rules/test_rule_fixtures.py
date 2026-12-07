@@ -12,9 +12,11 @@ Interface needed from the rules engine (``app.rules_engine.RulePack``)::
 - The governing version is the one whose [effective_from, effective_to] contains ``period_end``
   (``event_date`` for event rules). None in effect -> raises ``app.rules_engine.RuleNotFound``.
 - ``profile=None`` skips ``applies_if``. With a profile, each ``applies_if`` key is checked: a key
-  present in the profile that does not match (equality; membership when the rule's value is a list)
-  means the rule does not apply -> returns ``None``. Otherwise, if any key is absent, raises an
-  exception carrying ``fields`` (the absent keys), e.g. ``MissingProfileData``; it never guesses.
+  with a known value that does not match (equality; membership when the rule's value is a list)
+  means the rule does not apply -> returns ``None``. Otherwise, if any key is unknown (absent, null,
+  or of a JSON type no ``applies_if`` in the pack compares that key with: packs/README.md
+  "applies_if", ISS-0043), raises an exception carrying ``fields`` (those keys), e.g.
+  ``MissingProfileData``; it never guesses.
 - Returns ``None`` when the rule yields nothing for that period (``period_months``, ``fixed_dates``).
 - An ``Obligation`` has ``rule_id``, ``form`` (of the governing version), ``due_date``
   (``datetime.date``), ``effective_from`` (of the governing version), ``replaces`` (str | None),
@@ -174,7 +176,7 @@ def test_rules_engine_computes_fixture_due_date(case: dict[str, Any]) -> None:
             raise
         except Exception as exc:  # noqa: BLE001 - the interface names the attribute, not the class
             fields = getattr(exc, "fields", None)
-        assert fields is not None, "absent profile facts must raise an exception carrying .fields"
+        assert fields is not None, "unknown (absent, null or mistyped) profile facts must raise with .fields"
         assert sorted(fields) == sorted(expect["missing"])
         return
 

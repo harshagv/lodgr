@@ -152,3 +152,85 @@ def test_correctly_typed_profile_and_keys_no_rule_reads_are_accepted(harness: Ha
     r = harness.put_profile(tenant_id, "in-cal-kaveri", profile)
     assert r.status_code == 200, r.text[:300]
     assert r.json()["profile"] == profile
+
+
+# -- ISS-0043: a mistyped fact already stored is unknown, never "does not apply" -------------------
+#
+# Contract (packs/README.md "applies_if", amended by Team 1 for ISS-0043): a stored profile value
+# whose JSON type is not one any applies_if in the client's jurisdiction pack compares that key with
+# (tds_deductor: "true" where every rule compares it with true/false) is unknown, exactly like an
+# absent or null fact: an obligation that depends on it is not listed, the calendar outcome is
+# ``unknown``, and ``missing`` names ``profile.<key>`` (the existing marker for absent facts). A key
+# with a known, mismatching value still makes the rule not apply; keys no rule reads are never
+# reported. The PUT refuses such a value (ISS-0022), so the row is written with
+# Harness.store_profile_row: no API can store it today, but a row written before 2d7f898, or before
+# a pack change altered a key's type, looks exactly like this.
+
+KAVERI_TDS_RULES = {
+    "in.it.tds.deposit.due",
+    "in.it.tds.statement.non_salary.due",
+    "in.it.tds.statement.salary.due",
+}
+
+
+def test_stored_mistyped_profile_fact_is_reported_not_dropped(harness: Harness) -> None:
+    """Golden: in-calendar-2026 (in-cal-kaveri; expected/calendar_kaveri_2026-12-20.json). Sources:
+    https://wm.incometaxindia.gov.in/web/guest/w/rule-218-1 (rule 218(2): TDS deposit by the 7th of
+    the next month; pack rule in.it.tds.deposit.due, ``applies_if: {tds_deductor: true}``) and
+    https://wm.incometaxindia.gov.in/web/guest/w/rule-219-1 (Forms 138/140 quarterly statements,
+    ``applies_if`` on tds_deductor); packs/README.md "applies_if" (ISS-0043 contract above);
+    CLAUDE.md non-negotiables 3 and 5 (deadlines come from the packs; unknown means unknown).
+
+    Kaveri is a TDS deductor. Its stored row holds tds_deductor as the string "true" (as a row
+    written before the ISS-0022 PUT check would) plus a fact no rule reads with an odd type. The
+    TDS deposit and the Form 138/140 statements cannot be judged, so they are reported, not
+    dropped: outcome ``unknown`` and ``missing == ["profile.tds_deductor"]`` exactly (the
+    unread key is not reported). Control: every obligation that depends only on correctly typed
+    facts (GSTR-1/3B, GSTR-9, advance tax) is listed exactly as in the golden calendar. The
+    firm's digest names the same client and key, so the urgent list's gap is visible too.
+
+    Fails on main 3213b3e because app/rules_engine/obligation.py applies() compares "true" !=
+    True and treats the rule as not applying: outcome ``ok``, missing empty, TDS entries silently
+    absent.
+    """
+    tenant_id, dataset = seed_golden_firm(harness, DATASET)
+    kaveri = next(c for c in dataset["clients"] if c["id"] == "in-cal-kaveri")
+    stored = {**kaveri["profile"], "tds_deductor": "true", "tally_bank_ledger": 12345}
+    harness.store_profile_row(tenant_id, "in-cal-kaveri", stored)
+    want = load_json(golden(DATASET) / "expected" / "calendar_kaveri_2026-12-20.json")
+
+    task = build_calendar(harness, tenant_id, "in-cal-kaveri", want["as_of"], want["horizon_days"])
+
+    missing = (task["result"] or {}).get("missing")
+    assert missing == ["profile.tds_deductor"], (
+        f"a mistyped stored fact must be reported as unknown, got missing={missing!r}, "
+        f"outcome={task['outcome']!r}, summary={task['summary']!r}"
+    )
+    assert task["outcome"] == "unknown", task["summary"]
+    known = [e for e in want["calendar"] if e["rule_id"] not in KAVERI_TDS_RULES]
+    assert len(known) == 7, "the control keeps the seven non-TDS golden entries"
+    assert [project(e, CALENDAR_KEYS) for e in calendar_entries(task)] == known
+
+    digest = harness.run_task(tenant_id, "digest.requested", {"as_of": want["as_of"]})
+    digest_missing = (digest["result"] or {}).get("missing", [])
+    assert any("in-cal-kaveri" in m and "profile.tds_deductor" in m for m in digest_missing), (
+        f"the digest must name in-cal-kaveri and profile.tds_deductor: {digest_missing!r}"
+    )
+    assert digest["outcome"] == "unknown", digest["summary"]
+
+
+def test_stored_profile_row_with_correct_types_gives_the_golden_calendar(harness: Harness) -> None:
+    """Golden: in-calendar-2026 (in-cal-kaveri; expected/calendar_kaveri_2026-12-20.json). Sources:
+    as test_stored_mistyped_profile_fact_is_reported_not_dropped (rules 218(2) and 219 via the pack
+    rules' ``source``). Control for that test: the same directly stored row with tds_deductor as
+    the boolean true (and the same unread key) is read like a PUT profile, so the golden calendar
+    comes back unchanged with outcome ``ok``. This proves the seeding path, so the mistyped test
+    fails only because of the type."""
+    tenant_id, dataset = seed_golden_firm(harness, DATASET)
+    kaveri = next(c for c in dataset["clients"] if c["id"] == "in-cal-kaveri")
+    harness.store_profile_row(tenant_id, "in-cal-kaveri", {**kaveri["profile"], "tally_bank_ledger": 12345})
+    want = load_json(golden(DATASET) / "expected" / "calendar_kaveri_2026-12-20.json")
+    task = build_calendar(harness, tenant_id, "in-cal-kaveri", want["as_of"], want["horizon_days"])
+    assert task["outcome"] == "ok", task["summary"]
+    assert (task["result"] or {}).get("missing", []) == []
+    assert [project(e, CALENDAR_KEYS) for e in calendar_entries(task)] == want["calendar"]

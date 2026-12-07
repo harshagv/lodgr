@@ -23,3 +23,8 @@ cases:
     period: [2025-07-01, 2026-06-30]
     profile: { tpar_required: false }
     expect: { none: true }
+  - name: tpar_required stored as the number 1 is unknown, not "does not apply" (ISS-0043)
+    rule_id: au.tpar.annual.due
+    period: [2025-07-01, 2026-06-30]
+    profile: { tpar_required: 1 }
+    expect: { missing: [tpar_required] }

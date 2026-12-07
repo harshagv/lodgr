@@ -49,9 +49,21 @@ These meanings are fixed by the fixtures under `tests/rules/` and the calendar s
 ### `applies_if`
 
 Keys are client-profile facts. A rule value that is a list means "profile value is one of these";
-any other value means equality. Keys are checked together: if any key present in the profile does
-not match, the rule does not apply; otherwise, if any key is absent, the result is **unknown** and
-the absent keys are reported (`missing: ["profile.<key>"]`), never guessed.
+any other value means equality.
+
+A profile value is **known** for a key only when it is not null and its JSON type (boolean, string,
+number, array, object; a boolean is not a number) is one that some `applies_if` in the client's
+jurisdiction pack (any rule, any version) compares that key with; for a rule value that is a list,
+the type of its items. Any other value is **unknown**, exactly like an absent one: absent, null, or
+of another type (the string `"true"` for a key the pack compares with `true`/`false`), wherever it
+was stored (before the `PUT /api/clients/{id}/profile` type check of ISS-0022, or before a pack
+change altered the type a key is compared with). Keys no `applies_if` reads are not typed and
+never reported.
+
+Keys are checked together: if any key with a known value does not match, the rule does not apply;
+otherwise, if any key is unknown, the result is **unknown** and those keys are reported (`missing:
+["profile.<key>"]`, the same marker for absent, null and mistyped facts), never guessed and never
+treated as "does not apply" (ISS-0043).
 
 ### Due keys
 
@@ -86,7 +98,8 @@ cases:
 
 `none: true` = the rule yields no obligation (applies_if excludes the profile, or `period_months` /
 `fixed_dates` leave the period out); `in_effect: false` = no version governs the period;
-`missing: [keys]` = the profile lacks those facts. `tests/rules/test_rule_fixtures.py` runs every
+`missing: [keys]` = those facts are unknown (absent, null or mistyped; see `applies_if`).
+`tests/rules/test_rule_fixtures.py` runs every
 case through the rules engine.
 
 ### Holiday calendars

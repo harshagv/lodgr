@@ -20,11 +20,15 @@ from datetime import date
 import pytest
 
 from tests.acceptance_support import (
+    CALENDAR_KEYS,
     Harness,
     build_calendar,
     calendar_entries,
     check_calendar_against_golden,
     expected_files,
+    golden,
+    load_json,
+    project,
     seed_golden_firm,
 )
 
@@ -75,3 +79,36 @@ def test_agent_program_date_replaces_standard_quarterly_bas(harness: Harness) ->
     assert [(e.get("rule_id"), e.get("due_date")) for e in bas] == [
         ("au.gst.bas.quarterly.agent_concession.due", "2026-11-25")
     ]
+
+
+def test_stored_mistyped_profile_fact_is_reported_not_dropped_au(harness: Harness) -> None:
+    """Golden: au-calendar-2026 (au-cal-wattle; expected/calendar_wattle_2026-08-20.json). Sources:
+    https://www.ato.gov.au/businesses-and-organisations/preparing-lodging-and-paying/reports-and-returns/taxable-payments-annual-report/lodge-your-tpar
+    (TPAR due 28 August; pack rule au.tpar.annual.due, ``applies_if: {tpar_required: true}``),
+    packs/README.md "applies_if" (ISS-0043 contract, see tests/scenarios/in/test_calendar_in.py)
+    and CLAUDE.md non-negotiable 5 (unknown means unknown).
+
+    Wattle must lodge a TPAR. Its stored row (written directly with Harness.store_profile_row, as
+    the PUT now refuses it) holds tpar_required as the string "true". The TPAR for FY 2025-26 (due
+    28 August 2026) cannot be judged, so the outcome is ``unknown`` and ``missing ==
+    ["profile.tpar_required"]``, never a silent drop. Control: the quarterly BAS (correctly typed
+    gst_registered and bas_cycle) is listed exactly as in the golden calendar.
+
+    Fails on main 3213b3e: applies() compares "true" != True, so TPAR "does not apply".
+    """
+    tenant_id, dataset = seed_golden_firm(harness, DATASET)
+    wattle = next(c for c in dataset["clients"] if c["id"] == "au-cal-wattle")
+    harness.store_profile_row(tenant_id, "au-cal-wattle", {**wattle["profile"], "tpar_required": "true"})
+    want = load_json(golden(DATASET) / "expected" / "calendar_wattle_2026-08-20.json")
+
+    task = build_calendar(harness, tenant_id, "au-cal-wattle", want["as_of"], want["horizon_days"])
+
+    missing = (task["result"] or {}).get("missing")
+    assert missing == ["profile.tpar_required"], (
+        f"a mistyped stored fact must be reported as unknown, got missing={missing!r}, "
+        f"outcome={task['outcome']!r}, summary={task['summary']!r}"
+    )
+    assert task["outcome"] == "unknown", task["summary"]
+    known = [e for e in want["calendar"] if e["rule_id"] != "au.tpar.annual.due"]
+    assert [e["rule_id"] for e in known] == ["au.gst.bas.quarterly.due"]
+    assert [project(e, CALENDAR_KEYS) for e in calendar_entries(task)] == known

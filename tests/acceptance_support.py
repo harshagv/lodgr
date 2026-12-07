@@ -6,7 +6,9 @@ simulators from ``sim.server.create_sim_app`` served on a loopback port.
 
 One exception, because M0 has no API for it: firms (tenants) and bare client rows are inserted with
 the ORM models from ``app.models``, exactly as the demo seed does. Everything a test asserts on,
-including client profiles, goes through the API.
+including client profiles, goes through the API. A second, narrower exception:
+``Harness.store_profile_row`` writes a ``client_profiles`` row directly, only to model a profile
+already stored that the PUT would now refuse (ISS-0043); no API can create such a row.
 
 Tests never read ``sim/data``; each one starts the simulator against a dataset under
 ``tests/golden/<dataset-id>/sim``.
@@ -27,7 +29,7 @@ import uvicorn
 from fastapi.testclient import TestClient
 
 from app.config import Settings, load_settings
-from app.models import Client, Tenant
+from app.models import Client, ClientProfile, Tenant
 from app.orchestrator import Orchestrator
 from sim.server import create_sim_app
 
@@ -102,6 +104,21 @@ class Harness:
         for c in dataset["clients"]:
             self.seed_client(tenant["id"], c["id"], c["name"], c["jurisdiction"], c.get("registration_id"))
         return str(tenant["id"])
+
+    def store_profile_row(self, tenant_id: str, client_id: str, facts: dict[str, Any]) -> None:
+        """Write a client's ``client_profiles`` row (``app.models.ClientProfile``) directly, replacing
+        any existing one, bypassing ``PUT /api/clients/{id}/profile`` and its type check.
+
+        Only for profiles the API can no longer create: a row stored before the ISS-0022 check
+        (2d7f898), or one whose key a later pack version compares with another type (ISS-0043).
+        Everything else seeds profiles through ``put_profile``.
+        """
+        with self.factory.begin() as s:
+            row = s.get(ClientProfile, client_id)
+            if row is None:
+                s.add(ClientProfile(client_id=client_id, tenant_id=tenant_id, facts=facts))
+            else:
+                row.tenant_id, row.facts = tenant_id, facts
 
     # -- API ---------------------------------------------------------------------------------
 

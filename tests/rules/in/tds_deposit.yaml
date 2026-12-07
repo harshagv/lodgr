@@ -31,3 +31,13 @@ cases:
     period: [2026-11-01, 2026-11-30]
     profile: { tds_deductor: false }
     expect: { none: true }
+  - name: deductor fact stored as the string "true" is unknown, not "does not apply" (ISS-0043)
+    rule_id: in.it.tds.deposit.due
+    period: [2026-11-01, 2026-11-30]
+    profile: { tds_deductor: "true" }
+    expect: { missing: [tds_deductor] }
+  - name: deductor fact stored as null is unknown
+    rule_id: in.it.tds.deposit.due
+    period: [2026-11-01, 2026-11-30]
+    profile: { tds_deductor: null }
+    expect: { missing: [tds_deductor] }

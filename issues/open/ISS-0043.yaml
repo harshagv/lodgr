@@ -4,6 +4,9 @@ kind: bug
 milestone: M1
 failing_tests:
 - tests/scenarios/in/test_calendar_in.py::test_stored_mistyped_profile_fact_is_reported_not_dropped
+- tests/scenarios/au/test_calendar_au.py::test_stored_mistyped_profile_fact_is_reported_not_dropped_au
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[in/tds_deposit#7]
+- tests/rules/test_rule_fixtures.py::test_rules_engine_computes_fixture_due_date[au/tpar#5]
 expected: |
   A client's deadline is never dropped silently because of a fact's type (the ISS-0022 expected,
   for every path, not only PUT). When the Watchdog builds a calendar from a stored profile in which
@@ -34,7 +37,7 @@ related:
 - ISS-0003
 - ISS-0004
 severity: high
-claimed_by: team1
+claimed_by: null
 attempts: []
 notes: |
   Follow-up reported by fixer-23 on ISS-0022 (2d7f898), checked by Team 2 against main 819eb1f.
@@ -50,3 +53,25 @@ notes: |
   null and a fixer claims it; the fix is in applies() (or the loader, using mistyped_facts()), and
   the rules engine keeps 100% branch coverage. Not needed: a data migration, if the unknown path
   makes the bad row visible.
+
+  TEAM 1 (2026-12-08, branch tests/2026-12-08-contracts): contract decided in packs/README.md
+  "applies_if". A profile value is known for a key only when it is not null and its JSON type
+  (boolean, string, number, array, object; a boolean is not a number) is one that some applies_if
+  in the client's jurisdiction pack (any rule, any version) compares that key with (for a list
+  value, its items' type). Absent, null and mistyped values are all unknown and reported with the
+  existing marker `missing: ["profile.<key>"]`; never "does not apply". A key with a known
+  mismatching value still makes the rule not apply (as before); keys no applies_if reads are not
+  typed and never reported. Calendar outcome is `unknown`, unknown obligations are not listed (as
+  for absent facts), and the digest names "<client_id>: profile.<key>" via the same path.
+  Tests: the India scenario stores kaveri's row directly (Harness.store_profile_row, a new
+  acceptance_support helper writing app.models.ClientProfile, the only way to create a row the PUT
+  refuses) with tds_deductor "true" plus an unread key of an odd type, and asserts missing ==
+  ["profile.tds_deductor"], outcome unknown, the 7 non-TDS golden entries unchanged, and the
+  digest naming the client and key. AU counterpart: wattle with tpar_required "true". Rule
+  fixtures: in/tds_deposit#7 ("true") and au/tpar#5 (the number 1, which on main *wrongly applies*
+  because Python's 1 == True, the reverse failure of the same root cause). Control tests passing
+  on main: test_stored_profile_row_with_correct_types_gives_the_golden_calendar and
+  in/tds_deposit#8 (null). All four failing tests fail on main 3213b3e for the intended reason
+  (outcome ok / no exception, missing empty). Fix lives in the rules engine where the pack's
+  types are known (RulePack.obligation / applies() using fact_types or mistyped_facts over the whole
+  pack, not one rule's own values), keeping 100% branch coverage.
