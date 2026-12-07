@@ -26,7 +26,7 @@ related:
 - ISS-0011
 - ISS-0013
 severity: high
-claimed_by: null
+claimed_by: fixer-22
 attempts: []
 needs_human: true
 notes: |
