@@ -22,15 +22,19 @@ from tests.m3_support import (
     PURCHASE_REGISTER,
     SALES_REGISTER,
     approve,
+    audit_rows,
     dry_run,
     edit,
     expected,
     figures,
     get_return,
+    in_document,
     india_draft,
     ok,
     post,
+    request_draft,
     request_review,
+    upload_as,
 )
 
 EXPECTED = expected(IN_DATASET, "gstr3b_draft.json")
@@ -170,3 +174,103 @@ def test_the_draft_names_its_inputs(harness: Harness) -> None:
     for f in figures(ret).values():
         for ref in f["lineage"]:
             assert ref["locator"].startswith(("line:", "/data/docdata/")), ref
+
+
+# -- ISS-0031: a preparer clears hand-set figures with PATCH, then may redraft ---------------------
+
+ITC_FIELDS = [f"4(A)(5).{col}" for col in ("integrated_tax", "central_tax", "state_ut_tax", "cess")]
+
+
+def _clear(fields: list[str]) -> list[dict[str, Any]]:
+    return [{"field": field, "clear": True} for field in fields]
+
+
+def test_clearing_a_hand_set_figure_allows_a_redraft(harness: Harness) -> None:
+    """Golden: in-gstr3b-2026-09 (expected/gstr3b_draft.json). Sources: CLAUDE.md "Conventions
+    decided": "Redrafting over hand edits (human decision, 2026-12-04) ... A preparer clears a
+    hand-set figure with PATCH (ISS-0031) to allow the redraft; a redraft never carries hand-set
+    figures forward", and non-negotiable 5. Interface: tests/m3_support.py item 7 ("Clear a
+    hand-set figure").
+
+    Drafted without the GSTR-2B, the preparer types in 4(A)(5) (``preparer_entered``) and edits
+    3.1(c) (``edited``); the GSTR-2B then arrives, and a redraft is refused while those hand-set
+    figures stand. The article clears all five figures in one PATCH: a new version, the article
+    joins prepared_by, 3.1(c) is computed again at 16,500.00, 4(A)(5) is unknown again with
+    ``document.gstr2b`` back in missing (the draft was made without it). The redraft is then
+    allowed and recomputes 4(A)(5) from the uploaded GSTR-2B: every figure equals the golden
+    draft."""
+    firm, return_id = india_draft(harness, [SALES_REGISTER, PURCHASE_REGISTER])
+    ret = get_return(harness, firm.preparer, return_id)
+    entered = [
+        {"field": field, "amount": amount, "note": "from the GSTR-2B PDF the client emailed"}
+        for field, amount in zip(ITC_FIELDS, ("46400.00", "8100.00", "8100.00", "0.00"), strict=True)
+    ]
+    edited = [{"field": "3.1(c).taxable_value", "amount": "16000.00", "note": "sales return"}]
+    ret = ok(edit(harness, firm.preparer, return_id, ret["version"], entered + edited), 200, "hand-set")
+    assert figures(ret)["3.1(c).taxable_value"]["status"] == "edited"
+
+    # The GSTR-2B arrives; a redraft over the hand-set figures stays refused (ISS-0027).
+    firm.files[upload_as(harness, firm.preparer, firm.client_id, GSTR2B, in_document(GSTR2B))] = GSTR2B
+    harness.drain()
+    refused = request_draft(harness, firm.preparer, firm, "GSTR-3B", "2026-09-01", "2026-09-30")
+    assert refused["outcome"] == "refused", refused["summary"]
+    assert get_return(harness, firm.preparer, return_id)["version"] == ret["version"]
+
+    cleared = ok(
+        edit(harness, firm.article, return_id, ret["version"], _clear([*ITC_FIELDS, "3.1(c).taxable_value"])),
+        200,
+        "clear hand-set figures",
+    )
+    assert cleared["version"] != ret["version"] and cleared["state"] == "draft"
+    assert cleared["prepared_by"] == [firm.preparer.user_id, firm.article.user_id]
+    figs = figures(cleared)
+    golden_31c = next(f for f in EXPECTED["figures"] if f["field"] == "3.1(c).taxable_value")
+    assert (figs["3.1(c).taxable_value"]["status"], figs["3.1(c).taxable_value"]["amount"]) == (
+        "computed",
+        "16500.00",
+    )
+    assert figs["3.1(c).taxable_value"]["flags"] == [] and len(
+        figs["3.1(c).taxable_value"]["lineage"]
+    ) == len(golden_31c["lineage"])
+    for field in ITC_FIELDS:
+        fig = figs[field]
+        assert (fig["status"], fig["amount"], fig["computed_amount"], fig["flags"], fig["lineage"]) == (
+            "unknown",
+            None,
+            None,
+            [],
+            [],
+        ), field
+    assert cleared["outcome"] == "unknown" and "document.gstr2b" in cleared["missing"]
+    assert_never_silent(cleared)
+    last_edit = [row for row in audit_rows(harness) if row[1] == "return.edited"][-1]
+    assert last_edit[0] == firm.article.user_id
+    assert "client emailed" not in last_edit[3] and "sales return" not in last_edit[3]
+
+    redraft = request_draft(harness, firm.preparer, firm, "GSTR-3B", "2026-09-01", "2026-09-30")
+    assert redraft["outcome"] == "ok", redraft["summary"]
+    final = get_return(harness, firm.preparer, return_id)
+    assert {field: f["amount"] for field, f in figures(final).items()} == {
+        f["field"]: f["amount"] for f in EXPECTED["figures"]
+    }
+    assert all(f["status"] == "computed" and f["flags"] == [] for f in figures(final).values())
+
+
+def test_clearing_is_refused_outside_draft_and_for_a_computed_figure(harness: Harness) -> None:
+    """Golden: in-gstr3b-2026-09. Source: CLAUDE.md "Sign-off gates" (the version in review is
+    immutable) and tests/m3_support.py item 7. Clearing a figure that is already computed is 422;
+    once the return is in review, clearing an edited figure is 409; neither changes the version."""
+    firm, return_id = india_draft(harness)
+    version = get_return(harness, firm.preparer, return_id)["version"]
+    r = edit(harness, firm.preparer, return_id, version, _clear(["3.1(e).taxable_value"]))
+    assert r.status_code == 422, r.text[:300]
+    both = [{"field": "3.1(e).taxable_value", "clear": True, "amount": "7000.00", "note": "x"}]
+    assert edit(harness, firm.preparer, return_id, version, both).status_code == 422
+    assert get_return(harness, firm.preparer, return_id)["version"] == version
+    change = [{"field": "3.1(e).taxable_value", "amount": "7000.00", "note": "client correction"}]
+    version = ok(edit(harness, firm.preparer, return_id, version, change), 200, "edit")["version"]
+    run = dry_run(harness, firm.preparer, return_id, version)
+    request_review(harness, firm.preparer, return_id, version, run["dry_run_id"])
+    r = edit(harness, firm.preparer, return_id, version, _clear(["3.1(e).taxable_value"]))
+    assert r.status_code == 409, r.text[:300]
+    assert get_return(harness, firm.preparer, return_id)["version"] == version

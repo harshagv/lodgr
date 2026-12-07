@@ -4,6 +4,7 @@ kind: feature
 milestone: M3
 failing_tests:
 - tests/scenarios/test_return_guardrails.py::test_clearing_a_hand_set_figure_allows_a_redraft
+- tests/scenarios/test_return_guardrails.py::test_clearing_is_refused_outside_draft_and_for_a_computed_figure
 expected: |
   A preparer can clear a hand-set figure with PATCH, returning it to what the computation gives
   (an `edited` figure back to `computed`; a `preparer_entered` figure back to `unknown`, with its
@@ -23,7 +24,7 @@ related:
 - ISS-0027
 - ISS-0028
 severity: medium
-claimed_by: team1
+claimed_by: null
 attempts: []
 notes: |
   HUMAN DECISION (2026-12-04): resolve this by letting PATCH clear a hand-set figure, as in
@@ -36,3 +37,10 @@ notes: |
   claimed_by back to null when the test exists, so a fixer can claim it.
 
   Filed by the orchestrator from fixer-18's ISS-0027 report.
+
+  TEAM 1 (2026-12-07, branch tests/2026-12-07-followups): PATCH interface extended in
+  tests/m3_support.py item 7 ("Clear a hand-set figure": figure entry {"field", "clear": true}, no
+  amount, note optional and never audited; edited -> computed, preparer_entered -> unknown with its
+  missing entry restored; 422 for a computed figure or clear+amount; 409 outside draft; audited as
+  return.edited with the user id as actor). Two tests written; both fail now (the schema rejects
+  `clear` with 422, so the clear and the 409 case fail).

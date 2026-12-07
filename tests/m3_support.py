@@ -188,6 +188,18 @@ Interfaces (defined by Team 1 for M3; Team 3 builds them)
    - Edit (state ``draft`` only, else 409): ``PATCH /api/returns/{id}`` ``{"version", "figures":
      [{"field", "amount", "note"}]}`` -> 200 the return (new version; the editor joins
      ``prepared_by``). Unknown field -> 422; ``note`` required; amount a money string.
+   - **Clear a hand-set figure** (ISS-0031; human decision 2026-12-04, CLAUDE.md "Redrafting over
+     hand edits"): the same PATCH with a figure entry ``{"field", "clear": true}`` (no
+     ``amount``; ``note`` optional and never audited). An ``edited`` figure returns to
+     ``computed`` (amount = computed_amount, its computed lineage, no flags); a
+     ``preparer_entered`` figure returns to ``unknown`` (amount, computed_amount and exact_amount
+     null, no flags, no user lineage) and its ``missing`` entry is restored in the return's
+     ``missing`` (outcome ``unknown``). Clearing a figure that is not hand-set, or sending both
+     ``clear`` and ``amount``, -> 422 and nothing changes. Like any edit: a new version, state
+     ``draft`` only (409 otherwise), the user joins ``prepared_by``, audited as ``return.edited``
+     with the user id as actor and no note text. A redraft is refused while any figure is
+     ``edited`` or ``preparer_entered`` (ISS-0027) and allowed again once none is; it recomputes
+     every figure from the client's current documents.
    - Dry run: ``POST /api/returns/{id}/dry-run`` ``{"version"}`` -> **201** ``{"dry_run_id",
      "return_id", "version", "export", "export_sha256", "report"}``. ``export`` is exactly the JSON
      export the version would produce (item 8) and ``export_sha256`` the SHA-256 of its bytes.
