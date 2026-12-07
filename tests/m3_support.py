@@ -115,7 +115,9 @@ Interfaces (defined by Team 1 for M3; Team 3 builds them)
    ``sales_register_csv``, recognised by the header ``Customer GSTIN,Customer Name,Document Type,
    Document Number,Document Date,Place of Supply,Supply Type,Taxable Value,IGST,CGST,SGST,Cess,
    Total``; Supply Type ``Taxable`` | ``Zero Rated`` | ``Nil Rated`` | ``Exempted`` | ``Non-GST``;
-   dates DD-MM-YYYY) for Table 3.1, and the M2 ``gstr2b_itc`` match of the client's
+   dates DD-MM-YYYY; Document Type ``Invoice`` | ``Debit Note`` | ``Credit Note``: notes count
+   in the period of their own Document Date, debit notes adding and credit notes subtracting in
+   the row of their Supply Type, ISS-0038) for Table 3.1, and the M2 ``gstr2b_itc`` match of the client's
    ``purchase_register`` and ``gstr2b`` for Table 4(A)(5). BAS: the ``xero`` connector for
    ``profile.xero_organisation`` (AUTHORISED Spend/Receive Money in the period) and the profile fact
    ``bas_g1_includes_gst`` (bool). Mappings: the pack rules' ``notes`` (packs/in/gst/gstr3b_tables,
@@ -160,7 +162,11 @@ Interfaces (defined by Team 1 for M3; Team 3 builds them)
    - ``flags`` (**red flags**, model guardrail): ``[{"code", "message", "lineage"?}]``; codes
      ``differs_from_computation`` (edited amount != computed_amount), ``untraced``
      (preparer_entered: no source and no computation), ``gst_coding_mismatch`` (a BAS line whose
-     TaxType overrides its account's default; the line is in ``lineage``). Never a silent number:
+     TaxType overrides its account's default; the line is in ``lineage``),
+     ``tax_head_place_of_supply_mismatch`` (GSTR-3B 3.1(a): a Taxable sales-register line whose
+     tax head does not fit its Place Of Supply against the State of the client's GSTIN, IGST Act
+     s.7(1)/s.8(1); on each tax column holding the line's tax, the line in ``lineage``; ISS-0038).
+     Never a silent number:
      every non-null ``amount`` is either equal to ``computed_amount`` or flagged.
    ``not_prepared``: the rows/labels this pass does not draft (GSTR-3B 3.1(d), 3.1.1, 3.2, 4(A)(1)-
    (4), 4(B), 4(C), 4(D), 5, 5.1, 6.1; BAS G2, G3, G10, G11 ...). They have no figure, never zero.

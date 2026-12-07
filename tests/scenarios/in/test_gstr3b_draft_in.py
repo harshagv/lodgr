@@ -23,7 +23,7 @@ import json
 from collections.abc import Callable
 from decimal import Decimal
 
-from tests.acceptance_support import Harness
+from tests.acceptance_support import Harness, golden
 from tests.m3_support import (
     GSTR2B,
     HEX64,
@@ -38,6 +38,7 @@ from tests.m3_support import (
     export,
     export_content,
     figures,
+    flagged_fields,
     get_return,
     golden_figure,
     india_draft,
@@ -47,6 +48,7 @@ from tests.m3_support import (
     request_draft,
     request_review,
     sha256_hex,
+    sorted_refs,
 )
 
 EXPECTED = expected(IN_DATASET, "gstr3b_draft.json")
@@ -269,3 +271,102 @@ def test_redraft_while_in_review_is_refused(harness: Harness) -> None:
         before["version"],
         [firm.preparer.user_id],
     )
+
+
+# -- ISS-0038: sales credit/debit notes in Table 3.1, and the tax head vs place of supply ------------
+
+NOTES_REGISTER = "sales_register_2026-09_notes.csv"
+POS_REGISTER = "sales_register_2026-09_pos.csv"
+POS_FLAG = "tax_head_place_of_supply_mismatch"
+
+
+def _variant_register(name: str) -> bytes:
+    return (golden(IN_DATASET) / "documents" / name).read_bytes()
+
+
+def _lines(*numbers: int) -> list[dict[str, str]]:
+    return sorted_refs([{"file": SALES_REGISTER, "locator": f"line:{n}"} for n in numbers])
+
+
+def test_sales_credit_and_debit_notes_adjust_table_3_1(harness: Harness) -> None:
+    """Golden: in-gstr3b-2026-09 README section "ISS-0038 variants" (documents/
+    sales_register_2026-09_notes.csv: the base register plus line 12 credit note NHS/CN/0011 of
+    18 Sep, taxable 10,000.00, CGST 900.00 + SGST 900.00; line 13 debit note NHS/DN/0004 of 25 Sep,
+    inter-state, taxable 5,000.00, IGST 900.00; line 14 credit note NHS/CN/0012 dated 2 Oct; line
+    15 credit note NHS/CN/0013 of 28 Sep on the SEZ supply, taxable 10,000.00, no tax). Sources:
+    CGST Act s.34(2) and s.34(4) (a credit or debit note is declared in the return for the month
+    in which it is issued),
+    https://taxinformation.cbic.gov.in/content/html/tax_repository/gst/acts/2017_CGST_act/documents/Central_Goods_and_Services_Tax_Act__2017_28-September-2022.html;
+    GSTN FAQs on GSTR-3B question 6 (3.1(a) and 3.1(b) include GSTR-1 Tables 9A/9B/9C, amendments
+    and credit/debit notes; "negative values may arise ... due to credit notes"),
+    https://tutorial.gst.gov.in/userguide/returns/GSTR3B.htm. Notes dated in September adjust the
+    row of their supply type (credit notes subtract, debit notes add); the October note is left
+    out. 3.1(a): taxable 4,89,237.68 - 10,000.00 + 5,000.00 = 4,84,237.68, IGST 33,390.09 + 900.00
+    = 34,290.09, CGST = SGST 27,336.35 - 900.00 = 26,436.35, cess 0.00, lineage lines 2, 3, 4, 6,
+    12, 13. 3.1(b): 3,10,000.00 - 10,000.00 = 3,00,000.00, lineage lines 5, 15. 3.1(c), 3.1(e)
+    and 4(A)(5) exactly as the golden draft; the row is never unknown because of a note."""
+    firm, return_id = india_draft(harness, overrides={SALES_REGISTER: _variant_register(NOTES_REGISTER)})
+    ret = get_return(harness, firm.preparer, return_id)
+    assert ret["outcome"] == "ok", ret.get("missing")
+    got = {field: project_figure(f, firm.files) for field, f in figures(ret).items()}
+    changed = {
+        "3.1(a).taxable_value": "484237.68",
+        "3.1(a).integrated_tax": "34290.09",
+        "3.1(a).central_tax": "26436.35",
+        "3.1(a).state_ut_tax": "26436.35",
+        "3.1(a).cess": "0.00",
+        "3.1(b).taxable_value": "300000.00",
+        "3.1(b).integrated_tax": "0.00",
+        "3.1(b).central_tax": "0.00",
+        "3.1(b).state_ut_tax": "0.00",
+        "3.1(b).cess": "0.00",
+    }
+    want = {}
+    for f in EXPECTED["figures"]:
+        fig = golden_figure(f)
+        if fig["field"] in changed:
+            amount = changed[fig["field"]]
+            lineage = _lines(2, 3, 4, 6, 12, 13) if fig["field"].startswith("3.1(a)") else _lines(5, 15)
+            fig = {
+                **fig,
+                "amount": amount,
+                "computed_amount": amount,
+                "exact_amount": amount,
+                "lineage": lineage,
+            }
+        want[fig["field"]] = fig
+    assert got == want
+    assert Decimal("489237.68") - Decimal("10000.00") + Decimal("5000.00") == Decimal("484237.68")
+    assert Decimal("27336.35") - Decimal("900.00") == Decimal("26436.35")
+
+
+def test_tax_head_inconsistent_with_place_of_supply_is_flagged(harness: Harness) -> None:
+    """Golden: in-gstr3b-2026-09 README section "ISS-0038 variants" (documents/
+    sales_register_2026-09_pos.csv: the base register plus line 12, IGST 1,800.00 charged to ZZZ
+    Kabini Traders with place of supply 29, the client's own state (registration 29ZZZFN4321K1ZH);
+    line 13, CGST 450.00 + SGST 450.00 charged to ZZZ Palar Agencies with place of supply 33).
+    Sources: IGST Act s.7(1) (supplier's location and place of supply in different States:
+    inter-State, IGST) and s.8(1) (same State: intra-State, CGST + SGST),
+    https://taxinformation.cbic.gov.in/content/html/tax_repository/gst/acts/2017_IGST_Act/documents/Integrated_Goods_And_Services_Tax_Act,_2017_27-March-2020.html.
+    The supplier's State is the first two digits of the client's GSTIN. Each line whose tax head
+    does not fit (IGST on an intra-State supply; CGST/SGST on an inter-State one) is flagged red
+    with code ``tax_head_place_of_supply_mismatch`` on the 3.1(a) column(s) holding that tax, the
+    flag's lineage naming exactly that register line; lines 2, 3, 4 and 6, which fit, are never
+    flagged, and the taxable value column carries no such flag. Whether the flagged figure is
+    still computed or becomes unknown awaits a CA's ruling, so the amount is not asserted, but a
+    flagged field is never silently summed: approval must acknowledge it (tests/m3_support.py
+    item 7)."""
+    firm, return_id = india_draft(harness, overrides={SALES_REGISTER: _variant_register(POS_REGISTER)})
+    ret = get_return(harness, firm.preparer, return_id)
+    projected = {field: project_figure(f, firm.files) for field, f in figures(ret).items()}
+    pos_flags = {
+        field: [flag["lineage"] for flag in fig["flags"] if flag["code"] == POS_FLAG]
+        for field, fig in projected.items()
+    }
+    assert {field: refs for field, refs in pos_flags.items() if refs} == {
+        "3.1(a).integrated_tax": [_lines(12)],
+        "3.1(a).central_tax": [_lines(13)],
+        "3.1(a).state_ut_tax": [_lines(13)],
+    }
+    flagged = set(flagged_fields(ret))
+    assert {"3.1(a).integrated_tax", "3.1(a).central_tax", "3.1(a).state_ut_tax"} <= flagged

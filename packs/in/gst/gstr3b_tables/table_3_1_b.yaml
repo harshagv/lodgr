@@ -6,12 +6,14 @@ frequency: monthly
 effective_from: 2026-04-01
 effective_to: null
 source: https://tutorial.gst.gov.in/userguide/returns/GSTR3B.htm
-source_excerpt: "Table 3.1 (b) of GSTR-3B 6A Exports 6B Supplies made to SEZ unit or SEZ developer"
-checked_on: 2026-12-02
+source_excerpt: "FAQ 6, Table 3.1 (b): 6A, 6B, 9A, 9B, 9C ... Negative values may arise in these tables due to credit notes and downward amendment of outward supplies."
+checked_on: 2026-12-07
 verified_on: null
 verified_by: null
 fixtures: tests/rules/in/gstr3b_tables.yaml
 notes: >-
-  Lodgr mapping: sales-register rows dated in the period with Supply Type "Zero Rated" (exports and
-  supplies to SEZ units or developers, with or without payment of IGST); each column is the sum
-  over those rows. Computation rule (no due date): it fixes which source lines feed this GSTR-3B row and has no due block, so the calendar ignores it. Semantics are pinned by tests/rules/in/gstr3b_tables.yaml (effectivity) and golden in-gstr3b-2026-09 (figures). Columns: the GSTN page Create_and_Submit_GSTR3B.htm says Table 3.1 is entered as "Total Taxable value, Integrated Tax, Central Tax, State/UT Tax and CESS"; every column is drafted. Only the current GSTN pages (read 2026-12-02) were checked, so periods before FY 2026-27 are not encoded.
+  Lodgr mapping: sales-register rows (Document Type Invoice, Debit Note or Credit Note) dated in
+  the period with Supply Type "Zero Rated" (exports and supplies to SEZ units or developers, with or
+  without payment of IGST); each column is the sum over those rows, invoices and debit notes adding
+  and credit notes subtracting, a note in the period of its own Document Date (CGST Act s.34(2) and
+  (4); ISS-0038, added 2026-12-07; the FAQ maps GSTR-1 9A-9C to 3.1(b)). Computation rule (no due date): it fixes which source lines feed this GSTR-3B row and has no due block, so the calendar ignores it. Semantics are pinned by tests/rules/in/gstr3b_tables.yaml (effectivity) and golden in-gstr3b-2026-09 (figures). Columns: the GSTN page Create_and_Submit_GSTR3B.htm says Table 3.1 is entered as "Total Taxable value, Integrated Tax, Central Tax, State/UT Tax and CESS"; every column is drafted. Only the current GSTN pages (read 2026-12-02) were checked, so periods before FY 2026-27 are not encoded.

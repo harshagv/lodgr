@@ -79,6 +79,46 @@ The JSON export for the approved version, with `return_id`/`version` replaced by
 each figure's `label`, the `notice` and `not_prepared` left out (the tests check those
 separately). `submitted_to_portal` is `false`: Lodgr exports, the human uploads.
 
+## ISS-0038 variants (added 2026-12-07, awaiting CA sign-off)
+
+Two copies of the sales register with lines appended after line 11 (lines 2-11 unchanged); the
+tests upload each in place of `sales_register_2026-09.csv`.
+
+`documents/sales_register_2026-09_notes.csv` (credit and debit notes in Table 3.1):
+
+| Line | Document | Supply type | Date | Taxable | IGST | CGST | SGST | Effect in September |
+|---|---|---|---|---|---|---|---|---|
+| 12 | Credit Note NHS/CN/0011, Tungabhadra Builders (intra) | Taxable | 18-09-2026 | 10,000.00 | 0.00 | 900.00 | 900.00 | 3.1(a) minus |
+| 13 | Debit Note NHS/DN/0004, Vaigai Constructions (POS 33) | Taxable | 25-09-2026 | 5,000.00 | 900.00 | 0.00 | 0.00 | 3.1(a) plus |
+| 14 | Credit Note NHS/CN/0012, Bhadra Interiors | Taxable | 02-10-2026 | 1,000.00 | 0.00 | 90.00 | 90.00 | none (October) |
+| 15 | Credit Note NHS/CN/0013, Shimsha SEZ Developers (LUT) | Zero Rated | 28-09-2026 | 10,000.00 | 0.00 | 0.00 | 0.00 | 3.1(b) minus |
+
+- **3.1(a)** taxable 4,89,237.68 - 10,000.00 + 5,000.00 = **4,84,237.68**; IGST 33,390.09 +
+  900.00 = **34,290.09**; CGST = SGST 27,336.35 - 900.00 = **26,436.35**; cess 0.00. Lineage
+  lines 2, 3, 4, 6, 12, 13.
+- **3.1(b)** 3,10,000.00 - 10,000.00 = **3,00,000.00**, taxes 0.00. Lineage lines 5, 15.
+- 3.1(c), 3.1(e), 4(A)(5) as above.
+
+Sources: CGST Act s.34(2), s.34(4) (a note is declared in the return for the month in which it is
+issued); GSTN FAQs on GSTR-3B question 6 (3.1(a) and 3.1(b) include GSTR-1 9A, 9B, 9C; negative
+values may arise due to credit notes). Rules `in.gst.gstr3b.table_3_1_a` / `_b` notes updated.
+
+`documents/sales_register_2026-09_pos.csv` (tax head vs place of supply; the client's GSTIN
+29ZZZFN4321K1ZH puts the supplier in Karnataka, 29):
+
+| Line | Customer | POS | Taxable | IGST | CGST | SGST | Check |
+|---|---|---|---|---|---|---|---|
+| 12 | ZZZ Kabini Traders 29ZZZCK2020L1ZW | 29 | 10,000.00 | 1,800.00 | 0.00 | 0.00 | IGST on an intra-State supply: **flag** on 3.1(a).integrated_tax |
+| 13 | ZZZ Palar Agencies 33ZZZFP3030M1ZQ | 33 | 5,000.00 | 0.00 | 450.00 | 450.00 | CGST/SGST on an inter-State supply: **flag** on 3.1(a).central_tax and .state_ut_tax |
+
+Source: IGST Act s.7(1) and s.8(1). Lines 2-11 fit their place of supply (the SEZ line 5 carries
+no tax) and are never flagged.
+
+**Rulings a CA must give:** whether a note against an invoice of an earlier return period needs
+anything beyond s.34 timing (e.g. the s.34(2) proviso on incidence passed on), and whether a
+place-of-supply mismatch leaves the 3.1(a) figure computed with the flag or makes it unknown (the
+test pins only the flag).
+
 ## Judgements a CA must confirm
 
 1. 4(A)(5) claims only ITC on which the books and GSTR-2B agree exactly; the portal would

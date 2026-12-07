@@ -6,14 +6,21 @@ frequency: monthly
 effective_from: 2026-04-01
 effective_to: null
 source: https://tutorial.gst.gov.in/userguide/returns/GSTR3B.htm
-source_excerpt: "Table 3.1 (a) of GSTR-3B 4A Taxable outward supplies made to registered persons (other than zero rated supplies) 4B ... 5 Taxable outward inter-state supplies made to un-registered persons"
-checked_on: 2026-12-02
+source_excerpt: "FAQ 6, Table 3.1 (a): 4A, 4B, 4C, 5A, 5B, 6 C, 7A_1, 7B_1, 9A, 9B, 9C ... Negative values may arise in these tables due to credit notes and downward amendment of outward supplies."
+checked_on: 2026-12-07
 verified_on: null
 verified_by: null
 fixtures: tests/rules/in/gstr3b_tables.yaml
 notes: >-
-  Lodgr mapping: sales-register rows (Document Type Invoice) dated in the period with Supply Type
-  "Taxable" (B2B and B2C, intra- and inter-state); each column is the sum of that column over those
-  rows, as recorded (no rate is applied). The same FAQ lists GSTR-1 tables 7A/7B (supplies to
-  unregistered persons) under 3.1(a). Credit and debit notes, advances and amendments (GSTR-1 9A-11)
-  are not in this pass. Computation rule (no due date): it fixes which source lines feed this GSTR-3B row and has no due block, so the calendar ignores it. Semantics are pinned by tests/rules/in/gstr3b_tables.yaml (effectivity) and golden in-gstr3b-2026-09 (figures). Columns: the GSTN page Create_and_Submit_GSTR3B.htm says Table 3.1 is entered as "Total Taxable value, Integrated Tax, Central Tax, State/UT Tax and CESS"; every column is drafted. Only the current GSTN pages (read 2026-12-02) were checked, so periods before FY 2026-27 are not encoded.
+  Lodgr mapping: sales-register rows (Document Type Invoice, Debit Note or Credit Note) dated in
+  the period with Supply Type "Taxable" (B2B and B2C, intra- and inter-state); each column is the
+  sum of that column over those rows, as recorded (no rate is applied), invoices and debit notes
+  adding and credit notes subtracting. A note belongs to the period of its own Document Date (CGST
+  Act s.34(2) and (4): declared in the return for the month in which it is issued), whatever the
+  original invoice's period (ISS-0038, added 2026-12-07). The same FAQ lists GSTR-1 tables 7A/7B
+  (supplies to unregistered persons) and 9A-9C (amendments, credit/debit notes) under 3.1(a).
+  Advances and amendments (GSTR-1 9A, 10, 11) are not in this pass. Each Taxable row's tax head is
+  checked against its Place Of Supply (IGST Act s.7(1), s.8(1); the supplier's State is the first
+  two digits of the client's GSTIN): IGST on an intra-State row, or CGST/SGST on an inter-State
+  row, carries the red flag tax_head_place_of_supply_mismatch; whether such a figure is still
+  computed or unknown awaits a CA's ruling. Computation rule (no due date): it fixes which source lines feed this GSTR-3B row and has no due block, so the calendar ignores it. Semantics are pinned by tests/rules/in/gstr3b_tables.yaml (effectivity) and golden in-gstr3b-2026-09 (figures). Columns: the GSTN page Create_and_Submit_GSTR3B.htm says Table 3.1 is entered as "Total Taxable value, Integrated Tax, Central Tax, State/UT Tax and CESS"; every column is drafted. Only the current GSTN pages (read 2026-12-02) were checked, so periods before FY 2026-27 are not encoded.

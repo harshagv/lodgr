@@ -31,7 +31,7 @@ related:
 - ISS-0040
 severity: high
 needs_human: true
-claimed_by: team1
+claimed_by: null
 attempts: []
 notes: |
   High with needs_human: Table 3.1 figures (wrong tax figure risk), and the treatment needs a
@@ -44,3 +44,13 @@ notes: |
   then extends MAPPINGS (or the computes: block, ISS-0040) and adds a red flag code.
 
   Reported by the M3 fixers and reviewers (relayed by the orchestrator, 2026-12-04); checked against main a945e4a by Team 2.
+
+  TEAM 1 (2026-12-07, branch tests/2026-12-07-followups): both tests written (ids unchanged),
+  golden variants in tests/golden/in-gstr3b-2026-09/documents/sales_register_2026-09_{notes,pos}.csv
+  (README "ISS-0038 variants", checked_by null). Notes: by the note's own Document Date (CGST Act
+  s.34(2)/(4)), debit + / credit -, in the row of its supply type, figures pinned exactly. POS: flag
+  code tax_head_place_of_supply_mismatch (tests/m3_support.py item 6) on the 3.1(a) tax columns with
+  the line in its lineage; amount deliberately not pinned. Rules in.gst.gstr3b.table_3_1_a/_b notes,
+  source_excerpt and checked_on updated (verified_on null: awaiting human verification). A CA ruling
+  is still needed on the s.34(2) proviso and on flag-vs-unknown for a POS mismatch. Both fail now
+  (notes make rows unknown via mapping.sales_register:*; no POS flag).
