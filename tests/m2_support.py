@@ -61,7 +61,13 @@ Interfaces (defined by Team 1 for M2; Team 3 builds them):
      from the client's uploaded ``ledger_export`` (Tally XML), else from the ``tally`` connector
      when ``profile.tally_company`` is set.
    - ``gstr2b_itc`` (India): ``purchase_register`` rows dated in the period vs the ``gstr2b``
-     document(s) whose ``rtnprd`` month lies in the period.
+     document(s) whose ``rtnprd`` month lies in the period **and whose ``data.gstin`` is the
+     client's own registration** (``clients.registration_id``, compared after trimming and
+     upper-casing; ISS-0014). A statement for any other GSTIN, or with no readable
+     ``data.gstin``, is never used: it contributes no figure and no lineage, and if no statement
+     of the client's own GSTIN covers a month, the month is missing as ``document.gstr2b``. A
+     client with no ``registration_id`` on record cannot be matched at all: outcome ``unknown``,
+     ``missing`` includes ``client.registration_id`` (never assumed to match).
    - ``ledger_vs_feed`` (Australia): ``bank_statement`` lines vs the Xero bank feed and bank
      transactions from the ``xero`` connector for ``profile.xero_organisation``.
 
@@ -83,7 +89,8 @@ Interfaces (defined by Team 1 for M2; Team 3 builds them):
 
    **Unknown means unknown:** a required input that is absent makes the outcome ``unknown`` with
    ``missing`` naming it: ``document.<doc_type>`` (e.g. ``document.gstr2b``),
-   ``profile.<key>``, or ``connector.<name>`` when the connector cannot be reached.
+   ``profile.<key>``, ``client.<field>`` for a fact of the client record itself (e.g.
+   ``client.registration_id``), or ``connector.<name>`` when the connector cannot be reached.
 """
 
 from __future__ import annotations
