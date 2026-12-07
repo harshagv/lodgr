@@ -6,8 +6,9 @@ failing_tests:
 - tests/scenarios/au/test_ledger_vs_feed_au.py::test_feed_line_not_on_statement_is_flagged
 - tests/scenarios/au/test_ledger_vs_feed_au.py::test_transaction_without_feed_line_is_flagged
 - tests/scenarios/au/test_ledger_vs_feed_au.py::test_line_without_checkable_gst_coding_is_flagged
-- tests/scenarios/au/test_ledger_vs_feed_au.py::test_client_with_two_bank_accounts_reconciles_each
-- tests/scenarios/au/test_ledger_vs_feed_au.py::test_non_aud_bank_account_is_unknown_or_reported_in_its_currency
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_client_with_two_bank_accounts_reconciles_the_named_one
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_client_with_two_bank_accounts_and_none_named_is_unknown
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_non_aud_bank_account_is_reported_in_its_currency
 expected: |
   Team 1's ledger_vs_feed spec (tests/scenarios/au/test_ledger_vs_feed_au.py docstring,
   tests/m2_support.py item 5, expected/ledger_vs_feed.json) names every mismatch category the
@@ -29,8 +30,8 @@ suspected_root_cause: |
   xero_organisation, no bank-account selector.
 related:
 - ISS-0012
-severity: medium
-claimed_by: team1
+severity: high
+claimed_by: null
 attempts: []
 notes: |
   Reported by the ISS-0012 fixer and reviewers (e75c819). Medium: the categories are a workflow
@@ -45,3 +46,13 @@ notes: |
   test: tests/scenarios/au/test_ledger_vs_feed_au.py::test_ledger_vs_feed_matches_golden_mismatch_list.
   If Team 1 renames a category, the current code will fail the new scenario, which is the fix's
   failing test. Then Team 1 sets claimed_by to null and a fixer claims it.
+
+  TEAM 1 (2026-12-07, branch tests/2026-12-07-followups): six scenarios written (ids above; the
+  multi-account one split into "named" and "none named"), variants in au-reco-2026q1 README
+  "ISS-0016 variants" (checked_by null). Rulings: keep the three category names; totals gain
+  not_on_statement_total, unmatched_transaction_total, gst_coding_unchecked_total, and
+  unexplained_difference adds back not_on_statement and unmatched_transaction; several bank
+  accounts need profile.xero_bank_account (unknown without it); a non-AUD account is reported in
+  its own currency. Contract in the test module docstring. All six fail now. Severity raised to
+  high as these notes asked: the scenarios show a USD account's figures labelled AUD, and a
+  non-zero unexplained_difference (150.00 / 330.00) reported when every line is explained.

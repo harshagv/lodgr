@@ -60,3 +60,25 @@ input-taxed financial supply (no GST credit; ATO BAS worksheet G14 lists input-t
 "purchases without GST in the price",
 https://www.ato.gov.au/businesses-and-organisations/gst-excise-and-indirect-taxes/gst/completing-your-bas-for-gst/complete-your-bas/step-4-calculating-purchases-using-the-calculation-worksheet)
 is the CPA's call; Lodgr never recodes it.
+
+## ISS-0016 variants (added 2026-12-07, awaiting CPA sign-off)
+
+`tests/scenarios/au/test_ledger_vs_feed_au.py` builds each variant from `sim/xero.json` in the
+test's tmp_path (the statement CSV is unchanged):
+
+| Variant | Change to the Xero organisation | Expected |
+|---|---|---|
+| (a) feed line not on the statement | feed line `sl-0009` 25 Sep -150.00 and transaction #9 SPEND 461 INPUT 150.00 (GST 13.64) | `not_on_statement` -150.00 (feed line + transaction); feed net **4,448.00**; ledger net **-4,352.00**; `not_on_statement_total` -150.00; unexplained 7,898.00 - 3,300.00 - 8,800.00 + (-150.00) + 0.00 - (-4,352.00) = **0.00** |
+| (b) transaction without a feed line | transaction #10 SPEND 310 INPUT 330.00 (GST 30.00), 12 Sep, no feed line | `unmatched_transaction` -330.00 (transaction); ledger net **-4,532.00**; `unmatched_transaction_total` -330.00; unexplained **0.00** |
+| (c) coding that cannot be checked | #3's line on account 469 (not in the chart); #7's line without a TaxType | two `gst_coding_unchecked` entries: 20.00 (469, default null, INPUT) and 90.00 (445, default INPUT, line null); `gst_coding_unchecked_total` **110.00**; still seven matches |
+| (d) two bank accounts | `BankAccounts` [090 cheque, 091 savings] instead of `BankAccount`; feed lines carry `BankAccountID`; savings has feed line `sl-0101` and transaction #11 (+12.50 interest, 30 Sep) | with `profile.xero_bank_account: "090"`: exactly section above, savings data nowhere; without it: **unknown**, `profile.xero_bank_account` missing |
+| (e) USD account | `BankAccount.CurrencyCode` and every transaction's `CurrencyCode` "USD" | `data.currency` **"USD"**; figures as section above, unconverted |
+
+Team 1 rulings (ISS-0016): the three categories keep the names the fixer built
+(`not_on_statement`, `unmatched_transaction`, `gst_coding_unchecked`); the unexplained difference
+adds back `not_on_statement` and `unmatched_transaction` so it is zero whenever every line is
+explained; with several bank accounts the profile names the one the statement belongs to (the CSV
+has no account number), never guessed; a non-AUD account is reported in its own currency.
+`BankAccounts` and `StatementLines[].BankAccountID` are Lodgr's simulator shape (the Xero API
+exposes no feed). A CPA should confirm the currency choice (report in the account's currency
+rather than unknown).
