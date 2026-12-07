@@ -36,7 +36,7 @@ related:
 - ISS-0028
 - ISS-0037
 severity: low
-claimed_by: null
+claimed_by: fixer-27
 attempts: []
 notes: |
   Low: no figure, approval or tenancy is affected (four-eyes holds on the normalised key); the
