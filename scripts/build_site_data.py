@@ -1,0 +1,474 @@
+"""Generate the marketing site's data from the code and the acceptance test run.
+
+    python scripts/build_site_data.py [--junit results/acceptance.xml] [--as-of 2026-12-08]
+
+Writes JSON into site/src/data/generated/ (git-ignored; CI regenerates it on every deploy):
+
+- status.json   Ready / Partial / Not yet per capability, computed from the junit XML of the
+                acceptance run. Nothing in it is typed by hand: a capability with no tests is
+                "Not yet", one with failures is "Partial" and lists the open issues that name them.
+- trust.json    outbound hosts from Settings.outbound_hosts() in production, and every connector
+                from app.connectors with its verified_live flag.
+- agents.json   the eight agents' AgentInfo (job, access, pricing) from app.agents.
+- calendar.json one month of obligations from the rule packs, built by the Watchdog for the
+                synthetic golden calendar clients.
+- screens.json  screen mockups filled from the synthetic golden datasets, and an audit trail
+                hashed with app.audit.compute_hash.
+
+CLAUDE.md M5 gate: the status table is generated from the test results, never written by hand.
+"""
+
+from __future__ import annotations
+
+import argparse
+import calendar
+import json
+import subprocess
+import sys
+import xml.etree.ElementTree as ET
+from collections import defaultdict
+from dataclasses import dataclass
+from datetime import UTC, date, datetime
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from app.agents import AGENTS  # noqa: E402
+from app.agents.watchdog import build_calendar  # noqa: E402
+from app.audit import compute_hash  # noqa: E402
+from app.config import load_settings  # noqa: E402
+from app.connectors import CONNECTORS  # noqa: E402
+from app.rules_engine import load_pack  # noqa: E402
+
+OUT = ROOT / "site" / "src" / "data" / "generated"
+GOLDEN = ROOT / "tests" / "golden"
+COUNTRIES = ("in", "au")
+BOTH = "both"
+
+
+@dataclass(frozen=True)
+class Capability:
+    key: str
+    title: str
+    # Test files per country; files under BOTH count for India and Australia.
+    tests: dict[str, tuple[str, ...]]
+    # Countries where the capability does not exist (e.g. GSTR-2B has no Australian twin).
+    not_applicable: tuple[str, ...] = ()
+
+
+# Which acceptance test files evidence which capability. Only the mapping is written here; every
+# status is computed from the test results. A capability with no test files is "Not yet".
+CAPABILITIES: tuple[Capability, ...] = (
+    Capability(
+        "health_check",
+        "Health Check: bulk GSTIN / ABN check",
+        {
+            "in": ("tests/scenarios/in/test_health_check_in.py",),
+            "au": ("tests/scenarios/au/test_health_check_au.py",),
+        },
+    ),
+    Capability(
+        "calendar",
+        "Compliance calendar per client",
+        {
+            "in": ("tests/scenarios/in/test_calendar_in.py",),
+            "au": ("tests/scenarios/au/test_calendar_au.py",),
+        },
+    ),
+    Capability(
+        "digest",
+        "Daily digest of urgent deadlines",
+        {
+            "in": ("tests/scenarios/in/test_digest_in.py",),
+            "au": ("tests/scenarios/au/test_digest_au.py",),
+        },
+    ),
+    Capability(
+        "rule_packs",
+        "Rule packs: due dates, computations, holidays",
+        {
+            BOTH: (
+                "tests/rules/test_rule_fixtures.py",
+                "tests/rules/test_computation_rules.py",
+                "tests/rules/test_holiday_calendars.py",
+            )
+        },
+    ),
+    Capability(
+        "intake",
+        "Intake: document classification",
+        {
+            "in": ("tests/scenarios/in/test_intake_in.py",),
+            "au": ("tests/scenarios/au/test_intake_au.py",),
+            BOTH: (
+                "tests/canaries/test_document_injection.py",
+                "tests/canaries/test_document_pii.py",
+                "tests/canaries/test_document_tenancy.py",
+            ),
+        },
+    ),
+    Capability(
+        "bank_reco",
+        "Bank reconciliation (IN) / ledger vs bank feed (AU)",
+        {
+            "in": ("tests/scenarios/in/test_bank_reco_in.py",),
+            "au": ("tests/scenarios/au/test_ledger_vs_feed_au.py",),
+        },
+    ),
+    Capability(
+        "itc_match",
+        "GSTR-2B input tax credit match",
+        {"in": ("tests/scenarios/in/test_itc_match_in.py",)},
+        not_applicable=("au",),
+    ),
+    Capability(
+        "return_drafts",
+        "Return drafts: GSTR-3B (IN) / BAS (AU)",
+        {
+            "in": ("tests/scenarios/in/test_gstr3b_draft_in.py",),
+            "au": ("tests/scenarios/au/test_bas_draft_au.py",),
+            BOTH: (
+                "tests/scenarios/test_return_guardrails.py",
+                "tests/canaries/test_returns_injection.py",
+                "tests/canaries/test_returns_pii.py",
+                "tests/canaries/test_returns_tenancy.py",
+            ),
+        },
+    ),
+    Capability("gstr1", "GSTR-1 draft", {}, not_applicable=("au",)),
+    Capability("tds_returns", "TDS returns 24Q / 26Q", {}, not_applicable=("au",)),
+    Capability("ias", "IAS draft", {}, not_applicable=("in",)),
+    Capability(
+        "approval",
+        "Dry run and four-eyes approval",
+        {BOTH: ("tests/canaries/test_dry_run.py", "tests/canaries/test_four_eyes.py")},
+    ),
+    Capability(
+        "isolation",
+        "Firm isolation, client scoping and sign-in tokens",
+        {
+            BOTH: (
+                "tests/canaries/test_tenancy.py",
+                "tests/canaries/test_client_scoping.py",
+                "tests/canaries/test_auth_tokens.py",
+            )
+        },
+    ),
+    Capability("pii", "PII masking canaries", {BOTH: ("tests/canaries/test_pii_canaries.py",)}),
+    Capability("contract", "Agent task contract", {BOTH: ("tests/scenarios/test_contract.py",)}),
+    Capability("trust", "Trust page outbound hosts", {BOTH: ("tests/canaries/test_trust_outbound.py",)}),
+    Capability("notice_desk", "Notice Desk", {}),
+    Capability("audit_assist", "Audit Assist", {}),
+    Capability("practice_desk", "Practice Desk", {}),
+)
+
+OTHER = Capability("other", "Other acceptance checks", {})
+
+
+@dataclass(frozen=True)
+class TestResult:
+    nodeid: str
+    file: str
+    passed: bool
+
+
+def read_junit(path: Path) -> tuple[list[TestResult], dict[str, Any]]:
+    root = ET.parse(path).getroot()  # noqa: S314 - our own pytest output, not untrusted input
+    results: list[TestResult] = []
+    for case in root.iter("testcase"):
+        if case.find("skipped") is not None:
+            continue
+        classname, name = case.get("classname", ""), case.get("name", "")
+        parts = classname.split(".")
+        # pytest classnames are module path segments, then any test class names (capitalised).
+        module = [p for p in parts if not p[:1].isupper()]
+        classes = [p for p in parts if p[:1].isupper()]
+        file = "/".join(module) + ".py"
+        nodeid = "::".join([file, *classes, name])
+        failed = case.find("failure") is not None or case.find("error") is not None
+        results.append(TestResult(nodeid, file, not failed))
+    suite = next(root.iter("testsuite"), root)
+    passed = sum(r.passed for r in results)
+    run = {"timestamp": suite.get("timestamp"), "total": len(results), "passed": passed}
+    run["failed"] = len(results) - passed
+    return results, run
+
+
+def open_issues_by_test() -> dict[str, list[str]]:
+    import yaml
+
+    found: dict[str, list[str]] = defaultdict(list)
+    for path in sorted((ROOT / "issues" / "open").glob("ISS-*.yaml")):
+        issue = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        for nodeid in issue.get("failing_tests") or []:
+            found[str(nodeid)].append(str(issue.get("id", path.stem)))
+    return found
+
+
+def _cell(results: list[TestResult], issues: dict[str, list[str]]) -> dict[str, Any]:
+    total, passed = len(results), sum(r.passed for r in results)
+    if total == 0 or passed == 0:
+        status = "not_yet"
+    elif passed == total:
+        status = "ready"
+    else:
+        status = "partial"
+    gaps = sorted({iss for r in results if not r.passed for iss in issues.get(r.nodeid, [])})
+    return {"status": status, "passed": passed, "total": total, "open_issues": gaps}
+
+
+def build_status(results: list[TestResult], run: dict[str, Any], commit: str) -> dict[str, Any]:
+    issues = open_issues_by_test()
+    by_file: dict[str, list[TestResult]] = defaultdict(list)
+    for r in results:
+        by_file[r.file].append(r)
+    mapped = {f for cap in CAPABILITIES for files in cap.tests.values() for f in files}
+    other = sorted(f for f in by_file if f not in mapped)
+    caps = (
+        [*CAPABILITIES, Capability(OTHER.key, OTHER.title, {BOTH: tuple(other)})] if other else CAPABILITIES
+    )
+    rows = []
+    for cap in caps:
+        row: dict[str, Any] = {"key": cap.key, "title": cap.title, "cells": {}}
+        for country in COUNTRIES:
+            if country in cap.not_applicable:
+                row["cells"][country] = {"status": "n_a"}
+                continue
+            files = [*cap.tests.get(country, ()), *cap.tests.get(BOTH, ())]
+            row["cells"][country] = _cell([r for f in files for r in by_file.get(f, [])], issues)
+        rows.append(row)
+    connectors = [
+        {
+            "name": c.name,
+            "title": c.title,
+            "kind": c.kind,
+            "verified_live": c.verified_live,
+            "status": "ready" if c.verified_live else "unverified",
+        }
+        for c in CONNECTORS.values()
+    ]
+    return {"run": {**run, "commit": commit}, "rows": rows, "connectors": connectors}
+
+
+def build_trust() -> dict[str, Any]:
+    def hosts(provider: str) -> list[str]:
+        env = {"LODGR_MODE": "production", "LODGR_MODEL_PROVIDER": provider}
+        return load_settings(env).outbound_hosts()
+
+    return {
+        "production_hosts": hosts("none"),
+        "production_hosts_with_model": hosts("anthropic"),
+        "connectors": [
+            {
+                "name": c.name,
+                "title": c.title,
+                "kind": c.kind,
+                "verified_live": c.verified_live,
+                "hosts": list(c.hosts),
+            }
+            for c in CONNECTORS.values()
+        ],
+    }
+
+
+def build_agents() -> list[dict[str, Any]]:
+    return [
+        {
+            "name": a.info.name,
+            "title": a.info.title,
+            "job": a.info.job,
+            "access": str(a.info.access),
+            "pricing": a.info.pricing,
+        }
+        for a in AGENTS.values()
+    ]
+
+
+def build_month(as_of: date) -> dict[str, Any]:
+    first = as_of.replace(day=1)
+    last = as_of.replace(day=calendar.monthrange(as_of.year, as_of.month)[1])
+    months: dict[str, Any] = {}
+    for country, dataset in (("in", "in-calendar-2026"), ("au", "au-calendar-2026")):
+        pack = load_pack(ROOT / "packs", country)
+        clients = json.loads((GOLDEN / dataset / "clients.json").read_text(encoding="utf-8"))["clients"]
+        entries = []
+        for client in clients:
+            cal = build_calendar(pack, client.get("profile"), as_of, (last - as_of).days, production=False)
+            for e in cal.entries:
+                due = date.fromisoformat(str(e["due_date"]))
+                if first <= due <= last:
+                    entries.append(
+                        {
+                            "client": client["name"],
+                            "form": e["form"],
+                            "period": e["period"],
+                            "due_date": due.isoformat(),
+                            "status": e["status"],
+                            "verified": bool(e["verified"]),
+                        }
+                    )
+        entries.sort(key=lambda x: (x["due_date"], x["client"], x["form"]))
+        months[country] = {
+            "pack_version": pack.version,
+            "clients": len(clients),
+            "entries": entries,
+        }
+    return {
+        "as_of": as_of.isoformat(),
+        "year": as_of.year,
+        "month": as_of.month,
+        "first_weekday": first.weekday(),  # Monday = 0
+        "days": last.day,
+        "countries": months,
+    }
+
+
+def _golden(dataset: str, name: str) -> Any:
+    return json.loads((GOLDEN / dataset / "expected" / name).read_text(encoding="utf-8"))
+
+
+def _client(dataset: str) -> dict[str, Any]:
+    clients: list[dict[str, Any]] = json.loads(
+        (GOLDEN / dataset / "clients.json").read_text(encoding="utf-8")
+    )["clients"]
+    return clients[0]
+
+
+def _audit_trail(client: dict[str, Any], draft: dict[str, Any]) -> list[dict[str, Any]]:
+    """An illustrative trail for one return, hashed exactly as app.audit chains real events."""
+    form, period = draft["form"], draft["period"]
+    flags = sum(len(f["flags"]) for f in draft["figures"])
+    steps = [
+        ("2026-10-14T09:02:11Z", "agent:returns_prep", "return.drafted", {"form": form, "period": period}),
+        (
+            "2026-10-14T09:02:12Z",
+            "agent:returns_prep",
+            "return.dry_run",
+            {"result": "passed", "flags": flags},
+        ),
+        ("2026-10-14T11:40:05Z", "user:preparer", "return.review_requested", {"reviewer": "user:partner"}),
+        ("2026-10-15T08:15:47Z", "user:partner", "return.approved", {"four_eyes": True}),
+        ("2026-10-15T08:16:02Z", "user:partner", "return.exported", {"format": "portal upload file"}),
+    ]
+    prev, trail = "", []
+    for at, actor, action, data in steps:
+        subject = f"client:{client['id']}"
+        h = compute_hash(
+            prev, tenant_id="demo-firm", at=at, actor=actor, action=action, subject=subject, data=data
+        )
+        trail.append({"at": at, "actor": actor, "action": action, "data": data, "prev": prev, "hash": h})
+        prev = h
+    return trail
+
+
+def build_screens() -> dict[str, Any]:
+    itc = _golden("in-reco-2026q2", "gstr2b_itc.json")
+    lvf = _golden("au-reco-2026q1", "ledger_vs_feed.json")
+    gstr3b = _golden("in-gstr3b-2026-09", "gstr3b_draft.json")
+    bas = _golden("au-bas-2026q1", "bas_draft.json")
+    in_client, au_client = _client("in-gstr3b-2026-09"), _client("au-bas-2026q1")
+    keep_3b = {"3.1(a).taxable_value", "3.1(a).integrated_tax", "3.1(a).central_tax", "3.1(a).state_ut_tax"}
+    keep_3b |= {"4(A)(5).integrated_tax", "4(A)(5).central_tax", "4(A)(5).state_ut_tax"}
+
+    def figures(draft: dict[str, Any], keep: set[str] | None) -> list[dict[str, Any]]:
+        return [
+            {
+                "field": f["field"],
+                "amount": f["amount"],
+                "rules": [r["id"] for r in f["rules"]],
+                "lineage": f["lineage"],
+                "flags": [fl["code"] for fl in f["flags"]],
+            }
+            for f in draft["figures"]
+            if keep is None or f["field"] in keep
+        ]
+
+    return {
+        "in": {
+            "reco": {
+                "client": _client("in-reco-2026q2")["name"],
+                "title": "GSTR-2B vs purchase register",
+                "period": f"{itc['period_start']} to {itc['period_end']}",
+                "matched": len(itc["matched"]),
+                "mismatches": itc["mismatches"],
+                "dataset": "in-reco-2026q2",
+            },
+            "workpaper": {
+                "client": in_client["name"],
+                "registration_id": in_client["registration_id"],
+                "form": gstr3b["form"],
+                "period": gstr3b["period"],
+                "figures": figures(gstr3b, keep_3b),
+                "not_prepared": gstr3b["not_prepared_includes"],
+                "dataset": "in-gstr3b-2026-09",
+            },
+            "audit": _audit_trail(in_client, gstr3b),
+        },
+        "au": {
+            "reco": {
+                "client": _client("au-reco-2026q1")["name"],
+                "title": "Bank statement vs Xero feed and ledger",
+                "period": f"{lvf['period_start']} to {lvf['period_end']}",
+                "matched": lvf["matched_count"],
+                "mismatches": lvf["mismatches"],
+                "dataset": "au-reco-2026q1",
+            },
+            "workpaper": {
+                "client": au_client["name"],
+                "registration_id": au_client["registration_id"],
+                "form": bas["form"],
+                "period": bas["period"],
+                "figures": figures(bas, None),
+                "not_prepared": bas.get("not_prepared_includes", []),
+                "dataset": "au-bas-2026q1",
+            },
+            "audit": _audit_trail(au_client, bas),
+        },
+    }
+
+
+def git_commit() -> str:
+    try:
+        return subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, text=True).strip()  # noqa: S607
+    except (OSError, subprocess.CalledProcessError):
+        return "unknown"
+
+
+def build_all(junit: Path, as_of: date, out: Path) -> dict[str, Any]:
+    results, run = read_junit(junit)
+    data = {
+        "status": build_status(results, run, git_commit()),
+        "trust": build_trust(),
+        "agents": build_agents(),
+        "calendar": build_month(as_of),
+        "screens": build_screens(),
+        "meta": {"generated_at": datetime.now(UTC).isoformat(timespec="seconds")},
+    }
+    out.mkdir(parents=True, exist_ok=True)
+    for name, value in data.items():
+        (out / f"{name}.json").write_text(
+            json.dumps(value, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+        )
+    return data
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0] if __doc__ else None)
+    parser.add_argument("--junit", type=Path, default=ROOT / "results" / "acceptance.xml")
+    parser.add_argument("--as-of", type=date.fromisoformat, default=date.today())
+    parser.add_argument("--out", type=Path, default=OUT)
+    args = parser.parse_args(argv)
+    if not args.junit.is_file():
+        print(f"no junit file at {args.junit}: run `make test-acceptance` first", file=sys.stderr)
+        return 2
+    data = build_all(args.junit, args.as_of, args.out)
+    run = data["status"]["run"]
+    print(f"site data: {run['passed']}/{run['total']} acceptance tests passed; wrote {args.out}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

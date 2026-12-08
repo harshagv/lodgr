@@ -1,0 +1,193 @@
+---
+import { screens } from "../util/data";
+import { money, period, day, type Country } from "../util/format";
+
+const CATEGORY: Record<string, string> = {
+  amount_mismatch: "Amount differs",
+  gstin_mismatch: "Supplier GSTIN differs",
+  missing_in_gstr2b: "Not in GSTR-2B",
+  missing_in_register: "Not in purchase register",
+  gst_coding_mismatch: "GST code differs from account",
+  uncoded: "Not coded in the ledger",
+  missing_in_feed: "Not in the bank feed",
+};
+const PART: Record<string, string> = {
+  taxable_value: "Taxable value",
+  integrated_tax: "Integrated tax",
+  central_tax: "Central tax",
+  state_ut_tax: "State/UT tax",
+  cess: "Cess",
+};
+const TABLE: Record<string, string> = {
+  "3.1(a)": "Outward taxable supplies",
+  "4(A)(5)": "All other ITC",
+  G1: "Total sales",
+  "1A": "GST on sales",
+  "1B": "GST on purchases",
+};
+function fieldLabel(field: string): [string, string] {
+  const dot = field.lastIndexOf(".");
+  const part = dot > 0 ? field.slice(dot + 1) : "";
+  if (!(part in PART)) return [field, TABLE[field] ?? ""];
+  const table = field.slice(0, dot);
+  return [table, `${TABLE[table] ?? ""} · ${PART[part]}`];
+}
+type Source = { file?: string; connector?: string; locator: string };
+const src = (l: Source) => `${l.file ?? l.connector}:${l.locator}`;
+const tax = (side: Record<string, string> | null) =>
+  side ? ["igst", "cgst", "sgst", "cess"].reduce((t, k) => t + Number(side[k]), 0) : null;
+const rel = (iso: string) => iso.slice(11, 16) + " UTC, " + day(iso);
+
+const by = { in: screens.in, au: screens.au } as const;
+---
+<section id="screens" aria-labelledby="screens-title">
+  <div class="wrap">
+    <h2 id="screens-title">Screens</h2>
+    <p class="lead">
+      What a preparer and a partner look at. The reconciliation, workpaper and audit trail below are filled at build time from the
+      synthetic golden datasets the acceptance tests check against; the audit hashes are computed by Lodgr's own audit code.
+      The screens are design mockups; the product today is an API.
+    </p>
+
+    {(["in", "au"] as const).map((c: Country) => {
+      const s = by[c];
+      const flagged = s.workpaper.figures.filter((f) => f.flags.length).length;
+      return (
+        <div class="screens" data-only={c}>
+          <article class="screen panel wide">
+            <div class="panel-bar"><span class="title">Reconciliation · mismatches</span><span class="right">{s.reco.matched} matched</span></div>
+            <div class="panel-body">
+              <h3>{s.reco.title}</h3>
+              <p class="src">{s.reco.client} · {s.reco.period.replace(/(\d{4}-\d\d-\d\d)/g, (d) => day(d))}</p>
+              <div class="table-scroll">
+                <table>
+                  <caption class="visually-hidden">Reconciliation mismatches</caption>
+                  <thead>
+                    <tr><th scope="col">{c === "in" ? "Invoice" : "Date"}</th><th scope="col">Why</th>{c === "in" && <><th scope="col" class="r">Register tax</th><th scope="col" class="r">2B tax</th></>}<th scope="col" class="r">{c === "in" ? "At stake" : "Amount"}</th></tr>
+                  </thead>
+                  <tbody>
+                    {s.reco.mismatches.map((m: any) => (
+                      <tr>
+                        <td>
+                          {c === "in" ? <span class="mono small">{m.document_number}</span> : <span class="num small">{day(m.date)}</span>}
+                          <span class="lineage">{m.lineage.slice(0, 2).map((l: Source) => <span>{src(l)}</span>)}</span>
+                        </td>
+                        <td class="small">{CATEGORY[m.category] ?? m.category}{m.category === "gstin_mismatch" && <span class="lineage"><span>{m.register.gstin} → {m.gstr2b.gstin}</span></span>}</td>
+                        {c === "in" && (
+                          <>
+                            <td class="num r">{tax(m.register) === null ? "—" : money(tax(m.register)!, c)}</td>
+                            <td class="num r">{tax(m.gstr2b) === null ? "—" : money(tax(m.gstr2b)!, c)}</td>
+                          </>
+                        )}
+                        <td class="num r diff">{money(m.amount, c)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+            <div class="panel-foot">Golden dataset <span class="mono">{s.reco.dataset}</span>. Each row links to the line it came from.</div>
+          </article>
+
+          <article class="screen panel wide">
+            <div class="panel-bar"><span class="title">Return workpaper</span><span class="right">{s.workpaper.form}</span></div>
+            <div class="panel-body">
+              <h3>{s.workpaper.form} · {period(s.workpaper.period)}</h3>
+              <p class="src">{s.workpaper.client} · <span class="mono">{s.workpaper.registration_id}</span></p>
+              <div class="table-scroll">
+                <table>
+                  <caption class="visually-hidden">Draft figures with their sources</caption>
+                  <thead><tr><th scope="col">Field</th><th scope="col" class="r">Amount</th><th scope="col">Source</th></tr></thead>
+                  <tbody>
+                    {s.workpaper.figures.map((f) => {
+                      const [t, label] = fieldLabel(f.field);
+                      return (
+                        <tr>
+                          <td><span class="mono small">{t}</span> <span class="small muted">{label}</span>{f.flags.map((fl) => <span class="tag partial">{CATEGORY[fl] ?? fl}</span>)}</td>
+                          <td class="num r">{money(f.amount, c)}</td>
+                          <td class="lineage">{f.lineage.slice(0, 2).map((l: Source) => <span>{src(l)}</span>)}{f.lineage.length > 2 && <span class="muted">+{f.lineage.length - 2} more</span>}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              {s.workpaper.not_prepared.length > 0 && (
+                <p class="small muted">Not prepared by Lodgr (left for the preparer): <span class="mono">{s.workpaper.not_prepared.join(", ")}</span></p>
+              )}
+            </div>
+            <div class="panel-foot">Golden dataset <span class="mono">{s.workpaper.dataset}</span>. Every figure comes from a rule-pack computation.</div>
+          </article>
+
+          <article class="screen panel">
+            <div class="panel-bar"><span class="title">Notice Desk · reply draft</span><span class="right"><span class="tag preview">Design preview</span></span></div>
+            <div class="panel-body">
+              {c === "in" ? (
+                <>
+                  <h3>Reply to intimation of discrepancy (Form GST ASMT-10)</h3>
+                  <p class="src">ZZZ Narmada Hardware Supplies · GSTR-3B Sep 2026</p>
+                  <div class="letter">
+                    <p>The difference of <mark class="num">{money("10800.00", c)}</mark> in input tax credit arises from invoice MT-7802, which the supplier reported under GSTIN <span class="mono">29ZZZCM2002B1ZH</span> instead of <span class="mono">27ZZZCM2002B1ZL</span>.</p>
+                    <p>The supplier has been asked to amend the invoice in GSTR-1. A copy of the invoice and the purchase register entry is enclosed as Annexure A.</p>
+                    <p class="muted small">[Partner to confirm the position before this is sent.]</p>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <h3>Reply to ATO request for information about a BAS</h3>
+                  <p class="src">Karri Joinery Pty Ltd · BAS Jul–Sep 2026</p>
+                  <div class="letter">
+                    <p>GST on purchases at label 1B of <mark class="num">{money("532.00", c)}</mark> includes one transaction coded with tax type INPUT against account 404, which is input-taxed. The client has corrected the coding.</p>
+                    <p>The bank statement line and the Xero transaction are attached as Attachment A.</p>
+                    <p class="muted small">[Registered agent to confirm the position before this is sent.]</p>
+                  </div>
+                </>
+              )}
+            </div>
+            <div class="panel-foot">Notice Desk is not built yet (see Status). This is a mockup of the intended screen; highlighted figures link to their sources.</div>
+          </article>
+
+          <article class="screen panel">
+            <div class="panel-bar"><span class="title">Approval</span><span class="right">{s.workpaper.form}</span></div>
+            <div class="panel-body">
+              <h3>Approve {s.workpaper.form} for {s.workpaper.client.replace(/\s*\(synthetic\)$/, "")}</h3>
+              <ul class="checklist">
+                <li><span class="ok" aria-hidden="true">✓</span><span>Dry run: every figure matches the rule-pack computation</span></li>
+                <li>{flagged ? <span class="warn" aria-hidden="true">!</span> : <span class="ok" aria-hidden="true">✓</span>}<span>{flagged ? `${flagged} figure flagged for review: ${CATEGORY[s.workpaper.figures.find((f) => f.flags.length)!.flags[0]]}` : "No figure flagged for review"}</span></li>
+                <li><span class="ok" aria-hidden="true">✓</span><span>Prepared by <code>user:preparer</code>; you are <code>user:partner</code> (four eyes)</span></li>
+                <li><span class="ok" aria-hidden="true">✓</span><span>{c === "in" ? "Signing partner's ICAI membership on record" : "Registered agent's TPB number on record"}</span></li>
+              </ul>
+              <div class="signoff" aria-hidden="true">
+                <span class="fake-btn go">Approve and export</span>
+                <span class="fake-btn">Send back to preparer</span>
+                <span class="fake-btn off">Lodge (done by you, outside Lodgr)</span>
+              </div>
+            </div>
+            <div class="panel-foot">Mockup. The approval rules (dry run first, four eyes) are enforced by the API and covered by tests.</div>
+          </article>
+
+          <article class="screen panel wide">
+            <div class="panel-bar"><span class="title">Audit trail</span><span class="right">hash-chained, append-only</span></div>
+            <div class="panel-body table-scroll">
+              <table>
+                <caption class="visually-hidden">Audit events for this return, each hash covering the previous one</caption>
+                <thead><tr><th scope="col">When</th><th scope="col">Who</th><th scope="col">What</th><th scope="col">Hash (covers the previous)</th></tr></thead>
+                <tbody>
+                  {s.audit.map((e) => (
+                    <tr>
+                      <td class="num small">{rel(e.at)}</td>
+                      <td class="mono small">{e.actor}</td>
+                      <td class="small"><span class="mono">{e.action}</span> <span class="muted">{Object.entries(e.data).map(([k, v]) => `${k}=${v}`).join(" ")}</span></td>
+                      <td class="hash">{e.hash.slice(0, 16)}…{e.hash.slice(-8)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div class="panel-foot">Hashes computed with <span class="mono">app.audit.compute_hash</span>. Editing or deleting any event breaks every hash after it; <span class="mono">GET /api/audit/verify</span> checks the chain.</div>
+          </article>
+        </div>
+      );
+    })}
+  </div>
+</section>

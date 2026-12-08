@@ -1,0 +1,36 @@
+---
+import { agents, overall } from "../util/data";
+import { STATUS_LABEL } from "../util/format";
+// Which Status row evidences each agent; the badge is computed, never typed.
+const evidence: Record<string, string> = {
+  health_check: "health_check",
+  intake: "intake",
+  reconcile: "bank_reco",
+  returns_prep: "return_drafts",
+  watchdog: "calendar",
+  notice_desk: "notice_desk",
+  audit_assist: "audit_assist",
+  practice_desk: "practice_desk",
+};
+---
+<section id="agents" aria-labelledby="agents-title">
+  <div class="wrap">
+    <h2 id="agents-title">Eight agents, one job each</h2>
+    <p class="lead">Each agent declares the access it needs and how it is priced. The badge comes from the latest acceptance test run (see <a href="#status">Status</a>).</p>
+    <div class="cards">
+      {agents.map((a) => {
+        const s = overall(evidence[a.name] ?? a.name);
+        return (
+          <article class={`card${a.name === "health_check" ? " featured" : ""}`}>
+            <div class="head"><h3>{a.title}</h3><span class={`tag ${s}`}>{STATUS_LABEL[s]}</span></div>
+            <p>{a.job}</p>
+            <dl>
+              <dt>Access</dt><dd>{a.access === "none" ? "None" : a.access[0].toUpperCase() + a.access.slice(1)}</dd>
+              <dt>Pricing</dt><dd>{a.pricing}</dd>
+            </dl>
+          </article>
+        );
+      })}
+    </div>
+  </div>
+</section>

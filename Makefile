@@ -5,7 +5,7 @@ BIN    := $(VENV)/bin
 BASE   ?=
 
 .PHONY: help install env check-config dev up down test test-unit test-acceptance test-postgres \
-        lint typecheck rules-check issues-lint gate clean
+        lint typecheck rules-check issues-lint gate site-data site site-dev clean
 
 help:
 	@echo "make dev             demo mode: API :8000, simulators :8100, worker (SQLite, no accounts)"
@@ -18,6 +18,8 @@ help:
 	@echo "make test-postgres   queue tests against LODGR_TEST_DATABASE_URL (PostgreSQL)"
 	@echo "make gate [BASE=main] the deterministic merge gate"
 	@echo "make issues-lint     check issue YAML files"
+	@echo "make site            marketing site: acceptance run -> site data -> static build in site/dist"
+	@echo "make site-dev        Astro dev server for site/ (run make site-data first)"
 
 $(BIN)/python: requirements.txt requirements-dev.txt
 	$(PYTHON) -m venv $(VENV)
@@ -73,5 +75,17 @@ issues-lint: install
 gate: install
 	$(BIN)/python scripts/gate.py $(if $(BASE),--base $(BASE)) $(GATE_FLAGS)
 
+# Marketing site (M5). Its Status table comes from this acceptance run, so known failures must not
+# stop the build; a run that writes no junit file still does.
+site-data: install
+	-@$(MAKE) --no-print-directory test-acceptance
+	$(BIN)/python scripts/build_site_data.py
+
+site: site-data
+	cd site && npm ci && npm run build
+
+site-dev:
+	cd site && npm ci && npm run dev
+
 clean:
-	rm -rf var results/*.xml results/*.json .pytest_cache .ruff_cache .mypy_cache
+	rm -rf var results/*.xml results/*.json .pytest_cache .ruff_cache .mypy_cache site/dist site/src/data/generated

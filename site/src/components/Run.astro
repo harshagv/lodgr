@@ -1,0 +1,55 @@
+---
+import { REPO } from "../util/data";
+const hc = {
+  in: `{"task_type": "health_check.requested",
+ "payload": {"jurisdiction": "in",
+             "identifiers": ["29ZZZCK1101A1ZN", "27ZZZCM1105E1ZD"]}}`,
+  au: `{"task_type": "health_check.requested",
+ "payload": {"jurisdiction": "au",
+             "identifiers": ["36900000011", "17900000012"]}}`,
+};
+---
+<section id="run" aria-labelledby="run-title">
+  <div class="wrap">
+    <h2 id="run-title">Run it</h2>
+    <p class="lead">Lodgr is self-hosted: it runs on a machine your firm controls, and client data stays there.</p>
+    <div class="run">
+      <div>
+        <h3>On a laptop, in demo mode</h3>
+        <pre><code><span class="c"># Python 3.12; no accounts, keys or Docker needed</span>
+git clone {REPO}.git && cd lodgr
+make dev            <span class="c"># API :8000 (/api/docs), simulators :8100, worker</span>
+make test           <span class="c"># unit + acceptance tests, offline</span>
+make gate BASE=main <span class="c"># the deterministic merge gate</span>
+make env && make up <span class="c"># Docker + PostgreSQL, demo data</span></code></pre>
+        <p class="small muted">
+          Demo mode uses SQLite under <code>var/</code>, seeds a demo firm with synthetic clients and points every connector at
+          local simulators. Production mode needs PostgreSQL, a secret key, a document encryption key and a partner created from
+          the command line (<code>python -m app bootstrap-partner</code>); it refuses to start without them, and every connector
+          refuses to act until it has been verified against a live account.
+        </p>
+      </div>
+      <div id="health-check">
+        <h3>The free Health Check</h3>
+        <p class="muted">
+          Paste up to 1,000 <span data-only="in">GSTINs</span><span data-only="au">ABNs</span>. Lodgr checks each one against the public
+          register, flags cancelled or inactive registrations<span data-only="in"> and late GST returns</span>, and writes a one-page report per client.
+          It needs no access to anyone's books.
+        </p>
+        <pre data-only="in"><code><span class="c"># with make dev running</span>
+curl -s localhost:8000/api/tasks \
+  -H 'X-Lodgr-Tenant: demo-firm' -H 'Content-Type: application/json' \
+  -d '{hc.in}'</code></pre>
+        <pre data-only="au"><code><span class="c"># with make dev running</span>
+curl -s localhost:8000/api/tasks \
+  -H 'X-Lodgr-Tenant: demo-firm' -H 'Content-Type: application/json' \
+  -d '{hc.au}'</code></pre>
+        <p class="small muted">
+          The reply is a queued task; <code>GET /api/tasks/&lt;id&gt;</code> returns the report once the worker has run it.
+          In demo mode the lookups go to the bundled simulator. Against the live <span data-only="in">GST portal</span><span data-only="au">ABN Lookup service</span>
+          the connector stays switched off until it has been verified (see Status).
+        </p>
+      </div>
+    </div>
+  </div>
+</section>

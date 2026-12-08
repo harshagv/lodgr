@@ -1,0 +1,54 @@
+# Marketing site (M5) -> GitHub Pages at https://lodgr.harshagv.me.
+# The Status table is generated from the acceptance run in this job, never written by hand.
+name: pages
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements-dev.txt
+      - name: Acceptance run (known failures are reported on the page, not hidden)
+        run: |
+          mkdir -p results
+          LODGR_MODE=test python -m pytest tests -q --continue-on-collection-errors \
+            --junitxml=results/acceptance.xml || true
+          test -s results/acceptance.xml
+      - name: Generate site data from the code and the run
+        run: python scripts/build_site_data.py
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      - name: Build
+        working-directory: site
+        run: |
+          npm ci --ignore-scripts
+          npm run build
+      - uses: actions/configure-pages@v4
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site/dist
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

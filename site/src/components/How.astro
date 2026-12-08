@@ -1,0 +1,25 @@
+---
+const steps = [
+  { name: "Prepare", who: "agent", in: "Returns Prep drafts GSTR-3B from the sales and purchase registers and the GSTR-2B match.", au: "Returns Prep drafts the BAS from Xero bank transactions and the bank-feed reconciliation." },
+  { name: "Dry run", who: "rules engine", in: "Every figure is recomputed from the rule pack; anything an LLM wrote that does not match is flagged red.", au: "Every label is recomputed from the rule pack; anything an LLM wrote that does not match is flagged red." },
+  { name: "Review", who: "preparer + reviewer", in: "Each figure links to the register line or GSTR-2B entry it came from. Unknown stays unknown.", au: "Each label links to the bank line or Xero transaction it came from. Unknown stays unknown." },
+  { name: "Approve", who: "a different person", in: "Four eyes: whoever prepared it cannot approve it. The partner signs with their ICAI membership on record.", au: "Four eyes: whoever prepared it cannot approve it. The registered agent signs with their TPB or CPA details on record." },
+  { name: "Execute", who: "human", in: "Lodgr exports the upload file. A person submits it on the GST portal and handles the OTP.", au: "Lodgr exports the lodgment file. A person lodges it through Online services for agents." },
+];
+---
+<section id="how" aria-labelledby="how-title">
+  <div class="wrap">
+    <h2 id="how-title">How it works</h2>
+    <p class="lead">Five steps for every piece of work. Agents only do the first one; every step after that is checked, reviewed or done by people.</p>
+    <ol class="flow">
+      {steps.map((s) => (
+        <li>
+          <h3>{s.name}</h3>
+          <span class="who">{s.who}</span>
+          <p data-only="in">{s.in}</p>
+          <p data-only="au">{s.au}</p>
+        </li>
+      ))}
+    </ol>
+  </div>
+</section>

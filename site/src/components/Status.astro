@@ -1,0 +1,65 @@
+---
+import { status, REPO } from "../util/data";
+import { STATUS_LABEL, day } from "../util/format";
+const run = status.run;
+const when = run.timestamp ? day(run.timestamp) : "unknown";
+const COUNTRY = { in: "India", au: "Australia" } as const;
+---
+<section id="status" aria-labelledby="status-title">
+  <div class="wrap">
+    <h2 id="status-title">Status</h2>
+    <p class="lead">
+      Generated from the acceptance test run that built this page, not written by hand. A capability is <strong>Ready</strong> when every
+      test for it passes, <strong>Partial</strong> when some fail, and <strong>Not yet</strong> when nothing has been built or tested.
+      Failing tests are listed against the open issue that tracks them.
+    </p>
+    <div class="status-meta">
+      <div><strong>{run.passed} / {run.total}</strong>acceptance tests pass</div>
+      <div><strong>{run.failed}</strong>known failures</div>
+      <div><strong><a href={`${REPO}/commit/${run.commit}`}>{run.commit}</a></strong>commit, run on {when}</div>
+    </div>
+    <div class="two-col">
+      <div class="table-scroll">
+        <table class="status">
+          <caption>Capabilities by country</caption>
+          <thead><tr><th scope="col">Capability</th><th scope="col">India</th><th scope="col">Australia</th></tr></thead>
+          <tbody>
+            {status.rows.map((row) => (
+              <tr>
+                <th scope="row" class="small">{row.title}</th>
+                {(["in", "au"] as const).map((c) => {
+                  const cell: any = row.cells[c];
+                  return (
+                    <td>
+                      <span class={`tag ${cell.status}`}>{STATUS_LABEL[cell.status]}<span class="visually-hidden"> in {COUNTRY[c]}</span></span>
+                      {cell.total > 0 && <span class="detail">{cell.passed}/{cell.total} tests{cell.open_issues?.length ? ` · ${cell.open_issues.join(", ")}` : ""}</span>}
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div class="table-scroll">
+        <table>
+          <caption>Connectors</caption>
+          <thead><tr><th scope="col">Connector</th><th scope="col">Live</th></tr></thead>
+          <tbody>
+            {status.connectors.map((c) => (
+              <tr>
+                <td class="small">{c.title}</td>
+                <td><span class={`tag ${c.status}`}>{STATUS_LABEL[c.status]}</span></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p class="small muted">
+          {status.connectors.every((c) => !c.verified_live)
+            ? "No connector has been verified against a live account yet. Each one works against its simulator only, and in production it refuses to act rather than pretend to succeed."
+            : "Unverified connectors refuse to act in production rather than pretend to succeed."}
+        </p>
+      </div>
+    </div>
+  </div>
+</section>

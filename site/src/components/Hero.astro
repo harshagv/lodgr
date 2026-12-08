@@ -1,0 +1,59 @@
+---
+type Row = { client: string; work: string; due: string; tag: string; label: string };
+const rows: Record<"in" | "au", Row[]> = {
+  in: [
+    { client: "Kaveri Golden Traders Pvt Ltd", work: "GSTR-3B · Nov 2026", due: "20 Dec", tag: "review", label: "Ready for review" },
+    { client: "ZZZ Narmada Hardware Supplies", work: "GSTR-2B ITC match · Nov 2026", due: "20 Dec", tag: "reconciling", label: "Reconciling" },
+    { client: "Godavari Golden Engineering Pvt Ltd", work: "Bank statement · Nov 2026", due: "—", tag: "missing", label: "Docs missing" },
+    { client: "Sahyadri Golden Textiles", work: "TDS deposit · Nov 2026", due: "7 Dec", tag: "overdue", label: "Overdue" },
+    { client: "Yamuna Golden Foods", work: "GSTR-1 · Nov 2026", due: "11 Dec", tag: "approved", label: "Approved" },
+  ],
+  au: [
+    { client: "Jarrah Golden Logistics Pty Ltd", work: "BAS · Nov 2026", due: "21 Dec", tag: "review", label: "Ready for review" },
+    { client: "Karri Joinery Pty Ltd", work: "Bank feed vs ledger · Q1 FY27", due: "—", tag: "reconciling", label: "Reconciling" },
+    { client: "Waratah Golden Studio Pty Ltd", work: "Xero bank transactions · Nov", due: "—", tag: "missing", label: "Docs missing" },
+    { client: "Wattle Golden Plumbing Trust", work: "BAS · Oct 2026", due: "21 Nov", tag: "overdue", label: "Overdue" },
+    { client: "Banksia Golden Cafe Pty Ltd", work: "BAS · Nov 2026", due: "21 Dec", tag: "approved", label: "Approved" },
+  ],
+};
+---
+<section class="hero" aria-labelledby="hero-title">
+  <div class="wrap">
+    <div>
+      <p class="eyebrow">Self-hosted · India &amp; Australia</p>
+      <h1 id="hero-title">Agents prepare. <em>You sign.</em></h1>
+      <p class="pitch">
+        Self-hosted agents for <span data-only="in">Chartered Accountant firms</span><span data-only="au">CPA and registered tax agent practices</span>
+        that collect documents, reconcile books, draft
+        <span data-only="in">GSTR-3B and track GST, TDS and ITR deadlines</span><span data-only="au">BAS and track BAS, IAS, super and income tax deadlines</span>,
+        and hand every draft to a qualified person to review and approve.
+      </p>
+      <div class="actions">
+        <a class="btn btn-primary" href="#health-check">Run the free Health Check</a>
+        <a class="btn" href="#status">See what works today</a>
+      </div>
+      <p class="pill-note">Runs on your server. Nothing is filed, paid or sent without a named human approving it.</p>
+    </div>
+    <figure class="panel" aria-label="Illustration of the practice dashboard">
+      <div class="panel-bar"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="title">Practice dashboard</span><span class="right mono">Dec 2026</span></div>
+      {(["in", "au"] as const).map((c) => (
+        <div class="table-scroll" data-only={c}>
+          <table>
+            <caption class="visually-hidden">Clients and the state of their work ({c === "in" ? "India" : "Australia"})</caption>
+            <thead><tr><th scope="col">Client and work</th><th scope="col">Due</th><th scope="col">State</th></tr></thead>
+            <tbody>
+              {rows[c].map((r) => (
+                <tr>
+                  <td>{r.client}<span class="sub-line">{r.work}</span></td>
+                  <td class="num small">{r.due}</td>
+                  <td><span class={`tag ${r.tag}`}>{r.label}</span></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ))}
+      <figcaption class="panel-foot">Illustration with synthetic clients from the test datasets. The dashboard screen is part of Practice Desk (not built yet).</figcaption>
+    </figure>
+  </div>
+</section>

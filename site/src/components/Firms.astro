@@ -1,0 +1,34 @@
+---
+const firms = [
+  {
+    title: "CA firms in India",
+    lead: "GST, TDS and income-tax work for dozens to hundreds of clients.",
+    points: ["GSTR-2B match against the purchase register", "GSTR-3B drafts with click-through lineage", "TDS, GST and ITR deadlines per client", "Partner sign-off recorded with ICAI membership"],
+  },
+  {
+    title: "CPA and tax agent practices in Australia",
+    lead: "BAS, IAS and lodgment programs across Xero, MYOB and QuickBooks clients.",
+    points: ["Bank feed vs ledger reconciliation", "BAS drafts with every label traced to a transaction", "BAS, IAS and income tax deadlines per client", "Sign-off recorded with TPB or CPA details"],
+  },
+  {
+    title: "Outsourced bookkeeping teams",
+    lead: "Teams that prepare for firms in both countries, often from India for Australian clients.",
+    points: ["One deployment, both rule packs", "Preparer and reviewer roles kept apart", "Firm-by-firm isolation of client data", "An audit trail the client firm can verify"],
+  },
+];
+---
+<section id="firms" aria-labelledby="firms-title">
+  <div class="wrap">
+    <h2 id="firms-title">For firms</h2>
+    <p class="lead">Built for practices where a qualified person signs every return, and wants the preparation done before they sit down to sign it.</p>
+    <div class="firms">
+      {firms.map((f) => (
+        <article class="card">
+          <h3>{f.title}</h3>
+          <p>{f.lead}</p>
+          <ul>{f.points.map((p) => <li>{p}</li>)}</ul>
+        </article>
+      ))}
+    </div>
+  </div>
+</section>

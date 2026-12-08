@@ -1,0 +1,14 @@
+---
+import Base from "../layouts/Base.astro";
+import Header from "../components/Header.astro";
+---
+<Base title="Not found · Lodgr" description="This page does not exist." path="/404">
+  <Header />
+  <main id="main">
+    <section class="notfound">
+      <h1>Not found</h1>
+      <p class="muted">Unknown means unknown. There is nothing at this address.</p>
+      <p><a class="btn btn-primary" href="/">Back to Lodgr</a></p>
+    </section>
+  </main>
+</Base>

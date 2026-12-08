@@ -1,0 +1,24 @@
+---
+const faqs = [
+  ["Does Lodgr file returns or make payments?", "No. It prepares drafts, exports the upload or lodgment file and records who approved it. A person submits it on the GST portal or through the ATO's online services and handles any OTP."],
+  ["Is it ready for client work?", "Not yet. Some capabilities pass their acceptance tests and others do not; the Status table shows which, from the latest test run. No connector has been verified against a live account, and the rule packs still need sign-off from a practising CA and CPA."],
+  ["Where does our client data go?", "Nowhere outside your deployment, except to the hosts listed on the Trust section, and only once each connector has been verified. Today that list is empty in production."],
+  ["Does it use AI?", "Language models may read documents, classify them and draft text. They never compute a tax figure, deadline or threshold; those come from versioned rule packs and are checked on every dry run."],
+  ["Which accounting software does it work with?", "Connectors exist for Tally, Zoho Books, Xero, MYOB and QuickBooks Online, each tested against a simulator. None is verified against a live account yet, so in production each one refuses to act."],
+  ["What does it cost?", "The software is self-hosted. Each agent has a pricing model (shown on its card) for when hosted plans exist; the Health Check is free."],
+  ["Who is behind it?", "An independent project. Tests are written from official sources and hand-checked datasets before the code, and a change reaches the main branch only through a deterministic merge gate. Practising CAs and CPAs who want to review the rule packs are welcome."],
+];
+---
+<section id="faq" aria-labelledby="faq-title">
+  <div class="wrap">
+    <h2 id="faq-title">FAQ</h2>
+    <div class="faq">
+      {faqs.map(([q, a]) => (
+        <details>
+          <summary>{q}</summary>
+          <p>{a}</p>
+        </details>
+      ))}
+    </div>
+  </div>
+</section>

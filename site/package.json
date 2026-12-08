@@ -1,0 +1,17 @@
+{
+  "name": "lodgr-site",
+  "private": true,
+  "type": "module",
+  "description": "Lodgr marketing site (M5). Static Astro build; data in src/data/generated comes from scripts/build_site_data.py.",
+  "engines": {
+    "node": ">=22.23.4"
+  },
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview"
+  },
+  "dependencies": {
+    "astro": "7.4.13"
+  }
+}

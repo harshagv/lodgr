@@ -1,0 +1,19 @@
+---
+import { REPO, meta } from "../util/data";
+---
+<footer class="site-footer">
+  <div class="wrap">
+    <div>
+      <strong>Lodgr</strong> · Agents prepare. You sign.<br />
+      <span class="small">Not tax or legal advice. All names and identifiers on this page are synthetic.</span><br />
+      <span class="small">Built {meta.generated_at.slice(0, 10)} from the code and test results.</span>
+    </div>
+    <nav aria-label="Footer">
+      <a href="#faq">FAQ</a>
+      <a href={`${REPO}#readme`}>Docs</a>
+      <a href={REPO}>GitHub</a>
+      <a href="#status">Status</a>
+      <a href="#trust">Trust</a>
+    </nav>
+  </div>
+</footer>

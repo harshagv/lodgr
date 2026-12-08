@@ -1,0 +1,100 @@
+---
+import { calendar } from "../util/data";
+import { day } from "../util/format";
+
+const LABEL: Record<string, string> = { overdue: "Overdue", due_soon: "Due soon", upcoming: "Upcoming", lodged: "Lodged" };
+const monthName = new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric", timeZone: "UTC" }).format(
+  new Date(Date.UTC(calendar.year, calendar.month - 1, 1)),
+);
+const today = Number(calendar.as_of.slice(8, 10));
+const weekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const cells: (number | null)[] = [
+  ...Array.from({ length: calendar.first_weekday }, () => null),
+  ...Array.from({ length: calendar.days }, (_, i) => i + 1),
+];
+while (cells.length % 7) cells.push(null);
+const weeks = Array.from({ length: cells.length / 7 }, (_, w) => cells.slice(w * 7, w * 7 + 7));
+const countries = (["in", "au"] as const).map((c) => {
+  const data = calendar.countries[c];
+  const byDay = new Map<number, typeof data.entries>();
+  for (const e of data.entries) {
+    const d = Number(e.due_date.slice(8, 10));
+    byDay.set(d, [...(byDay.get(d) ?? []), e]);
+  }
+  const verified = data.entries.filter((e) => e.verified).length;
+  return { c, data, byDay, verified };
+});
+const short = (name: string) => name.replace(/\s*\(.*\)$/, "").replace(/ (Pvt Ltd|Pty Ltd)$/, "");
+---
+<section id="calendar" aria-labelledby="cal-title">
+  <div class="wrap">
+    <h2 id="cal-title">Compliance calendar</h2>
+    <p class="lead">
+      The Watchdog builds each client's calendar from the versioned rule packs and the facts on the client's profile.
+      If a fact it needs is missing, it says so instead of guessing. This month was generated at build time from the demo packs
+      for the synthetic test clients.
+    </p>
+    {countries.map(({ c, data, byDay, verified }) => (
+      <div data-only={c}>
+        <div class="cal-wrap">
+          <div class="panel">
+            <div class="panel-bar"><span class="title">{monthName}</span><span class="right mono">packs/{c} · {data.pack_version.slice(0, 12)}</span></div>
+            <div class="panel-body table-scroll">
+              <table class="cal">
+                <caption class="visually-hidden">Due dates in {monthName} for {data.clients} synthetic {c === "in" ? "Indian" : "Australian"} clients; the list beside it has the same entries.</caption>
+                <thead><tr>{weekdays.map((w) => <th scope="col">{w}</th>)}</tr></thead>
+                <tbody>
+                  {weeks.map((week) => (
+                    <tr>
+                      {week.map((d) =>
+                        d === null ? (
+                          <td class="empty" aria-hidden="true"></td>
+                        ) : (
+                          <td class={d === today ? "today" : undefined}>
+                            <span class="d">{d}{d === today && <span class="visually-hidden"> (today)</span>}</span>
+                            {(byDay.get(d) ?? []).slice(0, 3).map((e) => (
+                              <span class={`ev ${e.status}`} title={`${e.form}: ${e.client}`}>{e.form}<span class="visually-hidden">, {short(e.client)}</span></span>
+                            ))}
+                            {(byDay.get(d) ?? []).length > 3 && <span class="more">+{(byDay.get(d) ?? []).length - 3} more</span>}
+                          </td>
+                        ),
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div class="panel-foot">
+              <div class="legend">
+                {Object.entries(LABEL).map(([k, v]) => <span class={`tag ${k}`}>{v}</span>)}
+              </div>
+            </div>
+          </div>
+          <div class="panel agenda">
+            <div class="panel-bar"><span class="title">Due this month</span><span class="right">{data.entries.length} items</span></div>
+            <table>
+              <caption class="visually-hidden">Obligations due in {monthName}</caption>
+              <thead><tr><th scope="col">Due</th><th scope="col">Return</th><th scope="col">Client</th><th scope="col">State</th></tr></thead>
+              <tbody>
+                {data.entries.map((e) => (
+                  <tr>
+                    <td class="num">{day(e.due_date).replace(/ \d{4}$/, "")}</td>
+                    <td>{e.form}</td>
+                    <td class="small">{short(e.client)}</td>
+                    <td><span class={`tag ${e.status}`}>{LABEL[e.status] ?? e.status}</span></td>
+                  </tr>
+                ))}
+                {data.entries.length === 0 && <tr><td colspan="4" class="muted">Nothing falls due this month for these clients.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <p class="small muted">
+          As of {day(calendar.as_of)}. {verified === data.entries.length
+            ? "Every rule shown has been verified by a practising professional."
+            : `${data.entries.length - verified} of ${data.entries.length} entries come from rules not yet verified by a practising ${c === "in" ? "CA" : "CPA or registered tax agent"}; production mode leaves unverified rules out.`}
+        </p>
+      </div>
+    ))}
+  </div>
+</section>
