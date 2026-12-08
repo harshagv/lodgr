@@ -37,7 +37,7 @@ related:
 - ISS-0003
 - ISS-0004
 severity: high
-claimed_by: null
+claimed_by: fixer-31
 attempts: []
 notes: |
   Follow-up reported by fixer-23 on ISS-0022 (2d7f898), checked by Team 2 against main 819eb1f.
