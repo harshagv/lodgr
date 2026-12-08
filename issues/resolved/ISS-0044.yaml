@@ -70,3 +70,34 @@ notes: |
   inactive stays null. unit/test_health_check.py::test_agent_reports_unfiled_only_when_it_can_judge
   has no Cancelled case and its Suspended case (null, "registration not active") already matches
   this contract, so no unit test needs loosening.
+resolved_on: 2026-12-08
+resolved_by_commit: 6fbd9c5eade260a32cd2b087a721169943e52dfa
+resolution: |
+  Fixed by 6fbd9c5 (fix(ISS-0044): list a dated cancelled monthly filer's unfiled returns up to
+  cancellation), merged to main by 8235a69. app/agents/health_check.py: cancellation_date() reads
+  the record's cancellation_date; check_one() runs unfiled_returns() for an active registration or
+  a Cancelled one with a usable date, passing cancelled_from, which caps the last month at the month
+  of cancelled_from - 1 day. Suspended records, and Cancelled ones without a usable date, keep
+  unfiled: null with an unfiled_detail (distinct wording for each). Unit tests added in
+  unit/test_health_check.py.
+  Checked: tests/scenarios/in/test_health_check_in.py::test_unfiled_returns_of_an_inactive_registration
+  passes on main 8235a69. Run against clean exports (git archive): on the fix's parent f308dc2 it
+  fails for the intended reason (29ZZZCH2107G1Z6 gets unfiled None, "registration not active");
+  on 6fbd9c5 it passes.
+  Resolve pass on main 8235a69 (2026-12-08): make test-unit 782 passed (5 deselected);
+  make test-acceptance 464 passed / 18 failed (none of this issue's). CI on 8235a69 (push): gate
+  run 48017963523 and pages run 48017963325 success.
+  Reviewer points (checked against the code on main; all on the safe side or consistent with the
+  ISS-0021 contract, so no follow-up issue filed):
+  - A cancellation before the 12-month lookback gives [] (first = max(registration month, as_of
+    month - UNFILED_LOOKBACK_MONTHS) is after the capped last month, so the range is empty): older
+    unfiled months are not reported, exactly as for an active filer.
+  - A cancellation date before the registration date gives unfiled: null ("contradictory record:
+    unknown") with the generic unfiled_detail. The contract does not cover this case; unknown is the
+    safe side.
+  - Only ISO dates parse (date.fromisoformat; anything else is treated as "no usable date", so
+    null). On Python 3.12 date.fromisoformat also accepts the compact form ("20260816" parses as
+    2026-08-16); harmless.
+  - The attempts entry above names commit 03d6d36 (the local gate run that failed ruff-format).
+    It was folded into 6fbd9c5 and is not an ancestor of main; the SHA that fixed this issue on
+    main is 6fbd9c5.

@@ -75,3 +75,39 @@ notes: |
   (outcome ok / no exception, missing empty). Fix lives in the rules engine where the pack's
   types are known (RulePack.obligation / applies() using fact_types or mistyped_facts over the whole
   pack, not one rule's own values), keeping 100% branch coverage.
+resolved_on: 2026-12-08
+resolved_by_commit: d32286f6ef69b0d5fe04c2cfddd454920b1ddbf8
+resolution: |
+  Fixed by d32286f (fix(ISS-0043): a stored mistyped profile fact is unknown, never "does not
+  apply"), merged to main by 847b664. app/rules_engine/obligation.py applies() now takes the pack's
+  fact types (RulePack.fact_types in app/rules_engine/loader.py, a cached_property over
+  fact_types(self.rules)) and treats a value that is absent, null or of a type no applies_if in the
+  pack compares the key with as unknown (MissingProfileData, missing ["profile.<key>"]); matching
+  is exact on type (same_value), so the number 1 no longer equals true. RulePack.obligation passes
+  self.fact_types to applies(). Unit tests added in unit/test_rules_engine.py.
+  Checked: all four failing_tests pass on main 8235a69. Run against clean exports (git archive):
+  on the fix's parent f308dc2 all four fail; on d32286f all four pass (the ISS-0044 test, a
+  separate fix, still fails there, and these four still fail on 6fbd9c5, so the two fixes are
+  independent).
+  Resolve pass on main 8235a69 (2026-12-08): make test-unit 782 passed (5 deselected);
+  make test-acceptance 464 passed / 18 failed (none of this issue's; all 18 owned by ISS-0013,
+  ISS-0016, ISS-0038, ISS-0039). CI on 8235a69 (push): gate run 48017963523 and pages run
+  48017963325 success.
+  Reviewer points (checked against the code on main; none reachable with today's packs, all on
+  the safe side, so no follow-up issue filed):
+  - Typing uses exact Python types (known_fact: `type(value) in types`; same_value:
+    `type(value) is type(wanted)`). packs/README.md "applies_if" types by JSON type ("number"), but
+    Python splits a JSON number into int and float: a float (e.g. 1.5, or 1.0) stored for a key the
+    pack compares with ints is unknown (and refused at the PUT), never matched. No pack compares a
+    key with a number today (fact_types on main: in and au keys are all bool or str), so this is
+    latent. If Team 1 ever adds a numeric applies_if, it may want to say whether int and float are
+    one JSON "number" (the contract's letter) and pin it with a fixture.
+  - A stored 0 for a boolean key used to mean "does not apply" (Python 0 == False), and 1 used to
+    match true (the au/tpar#5 fixture); both are now unknown and reported as profile.<key>, as the
+    contract says ("a boolean is not a number").
+  - RulePack.fact_types covers every rule and every version in the pack regardless of production
+    mode (fact_types(self.rules), not the versions active() would pick), as the contract says ("any
+    rule, any version"): a type compared only by an unverified or superseded version still counts as
+    known.
+  - mistyped_facts() (the ISS-0022 PUT check in app/api.py) now shares known_fact() with applies(),
+    so the PUT check and the calendar path type facts the same way.
