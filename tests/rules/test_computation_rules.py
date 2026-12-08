@@ -9,12 +9,17 @@ https://www.ato.gov.au/businesses-and-organisations/gst-excise-and-indirect-taxe
 for BAS). Non-negotiable 3: tax figures come from deterministic, versioned rule packs.
 
 Interface used (already in the rules engine): ``RulePack.active(rule_id, on, production=False)``
-returns the version in effect on ``on`` (the period's last day) or raises ``RuleNotFound``.
+returns the version in effect on ``on`` (the period's last day) or raises ``RuleNotFound``; each
+rule's ``computes`` (the ``computes:`` block, packs/README.md "Computation rules (M3)", ISS-0040 /
+ISS-0045). The draft tests go through the task queue and the returns API with ``LODGR_PACKS_DIR``
+pointed at a copy of packs/ (tests/m3_support.py items 5-8).
 """
 
 from __future__ import annotations
 
 import functools
+import shutil
+from collections.abc import Callable
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -23,7 +28,20 @@ import pytest
 import yaml
 
 from app.rules_engine import RuleNotFound, RulePack, load_pack
-from tests.acceptance_support import ROOT
+from tests.acceptance_support import ROOT, Harness, golden
+from tests.m3_support import (
+    AU_DATASET,
+    IN_DATASET,
+    PEOPLE_AU,
+    PEOPLE_IN,
+    expected,
+    figures,
+    get_return,
+    ingest_in,
+    request_draft,
+    return_id_of,
+    seed_firm,
+)
 
 PACKS = ROOT / "packs"
 EXPECTED_IDS = {
@@ -130,3 +148,233 @@ def test_rules_engine_picks_the_governing_version(case: dict[str, Any]) -> None:
         assert rule.effective_from == expect["version_effective_from"]
     if "form" in expect:
         assert rule.form == expect["form"]
+
+
+# -- computes: blocks (ISS-0040 / ISS-0045) ---------------------------------------------------------
+
+# The golden drafts whose figures cite the rules the drafts use (expected/*.json ``rules``).
+DRAFTS = {"in": (IN_DATASET, "gstr3b_draft.json"), "au": (AU_DATASET, "bas_draft.json")}
+# Rounding is a computation rule no computes: kind covers (packs/README.md "Computation rules (M3)");
+# it keeps no block (ISS-0045).
+ROUNDING_RULES = {"au.gst.bas.whole_dollars"}
+
+
+def computes_kind(jurisdiction: str, field: str) -> str:
+    """The computes: kind a figure's row or label needs (packs/README.md "Computation rules (M3)"):
+    Table 3.1 rows sum sales-register rows, Table 4(A)(5) is the eligible ITC of the GSTR-2B match,
+    BAS labels sum Xero lines."""
+    if jurisdiction == "au":
+        return "xero_label"
+    return "eligible_itc" if field.startswith("4(A)(5).") else "sales_register_rows"
+
+
+def test_every_mapped_computation_rule_carries_a_computes_block() -> None:
+    """Golden: in-gstr3b-2026-09, au-bas-2026q1 (the rules each drafted figure cites). Sources:
+    packs/README.md "Computation rules (M3)"; CLAUDE.md non-negotiable 3 (rules are versioned data);
+    https://tutorial.gst.gov.in/userguide/returns/GSTR3B.htm (FAQ 6: Table 3.1 rows from the outward
+    supplies, 4A(5) "All other ITC");
+    https://www.ato.gov.au/businesses-and-organisations/gst-excise-and-indirect-taxes/gst/completing-your-bas-for-gst/complete-your-bas/step-1-sales
+    and .../step-5-summary (G1, 1A, 1B from the records).
+
+    Every GSTR-3B table rule and BAS label rule the drafts use carries, in every version in the
+    pack, a ``computes:`` block of the kind its figure needs, so the mapping is pack data and not
+    code (ISS-0045 STEP A). The rounding rule has no kind and is left out."""
+    used: dict[tuple[str, str], str] = {}
+    for jurisdiction, (dataset, name) in DRAFTS.items():
+        for fig in expected(dataset, name)["figures"]:
+            for ref in fig["rules"]:
+                if ref["id"] in ROUNDING_RULES:
+                    continue
+                kind = computes_kind(jurisdiction, fig["field"])
+                assert used.setdefault((jurisdiction, ref["id"]), kind) == kind, ref["id"]
+    assert {rule_id for _, rule_id in used} == (EXPECTED_IDS["in"] | EXPECTED_IDS["au"]) - ROUNDING_RULES
+    for (jurisdiction, rule_id), kind in sorted(used.items()):
+        versions = [r for r in pack(jurisdiction).rules if r.id == rule_id]
+        assert versions, rule_id
+        for version in versions:
+            where = f"{rule_id}@{version.effective_from}"
+            assert version.computes is not None, f"{where}: no computes: block"
+            assert version.computes.kind == kind, where
+
+
+def copy_packs(tmp_path: Path, rule_file: str, change: Callable[[dict[str, Any]], None]) -> Path:
+    """A copy of packs/ under ``tmp_path`` with one rule file changed by ``change`` (YAML round trip)."""
+    packs = tmp_path / "packs"
+    shutil.copytree(PACKS, packs)
+    path = packs / rule_file
+    rule: dict[str, Any] = yaml.safe_load(path.read_text(encoding="utf-8"))
+    change(rule)
+    path.write_text(yaml.safe_dump(rule, sort_keys=False, allow_unicode=True), encoding="utf-8")
+    return packs
+
+
+def draft_with(
+    packs: Path,
+    jurisdiction: str,
+    harness_factory: Callable[..., Harness],
+    start_simulator: Callable[..., str],
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The golden period's draft (GSTR-3B September 2026, or BAS July-September 2026) made by an app
+    whose ``LODGR_PACKS_DIR`` is ``packs``: the finished task and the return."""
+    if jurisdiction == "in":
+        h = harness_factory(LODGR_PACKS_DIR=str(packs))
+        firm = seed_firm(h, IN_DATASET, PEOPLE_IN)
+        ingest_in(h, firm)
+        task = request_draft(h, firm.preparer, firm, "GSTR-3B", "2026-09-01", "2026-09-30")
+    else:
+        sim = start_simulator(golden(AU_DATASET) / "sim")
+        h = harness_factory(LODGR_PACKS_DIR=str(packs), LODGR_SIM_URL=sim)
+        firm = seed_firm(h, AU_DATASET, PEOPLE_AU)
+        task = request_draft(h, firm.preparer, firm, "BAS", "2026-07-01", "2026-09-30")
+    ret = get_return(h, firm.preparer, return_id_of(task))
+    # The draft was computed with the copied pack, not packs/.
+    assert ret["content"]["pack_version"] == load_pack(packs, jurisdiction).version
+    return task, ret
+
+
+def nil_rated_only(rule: dict[str, Any]) -> None:
+    assert rule["computes"]["supply_types"] == ["Nil Rated", "Exempted"]
+    rule["computes"]["supply_types"] = ["Nil Rated"]
+
+
+def exclusive_lines_without_gst(rule: dict[str, Any]) -> None:
+    assert rule["computes"]["gst_added"]["Exclusive"] is True
+    rule["computes"]["gst_added"]["Exclusive"] = False
+
+
+@pytest.mark.parametrize(
+    ("jurisdiction", "rule_file", "change", "changed"),
+    [
+        pytest.param(
+            "in",
+            "in/gst/gstr3b_tables/table_3_1_c.yaml",
+            nil_rated_only,
+            # Only line 7 (nil rated, 12,000.00); the exempt line 8 (4,500.00) drops out.
+            {
+                "3.1(c).taxable_value": {
+                    "amount": "12000.00",
+                    "exact_amount": "12000.00",
+                    "lineage": ["line:7"],
+                }
+            },
+            id="gstr3b-3.1c-nil-rated-only",
+        ),
+        pytest.param(
+            "au",
+            "au/gst/bas_labels/label_g1.yaml",
+            exclusive_lines_without_gst,
+            # Line #15 (2,000.00 + 200.00 GST, Exclusive) counts 2,000.00: 21,450.40 - 200.00.
+            {"G1": {"amount": "21250.00", "exact_amount": "21250.40"}},
+            id="bas-g1-exclusive-without-gst",
+        ),
+    ],
+)
+def test_drafts_read_the_mapping_from_the_rule_version(
+    tmp_path: Path,
+    harness_factory: Callable[..., Harness],
+    start_simulator: Callable[..., str],
+    jurisdiction: str,
+    rule_file: str,
+    change: Callable[[dict[str, Any]], None],
+    changed: dict[str, dict[str, Any]],
+) -> None:
+    """Golden: in-gstr3b-2026-09 (README: 3.1(c) = 12,000.00 nil rated + 4,500.00 exempted) and
+    au-bas-2026q1 (README: G1 line #15 is Exclusive, 2,000.00 + 200.00 GST). Sources:
+    packs/README.md "Computation rules (M3)" (the figure follows the ``computes:`` block of the
+    version in effect); CLAUDE.md non-negotiable 3 (packs are data);
+    https://tutorial.gst.gov.in/userguide/returns/GSTR3B.htm and
+    https://www.ato.gov.au/businesses-and-organisations/gst-excise-and-indirect-taxes/gst/completing-your-bas-for-gst/complete-your-bas/step-1-sales
+    (the rules' cited sources).
+
+    With a copy of packs/ in which one rule version's block is changed (3.1(c) narrowed to
+    ``[Nil Rated]``; G1 with ``gst_added.Exclusive: false``), the draft's figure changes exactly as
+    the block says and every other figure stays the golden one. The changed blocks are test
+    inputs, not proposed rules.
+
+    Fails on main 709a6dd for the reason ISS-0045 is open: app/returns/gstr3b.py and bas.py still
+    read their MAPPINGS code tables, so 3.1(c) stays 16,500.00 and G1 21,450.00. Passes once ISS-0045
+    STEP B makes them read ``rule.computes`` of the version in effect."""
+    packs = copy_packs(tmp_path, rule_file, change)
+    _, ret = draft_with(packs, jurisdiction, harness_factory, start_simulator)
+    assert ret["outcome"] == "ok", ret.get("missing")
+    dataset, name = DRAFTS[jurisdiction]
+    want = {f["field"]: (f["amount"], f["exact_amount"]) for f in expected(dataset, name)["figures"]}
+    for field, values in changed.items():
+        want[field] = (values["amount"], values["exact_amount"])
+    figs = figures(ret)
+    assert {field: (f["amount"], f["exact_amount"]) for field, f in figs.items()} == want
+    for field, values in changed.items():
+        if "lineage" in values:
+            assert sorted(ref["locator"] for ref in figs[field]["lineage"]) == values["lineage"]
+
+
+def by_rule_id(refs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return sorted(refs, key=lambda r: str(r["id"]))
+
+
+def drop_block(rule: dict[str, Any]) -> None:
+    assert "computes" in rule
+    del rule["computes"]
+
+
+@pytest.mark.parametrize(
+    ("jurisdiction", "rule_file", "marker", "unknown"),
+    [
+        pytest.param(
+            "in",
+            "in/gst/gstr3b_tables/table_3_1_c.yaml",
+            "mapping.in.gst.gstr3b.table_3_1_c:2026-04-01",
+            {
+                f"3.1(c).{c}"
+                for c in ("taxable_value", "integrated_tax", "central_tax", "state_ut_tax", "cess")
+            },
+            id="gstr3b-3.1c",
+        ),
+        pytest.param(
+            "au",
+            "au/gst/bas_labels/label_1a.yaml",
+            "mapping.au.gst.bas.label_1a@2026-07-01",
+            # The line classification is joint across the labels, so no label is drafted.
+            {"G1", "1A", "1B"},
+            id="bas-1a",
+        ),
+    ],
+)
+def test_a_rule_version_without_a_computes_block_is_unknown(
+    tmp_path: Path,
+    harness_factory: Callable[..., Harness],
+    start_simulator: Callable[..., str],
+    jurisdiction: str,
+    rule_file: str,
+    marker: str,
+    unknown: set[str],
+) -> None:
+    """Golden: in-gstr3b-2026-09, au-bas-2026q1. Sources: packs/README.md "Computation rules (M3)"
+    (a version without a block makes its figure unknown, ``mapping.<id>...``, never computed with
+    another version's mapping); CLAUDE.md non-negotiable 5 (unknown means unknown); markers as
+    pinned today by unit/test_gstr3b.py and unit/test_returns_bas.py (``mapping.<id>:<date>`` for
+    GSTR-3B, ``mapping.<id>@<date>`` for BAS).
+
+    With a copy of packs/ whose version in effect of table_3_1_c (or label_1a) has no
+    ``computes:`` block, the draft is unknown with exactly that marker missing: the affected
+    figures have no amount but still cite the version in effect; every other figure is the golden
+    one.
+
+    Fails on main 709a6dd for the reason ISS-0045 is open: the engines still take the mapping from
+    their MAPPINGS code tables, so the figure is computed although the pack version has no block.
+    Passes once ISS-0045 STEP B makes them read ``rule.computes``."""
+    packs = copy_packs(tmp_path, rule_file, drop_block)
+    task, ret = draft_with(packs, jurisdiction, harness_factory, start_simulator)
+    assert task["outcome"] == "unknown", task["summary"]
+    assert task["result"]["missing"] == [marker]
+    assert ret["outcome"] == "unknown" and ret["missing"] == [marker]
+    dataset, name = DRAFTS[jurisdiction]
+    golden_figs = {f["field"]: f for f in expected(dataset, name)["figures"]}
+    figs = figures(ret)
+    assert set(figs) == set(golden_figs)
+    for field, fig in figs.items():
+        if field in unknown:
+            assert (fig["status"], fig["amount"], fig["computed_amount"]) == ("unknown", None, None), field
+            assert by_rule_id(fig["rules"]) == by_rule_id(golden_figs[field]["rules"]), field
+        else:
+            assert (fig["status"], fig["amount"]) == ("computed", golden_figs[field]["amount"]), field

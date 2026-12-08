@@ -68,3 +68,15 @@ notes: |
   sign, with Team 1 putting {Invoice: add, Debit Note: add, Credit Note: subtract} (or what the CA
   ruling gives) in the table_3_1_* blocks. Coordinate the order with ISS-0045; whichever lands
   second rebases on the other.
+
+  TEAM 1 (2026-12-09, ISS-0045 STEP A, branch tests/2026-12-09-computes-data): ISS-0045 landed
+  first, by the user's decision (option 1). The table_3_1_a / table_3_1_b notes (since 26cb7b6)
+  describe this issue's target (invoices and debit notes add, credit notes subtract), but their
+  pack `computes:` blocks are invoice-only, `document_types: {Invoice: add}`, exactly the blocks
+  proven in unit/test_rules_computes.py, until this issue lands. So a debit or credit note on
+  those rows stays unknown (mapping.sales_register:<DocType>/<SupplyType>), as before. This
+  issue's fix must change both blocks (e.g. {Invoice: add, Debit Note: add, Credit Note:
+  subtract}, per the CA ruling), add the schema's subtract effect (lifting _no_credit_note_added)
+  and update the proven blocks in unit/test_rules_computes.py (GSTR3B_BLOCKS), which pin the pack
+  data. The block change is pack data, so it needs Team 1 (packs/) as well as the fixer.
+  packs/README.md "Computation rules (M3)" states the interim.

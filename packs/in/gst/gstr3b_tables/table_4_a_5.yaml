@@ -22,3 +22,5 @@ notes: >-
   The integrated, central, state/UT tax and cess columns are drafted (Table 4 has no taxable value).
   Only the current GSTN pages (read 2026-12-02) were checked, so periods before FY 2026-27 are not
   encoded.
+computes:
+  kind: eligible_itc

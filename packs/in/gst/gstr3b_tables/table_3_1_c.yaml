@@ -16,3 +16,7 @@ notes: >-
   "Exempted"; each column is the sum over those rows (the tax columns are 0.00 on such rows).
   The same FAQ (question 7): "You can enter details of outward exempt/ nil rated/ non-GST ...
   supplies in table 3.1(c) and 3.1(e)". Computation rule (no due date): it fixes which source lines feed this GSTR-3B row and has no due block, so the calendar ignores it. Semantics are pinned by tests/rules/in/gstr3b_tables.yaml (effectivity) and golden in-gstr3b-2026-09 (figures). Columns: the GSTN page Create_and_Submit_GSTR3B.htm says Table 3.1 is entered as "Total Taxable value, Integrated Tax, Central Tax, State/UT Tax and CESS"; every column is drafted. Only the current GSTN pages (read 2026-12-02) were checked, so periods before FY 2026-27 are not encoded.
+computes:
+  kind: sales_register_rows
+  document_types: {Invoice: add}
+  supply_types: [Nil Rated, Exempted]

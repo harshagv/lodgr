@@ -13,3 +13,8 @@ verified_by: null
 fixtures: tests/rules/au/bas_labels.yaml
 notes: >-
   Lodgr mapping: the sum of TaxAmount on RECEIVE lines coded OUTPUT. Computation rule (no due date), accounts method only. Lodgr reads the client's records from Xero Spend/Receive Money bank transactions (AUTHORISED, Date in the period), line by line by TaxType (Xero AU tax types OUTPUT, INPUT, EXEMPTOUTPUT, INPUTTAXED, BASEXCLUDED, EXEMPTEXPENSES: https://developer.xero.com/documentation/api/accounting/types). Any other TaxType, or a tax type on the wrong side (e.g. RECEIVE coded INPUT), is unmapped and makes the figure unknown, never guessed. Xero invoices and bills, GST instalments and the calculation worksheet method are not in this pass. Semantics are pinned by tests/rules/au/bas_labels.yaml (effectivity) and golden au-bas-2026q1 (figures). The page was last updated 9 September 2026; periods before FY 2026-27 are not encoded.
+computes:
+  kind: xero_label
+  counts:
+    - {type: RECEIVE, tax_type: OUTPUT}
+  value: tax_amount

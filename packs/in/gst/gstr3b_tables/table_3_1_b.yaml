@@ -17,3 +17,7 @@ notes: >-
   without payment of IGST); each column is the sum over those rows, invoices and debit notes adding
   and credit notes subtracting, a note in the period of its own Document Date (CGST Act s.34(2) and
   (4); ISS-0038, added 2026-12-07; the FAQ maps GSTR-1 9A-9C to 3.1(b)). Computation rule (no due date): it fixes which source lines feed this GSTR-3B row and has no due block, so the calendar ignores it. Semantics are pinned by tests/rules/in/gstr3b_tables.yaml (effectivity) and golden in-gstr3b-2026-09 (figures). Columns: the GSTN page Create_and_Submit_GSTR3B.htm says Table 3.1 is entered as "Total Taxable value, Integrated Tax, Central Tax, State/UT Tax and CESS"; every column is drafted. Only the current GSTN pages (read 2026-12-02) were checked, so periods before FY 2026-27 are not encoded.
+computes:
+  kind: sales_register_rows
+  document_types: {Invoice: add}
+  supply_types: [Zero Rated]

@@ -124,14 +124,65 @@ last day; a period no version covers makes the figure unknown (`missing: ["rule.
 guessed. Every drafted figure cites `{id, effective_from}` of each rule it used, and the draft
 records the pack version.
 
-The mapping a rule applies (which register rows or Xero tax types feed it) is in its `notes` and
-pinned by the golden datasets `in-gstr3b-2026-09` and `au-bas-2026q1`. The schema has no field
-for that mapping yet; a structured `computes:` block (so the engine reads the mapping as data)
-needs a schema change by Team 3 first and is planned for the next pass.
+The mapping a computation rule applies (which register rows or Xero lines feed its figure) is the
+rule's `computes:` block, validated by `app/rules_engine/schema.py`. It is allowed only on a
+computation rule (no `due` block) of the jurisdiction its `kind` belongs to. Every value comes from
+a closed list and no other keys are accepted, so a typo fails `make rules-check` instead of
+computing a wrong figure. The block is the data; ISS-0045 STEP B switches `app/returns/gstr3b.py`
+and `app/returns/bas.py` to read the block of the version in effect and deletes their `MAPPINGS`
+code tables. Until then the engines apply those tables, which `unit/test_rules_computes.py` pins
+equal to these blocks, and a version the table does not list is unknown. Either way a version
+without a mapping makes its figure unknown (`mapping.<id>:<date>` for GSTR-3B,
+`mapping.<id>@<date>` for BAS), never computed with another version's mapping. `notes` keeps the
+prose and the source reasoning, and golden datasets `in-gstr3b-2026-09` and `au-bas-2026q1` pin
+the figures.
+
+Tables 3.1(a) and 3.1(b) count invoices only (`document_types: {Invoice: add}`) until ISS-0038.
+Their `notes` already describe ISS-0038's target (invoices and debit notes add, credit notes
+subtract), but until it lands a debit or credit note on those rows makes the row unknown
+(`mapping.sales_register:<Document Type>/<Supply Type>`). ISS-0038's fix adds the schema's
+`subtract` effect and changes both blocks. `au.gst.bas.whole_dollars` has no block: no `kind`
+covers rounding, so its quantum stays in code (`bas.ROUNDING`) until a `round` kind exists.
+
+| `kind` | Pack | Keys |
+|---|---|---|
+| `sales_register_rows` | `in` | `document_types`: map of sales-register Document Type (`Invoice`, `Debit Note`; `Credit Note` is refused until its effect exists, ISS-0038) to its effect (`add`); at least one. `supply_types`: list of Supply Type (`Taxable`, `Zero Rated`, `Nil Rated`, `Exempted`, `Non-GST`), at least one, no repeats. The row sums every column over sales-register lines dated in the period with one of `supply_types`; such a line of a Document Type not listed makes the row unknown. |
+| `eligible_itc` | `in` | none. The row is the eligible ITC of the period's GSTR-2B ITC match, invoices less credit notes, per tax head. |
+| `xero_label` | `au` | `counts`: list of `{type, tax_type}` (Xero `Type` `RECEIVE`/`SPEND`; `TaxType` `OUTPUT`, `INPUT`, `EXEMPTOUTPUT`, `INPUTTAXED`, `BASEXCLUDED`, `EXEMPTEXPENSES`), at least one, no repeats: the lines summed into the label. `leaves_out`: same shape, optional: lines the rule names and leaves out (not also in `counts`). A line no label rule in effect names, in `counts` or `leaves_out`, makes every label unknown. `value`: `tax_amount` (the line's TaxAmount) or `sale` (its value as a sale). `gst_added`: required for `sale`, refused for `tax_amount`: map of `LineAmountTypes` (`Inclusive`, `Exclusive`, `NoTax`) to `true`/`false`, whether TaxAmount is added to LineAmount to make the GST-inclusive value; any other LineAmountTypes is unmapped. |
+
+```yaml
+# packs/in/gst/gstr3b_tables/table_3_1_c.yaml
+computes:
+  kind: sales_register_rows
+  document_types: {Invoice: add}
+  supply_types: [Nil Rated, Exempted]
+```
+```yaml
+# packs/in/gst/gstr3b_tables/table_4_a_5.yaml
+computes:
+  kind: eligible_itc
+```
+```yaml
+# packs/au/gst/bas_labels/label_g1.yaml
+computes:
+  kind: xero_label
+  counts:
+    - {type: RECEIVE, tax_type: OUTPUT}
+    - {type: RECEIVE, tax_type: EXEMPTOUTPUT}
+    - {type: RECEIVE, tax_type: INPUTTAXED}
+  leaves_out:
+    - {type: RECEIVE, tax_type: BASEXCLUDED}
+  value: sale
+  gst_added: {Inclusive: false, Exclusive: true, NoTax: false}
+```
+
+The Xero value sets are deliberately narrow (the six TaxTypes the bas_labels rules name); any
+other Xero type needs a schema change backed by a source (ISS-0040).
 
 Computation fixtures carry `kind: computation` and cases with `expect: { in_effect: true |
 false, version_effective_from?, form? }`; `tests/rules/test_computation_rules.py` runs them through
-`RulePack.active`. The first pass added (all `verified_on: null`): `in.gst.gstr3b.table_3_1_a`,
+`RulePack.active`, and checks that every GSTR-3B table rule and BAS label rule the drafts use
+carries a `computes:` block of the right kind. The first pass added (all `verified_on: null`): `in.gst.gstr3b.table_3_1_a`,
 `table_3_1_b`, `table_3_1_c`, `table_3_1_e`, `table_4_a_5` (effective 2026-04-01) and
 `au.gst.bas.label_g1`, `label_1a`, `label_1b`, `whole_dollars` (effective 2026-07-01). Earlier
 periods were not checked, so they are not encoded.

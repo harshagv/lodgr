@@ -3,8 +3,8 @@ title: GSTR-3B and BAS computations still read the MAPPINGS code tables instead 
 kind: feature
 milestone: M3
 failing_tests:
-- tests/rules/test_computation_rules.py::test_every_mapped_computation_rule_carries_a_computes_block
 - tests/rules/test_computation_rules.py::test_drafts_read_the_mapping_from_the_rule_version
+- tests/rules/test_computation_rules.py::test_a_rule_version_without_a_computes_block_is_unknown
 expected: |
   CLAUDE.md non-negotiable 3 ("packs are data"), finishing ISS-0040's ROUTE:
   - The pack rules carry their mapping as data: `computes:` blocks on the five rules in
@@ -38,7 +38,7 @@ related:
 - ISS-0040
 - ISS-0038
 severity: medium
-claimed_by: team1
+claimed_by: null
 attempts: []
 notes: |
   Medium: no wrong figure today (the tables are pinned by the golden data and refuse unlisted
@@ -149,3 +149,59 @@ notes: |
 
   The Xero value sets are deliberately narrow (the six TaxTypes the bas_labels rules name); any
   other Xero type needs a schema change backed by a source (ISS-0040 resolution).
+
+  TEAM 1 (2026-12-09, branch tests/2026-12-09-computes-data, from main 709a6dd): STEP A done.
+  - Data: `computes:` added to the eight rule versions, exactly GSTR3B_BLOCKS / BAS_BLOCKS of
+    unit/test_rules_computes.py (in.gst.gstr3b.table_3_1_a, _b, _c, _e, table_4_a_5 @2026-04-01;
+    au.gst.bas.label_g1, label_1a, label_1b @2026-07-01). None on au.gst.bas.whole_dollars. No
+    rule value, date, notes, source_excerpt or verified_* changed (verified_on stays null).
+    rules-check ok; unit/test_rules_computes.py passes against the pack data (11 passed).
+  - Interim, decided by the user (2026-12-09, option 1): the 3.1(a)/(b) blocks are invoice-only
+    as proven, `document_types: {Invoice: add}`, although those rules' notes (since 26cb7b6,
+    ISS-0038) describe ISS-0038's target: invoices and debit notes add, credit notes subtract.
+    Until ISS-0038 lands, a debit or credit note on those rows stays unknown
+    (mapping.sales_register:<DocType>/<SupplyType>), as on main. ISS-0038's fix must change both
+    blocks (e.g. {Invoice: add, Debit Note: add, Credit Note: subtract}, per the CA ruling), add
+    the schema's subtract effect and update the proven blocks in unit/test_rules_computes.py.
+    Recorded on ISS-0038 too.
+  - Observations, no change made:
+    (1) 3.1(c) and 3.1(e): the blocks are invoice-only, but those rules' notes only say
+    "sales-register rows dated in the period with Supply Type ...", so a nil rated, exempted or
+    non-GST debit or credit note is unknown under the block. That is stricter than the notes'
+    letter, in the safe direction.
+    (2) au.gst.bas.label_1b: the block (and bas.py) leaves out {SPEND, BASEXCLUDED}, but the 1B
+    notes name only INPUTTAXED and EXEMPTEXPENSES as carrying no credit; SPEND BASEXCLUDED is not
+    stated in any rule's notes (G1's BASEXCLUDED wording is about sales). The 1B notes were not
+    edited; whoever next touches that rule should state it, from the ATO source.
+  - Tests (tests/rules/test_computation_rules.py), each citing the rules' sources and goldens:
+    test_every_mapped_computation_rule_carries_a_computes_block passes now (the guard on the data:
+    every rule the golden drafts in-gstr3b-2026-09 / au-bas-2026q1 cite, rounding aside, has a
+    block of the right kind in every version), so it is not in failing_tests.
+    test_drafts_read_the_mapping_from_the_rule_version [gstr3b-3.1c-nil-rated-only,
+    bas-g1-exclusive-without-gst]: with LODGR_PACKS_DIR on a tmp copy of packs/ whose table_3_1_c
+    block lists only Nil Rated, 3.1(c) taxable is 12,000.00 (line 7 only); with G1's
+    gst_added.Exclusive false, G1 is 21,250.00 (exact 21,250.40); every other figure golden.
+    test_a_rule_version_without_a_computes_block_is_unknown [gstr3b-3.1c, bas-1a]: a tmp pack
+    whose version in effect has no block gives outcome unknown with missing exactly
+    [mapping.in.gst.gstr3b.table_3_1_c:2026-04-01] (only 3.1(c) unknown) or
+    [mapping.au.gst.bas.label_1a@2026-07-01] (G1, 1A, 1B unknown), figures still citing their
+    versions. Both fail on this branch, for this issue's reason: the engines read MAPPINGS (3.1(c)
+    stays 16,500.00, G1 21,450.00, the block-less version is computed). Checked in a scratch
+    run that emulated STEP B (MAPPINGS replaced by a lookup of rule.computes through
+    from_computes / label_mapping, no file changed): all four cases pass, and the GSTR-3B/BAS
+    scenario files fail only their already-listed tests (ISS-0038 and the BAS tests already
+    failing on main).
+  - Acceptance on this branch: 465 passed / 22 failed (main 709a6dd: 464 / 18; +1 passing guard,
+    +4 failing cases of the two failing_tests ids above, nothing else changed).
+  - packs/README.md "Computation rules (M3)": the recorded text, with the "engine reads" sentence
+    worded as true on merge: "The block is the data; ISS-0045 STEP B switches
+    app/returns/gstr3b.py and app/returns/bas.py to read the block of the version in effect and
+    deletes their MAPPINGS code tables. Until then the engines apply those tables, which
+    unit/test_rules_computes.py pins equal to these blocks, and a version the table does not list
+    is unknown. Either way a version without a mapping makes its figure unknown (...), never
+    computed with another version's mapping." Added: 3.1(a)/(b) count invoices only until
+    ISS-0038 (the interim above), and whole_dollars has no block (no kind covers rounding,
+    bas.ROUNDING stays code). The BAS "neither list" rule is as recorded (matches bas.py:240).
+    STEP B's fixer: once the engines read the block, reword that paragraph's "Until then"
+    sentences (fixers may not touch packs/; hand it back to Team 1 or the orchestrator).
+  claimed_by set to null for STEP B.
