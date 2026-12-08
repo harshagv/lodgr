@@ -38,19 +38,33 @@ class PeriodError(ValueError):
     """The period or event given does not fit the rule (wrong kind or not a whole period)."""
 
 
-def applies(rule: Rule, profile: Mapping[str, Any]) -> bool:
-    """``applies_if`` against a client profile. A key whose value is absent or null is unknown:
-    any mismatch on a known key means the rule does not apply; otherwise unknowns are raised."""
-    absent: list[str] = []
+def applies(rule: Rule, profile: Mapping[str, Any], types: Mapping[str, frozenset[type]]) -> bool:
+    """``applies_if`` against a client profile. ``types`` is ``fact_types`` over the whole pack
+    (every rule, every version). A key whose value is absent, null or of a type the pack never
+    compares that key with is unknown (packs/README.md "applies_if", ISS-0043): any mismatch on a
+    known key means the rule does not apply; otherwise unknowns are raised. Matching is exact on
+    type, so the number 1 never equals the boolean true."""
+    unknown: list[str] = []
     for key, wanted in rule.applies_if.items():
         value = profile.get(key)
-        if value is None:
-            absent.append(key)
-        elif (value not in wanted) if isinstance(wanted, list) else (value != wanted):
+        if not known_fact(value, types[key]):
+            unknown.append(key)
+        elif not any(same_value(value, item) for item in (wanted if isinstance(wanted, list) else [wanted])):
             return False
-    if absent:
-        raise MissingProfileData(rule.id, absent)
+    if unknown:
+        raise MissingProfileData(rule.id, unknown)
     return True
+
+
+def known_fact(value: Any, types: frozenset[type]) -> bool:
+    """A profile value is known when it is not null and of a type ``applies_if`` compares its key
+    with (``types``, from ``fact_types``). Types are exact: a boolean is not a number here."""
+    return value is not None and type(value) in types
+
+
+def same_value(value: Any, wanted: Any) -> bool:
+    """Equality that is exact on type, unlike Python's (where ``1 == True``)."""
+    return type(value) is type(wanted) and bool(value == wanted)
 
 
 def fact_types(rules: Iterable[Rule]) -> dict[str, frozenset[type]]:
@@ -66,13 +80,13 @@ def fact_types(rules: Iterable[Rule]) -> dict[str, frozenset[type]]:
 def mistyped_facts(rules: Iterable[Rule], profile: Mapping[str, Any]) -> dict[str, frozenset[type]]:
     """Profile facts whose type no ``applies_if`` in ``rules`` compares the key with, mapped to the
     types that would be compared. Such a value can never equal the rule's (the string "true" is not
-    the boolean true), so it would silently make rules not apply. Null (unknown) values and keys no
-    rule compares are never mistyped. Types are exact: a boolean is not a number here."""
+    the boolean true), so ``applies`` treats it as unknown. Null (unknown) values and keys no rule
+    compares are never mistyped. Types are exact: a boolean is not a number here."""
     types = fact_types(rules)
     return {
         key: types[key]
         for key, value in profile.items()
-        if value is not None and key in types and type(value) not in types[key]
+        if value is not None and key in types and not known_fact(value, types[key])
     }
 
 

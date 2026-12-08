@@ -7,13 +7,21 @@ import itertools
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date, timedelta
+from functools import cached_property
 from pathlib import Path
 from typing import Any
 
 import yaml
 from pydantic import ValidationError
 
-from app.rules_engine.obligation import Obligation, PeriodError, applies, period_due_date, roll_weekend
+from app.rules_engine.obligation import (
+    Obligation,
+    PeriodError,
+    applies,
+    fact_types,
+    period_due_date,
+    roll_weekend,
+)
 from app.rules_engine.schema import HolidayCalendar, Rule
 
 # Files under packs/<jurisdiction>/<CALENDARS_DIR>/ are holiday calendars, every other file a rule.
@@ -43,6 +51,12 @@ class RulePack:
     rules: tuple[Rule, ...]
     calendars: tuple[HolidayCalendar, ...] = ()
 
+    @cached_property
+    def fact_types(self) -> dict[str, frozenset[type]]:
+        """The types each profile key is compared with by some ``applies_if`` in the pack (any
+        rule, any version): a stored value of another type is unknown, never a mismatch."""
+        return fact_types(self.rules)
+
     def active(self, rule_id: str, on: date, *, production: bool) -> Rule:
         """The version of ``rule_id`` in effect on ``on``."""
         for rule in self.rules:
@@ -69,13 +83,14 @@ class RulePack:
         """The obligation ``rule_id`` creates for a period (``period_start``..``period_end``) or,
         for an ``event`` rule, an ``event_date``. The governing version is the one in effect on the
         period's last day or the event date (RuleNotFound if none). ``profile=None`` skips
-        ``applies_if``; with a profile, a mismatch returns None and absent facts raise
-        MissingProfileData. None also when the rule yields nothing for the period."""
+        ``applies_if``; with a profile, a mismatch returns None and absent, null or mistyped facts
+        (a type no applies_if in the pack compares the key with) raise MissingProfileData. None
+        also when the rule yields nothing for the period."""
         on = event_date if event_date is not None else period_end
         if on is None or (event_date is not None and (period_start, period_end) != (None, None)):
             raise PeriodError("pass either period_start and period_end, or event_date")
         rule = self.active(rule_id, on, production=production)
-        if profile is not None and not applies(rule, profile):
+        if profile is not None and not applies(rule, profile, self.fact_types):
             return None
         due = rule.due_spec
         verified = rule.verified
