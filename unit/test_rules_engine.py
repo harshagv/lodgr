@@ -26,6 +26,7 @@ from app.rules_engine import (
 )
 from app.rules_engine.lint import lint, main
 from app.rules_engine.obligation import fact_types, known_fact, same_value
+from app.rules_engine.schema import EligibleItc, SalesRegisterRows, XeroLabel, XeroLine
 
 
 def rule(**overrides: Any) -> dict[str, Any]:
@@ -227,6 +228,126 @@ def test_schema_rejects_due_that_does_not_fit_frequency(frequency: str, due: dic
 
 def test_schema_accepts_rule_without_due() -> None:
     assert Rule.model_validate(rule(frequency="annual", due={})).due_spec.day is None
+
+
+# --- computes: the structured mapping of a computation rule (ISS-0040) --------------------------
+
+SALES_ROWS = "{kind: sales_register_rows, document_types: {Invoice: add}, supply_types: [Taxable]}"
+SALE_LABEL = """
+kind: xero_label
+counts: [{type: RECEIVE, tax_type: OUTPUT}, {type: RECEIVE, tax_type: EXEMPTOUTPUT}]
+leaves_out: [{type: RECEIVE, tax_type: BASEXCLUDED}]
+value: sale
+gst_added: {Inclusive: false, Exclusive: true}
+"""
+TAX_LABEL = "{kind: xero_label, counts: [{type: SPEND, tax_type: INPUT}], value: tax_amount}"
+
+
+def computation(computes: str | None, jurisdiction: str = "in") -> dict[str, Any]:
+    """A computation rule (no due block) whose ``computes`` is ``computes`` written as YAML."""
+    data = rule(id=f"{jurisdiction}.x.figure", jurisdiction=jurisdiction, due={})
+    if computes is not None:
+        data["computes"] = yaml.safe_load(computes)
+    return data
+
+
+def xero(counts: str, rest: str = "value: tax_amount") -> dict[str, Any]:
+    """An au computation rule with a ``xero_label`` block: ``counts`` and the other keys as YAML."""
+    return computation(f"{{kind: xero_label, counts: {counts}, {rest}}}", "au")
+
+
+def test_computation_rule_accepts_a_computes_block() -> None:
+    rows = Rule.model_validate(computation(SALES_ROWS)).computes
+    assert isinstance(rows, SalesRegisterRows)
+    assert rows.document_types == {"Invoice": "add"} and rows.supply_types == ("Taxable",)
+
+    itc = Rule.model_validate(computation("{kind: eligible_itc}")).computes
+    assert isinstance(itc, EligibleItc)
+
+    sale = Rule.model_validate(computation(SALE_LABEL, "au")).computes
+    assert isinstance(sale, XeroLabel) and sale.value == "sale"
+    assert sale.counts == (
+        XeroLine(type="RECEIVE", tax_type="OUTPUT"),
+        XeroLine(type="RECEIVE", tax_type="EXEMPTOUTPUT"),
+    )
+    assert sale.leaves_out == (XeroLine(type="RECEIVE", tax_type="BASEXCLUDED"),)
+    assert sale.gst_added == {"Inclusive": False, "Exclusive": True}
+
+    tax = Rule.model_validate(computation(TAX_LABEL, "au")).computes
+    assert isinstance(tax, XeroLabel) and tax.leaves_out == () and tax.gst_added == {}
+
+
+def test_rules_without_computes_load_as_before() -> None:
+    assert Rule.model_validate(computation(None)).computes is None
+    assert Rule.model_validate(rule()).computes is None
+
+
+ONE_INPUT = "[{type: SPEND, tax_type: INPUT}]"
+ONE_OUTPUT = "[{type: RECEIVE, tax_type: OUTPUT}]"
+
+
+@pytest.mark.parametrize(
+    ("data", "message"),
+    [
+        (rule(computes=yaml.safe_load(SALES_ROWS)), "computation rules only"),  # a deadline rule
+        (computation(SALES_ROWS, "au"), "for the 'in' pack"),
+        (computation("{kind: eligible_itc}", "au"), "for the 'in' pack"),
+        (computation(TAX_LABEL), "for the 'au' pack"),
+        (computation("{kind: gstr3b_row}"), "does not match any of the expected tags"),
+        (computation("{document_types: {Invoice: add}, supply_types: [Taxable]}"), "kind"),
+        (computation("{kind: eligible_itc, rows: all}"), "Extra inputs"),
+        # sales_register_rows
+        (computation("{kind: sales_register_rows, document_types: {Invoice: add}}"), "supply_types"),
+        (computation("{kind: sales_register_rows, supply_types: [Taxable]}"), "document_types"),
+        (computation(SALES_ROWS.replace("[Taxable]", "[Taxed]")), "Taxable"),
+        (computation(SALES_ROWS.replace("[Taxable]", "[]")), "at least 1"),
+        (computation(SALES_ROWS.replace("[Taxable]", "[Taxable, Taxable]")), "more than once"),
+        (computation(SALES_ROWS.replace("{Invoice: add}", "{}")), "at least 1"),
+        (computation(SALES_ROWS.replace("{Invoice: add}", "[Invoice]")), "valid dictionary"),
+        (computation(SALES_ROWS.replace("Invoice", "Invoices")), "Invoice"),
+        (computation(SALES_ROWS.replace("add", "plus")), "add"),
+        (computation(SALES_ROWS.replace("Invoice: add", "Invoice: add, Credit Note: add")), "credit note"),
+        (computation(SALES_ROWS.replace("}, supply", ", Credit Note: add}, supply")), "credit note"),
+        # xero_label
+        (xero("[]"), "at least 1"),
+        (computation("{kind: xero_label, value: tax_amount}", "au"), "counts"),
+        (xero(ONE_INPUT, "leaves_out: []"), "value"),
+        (xero("[{type: SPEND, tax_type: INPUTS}]"), "INPUT"),
+        (xero("[{type: SPENT, tax_type: INPUT}]"), "SPEND"),
+        (xero("[{type: SPEND}]"), "tax_type"),
+        (xero("[{type: SPEND, tax_type: INPUT, rate: 10}]"), "Extra inputs"),
+        (xero("[[SPEND, INPUT]]"), "valid dictionary"),
+        (xero(f"[{ONE_INPUT[1:-1]}, {ONE_INPUT[1:-1]}]"), "more than once"),
+        (
+            xero(ONE_INPUT, f"leaves_out: [{ONE_OUTPUT[1:-1]}, {ONE_OUTPUT[1:-1]}], value: tax_amount"),
+            "more than once",
+        ),
+        (xero(ONE_INPUT, f"leaves_out: {ONE_INPUT}, value: tax_amount"), "both counts and leaves_out"),
+        (xero(ONE_INPUT, "value: gst"), "tax_amount"),
+        (xero(ONE_OUTPUT, "value: sale"), "required for value sale"),
+        (xero(ONE_INPUT, "value: tax_amount, gst_added: {Inclusive: false}"), "refused for value tax_amount"),
+        (xero(ONE_OUTPUT, "value: sale, gst_added: {Exclusive: 'yes'}"), "valid boolean"),
+        (xero(ONE_OUTPUT, "value: sale, gst_added: {Exclusive: 1}"), "valid boolean"),
+        (xero(ONE_OUTPUT, "value: sale, gst_added: {Excluded: true}"), "Exclusive"),
+    ],
+)
+def test_computes_block_is_refused(data: dict[str, Any], message: str) -> None:
+    with pytest.raises(ValidationError, match=message):
+        Rule.model_validate(data)
+
+
+def test_a_computes_typo_fails_the_pack_check(tmp_path: Path) -> None:
+    fixture = tmp_path / "tests/rules/in/gstr3b_due.yaml"
+    fixture.parent.mkdir(parents=True)
+    fixture.write_text("cases: []\n", encoding="utf-8")
+    packs = tmp_path / "packs"
+    write(packs, "row.yaml", computation(SALES_ROWS))
+    (packs / "au").mkdir()
+    assert lint(tmp_path, production=False) == []
+    assert isinstance(load_pack(packs, "in").rules[0].computes, SalesRegisterRows)
+
+    write(packs, "row.yaml", computation(SALES_ROWS.replace("Taxable", "Taxble")))
+    assert any("row.yaml" in p and "supply_types" in p for p in lint(tmp_path, production=False))
 
 
 @pytest.mark.parametrize(

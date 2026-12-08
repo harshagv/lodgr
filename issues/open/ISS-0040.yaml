@@ -3,7 +3,10 @@ title: The pack schema has no structured computes block, so GSTR-3B and BAS mapp
 kind: feature
 milestone: M3
 failing_tests:
-- unit/test_rules_schema.py::test_computation_rule_accepts_a_computes_block
+- unit/test_rules_engine.py::test_computation_rule_accepts_a_computes_block
+- unit/test_rules_engine.py::test_computes_block_is_refused
+- unit/test_rules_computes.py::test_gstr3b_block_converts_to_the_code_table_entry
+- unit/test_rules_computes.py::test_bas_block_converts_to_the_code_table_entry
 expected: |
   CLAUDE.md non-negotiable 3 and "Jurisdiction packs": rules are "shipped as data, not code". A
   computation rule can carry a structured `computes:` block (which register Supply Types /
@@ -42,3 +45,12 @@ notes: |
   Coordinate with ISS-0038 (new GSTR-3B mappings would otherwise grow the code table).
 
   Reported by the M3 fixers and reviewers (relayed by the orchestrator, 2026-12-04); checked against main a945e4a by Team 2.
+
+  FIXER-33 (2026-12-08, branch fix/ISS-0040-computes-schema): step 1 done. Rule.computes in
+  app/rules_engine/schema.py, kinds sales_register_rows and eligible_itc (in), xero_label (au);
+  converters gstr3b.from_computes and bas.label_mapping. Schema tests sit in
+  unit/test_rules_engine.py (the gate measures rules-engine coverage from that file only);
+  unit/test_rules_computes.py holds, as YAML, the computes: block for every MAPPINGS entry and
+  proves each converts to an equal entry. TEAM 1: packs/README.md still says the block is planned;
+  replace its "Computation rules (M3)" mapping paragraph with the text in fixer-33's report when
+  you add the blocks to the pack files (step 2's data).

@@ -38,6 +38,7 @@ from app.connectors import Connector, ConnectorNotVerified
 from app.returns.computation import DraftRequest, FormDraft
 from app.returns.content import CURRENCY, ConnectorLine, Figure, Flag, FlagCode
 from app.returns.rules import RuleLookup, missing_rule
+from app.rules_engine import schema
 
 # parse_xero is imported where used, not here: importing app.reconcile loads the agent registry,
 # which imports app.returns.drafting, which imports this module to register ``compute``.
@@ -115,6 +116,18 @@ class LabelMapping:
     leaves_out: frozenset[tuple[str, str]]
     value: LineValue
     gst_added: Mapping[str, bool]
+
+
+def label_mapping(computes: schema.XeroLabel) -> LabelMapping:
+    """The mapping a label rule version's ``computes:`` block encodes (ISS-0040). ``MAPPINGS`` is
+    still what ``compute`` reads; unit/test_rules_computes.py proves each entry has an equal block,
+    so reading ``rule.computes`` through this instead (and deleting ``MAPPINGS``) changes no figure."""
+    return LabelMapping(
+        counts=frozenset((line.type, line.tax_type) for line in computes.counts),
+        leaves_out=frozenset((line.type, line.tax_type) for line in computes.leaves_out),
+        value=LineValue(computes.value),
+        gst_added=MappingProxyType({str(kind): added for kind, added in computes.gst_added.items()}),
+    )
 
 
 # The one table of label mappings, keyed by (rule id, effective_from) of the pack rule version it
