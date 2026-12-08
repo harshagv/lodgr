@@ -1,0 +1,146 @@
+id: ISS-0045
+title: GSTR-3B and BAS computations still read the MAPPINGS code tables instead of each rule version's computes block (ISS-0040 step 2)
+kind: feature
+milestone: M3
+failing_tests:
+- tests/rules/test_computation_rules.py::test_every_mapped_computation_rule_carries_a_computes_block
+- tests/rules/test_computation_rules.py::test_drafts_read_the_mapping_from_the_rule_version
+expected: |
+  CLAUDE.md non-negotiable 3 ("packs are data"), finishing ISS-0040's ROUTE:
+  - The pack rules carry their mapping as data: `computes:` blocks on the five rules in
+    packs/in/gst/gstr3b_tables/ (table_3_1_a, _b, _c, _e, table_4_a_5) and on label_g1, label_1a,
+    label_1b in packs/au/gst/bas_labels/, exactly the blocks proven equal to today's tables in
+    unit/test_rules_computes.py GSTR3B_BLOCKS / BAS_BLOCKS (no figure changes). packs/README.md
+    "Computation rules (M3)" documents the block (text in notes below).
+  - app/returns/gstr3b.py and app/returns/bas.py take each row's or label's mapping from the rule
+    version in effect on the period's last day (`request.rule(<id>)`, its `rule.computes`),
+    converted by gstr3b.from_computes / bas.label_mapping. Both MAPPINGS tables are deleted.
+  - A version in effect with no `computes:` block, or with a block of another kind, keeps today's
+    unknown markers (`mapping.<id>:<date>` for GSTR-3B, `mapping.<id>@<date>` for BAS), never
+    another version's mapping.
+  - Golden figures unchanged: in-gstr3b-2026-09 and au-bas-2026q1 pass as today, and the
+    acceptance results are otherwise identical.
+actual: |
+  Checked on main c87f010. The schema exists (ISS-0040 step 1: Rule.computes in
+  app/rules_engine/schema.py), but no pack rule has a `computes:` block, and the engines ignore it:
+  gstr3b.py compute() reads `MAPPINGS.get((ref.id, ref.effective_from))` (MAPPINGS at
+  gstr3b.py:203) and bas.py reads its MAPPINGS (bas.py:136); from_computes (gstr3b.py:226) and
+  label_mapping (bas.py:121) are called only by unit/test_rules_computes.py. packs/README.md:127-130
+  still says the schema "has no field for that mapping yet" and that a computes: block "needs a
+  schema change by Team 3 first", which is no longer true.
+suspected_root_cause: |
+  Planned follow-up, not a fault: ISS-0040 split the work because fixers may not touch packs/.
+  Data: packs/in/gst/gstr3b_tables/*.yaml and packs/au/gst/bas_labels/label_{g1,1a,1b}.yaml have no
+  computes: key; packs/README.md:127-130 is stale. Code: app/returns/gstr3b.py MAPPINGS (203) and
+  its use in compute(); app/returns/bas.py MAPPINGS (136) and the `mappings` it builds for the
+  labels.
+related:
+- ISS-0040
+- ISS-0038
+severity: medium
+claimed_by: team1
+attempts: []
+notes: |
+  Medium: no wrong figure today (the tables are pinned by the golden data and refuse unlisted
+  versions), but a rule change still needs a code change, against "packs are data". Filed by Team 2
+  on main c87f010 from the ISS-0040 fixer's hand-off (fixer-33), checked against the code.
+
+  ROUTE: in order. Both failing_tests ids are NOT YET WRITTEN (Team 1 writes them; rename freely
+  and update this list): the first pins that every rule MAPPINGS covers today has a computes:
+  block; the second that a draft follows the pack's block (e.g. a tmp pack whose table_3_1_c block
+  lists only Nil Rated changes 3.1(c), and a version in effect with no block gives
+  `mapping.<id>:<date>` / `mapping.<id>@<date>`). The second fails until STEP B lands.
+
+  STEP 0 (BLOCKER, orchestrator to route; must land before STEP A). Team 1's data change alone
+  fails the gate's build step: unit/test_rules_computes.py with_block() asserts
+  `version.computes is None  # step 2 (Team 1) adds the block to the pack file`, so with the blocks
+  in the pack files 8 unit tests fail (test_gstr3b_block_converts_to_the_code_table_entry[key0-4],
+  test_bas_block_converts_to_the_code_table_entry[key0-2]). Checked in a scratch export of c87f010
+  with the eight blocks appended verbatim: unit 8 failed / 823 passed, rules-check ok, acceptance
+  unchanged (464 / 18). Team 1 may not change unit/ (scripts/gate.py ROLE_ALLOWED "tests"). Fix:
+  a fixer (or an orchestrator branch) changes with_block() to accept a pack version that already
+  has a block when it equals the proven one (assert version.computes is None or
+  version.computes == the block parsed), which tightens the test rather than loosening it. Then
+  Team 1 can land STEP A on a tests/ branch.
+
+  STEP A (Team 1, data):
+  - Add `computes:` to the 8 rule files above, exactly GSTR3B_BLOCKS / BAS_BLOCKS from
+    unit/test_rules_computes.py (same rule ids, effective_from 2026-04-01 for in, 2026-07-01 for
+    au). Do not add one to au.gst.bas.whole_dollars (no kind covers rounding, see below).
+  - Replace packs/README.md's "Computation rules (M3)" mapping paragraph (lines 127-130, "The
+    mapping a rule applies ... is planned for the next pass.") with the text below.
+  - Write the two tests; add effectivity or fixture cases as you see fit. Then set claimed_by to
+    null for STEP B.
+
+  STEP B (fixer, once STEP A is on main):
+  - gstr3b.py and bas.py read `rule.computes` of the version in effect through from_computes /
+    label_mapping; delete both MAPPINGS tables; update the module docstrings (gstr3b.py:10-14 and
+    bas.py's comment above MAPPINGS).
+  - unit/test_rules_computes.py: assert the pack files' blocks convert to the formerly pinned
+    entries, keeping the dataclass literals in the test as the pin (it must not become vacuous).
+  - unit tests that read or monkeypatch MAPPINGS (unit/test_gstr3b.py:199-209 and :347
+    test_a_rule_version_missing_from_the_table_is_unknown_not_an_older_mapping;
+    unit/test_returns_bas.py:87, :100-105, :144, :150 and :367
+    test_a_rule_version_the_table_does_not_list_is_unknown) are rewritten to use pack data (a tmp
+    pack), not loosened; each "unknown" case keeps its exact missing marker.
+  - bas.ROUNDING (bas.py:170, au.gst.bas.whole_dollars -> Decimal(1)) stays a code table: the
+    schema has no kind for it. unit/test_returns_bas.py:100 pins MAPPINGS | ROUNDING to the pack's
+    versions; keep an equivalent check for ROUNDING. A `round` kind is a separate change (schema,
+    then Team 1 data), file it as a follow-up rather than growing this issue.
+  - Acceptance results must stay identical (464 passed / 18 failed on c87f010, apart from this
+    issue's own tests).
+
+  COORDINATE with ISS-0038: its credit and debit note mappings should land as computes: data (a
+  `subtract` effect on sales_register_rows document_types, lifting the schema's Credit Note
+  refusal), not by growing MAPPINGS. Whichever lands second rebases on the other.
+
+  PACKS/README.MD TEXT for STEP A (drafted by fixer-33 in the ISS-0040 hand-off, checked by Team 2
+  against schema.py, gstr3b.py and bas.py on c87f010; the hand-off file is outside the repo, so
+  this is the record). Two corrections to the draft are applied: the "engine reads" sentence is
+  true only once STEP B lands (if STEP A lands first, Team 1 words it as what STEP B does, or
+  accepts the interim), and the BAS "neither list" rule is stated as the code has it (bas.py:240,
+  `known` is the union over all three labels). Replacement for the paragraph:
+
+  > The mapping a computation rule applies (which register rows or Xero lines feed its figure) is
+  > the rule's `computes:` block, validated by `app/rules_engine/schema.py`. It is allowed only on
+  > a computation rule (no `due` block) of the jurisdiction its `kind` belongs to. Every value
+  > comes from a closed list and no other keys are accepted, so a typo fails `make rules-check`
+  > instead of computing a wrong figure. The engine reads the block of the version in effect; a
+  > version without one makes its figure unknown (`mapping.<id>...`), never computed with another
+  > version's mapping. `notes` keeps the prose and the source reasoning, and golden datasets
+  > `in-gstr3b-2026-09` and `au-bas-2026q1` pin the figures.
+  >
+  > | `kind` | Pack | Keys |
+  > |---|---|---|
+  > | `sales_register_rows` | `in` | `document_types`: map of sales-register Document Type (`Invoice`, `Debit Note`; `Credit Note` is refused until its effect exists, ISS-0038) to its effect (`add`); at least one. `supply_types`: list of Supply Type (`Taxable`, `Zero Rated`, `Nil Rated`, `Exempted`, `Non-GST`), at least one, no repeats. The row sums every column over sales-register lines dated in the period with one of `supply_types`; such a line of a Document Type not listed makes the row unknown. |
+  > | `eligible_itc` | `in` | none. The row is the eligible ITC of the period's GSTR-2B ITC match, invoices less credit notes, per tax head. |
+  > | `xero_label` | `au` | `counts`: list of `{type, tax_type}` (Xero `Type` `RECEIVE`/`SPEND`; `TaxType` `OUTPUT`, `INPUT`, `EXEMPTOUTPUT`, `INPUTTAXED`, `BASEXCLUDED`, `EXEMPTEXPENSES`), at least one, no repeats: the lines summed into the label. `leaves_out`: same shape, optional: lines the rule names and leaves out (not also in `counts`). A line no label rule in effect names, in `counts` or `leaves_out`, makes every label unknown. `value`: `tax_amount` (the line's TaxAmount) or `sale` (its value as a sale). `gst_added`: required for `sale`, refused for `tax_amount`: map of `LineAmountTypes` (`Inclusive`, `Exclusive`, `NoTax`) to `true`/`false`, whether TaxAmount is added to LineAmount to make the GST-inclusive value; any other LineAmountTypes is unmapped. |
+  >
+  > ```yaml
+  > # packs/in/gst/gstr3b_tables/table_3_1_c.yaml
+  > computes:
+  >   kind: sales_register_rows
+  >   document_types: {Invoice: add}
+  >   supply_types: [Nil Rated, Exempted]
+  > ```
+  > ```yaml
+  > # packs/in/gst/gstr3b_tables/table_4_a_5.yaml
+  > computes:
+  >   kind: eligible_itc
+  > ```
+  > ```yaml
+  > # packs/au/gst/bas_labels/label_g1.yaml
+  > computes:
+  >   kind: xero_label
+  >   counts:
+  >     - {type: RECEIVE, tax_type: OUTPUT}
+  >     - {type: RECEIVE, tax_type: EXEMPTOUTPUT}
+  >     - {type: RECEIVE, tax_type: INPUTTAXED}
+  >   leaves_out:
+  >     - {type: RECEIVE, tax_type: BASEXCLUDED}
+  >   value: sale
+  >   gst_added: {Inclusive: false, Exclusive: true, NoTax: false}
+  > ```
+
+  The Xero value sets are deliberately narrow (the six TaxTypes the bas_labels rules name); any
+  other Xero type needs a schema change backed by a source (ISS-0040 resolution).

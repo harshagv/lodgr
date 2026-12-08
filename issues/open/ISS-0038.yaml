@@ -16,8 +16,8 @@ expected: |
     state) is flagged red on its row with lineage to the register line, never silently summed.
 actual: |
   app/returns/sales_register.py:31 reads "Invoice", "Credit Note" and "Debit Note", but
-  app/returns/gstr3b.py:153 SalesRegisterRows maps only the document types in each MAPPINGS entry
-  (gstr3b.py:202); a credit or debit note on a selected supply type yields
+  app/returns/gstr3b.py:155 SalesRegisterRows maps only the document types in each MAPPINGS entry
+  (gstr3b.py:203); a credit or debit note on a selected supply type yields
   `missing: mapping.sales_register:<Document Type>/<Supply Type>` and the row is unknown (correct
   under non-negotiable 5, but most real months have notes). Place of supply is read and discarded
   (`_pos` at sales_register.py:71): igst, cgst and sgst are summed as the register states them.
@@ -29,6 +29,7 @@ related:
 - ISS-0025
 - ISS-0013
 - ISS-0040
+- ISS-0045
 severity: high
 needs_human: true
 claimed_by: null
@@ -54,3 +55,16 @@ notes: |
   source_excerpt and checked_on updated (verified_on null: awaiting human verification). A CA ruling
   is still needed on the s.34(2) proviso and on flag-vs-unknown for a POS mismatch. Both fail now
   (notes make rows unknown via mapping.sales_register:*; no POS flag).
+
+  TEAM 2 (2026-12-08, main c87f010): actual rechecked: both tests still fail as described (3.1
+  rows unknown with mapping.sales_register:Credit Note/Taxable, Debit Note/Taxable, Credit
+  Note/Zero Rated; no tax_head_place_of_supply_mismatch flag); line numbers above updated for the
+  ISS-0040 step-1 commit (SalesRegisterRows 153 -> 155, MAPPINGS 202 -> 203; sales_register.py
+  unchanged). ISS-0040 step 1 added the computes: schema (app/rules_engine/schema.py), and step 2
+  is ISS-0045 (pack blocks, then the MAPPINGS tables are deleted). This issue's new mappings
+  should land as computes: data, not by growing MAPPINGS: add a `subtract` effect to
+  schema.SalesRegisterRows document_types (today Literal["add"] only), lift the schema's Credit
+  Note refusal (_no_credit_note_added) and teach gstr3b.from_computes / SalesRegisterRows the
+  sign, with Team 1 putting {Invoice: add, Debit Note: add, Credit Note: subtract} (or what the CA
+  ruling gives) in the table_3_1_* blocks. Coordinate the order with ISS-0045; whichever lands
+  second rebases on the other.

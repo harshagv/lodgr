@@ -1,0 +1,105 @@
+id: ISS-0040
+title: The pack schema has no structured computes block, so GSTR-3B and BAS mappings live in code tables keyed by rule id and effective_from
+kind: feature
+milestone: M3
+failing_tests:
+- unit/test_rules_engine.py::test_computation_rule_accepts_a_computes_block
+- unit/test_rules_engine.py::test_computes_block_is_refused
+- unit/test_rules_computes.py::test_gstr3b_block_converts_to_the_code_table_entry
+- unit/test_rules_computes.py::test_bas_block_converts_to_the_code_table_entry
+expected: |
+  CLAUDE.md non-negotiable 3 and "Jurisdiction packs": rules are "shipped as data, not code". A
+  computation rule can carry a structured `computes:` block (which register Supply Types /
+  Document Types feed a GSTR-3B row; which Xero (Type, TaxType) pairs and LineAmountTypes feed a
+  BAS label), validated by app/rules_engine/schema.py, so the engine reads the mapping from the
+  pack version in effect and the code tables are deleted.
+actual: |
+  app/rules_engine/schema.py has only free-text `notes` on a rule (schema.py:81 and :136); packs/README.md
+  "Computation rules (M3)" says the mapping lives in notes and a computes: block "needs a schema
+  change by Team 3 first and is planned for the next pass". Meanwhile the mappings are code:
+  app/returns/gstr3b.py:202 MAPPINGS and app/returns/bas.py:123 MAPPINGS, each keyed by
+  (rule id, effective_from) and quoting the rule's notes (an unlisted version makes the figure
+  unknown, so nothing is silently reused).
+suspected_root_cause: |
+  app/rules_engine/schema.py: no field for a structured mapping. Planned follow-up from ISS-0025 and
+  ISS-0026, which were told to keep the mapping in one declarative table until this lands.
+related:
+- ISS-0025
+- ISS-0026
+- ISS-0038
+- ISS-0045
+severity: medium
+claimed_by: fixer-33
+attempts: []
+notes: |
+  Medium: no wrong figure today (the tables are pinned by the golden data and refuse unknown
+  versions), but a rule change now needs a code change, against "packs are data".
+
+  ROUTE: two steps, in order.
+  1. Fixer (schema): add an optional, typed `computes:` block to app/rules_engine/schema.py and
+     document it in packs/README.md (rules engine keeps 100% branch coverage). The failing_tests id
+     is NOT YET WRITTEN: the fixer adds it in unit/ (rename freely and update this list). Fixers may
+     not touch packs/, so the code tables stay for now.
+  2. Team 1 (data): fill computes: in packs/in/gst/gstr3b_tables/ and the au BAS label rules, with
+     fixtures; then a fixer switches gstr3b.py and bas.py to read it and deletes both MAPPINGS
+     tables. File step 2's fixer work as a new issue when the data lands.
+  Coordinate with ISS-0038 (new GSTR-3B mappings would otherwise grow the code table).
+
+  Reported by the M3 fixers and reviewers (relayed by the orchestrator, 2026-12-04); checked against main a945e4a by Team 2.
+
+  FIXER-33 (2026-12-08, branch fix/ISS-0040-computes-schema): step 1 done. Rule.computes in
+  app/rules_engine/schema.py, kinds sales_register_rows and eligible_itc (in), xero_label (au);
+  converters gstr3b.from_computes and bas.label_mapping. Schema tests sit in
+  unit/test_rules_engine.py (the gate measures rules-engine coverage from that file only);
+  unit/test_rules_computes.py holds, as YAML, the computes: block for every MAPPINGS entry and
+  proves each converts to an equal entry. TEAM 1: packs/README.md still says the block is planned;
+  replace its "Computation rules (M3)" mapping paragraph with the text in fixer-33's report when
+  you add the blocks to the pack files (step 2's data).
+
+  STEP 2 is filed as ISS-0045 (Team 1 adds the computes: blocks to the pack files and the
+  packs/README.md text, which is recorded in ISS-0045's notes; then a fixer switches gstr3b.py and
+  bas.py to rule.computes and deletes both MAPPINGS tables).
+resolved_on: 2026-12-08
+resolved_by_commit: c87f01082bd8483b295fa47c8b360ff5dd951c78
+resolution: |
+  Step 1 of the ROUTE (schema) fixed by c87f010 (fix(ISS-0040): typed computes: block on
+  computation rules (step 1, schema)), committed directly on main after the claim 6f95404.
+  app/rules_engine/schema.py: Rule.computes, an optional block discriminated by `kind`:
+  sales_register_rows and eligible_itc (in), xero_label (au); extra keys forbidden, every value from
+  a closed Literal set, no repeats; refused on a rule with a due block or on the other
+  jurisdiction's pack. Converters gstr3b.from_computes and bas.label_mapping. No pack changed;
+  gstr3b.py and bas.py still read their MAPPINGS tables, so no figure moved.
+  Step 2 (the data, then the switch and the deletion of both MAPPINGS tables) is a separate issue,
+  ISS-0045, as the ROUTE said. This issue's own failing_tests were step 1's, so it is resolved.
+  Checked: the four failing_tests ids (44 test cases with the parametrised ones) pass on main
+  c87f010, run in a clean export (git archive). On the parent 6f95404 none of them exists
+  (unit/test_rules_computes.py is absent and test_rules_engine.py has neither function); with
+  c87f010's two test files dropped onto 6f95404's code, collection fails (the schema names they
+  import do not exist).
+  Resolve pass on main c87f010 (2026-12-08): make test-unit 831 passed (5 deselected);
+  make test-acceptance 464 passed / 18 failed (none of this issue's; all 18 owned by ISS-0013,
+  ISS-0016, ISS-0038, ISS-0039). CI on c87f010 (push): gate run 48058957693 and pages run
+  48058957751 success. Simulated step 2's data in a scratch export (the eight blocks of
+  unit/test_rules_computes.py appended to the pack files): make rules-check ok and acceptance
+  unchanged (464 / 18), but 8 unit tests fail, see ISS-0045 STEP 0.
+  Reviewer points (checked against the code on c87f010):
+  - bas.ROUNDING (app/returns/bas.py:170, au.gst.bas.whole_dollars -> quantum Decimal(1)) is still
+    a code table keyed by (rule id, effective_from); the schema has no kind for it, and
+    unit/test_returns_bas.py:100 pins MAPPINGS | ROUNDING to the pack's versions. Left as a code
+    table in ISS-0045 unless its fixer adds a `round` kind (needs Team 1 data too); noted there.
+  - The Xero value sets are deliberately narrow: XeroType RECEIVE/SPEND and XeroTaxType OUTPUT,
+    INPUT, EXEMPTOUTPUT, INPUTTAXED, BASEXCLUDED, EXEMPTEXPENSES, exactly the six the bas_labels
+    rules name (none of e.g. GSTONIMPORTS, CAPEXINPUT appears in packs/au). Any other Xero type
+    needs a schema change backed by a source; until then a line of it stays unmapped (unknown).
+  - A Credit Note key in sales_register_rows.document_types is refused by the schema
+    (_no_credit_note_added) until ISS-0038 adds a subtract effect; noted on ISS-0038.
+  - Circular import, pre-existing (same on 6f95404 and 4430232): in a fresh interpreter
+    `import app.returns.gstr3b` (and `import app.returns.sales_register`) fails, because
+    gstr3b.py imports app.reconcile.gstr2b_documents -> app/reconcile/__init__.py -> app.agents ->
+    returns_prep -> app.returns.drafting, which reads gstr3b.compute before it is defined. Not
+    filed: importing every module of app/, sim/ and scripts/ first in a fresh interpreter fails
+    only for those two; the entry points (python -m app, app.api, app.orchestrator,
+    app.returns.service, sim.server) all load app.agents first, and the only modules that import
+    gstr3b are app/returns/drafting.py and unit tests (unit/test_rules_computes.py imports
+    app.agents first; unit/test_gstr3b.py imports drafting first). Latent fragility, not a
+    defect a user can hit; bas.py already avoids the same cycle with a local import.
