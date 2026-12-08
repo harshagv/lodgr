@@ -86,12 +86,19 @@ PACKS = {jurisdiction: load_pack(ROOT / "packs", jurisdiction) for jurisdiction 
 
 
 def with_block(pack: RulePack, key: tuple[str, date], block: str) -> Rule:
-    """The pack's rule version ``key`` with ``block`` as its ``computes:``, validated afresh."""
+    """The pack's rule version ``key`` with ``block`` as its ``computes:``, validated afresh.
+
+    Before ISS-0045 step A the pack file has no block; once Team 1 adds it, the pack's block must
+    equal the proven one here, so the pack data is pinned to the code table too (ISS-0045 STEP 0).
+    """
     rule_id, effective_from = key
     (version,) = [r for r in pack.rules if r.id == rule_id and r.effective_from == effective_from]
-    assert version.computes is None  # step 2 (Team 1) adds the block to the pack file
     data: dict[str, Any] = {**version.model_dump(exclude={"computes"}), "computes": yaml.safe_load(block)}
-    return Rule.model_validate(data)
+    rule = Rule.model_validate(data)
+    assert version.computes is None or version.computes == rule.computes, (
+        f"{rule_id}@{effective_from}: the pack's computes: block differs from the proven block"
+    )
+    return rule
 
 
 def test_every_code_table_entry_has_a_block_and_no_more() -> None:

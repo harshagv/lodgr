@@ -62,6 +62,11 @@ notes: |
   has a block when it equals the proven one (assert version.computes is None or
   version.computes == the block parsed), which tightens the test rather than loosening it. Then
   Team 1 can land STEP A on a tests/ branch.
+  ORCHESTRATOR (2026-12-08): STEP 0 done in the commit "unit: ISS-0045 STEP 0 ..." on main.
+  with_block() now accepts a pack version whose computes: equals the proven block and fails with
+  "<id>@<date>: the pack's computes: block differs from the proven block" otherwise. Checked in a
+  scratch copy with the eight blocks added: rules-check ok, unit 831 passed; narrowing table_3_1_c's
+  supply_types in the pack fails the test. STEP A is unblocked.
 
   STEP A (Team 1, data):
   - Add `computes:` to the 8 rule files above, exactly GSTR3B_BLOCKS / BAS_BLOCKS from
