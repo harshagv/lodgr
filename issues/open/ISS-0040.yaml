@@ -25,7 +25,7 @@ related:
 - ISS-0026
 - ISS-0038
 severity: medium
-claimed_by: null
+claimed_by: fixer-33
 attempts: []
 notes: |
   Medium: no wrong figure today (the tables are pinned by the golden data and refuse unknown
