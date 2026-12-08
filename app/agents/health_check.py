@@ -9,8 +9,11 @@ The whole batch runs within ``settings.health_check_budget_seconds`` (LODGR_HEAL
 lookups run one at a time on a worker thread and the agent stops waiting at the deadline; every
 identifier not looked up by then, including one still in flight, is ``unknown``. With ``as_of``, a
 monthly filer's GSTR-1 / GSTR-3B months that are past their pack due date with no filing are listed
-as ``unfiled``; anything else (no ``as_of``, another or no filing frequency, a registration that
-is not active) is unknown (``None``).
+as ``unfiled``. A Cancelled registration whose record gives ``cancellation_date`` (the
+"Effective Date of Cancellation", the first day without effect) still owes the months it was
+registered for, in whole or part, so its list is capped at the month before that date (ISS-0044).
+Anything else (no ``as_of``, another or no filing frequency, a Suspended registration, a Cancelled
+one without a usable cancellation date) is unknown (``None``).
 """
 
 from __future__ import annotations
@@ -20,7 +23,7 @@ import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from typing import Any, TypeVar
 
 import httpx
@@ -186,13 +189,30 @@ def late_filings(
     return late
 
 
+def cancellation_date(record: dict[str, Any]) -> date | None:
+    """The record's ``cancellation_date`` (first day without effect); None when absent or not an
+    ISO date."""
+    try:
+        return date.fromisoformat(record["cancellation_date"])
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
 def unfiled_returns(
-    record: dict[str, Any], as_of: date, pack: RulePack, *, production: bool, used: list[Obligation]
+    record: dict[str, Any],
+    as_of: date,
+    pack: RulePack,
+    *,
+    production: bool,
+    used: list[Obligation],
+    cancelled_from: date | None = None,
 ) -> list[dict[str, Any]] | None:
     """For a monthly filer: every GSTR-1 / GSTR-3B month, from the later of the registration month
     and ``UNFILED_LOOKBACK_MONTHS`` before ``as_of``, whose pack due date is before ``as_of`` and
-    that has no filing in the record ([] when none). None (unknown) when the frequency is not
-    stated as monthly, or the record or a due date cannot be judged."""
+    that has no filing in the record ([] when none). With ``cancelled_from`` (the first day the
+    registration has no effect) only months whose first day is before it are listed: a part month
+    is owed, a month wholly after it never is. None (unknown) when the frequency is not stated as
+    monthly, the record or a due date cannot be judged, or the cancellation precedes registration."""
     filings = record.get("filings")
     if record.get("filing_frequency") != "monthly" or not isinstance(filings, list):
         return None
@@ -201,9 +221,15 @@ def unfiled_returns(
         filed = {(f["return"], f["period"]) for f in filings}
     except (KeyError, TypeError, ValueError):
         return None
+    last = month_index(as_of)
+    if cancelled_from is not None:
+        if cancelled_from < registered:
+            return None  # contradictory record: unknown, not an empty list
+        # The month containing the last day with effect is the last month owed.
+        last = min(last, month_index(cancelled_from - timedelta(days=1)))
     unfiled: list[dict[str, Any]] = []
     first = max(month_index(registered), month_index(as_of) - UNFILED_LOOKBACK_MONTHS)
-    for index in range(first, month_index(as_of) + 1):
+    for index in range(first, last + 1):
         period = period_of(index)
         start, end = month_bounds(period)
         for form, rule_id in MONTHLY_DUE_RULES.items():
@@ -261,17 +287,29 @@ def check_one(
         if entry["late_filings"] is None:
             entry["detail"] = "filing history could not be judged against the pack rules"
         if as_of is not None:
-            if entry["status"] != ACTIVE:
-                # Returns are not due while suspended or after cancellation, and the lookup does
-                # not give those periods reliably: unknown rather than a list that may be wrong.
-                entry["unfiled_detail"] = "registration not active: unfiled returns unknown"
-            else:
-                entry["unfiled"] = unfiled_returns(record, as_of, pack, production=production, used=used)
+            cancelled = record.get(scheme.status_field) == "Cancelled"
+            cancelled_from = cancellation_date(record) if cancelled else None
+            if entry["status"] == ACTIVE or cancelled_from is not None:
+                # A cancelled registrant still owes the returns of the months, whole or part, it
+                # was registered for (CGST s.29(3), rule 61); months after cancellation are not due.
+                entry["unfiled"] = unfiled_returns(
+                    record, as_of, pack, production=production, used=used, cancelled_from=cancelled_from
+                )
                 if entry["unfiled"] is None:
                     entry["unfiled_detail"] = (
-                        "filing frequency not shown as monthly, or the filing history could not be"
-                        " judged against the pack rules: unfiled returns unknown"
+                        "filing frequency not shown as monthly, or the filing history (or the"
+                        " cancellation date) could not be judged against the pack rules: unfiled"
+                        " returns unknown"
                     )
+            elif cancelled:
+                entry["unfiled_detail"] = (
+                    "registration not active: cancelled, but the lookup gives no usable effective"
+                    " date of cancellation, so unfiled returns unknown"
+                )
+            else:
+                # Returns are not due during a suspension, and the lookup gives no suspension date:
+                # unknown rather than a list that may be wrong.
+                entry["unfiled_detail"] = "registration not active: unfiled returns unknown"
         entry["rule_ids"] = sorted({o.rule_id for o in used})
     return entry, used
 

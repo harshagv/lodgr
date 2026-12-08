@@ -29,7 +29,15 @@ related:
 - ISS-0005
 severity: low
 claimed_by: fixer-32
-attempts: []
+attempts:
+- by: fixer-32
+  branch: fix/ISS-0044-cancelled-unfiled
+  result: gate-failed
+  notes: |
+    Local gate run (scripts/gate.py --base main) on 03d6d36: [build] ruff-format failed (one
+    over-long parametrize row in unit/test_health_check.py); every other step passed (accuracy:
+    base 459 passed / 23 failed, head 460 / 22, the one newly passing test is this issue's).
+    Reformatted and re-run.
 notes: |
   Raised by the ISS-0021 reviewers (relayed by the orchestrator, 2026-12-08) and checked by Team 2
   against main b9d93e6. Low: Health Check is the free lead-generation report, and null is unknown,

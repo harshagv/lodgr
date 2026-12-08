@@ -465,6 +465,109 @@ def test_agent_reports_unfiled_only_when_it_can_judge(
         assert "as_of" not in result.data
 
 
+# -- ISS-0044: a cancelled monthly filer owes the months before its cancellation date ---------------
+
+
+@pytest.mark.parametrize(
+    ("registered", "cancelled_from", "periods"),
+    [
+        # First of a month: that month is wholly after cancellation, so July is the last owed.
+        ("2026-05-01", "2026-08-01", ["2026-05", "2026-06", "2026-07"]),
+        # Mid-month, and a single day of effect: August is a part month and is owed.
+        ("2026-05-01", "2026-08-16", ["2026-05", "2026-06", "2026-07", "2026-08"]),
+        ("2026-05-01", "2026-08-02", ["2026-05", "2026-06", "2026-07", "2026-08"]),
+        # Cancelled from the registration date itself: no month was ever registered.
+        ("2026-05-01", "2026-05-01", []),
+        # Cancelled after as_of: the cap is above the window, so the active list is unchanged.
+        ("2026-05-01", "2026-12-01", ["2026-05", "2026-06", "2026-07", "2026-08", "2026-09"]),
+        # Cancelled before the first judged month (12-month lookback): no month in the window is owed.
+        ("2022-04-01", "2024-06-15", []),
+    ],
+)
+def test_unfiled_months_stop_at_the_cancellation_date(
+    settings: Settings, registered: str, cancelled_from: str, periods: list[str]
+) -> None:
+    pack = load_pack(settings.packs_dir, "in")
+    got = unfiled_returns(
+        monthly_filer(registered, []),
+        date(2026, 10, 25),
+        pack,
+        production=False,
+        used=[],
+        cancelled_from=date.fromisoformat(cancelled_from),
+    )
+    assert got is not None
+    assert [(u["return"], u["period"]) for u in got] == [
+        (form, period) for period in periods for form in ("GSTR-1", "GSTR-3B")
+    ]
+
+
+def test_unfiled_unknown_when_cancelled_before_registration(settings: Settings) -> None:
+    pack = load_pack(settings.packs_dir, "in")
+    got = unfiled_returns(
+        monthly_filer("2026-05-01", []),
+        date(2026, 10, 25),
+        pack,
+        production=False,
+        used=[],
+        cancelled_from=date(2026, 4, 30),
+    )
+    assert got is None
+
+
+@pytest.mark.parametrize(
+    ("status", "cancellation", "unfiled", "detail"),
+    [
+        # Same record as active: Aug GSTR-1 (44 days), Aug GSTR-3B (35), Sep GSTR-3B (5).
+        (
+            "Active",
+            None,
+            [("GSTR-1", "2026-08", 44), ("GSTR-3B", "2026-08", 35), ("GSTR-3B", "2026-09", 5)],
+            None,
+        ),
+        ("Cancelled", "2026-09-01", [("GSTR-1", "2026-08", 44), ("GSTR-3B", "2026-08", 35)], None),
+        (
+            "Cancelled",
+            "2026-09-16",
+            [("GSTR-1", "2026-08", 44), ("GSTR-3B", "2026-08", 35), ("GSTR-3B", "2026-09", 5)],
+            None,
+        ),
+        ("Cancelled", "2026-08-01", [], None),
+        ("Cancelled", "2026-07-31", None, "filing frequency not shown as monthly"),
+        ("Cancelled", None, None, "registration not active"),
+        ("Cancelled", "16/09/2026", None, "registration not active"),
+        ("Cancelled", 20260916, None, "registration not active"),
+        ("Suspended", "2026-09-16", None, "registration not active"),
+    ],
+)
+def test_agent_reports_unfiled_for_a_dated_cancellation_only(
+    settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+    status: str,
+    cancellation: object,
+    unfiled: list[tuple[str, str, int]] | None,
+    detail: str | None,
+) -> None:
+    record: dict[str, Any] = {
+        "simulated": True,
+        "status": status,
+        **monthly_filer("2026-08-01", [filing("GSTR-1", "2026-09", "2026-10-11")]),
+    }
+    if cancellation is not None:
+        record["cancellation_date"] = cancellation
+    response = httpx.Response(200, json=record, request=httpx.Request("GET", "http://sim"))
+    monkeypatch.setattr(httpx, "get", lambda url, **_: response)
+    [entry] = run_as_of(settings, "in", [ACTIVE], "2026-10-25").data["results"]
+    got = (
+        None
+        if entry["unfiled"] is None
+        else [(u["return"], u["period"], u["days_overdue"]) for u in entry["unfiled"]]
+    )
+    assert got == unfiled
+    assert entry.get("unfiled_detail", "").startswith(detail or "")
+    assert (detail is None) == ("unfiled_detail" not in entry)
+
+
 def test_abn_unfiled_is_unknown_even_with_as_of(settings: Settings, sim: list[str]) -> None:
     result = run_as_of(settings, "au", ["19900000021"], "2026-10-25")
     [entry] = result.data["results"]
