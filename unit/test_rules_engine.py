@@ -25,7 +25,7 @@ from app.rules_engine import (
     mistyped_facts,
 )
 from app.rules_engine.lint import lint, main
-from app.rules_engine.obligation import fact_types
+from app.rules_engine.obligation import fact_types, known_fact, same_value
 
 
 def rule(**overrides: Any) -> dict[str, Any]:
@@ -402,6 +402,68 @@ def test_mistyped_facts_are_exact_type_mismatches_on_compared_keys_only() -> Non
         "employees": frozenset({int}),  # a boolean is not a number here
     }
     assert mistyped_facts(rules, {"gst_registered": 1}) == {"gst_registered": frozenset({bool})}
+
+
+def test_known_fact_and_same_value_are_exact_on_type() -> None:
+    assert known_fact(True, frozenset({bool}))
+    assert not known_fact(None, frozenset({bool}))  # null is unknown
+    assert not known_fact("true", frozenset({bool}))
+    assert not known_fact(1, frozenset({bool}))  # a number is not a boolean
+    assert not known_fact(True, frozenset({int}))  # a boolean is not a number
+    assert not known_fact(["NSW"], frozenset({str}))  # a list is not one of its items
+    assert same_value(True, True)
+    assert not same_value(1, True)  # although 1 == True in Python
+    assert not same_value(0, False)
+    assert not same_value("monthly", "quarterly")
+
+
+def test_stored_mistyped_fact_is_unknown_never_does_not_apply(tmp_path: Path) -> None:
+    """ISS-0043: a value of a type no applies_if in the pack compares the key with is unknown,
+    exactly like an absent or null one, wherever it was stored."""
+    pack = au_pack(tmp_path, au_rule(applies_if={"gst_registered": True, "state": ["NSW", "VIC"]}))
+    good = {"gst_registered": True, "state": "VIC"}
+    assert due_on(pack, "2026-09-01", "2026-09-30", profile=good) == date(2026, 10, 20)
+    for key, value in [
+        ("gst_registered", "true"),  # stored as a string before the PUT check
+        ("gst_registered", 1),  # used to apply, because 1 == True
+        ("gst_registered", 0),  # used to not apply, because 0 == False
+        ("gst_registered", None),
+        ("state", ["VIC"]),  # a list where the pack compares one string
+        ("state", {"name": "VIC"}),
+    ]:
+        with pytest.raises(MissingProfileData) as missing:
+            due_on(pack, "2026-09-01", "2026-09-30", profile={**good, key: value})
+        assert missing.value.fields == (key,)
+    # a known mismatching value still means the rule does not apply, even beside a mistyped one
+    assert (
+        due_on(pack, "2026-09-01", "2026-09-30", profile={"gst_registered": "true", "state": "QLD"}) is None
+    )
+    assert due_on(pack, "2026-09-01", "2026-09-30", profile={"gst_registered": False, "state": 7}) is None
+    # keys no applies_if reads are not typed and never reported
+    odd = {**good, "note": 1, "lodged": "x", "extra": None}
+    assert due_on(pack, "2026-09-01", "2026-09-30", profile=odd) == date(2026, 10, 20)
+
+
+def test_fact_types_span_the_whole_pack_not_one_rule(tmp_path: Path) -> None:
+    pack = au_pack(
+        tmp_path,
+        au_rule(applies_if={"band": True}),
+        au_rule(id="au.y.due", applies_if={"band": ["small", 1]}),
+        au_rule(
+            id="au.x.due", effective_from="2024-07-01", effective_to="2025-06-30", applies_if={"cycle": "m"}
+        ),
+    )
+    assert pack.fact_types == {"band": frozenset({bool, str, int}), "cycle": frozenset({str})}
+    # "small" and 1 are of types the pack compares "band" with, so they are known mismatches for
+    # the rule that wants true (1 does not equal true), not unknowns
+    assert due_on(pack, "2026-09-01", "2026-09-30", profile={"band": "small"}) is None
+    assert due_on(pack, "2026-09-01", "2026-09-30", profile={"band": 1}) is None
+    assert due_on(pack, "2026-09-01", "2026-09-30", profile={"band": True}) == date(2026, 10, 20)
+    with pytest.raises(MissingProfileData):
+        due_on(pack, "2026-09-01", "2026-09-30", profile={"band": 1.5})
+    sept = {"period_start": date(2026, 9, 1), "period_end": date(2026, 9, 30)}
+    assert pack.obligation("au.y.due", **sept, profile={"band": 1}) is not None
+    assert pack.obligation("au.y.due", **sept, profile={"band": True}) is None
 
 
 def test_event_rules_count_calendar_and_business_days(tmp_path: Path) -> None:
