@@ -1,0 +1,76 @@
+id: ISS-0046
+title: BAS whole-dollar rounding is still a code table (bas.ROUNDING), not pack data; no computes kind covers rounding
+kind: feature
+milestone: M3
+failing_tests:
+- unit/test_rules_engine.py::test_computation_rule_accepts_a_round_block
+- unit/test_rules_computes.py::test_round_block_converts_to_the_quantum
+- tests/rules/test_computation_rules.py::test_bas_rounding_reads_the_rule_version
+expected: |
+  CLAUDE.md non-negotiable 3 ("packs are data"), finishing what ISS-0040 / ISS-0045 did for the
+  label mappings:
+  - The rounding step a computation rule applies is pack data: a `computes:` kind (e.g. `round`,
+    with a closed set of keys such as a positive `quantum` and a `direction` of `down`) validated
+    by app/rules_engine/schema.py, allowed only on a computation rule of the jurisdiction the kind
+    belongs to (au, unless a sourced `in` rule needs it).
+  - packs/au/gst/bas_labels/whole_dollars.yaml (au.gst.bas.whole_dollars@2026-07-01) carries that
+    block, equal to today's code value (round down to Decimal(1)); packs/README.md documents the
+    kind.
+  - app/returns/bas.py takes the quantum from the block of the whole_dollars version in effect and
+    bas.ROUNDING is deleted. A version in effect with no block (or a block of another kind) keeps
+    today's marker `mapping.au.gst.bas.whole_dollars@<effective_from>` and every label unknown,
+    never another version's rounding.
+  - Golden au-bas-2026q1 figures unchanged; acceptance results otherwise identical.
+actual: |
+  Checked on main da573ee. app/returns/bas.py:139 ROUNDING is a code table
+  {(au.gst.bas.whole_dollars, 2026-07-01): Decimal(1)}, read at bas.py:308
+  (`quantum = ROUNDING.get(rounding_key)`); its comment (bas.py:135-138) says no computes: kind
+  covers rounding and a `round` kind is a follow-up. app/rules_engine/schema.py:157 Computes has
+  only sales_register_rows, eligible_itc and xero_label. packs/au/gst/bas_labels/whole_dollars.yaml
+  has no computes: block; packs/README.md "Computation rules (M3)" says its quantum stays in code
+  "until a `round` kind exists". unit/test_returns_bas.py:111 pins set(bas.ROUNDING) to the pack's
+  whole_dollars versions and :398 monkeypatches ROUNDING to {} for the unknown case.
+  tests/rules/test_computation_rules.py test_every_mapped_computation_rule_carries_a_computes_block
+  leaves the rounding rule out (ROUNDING_RULES, test_computation_rules.py:159).
+suspected_root_cause: |
+  Planned follow-up, not a fault: ISS-0045 STEP B kept bas.ROUNDING because the schema has no kind
+  for rounding (app/rules_engine/schema.py Computes union) and fixers may not touch packs/.
+related:
+- ISS-0040
+- ISS-0045
+- ISS-0047
+severity: medium
+claimed_by: null
+attempts: []
+notes: |
+  Medium, as ISS-0040 and ISS-0045 were: no wrong figure today (ROUNDING is pinned to the pack's
+  versions and refuses an unlisted one), but a change to the rounding rule needs a code change,
+  against "packs are data". Filed by Team 2 on main da573ee from ISS-0045 STEP B's hand-off
+  (fixer-34) and the orchestrator's review; checked against the code.
+
+  The failing_tests ids are NOT YET WRITTEN (rename freely and update this list).
+
+  ROUTE, in order (ISS-0045's three steps, with its STEP 0 lesson built in):
+  STEP 1 (fixer): add the kind to app/rules_engine/schema.py (closed values, extra keys forbidden,
+    refused on a rule with a due block or of the other jurisdiction) and a converter in bas.py
+    (block -> quantum). Tests: the schema test in unit/test_rules_engine.py (the gate measures
+    rules-engine branch coverage from that file) and, in unit/test_rules_computes.py, a literal
+    pin that the whole_dollars@2026-07-01 block converts to Decimal(1). The pin must pass both
+    before and after Team 1 adds the block to the pack (e.g. test the converter on a literal
+    block, and the pack version's block only when present and equal), or STEP 2 fails the gate's
+    unit step as ISS-0045 STEP A would have. bas.ROUNDING stays for now. Fixers may not edit
+    packs/README.md: hand the README row for the kind to Team 1 in this issue's notes.
+  STEP 2 (Team 1): add the block to packs/au/gst/bas_labels/whole_dollars.yaml (no other value
+    changes), document the kind in packs/README.md "Computation rules (M3)" and drop the
+    "until a `round` kind exists" sentence, drop the rounding exception (ROUNDING_RULES) from
+    test_every_mapped_computation_rule_carries_a_computes_block, and write
+    test_bas_rounding_reads_the_rule_version (tmp pack: a whole_dollars version in effect without
+    the block gives exactly mapping.au.gst.bas.whole_dollars@2026-07-01 with G1, 1A, 1B unknown;
+    a changed quantum changes the figures as the block says). It fails until STEP 3. Then set
+    claimed_by to null.
+  STEP 3 (fixer): bas.py reads the block of the whole_dollars version in effect; delete ROUNDING
+    and update the module docstring (bas.py:9-13) and the comment above it; rewrite
+    unit/test_returns_bas.py:111 and :398 to pack data (an in-memory pack without the block), not
+    loosened, keeping the exact missing marker.
+  If a source shows a BAS label rounds differently from the others, that is a rule question for
+  Team 1 first, not a reason to widen the kind.

@@ -1,0 +1,68 @@
+id: ISS-0047
+title: 'packs/README.md "Computation rules (M3)" still says the engines apply the deleted MAPPINGS tables; test docstrings say the same; label_1b notes omit SPEND BASEXCLUDED'
+kind: bug
+milestone: M3
+failing_tests:
+- tests/rules/test_computation_rules.py::test_packs_readme_names_only_code_that_exists
+expected: |
+  Docs match the code (packs/README.md is the reference pack authors and reviewers rely on):
+  - packs/README.md "Computation rules (M3)" says what main does since da573ee: the engines
+    (app/returns/gstr3b.py, app/returns/bas.py) read the `computes:` block of the rule version in
+    effect, unit/test_rules_computes.py pins the blocks of the versions in effect on the golden
+    periods, and a version in effect without a block, or with a block of another kind, makes its
+    figure unknown (`mapping.<id>:<date>` for GSTR-3B, `mapping.<id>@<date>` for BAS), never
+    computed with another version's mapping. No sentence names MAPPINGS or a table that no longer
+    exists.
+  - tests/rules/test_computation_rules.py docstrings of the two ISS-0045 tests no longer say they
+    fail on main because the engines read MAPPINGS.
+  - packs/au/gst/bas_labels/label_1b.yaml notes state, from the ATO source, that SPEND lines coded
+    BASEXCLUDED are left out of 1B, as its computes: block (leaves_out) and bas.py already do.
+actual: |
+  Checked on main da573ee.
+  - packs/README.md:131-134: "The block is the data; ISS-0045 STEP B switches app/returns/gstr3b.py
+    and app/returns/bas.py to read the block of the version in effect and deletes their MAPPINGS
+    code tables. Until then the engines apply those tables, which unit/test_rules_computes.py pins
+    equal to these blocks, and a version the table does not list is unknown." STEP B has landed
+    (da573ee); neither MAPPINGS table exists, so the README describes a state that is gone.
+  - tests/rules/test_computation_rules.py:294-296 and :363-365: "Fails on main 709a6dd for the
+    reason ISS-0045 is open: ... still read their MAPPINGS code tables ...". Both tests pass on
+    main da573ee.
+  - packs/au/gst/bas_labels/label_1b.yaml: the notes say INPUTTAXED and EXEMPTEXPENSES purchases
+    carry no credit; the block's leaves_out also lists {type: SPEND, tax_type: BASEXCLUDED}
+    (label_1b.yaml:26), which no rule's notes state (G1's BASEXCLUDED wording is about sales).
+    Recorded by Team 1 in ISS-0045 (STEP A observation 2).
+suspected_root_cause: |
+  Interim wording, not a fault at the time: Team 1 wrote the README paragraph and the docstrings
+  for STEP A landing before STEP B (ISS-0045 notes), and fixer-34 could not reword them (fixers may
+  not touch packs/ or tests/). The 1B notes predate the computes: block. Fix is Team 1 data/docs
+  only: packs/README.md, tests/rules/test_computation_rules.py docstrings,
+  packs/au/gst/bas_labels/label_1b.yaml notes. No code change.
+related:
+- ISS-0045
+- ISS-0046
+- ISS-0038
+severity: low
+claimed_by: team1
+attempts: []
+notes: |
+  Low: wording only, no figure moves. Filed rather than left as a note because the false sentence
+  is in the pack authors' reference (packs/README.md) and says the engines read code tables that
+  no longer exist. One issue for the three items: same owner (Team 1), same cause (ISS-0045's
+  interim wording), one small change. Filed by Team 2 on main da573ee from fixer-34's hand-off and
+  the orchestrator's review.
+
+  The failing_tests id is NOT YET WRITTEN (Team 1 writes it; rename freely and update this list).
+  Suggested guard, in the spirit of tests/rules/test_rule_fixtures.py (which already reads
+  packs/README.md): every code name packs/README.md "Computation rules (M3)" cites as
+  `module.NAME` or as a file path exists (it would have caught `MAPPINGS` after da573ee, and will
+  catch `bas.ROUNDING` once ISS-0046 deletes it). Team 1 may choose another guard; a README
+  wording change alone cannot be resolved by Team 2 without a test that passes on main.
+
+  Keep the README's 3.1(a)/(b) interim sentence (invoice-only until ISS-0038) and the
+  whole_dollars sentence (bas.ROUNDING until a `round` kind exists, ISS-0046): both are still true
+  on da573ee. Whoever lands ISS-0038 or ISS-0046 updates them.
+
+  Optional, Team 1's call (not required to resolve): the 3.1(c) and 3.1(e) notes say "sales-register
+  rows dated in the period with Supply Type ...", while their blocks are invoice-only, so a nil
+  rated, exempted or non-GST debit or credit note makes the row unknown (ISS-0045 STEP A
+  observation 1; stricter than the notes, in the safe direction).

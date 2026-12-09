@@ -15,16 +15,26 @@ expected: |
     CGST/SGST on an inter-state one, comparing Place Of Supply with the client's registration
     state) is flagged red on its row with lineage to the register line, never silently summed.
 actual: |
-  app/returns/sales_register.py:31 reads "Invoice", "Credit Note" and "Debit Note", but
-  app/returns/gstr3b.py:155 SalesRegisterRows maps only the document types in each MAPPINGS entry
-  (gstr3b.py:203); a credit or debit note on a selected supply type yields
+  Checked on main da573ee. app/returns/sales_register.py:31 reads "Invoice", "Credit Note" and
+  "Debit Note", but app/returns/gstr3b.py:180 SalesRegisterRows sums only the document types of the
+  computes: block of the rule version in effect (converted by from_computes, gstr3b.py:226), and
+  the 3.1(a)/(b) blocks in packs/in/gst/gstr3b_tables/ are invoice-only (`document_types:
+  {Invoice: add}`, ISS-0045 STEP A interim). A credit or debit note on a selected supply type yields
   `missing: mapping.sales_register:<Document Type>/<Supply Type>` and the row is unknown (correct
-  under non-negotiable 5, but most real months have notes). Place of supply is read and discarded
+  under non-negotiable 5, but most real months have notes). The schema cannot express a credit
+  note yet: app/rules_engine/schema.py:103 allows only the effect `add`, and
+  _no_credit_note_added (schema.py:107) refuses Credit Note. Place of supply is read and discarded
   (`_pos` at sales_register.py:71): igst, cgst and sgst are summed as the register states them.
 suspected_root_cause: |
-  Not mapped in the first pass (ISS-0025 scope): no golden case or rule notes for notes in
-  Table 3.1 or for the place-of-supply check, so the fixer correctly refused rather than guessed.
-  Needs Team 1 data (rule notes in packs/in/gst/gstr3b_tables/, golden cases) before any code.
+  Not mapped in the first pass (ISS-0025 scope). Team 1's golden cases, tests and rule notes now
+  exist (notes below); a CA ruling is still pending. The mapping change is: a `subtract` effect in
+  app/rules_engine/schema.py SalesRegisterRows.document_types (today Literal["add"], schema.py:103)
+  with _no_credit_note_added (schema.py:107) lifted; gstr3b.from_computes / SalesRegisterRows
+  (gstr3b.py:226, :180) applying the sign; and the 3.1(a)/(b) computes: blocks in
+  packs/in/gst/gstr3b_tables/table_3_1_a.yaml and table_3_1_b.yaml changed to the ruling (e.g.
+  {Invoice: add, Debit Note: add, Credit Note: subtract}), with the proven entries in
+  unit/test_rules_computes.py GSTR3B_ENTRIES updated. The POS check is new code (no tax-head
+  check exists; `_pos` is discarded at app/returns/sales_register.py:71) plus a red flag code.
 related:
 - ISS-0025
 - ISS-0013
@@ -42,7 +52,8 @@ notes: |
   ROUTE: Team 1 first (claimed_by team1): a CA ruling, golden cases (e.g. extend in-gstr3b-2026-09
   or add a dataset), rule notes and the tests; both failing_tests ids are NOT YET WRITTEN (rename
   freely and update this list). Team 1 sets claimed_by back to null once the tests exist. The fix
-  then extends MAPPINGS (or the computes: block, ISS-0040) and adds a red flag code.
+  then changes the 3.1(a)/(b) computes: blocks (MAPPINGS was deleted by ISS-0045) and adds a red
+  flag code.
 
   Reported by the M3 fixers and reviewers (relayed by the orchestrator, 2026-12-04); checked against main a945e4a by Team 2.
 
@@ -80,3 +91,18 @@ notes: |
   and update the proven blocks in unit/test_rules_computes.py (GSTR3B_BLOCKS), which pin the pack
   data. The block change is pack data, so it needs Team 1 (packs/) as well as the fixer.
   packs/README.md "Computation rules (M3)" states the interim.
+
+  TEAM 2 (2026-12-09, main da573ee): ISS-0045 is resolved; gstr3b.py no longer has MAPPINGS.
+  actual and suspected_root_cause rewritten for da573ee (SalesRegisterRows 155 -> 180,
+  from_computes 226, schema.py:103/:107; sales_register.py unchanged). Both tests still fail as
+  before: 3.1 rows unknown with mapping.sales_register:Credit Note/Taxable, Debit Note/Taxable,
+  Credit Note/Zero Rated; no tax_head_place_of_supply_mismatch flag on 3.1(a). Since the 3.1(a)/(b)
+  blocks are pack data, the change needs packs/ (Team 1) and app/ plus unit/ (fixer). ORDERING
+  TRAP (ISS-0045 STEP 0's lesson): unit/test_rules_computes.py pins from_computes(pack block) to
+  the literal GSTR3B_ENTRIES, so the pack blocks and those literals must change in one commit.
+  Team 1 cannot land the blocks first (the schema refuses Credit Note today, and the pin would
+  fail; Team 1 may not edit unit/), and a fixer cannot change the literals first (the pin would
+  fail against the invoice-only pack). Suggested: fixer adds the `subtract` effect and the sign
+  in from_computes / SalesRegisterRows with the pin unchanged (STEP 1); then one orchestrator
+  branch changes the 3.1(a)/(b) blocks and GSTR3B_ENTRIES together (STEP 2), or the orchestrator
+  routes it otherwise. The orchestrator should decide before a fixer claims this.

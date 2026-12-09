@@ -232,3 +232,38 @@ notes: |
     engines read the block of the version in effect (unit/test_rules_computes.py pins the blocks),
     and a version in effect without a block, or with a block of another kind, makes its figure
     unknown (mapping.<id>:<date> / mapping.<id>@<date>).
+
+  TEAM 2 (2026-12-09, main da573ee): STEP B's follow-ups are filed: ISS-0046 (a `round` kind so
+  bas.ROUNDING becomes pack data) and ISS-0047 (packs/README.md "Computation rules (M3)" and the
+  test docstrings still describe the MAPPINGS tables as live; label_1b notes do not state SPEND
+  BASEXCLUDED is left out).
+resolved_on: 2026-12-09
+resolved_by_commit: da573ee7b90010e7ccd01c4b7ea895bd174b6a5c
+resolution: |
+  STEP B fixed by da573ee (fix(ISS-0045): GSTR-3B and BAS read each rule version's computes:
+  block; MAPPINGS deleted), on main after the claim 073b68d; STEP 0 was 709a6dd (orchestrator) and
+  STEP A f6bd7b9 (Team 1). app/returns/gstr3b.py takes each row's mapping from the computes: block
+  of the rule version in effect (mapping_of / from_computes) and app/returns/bas.py each label's
+  (_label_mapping / label_mapping); both MAPPINGS tables are gone. Golden figures unchanged.
+  Checked: both failing_tests ids (4 cases: test_drafts_read_the_mapping_from_the_rule_version
+  [gstr3b-3.1c-nil-rated-only, bas-g1-exclusive-without-gst],
+  test_a_rule_version_without_a_computes_block_is_unknown [gstr3b-3.1c, bas-1a]) exist and pass on
+  main da573ee (tests/rules/test_computation_rules.py 31 passed). On the parent 073b68d, run in a
+  clean export (git archive), all 4 fail and the other 27 tests of the file pass.
+  Resolve pass on main da573ee (2026-12-09): make test-unit 837 passed (5 deselected);
+  make test-acceptance 469 passed / 18 failed (none of this issue's; each of the 18 is in exactly
+  one open issue: ISS-0013 (8), ISS-0016 (6), ISS-0038 (2), ISS-0039 (2)).
+  Reviewer points, recorded (none blocks resolution):
+  - "Wrong kind": for GSTR-3B it is enforced per row (Row.computes; a block of the other `in` kind
+    gives mapping.<id>:<date>). For BAS the schema already refuses any non-xero_label kind in the
+    au pack (schema.py: a block's kind must belong to the rule's jurisdiction, and xero_label is
+    the only au kind), so the engine check in bas._label_mapping is defensive; its unit test
+    (unit/test_returns_bas.py, label_version(...).model_copy(...)) bypasses validation to reach it.
+  - The unit pin (unit/test_rules_computes.py GSTR3B_ENTRIES / BAS_ENTRIES literals) covers only
+    the rule versions in effect on the golden periods' end (GOLDEN_PERIOD_END 2026-09-30, the set
+    is asserted equal to the versions in effect then). A future pack version is pinned by
+    acceptance goldens, not by a unit literal; there is no "every block pinned" check.
+  - bas.ROUNDING (au.gst.bas.whole_dollars -> Decimal(1)) is still a code table: ISS-0046.
+  - Pre-existing, not from this change: mypy reports unit/test_returns_bas.py:302 (`r.locator` on
+    the DocumentLine | ConnectorLine | PreparerEntry lineage union; the same error at :290 on
+    073b68d). unit/ is outside mypy's configured files, so the gate does not see it.
