@@ -1,9 +1,11 @@
-"""BAS draft (ISS-0026): the label mapping table, whole-dollar round-down, each label's sum, the
+"""BAS draft (ISS-0026): each label's mapping from its rule version's ``computes:`` block (ISS-0045),
+the whole-dollar rounding table, whole-dollar round-down, each label's sum, the
 GST-coding flag, unknown paths (rules, profile, connector, mapping, currency, bank account,
 negative sums) and the production refusal."""
 
 from __future__ import annotations
 
+import dataclasses
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -19,8 +21,8 @@ from app.config import ROOT, Settings
 from app.connectors import Connector, ConnectorNotVerified
 from app.reconcile.ledger_vs_feed_sources import TaxLine, parse_xero
 from app.returns import bas, drafting
-from app.returns.content import FigureStatus
-from app.rules_engine import load_pack
+from app.returns.content import ConnectorLine, FigureStatus
+from app.rules_engine import Rule, RulePack, load_pack, schema
 from app.schemas import Outcome
 from app.task_types import ReturnDraftRequested
 from app.tenant_data import ClientFacts, TenantReader
@@ -83,8 +85,15 @@ SALES_AND_PURCHASES = (
 )
 
 
+def pack_mapping(rule_id: str, on: date = END) -> bas.LabelMapping:
+    """The mapping of ``rule_id``'s version in effect on ``on``, from its pack ``computes:`` block."""
+    computes = PACK.active(rule_id, on, production=False).computes
+    assert isinstance(computes, schema.XeroLabel), rule_id
+    return bas.label_mapping(computes)
+
+
 def mappings() -> dict[str, bas.LabelMapping]:
-    return {f: bas.MAPPINGS[(rule, date(2026, 7, 1))] for f, rule in LABEL_RULES.items()}
+    return {f: pack_mapping(rule) for f, rule in LABEL_RULES.items()}
 
 
 def refs(*locators: str) -> list[str]:
@@ -94,15 +103,17 @@ def refs(*locators: str) -> list[str]:
 # -- The tables --------------------------------------------------------------------------------------
 
 
-def test_every_label_rule_version_in_the_pack_has_one_mapping_and_rounding_entry() -> None:
-    computation = {*LABEL_RULES.values(), bas.WHOLE_DOLLARS}
-    versions = {(r.id, r.effective_from) for r in PACK.rules if r.id in computation}
-    assert set(bas.MAPPINGS) | set(bas.ROUNDING) == versions
-    assert not set(bas.MAPPINGS) & set(bas.ROUNDING)
+def test_every_label_rule_version_in_the_pack_has_a_block_and_rounding_has_one_entry_each() -> None:
+    labels = [r for r in PACK.rules if r.id in LABEL_RULES.values()]
+    assert {r.id for r in labels} == set(LABEL_RULES.values())
+    assert all(isinstance(r.computes, schema.XeroLabel) for r in labels)
+    rounding = [r for r in PACK.rules if r.id == bas.WHOLE_DOLLARS]
+    assert set(bas.ROUNDING) == {(r.id, r.effective_from) for r in rounding}
+    assert all(r.computes is None for r in rounding)  # no computes: kind covers rounding
 
 
 def test_the_mapping_counts_each_side_only_and_never_both_ways() -> None:
-    g1, a1, b1 = (bas.MAPPINGS[(rule, date(2026, 7, 1))] for rule in LABEL_RULES.values())
+    g1, a1, b1 = (pack_mapping(rule) for rule in LABEL_RULES.values())
     assert g1.counts == {("RECEIVE", "OUTPUT"), ("RECEIVE", "EXEMPTOUTPUT"), ("RECEIVE", "INPUTTAXED")}
     assert a1.counts == {("RECEIVE", "OUTPUT")}
     assert b1.counts == {("SPEND", "INPUT")}
@@ -141,13 +152,13 @@ def test_g1_line_value_by_line_amount_types(
     amounts: str | None, includes_gst: bool, expected: object
 ) -> None:
     line = TaxLine(0, "200", "OUTPUT", Decimal("10.00"), Decimal("110.00"))
-    g1 = bas.MAPPINGS[(bas.LABEL_G1, date(2026, 7, 1))]
+    g1 = pack_mapping(bas.LABEL_G1)
     assert bas.sale_value(line, amounts, g1.gst_added, includes_gst) == expected
 
 
 def test_a_sale_line_without_a_line_amount_is_not_guessed() -> None:
     line = TaxLine(0, "200", "OUTPUT", Decimal("10.00"), None)
-    g1 = bas.MAPPINGS[(bas.LABEL_G1, date(2026, 7, 1))]
+    g1 = pack_mapping(bas.LABEL_G1)
     assert bas.sale_value(line, "Inclusive", g1.gst_added, True) == "mapping.xero:LineAmount/(none)"
 
 
@@ -238,6 +249,7 @@ def request(
     profile: dict[str, Any] | None = None,
     start: date = START,
     end: date = END,
+    pack: RulePack = PACK,
 ) -> drafting.DraftRequest:
     return drafting.DraftRequest(
         data=TenantReader(factory, "firm-a"),
@@ -246,7 +258,7 @@ def request(
         form="BAS",
         period_start=start,
         period_end=end,
-        pack=PACK,
+        pack=pack,
     )
 
 
@@ -361,18 +373,92 @@ def test_a_period_no_rule_version_covers_is_unknown(
     assert xero[1:] == []
 
 
-def test_a_rule_version_the_table_does_not_list_is_unknown(
+def with_versions(*versions: Rule) -> RulePack:
+    """The Australia pack with each of ``versions`` replacing the version of the same id and
+    effective_from, or added when the pack has none."""
+    keys = {(v.id, v.effective_from) for v in versions}
+    kept = tuple(r for r in PACK.rules if (r.id, r.effective_from) not in keys)
+    return dataclasses.replace(PACK, rules=(*kept, *versions))
+
+
+def label_version(rule_id: str) -> Rule:
+    return PACK.active(rule_id, END, production=False)
+
+
+def revalidated(rule: Rule, **changes: Any) -> Rule:
+    """``rule`` with ``changes``, validated afresh by the schema (as a pack file would be)."""
+    return Rule.model_validate({**rule.model_dump(), **changes})
+
+
+def test_a_rule_version_without_a_mapping_is_unknown(
     factory: sessionmaker[Session], settings: Settings, xero: list[Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(bas, "MAPPINGS", {k: v for k, v in bas.MAPPINGS.items() if k[0] != bas.LABEL_1B})
+    """1B's version in effect has no computes: block, and ROUNDING has no whole_dollars entry."""
+    pack = with_versions(revalidated(label_version(bas.LABEL_1B), computes=None))
     monkeypatch.setattr(bas, "ROUNDING", {})
-    draft = bas.compute(request(factory, settings))
+    draft = bas.compute(request(factory, settings, pack=pack))
     assert draft.missing == (
         "mapping.au.gst.bas.label_1b@2026-07-01",
         "mapping.au.gst.bas.whole_dollars@2026-07-01",
     )
     assert all(f.amount is None and len(f.rules) == 2 for f in draft.figures)
     assert xero[1:] == []
+
+
+def test_a_label_version_without_a_block_is_unknown_not_an_older_mapping(
+    factory: sessionmaker[Session], settings: Settings, xero: list[Any]
+) -> None:
+    """An older 1A version that has a block (G1's, so it would compute) is never used in place of
+    the version in effect, which has none."""
+    a1 = label_version(bas.LABEL_1A)
+    older = revalidated(
+        a1,
+        effective_from=date(2026, 1, 1),
+        effective_to=date(2026, 6, 30),
+        computes=label_version(bas.LABEL_G1).computes,
+    )
+    pack = with_versions(revalidated(a1, computes=None), older)
+    draft = bas.compute(request(factory, settings, pack=pack))
+    assert draft.missing == ("mapping.au.gst.bas.label_1a@2026-07-01",)
+    assert figures(draft) == {f: ("unknown", None, None) for f in ("G1", "1A", "1B")}
+    assert {(r.id, r.effective_from) for f in draft.figures if f.field == "1A" for r in f.rules} == {
+        (bas.LABEL_1A, date(2026, 7, 1)),
+        (bas.WHOLE_DOLLARS, date(2026, 7, 1)),
+    }
+    assert xero[1:] == []
+
+
+def test_a_label_block_of_another_kind_is_unknown(
+    factory: sessionmaker[Session], settings: Settings, xero: list[Any]
+) -> None:
+    """The schema refuses an India kind in the au pack; were one to get through, it is no mapping."""
+    wrong = label_version(bas.LABEL_1B).model_copy(
+        update={"computes": schema.EligibleItc(kind="eligible_itc")}
+    )
+    draft = bas.compute(request(factory, settings, pack=with_versions(wrong)))
+    assert draft.missing == ("mapping.au.gst.bas.label_1b@2026-07-01",)
+    assert figures(draft) == {f: ("unknown", None, None) for f in ("G1", "1A", "1B")}
+    assert xero[1:] == []
+
+
+def test_a_label_follows_the_block_of_the_version_in_effect(
+    factory: sessionmaker[Session], settings: Settings, xero: list[Any]
+) -> None:
+    """1B with SPEND INPUTTAXED counted instead of left out: the s4 line (TaxAmount 0.00) joins its
+    lineage, so the label is read from the block, not from code."""
+    b1 = label_version(bas.LABEL_1B)
+    assert isinstance(b1.computes, schema.XeroLabel)
+    block = b1.computes.model_dump()
+    moved = {"type": "SPEND", "tax_type": "INPUTTAXED"}
+    block["counts"] = [*block["counts"], moved]
+    block["leaves_out"] = [x for x in block["leaves_out"] if x != moved]
+    before = bas.compute(request(factory, settings))
+    after = bas.compute(request(factory, settings, pack=with_versions(revalidated(b1, computes=block))))
+    (b1_before,) = [f for f in before.figures if f.field == "1B"]
+    (b1_after,) = [f for f in after.figures if f.field == "1B"]
+    s4 = ConnectorLine(connector=bas.XERO, locator="BankTransactions/s4/LineItems/0")
+    assert s4 not in b1_before.lineage
+    assert b1_after.lineage == (*b1_before.lineage, s4)
 
 
 def test_the_unverified_connector_refuses_in_production(

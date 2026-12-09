@@ -1,5 +1,5 @@
-"""GSTR-3B draft internals (ISS-0025): the sales register reader, the rule-version mapping table,
-each table's computation and every unknown path.
+"""GSTR-3B draft internals (ISS-0025): the sales register reader, each row's mapping from its rule
+version's ``computes:`` block (ISS-0045), each table's computation and every unknown path.
 
 The acceptance tests (tests/scenarios/in/test_gstr3b_draft_in.py) pin the golden figures; these use
 small synthetic documents (ZZZ-prefixed, not real GSTINs) and the real India pack.
@@ -7,6 +7,7 @@ small synthetic documents (ZZZ-prefixed, not real GSTINs) and the real India pac
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 from dataclasses import dataclass
@@ -22,7 +23,7 @@ from app.returns import drafting, gstr3b
 from app.returns.computation import DraftRequest, FormDraft
 from app.returns.content import Figure, FigureStatus
 from app.returns.sales_register import DOCUMENT_TYPES, SUPPLY_TYPES, read_sales_register
-from app.rules_engine import load_pack
+from app.rules_engine import Rule, RulePack, load_pack, schema
 from app.tenant_data import ClientFacts, DocumentInfo
 
 PACK = load_pack(ROOT / "packs", "in")
@@ -120,7 +121,11 @@ ALL = [
 
 
 def draft(
-    settings: Settings, docs: list[Any], start: date = date(2026, 9, 1), end: date = date(2026, 9, 30)
+    settings: Settings,
+    docs: list[Any],
+    start: date = date(2026, 9, 1),
+    end: date = date(2026, 9, 30),
+    pack: RulePack = PACK,
 ) -> tuple[FormDraft, dict[str, Figure]]:
     request = DraftRequest(
         data=Stub(docs),  # type: ignore[arg-type]
@@ -129,7 +134,7 @@ def draft(
         form="GSTR-3B",
         period_start=start,
         period_end=end,
-        pack=PACK,
+        pack=pack,
     )
     result = gstr3b.compute(request)
     return result, {f.field: f for f in result.figures}
@@ -191,22 +196,31 @@ def test_unreadable_message_never_quotes_the_document() -> None:
     assert "SECRET" not in str(exc.value) and "line 2" in str(exc.value)
 
 
-# -- the mapping table ----------------------------------------------------------------------------
+# -- each row's mapping (the rule version's computes: block) --------------------------------------
 
 
-def test_every_mapping_is_a_pack_rule_version() -> None:
-    versions = {(r.id, r.effective_from) for r in PACK.rules}
-    assert set(gstr3b.MAPPINGS) <= versions
+def test_every_pack_version_of_a_row_rule_has_a_block_the_row_takes() -> None:
+    for row in gstr3b.ROWS:
+        versions = [r for r in PACK.rules if r.id == row.rule_id]
+        assert versions, row.row
+        for rule in versions:
+            assert gstr3b.mapping_of(row, rule) is not None, f"{row.row} {rule.effective_from}"
 
 
 def test_every_row_has_a_mapping_for_the_version_in_effect() -> None:
     for row in gstr3b.ROWS:
         rule = PACK.active(row.rule_id, date(2026, 9, 30), production=False)
-        assert (rule.id, rule.effective_from) in gstr3b.MAPPINGS, row.row
+        assert gstr3b.mapping_of(row, rule) is not None, row.row
+
+
+def in_effect_mappings(on: date = date(2026, 9, 30)) -> list[gstr3b.SalesRegisterRows | gstr3b.EligibleItc]:
+    found = [gstr3b.mapping_of(row, PACK.active(row.rule_id, on, production=False)) for row in gstr3b.ROWS]
+    return [m for m in found if m is not None]
 
 
 def test_each_supply_type_feeds_exactly_one_table_3_1_row() -> None:
-    sales_rows = [m for m in gstr3b.MAPPINGS.values() if isinstance(m, gstr3b.SalesRegisterRows)]
+    sales_rows = [m for m in in_effect_mappings() if isinstance(m, gstr3b.SalesRegisterRows)]
+    assert len(sales_rows) == 4
     fed = [supply for m in sales_rows for supply in m.supply_types]
     assert sorted(fed) == sorted(SUPPLY_TYPES)
     assert all(m.document_types <= DOCUMENT_TYPES for m in sales_rows)
@@ -340,20 +354,79 @@ def test_no_rule_version_in_effect_leaves_every_figure_unknown_without_rules(set
     assert all(f.amount is None and f.rules == () for f in figs.values())
 
 
-def test_a_rule_version_missing_from_the_table_is_unknown_not_an_older_mapping(
-    settings: Settings, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    key = ("in.gst.gstr3b.table_3_1_c", date(2026, 4, 1))
-    monkeypatch.delitem(gstr3b.MAPPINGS, key)
-    monkeypatch.setitem(
-        gstr3b.MAPPINGS,
-        ("in.gst.gstr3b.table_3_1_c", date(2025, 4, 1)),
-        gstr3b.MAPPINGS[("in.gst.gstr3b.table_3_1_a", date(2026, 4, 1))],
+def with_versions(*versions: Rule) -> RulePack:
+    """The India pack with each of ``versions`` replacing the version of the same id and
+    effective_from, or added when the pack has none."""
+    keys = {(v.id, v.effective_from) for v in versions}
+    kept = tuple(r for r in PACK.rules if (r.id, r.effective_from) not in keys)
+    return dataclasses.replace(PACK, rules=(*kept, *versions))
+
+
+def pack_version(rule_id: str, effective_from: date = date(2026, 4, 1)) -> Rule:
+    (found,) = [r for r in PACK.rules if r.id == rule_id and r.effective_from == effective_from]
+    return found
+
+
+def revalidated(rule: Rule, **changes: Any) -> Rule:
+    """``rule`` with ``changes``, validated afresh by the schema (as a pack file would be)."""
+    return Rule.model_validate({**rule.model_dump(), **changes})
+
+
+def test_a_rule_version_without_a_block_is_unknown_not_an_older_mapping(settings: Settings) -> None:
+    """The version in effect has no computes: block; an older version that has one (3.1(a)'s, so it
+    would compute) is never used in its place."""
+    c = pack_version("in.gst.gstr3b.table_3_1_c")
+    older = revalidated(
+        c,
+        effective_from=date(2025, 4, 1),
+        effective_to=date(2026, 3, 31),
+        computes=pack_version("in.gst.gstr3b.table_3_1_a").computes,
     )
-    result, figs = draft(settings, ALL)
+    pack = with_versions(revalidated(c, computes=None), older)
+    result, figs = draft(settings, ALL, pack=pack)
     assert result.missing == ("mapping.in.gst.gstr3b.table_3_1_c:2026-04-01",)
     assert unknown_rows(figs) == {"3.1(c)"}
-    assert [r.id for r in figs["3.1(c).cess"].rules] == ["in.gst.gstr3b.table_3_1_c"]
+    assert [(r.id, r.effective_from) for r in figs["3.1(c).cess"].rules] == [
+        ("in.gst.gstr3b.table_3_1_c", date(2026, 4, 1))
+    ]
+    assert figs["3.1(a).taxable_value"].amount == "1500.50"
+
+
+@pytest.mark.parametrize(
+    ("rule_id", "row", "block"),
+    [
+        # Table 3.1(c) sums sales-register rows, so an eligible_itc block is not its mapping ...
+        ("in.gst.gstr3b.table_3_1_c", "3.1(c)", {"kind": "eligible_itc"}),
+        # ... and Table 4(A)(5) is the eligible ITC, so a sales_register_rows block is not its.
+        (
+            "in.gst.gstr3b.table_4_a_5",
+            "4(A)(5)",
+            {
+                "kind": "sales_register_rows",
+                "document_types": {"Invoice": "add"},
+                "supply_types": ["Taxable"],
+            },
+        ),
+    ],
+)
+def test_a_block_of_another_kind_is_unknown(
+    settings: Settings, rule_id: str, row: str, block: dict[str, Any]
+) -> None:
+    pack = with_versions(revalidated(pack_version(rule_id), computes=block))
+    result, figs = draft(settings, ALL, pack=pack)
+    assert result.missing == (f"mapping.{rule_id}:2026-04-01",)
+    assert unknown_rows(figs) == {row}
+    assert all(f.rules[0].id == rule_id for name, f in figs.items() if name.startswith(f"{row}."))
+
+
+def test_the_row_follows_the_block_of_the_version_in_effect(settings: Settings) -> None:
+    """A narrowed block changes the row: 3.1(c) counts only the nil rated line (20.00, not 25.00)."""
+    c = pack_version("in.gst.gstr3b.table_3_1_c")
+    assert isinstance(c.computes, schema.SalesRegisterRows)
+    narrowed = revalidated(c, computes={**c.computes.model_dump(), "supply_types": ["Nil Rated"]})
+    _, before = draft(settings, ALL)
+    _, after = draft(settings, ALL, pack=with_versions(narrowed))
+    assert (before["3.1(c).taxable_value"].amount, after["3.1(c).taxable_value"].amount) == ("25.00", "20.00")
 
 
 def test_each_source_is_read_once(settings: Settings) -> None:

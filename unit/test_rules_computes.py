@@ -1,21 +1,21 @@
-"""ISS-0040 step 1: the ``computes:`` block can say exactly what the GSTR-3B and BAS code tables say.
+"""ISS-0040 / ISS-0045: the pack's ``computes:`` blocks convert to exactly the proven mappings.
 
-For every entry of ``app.returns.gstr3b.MAPPINGS`` and ``app.returns.bas.MAPPINGS`` the block below,
-written as YAML, is added to the pack rule version the entry is keyed by (read from packs/); the
-rule must validate and its block must convert to an object equal to the entry. Step 2 then only
-moves these blocks into the pack files and reads ``rule.computes`` in place of the tables, with no
-figure changed. The blocks are the ones proposed to Team 1 for packs/in/gst/gstr3b_tables/ and
-packs/au/gst/bas_labels/.
+The engines read each rule version's ``computes:`` block (app/returns/gstr3b.py ``mapping_of``,
+app/returns/bas.py ``_label_mapping``). The entries below are the mappings the GSTR-3B and BAS code
+tables held before ISS-0045 deleted them, quoting each version's ``notes``; golden datasets
+in-gstr3b-2026-09 and au-bas-2026q1 pin the figures they give. Each pinned pack version's block must
+convert to an object equal to its entry, and different blocks must convert to different entries,
+so the equality is not vacuous.
 """
 
 from __future__ import annotations
 
 import itertools
 from datetime import date
-from typing import Any, get_args
+from types import MappingProxyType
+from typing import get_args
 
 import pytest
-import yaml
 
 from app.agents import AGENTS  # noqa: F401 - import order: app.returns.gstr3b needs the registry first
 from app.config import ROOT
@@ -26,120 +26,122 @@ from app.rules_engine import Rule, RulePack, load_pack, schema
 APRIL_2026 = date(2026, 4, 1)
 JULY_2026 = date(2026, 7, 1)
 
-GSTR3B_BLOCKS: dict[tuple[str, date], str] = {
-    ("in.gst.gstr3b.table_3_1_a", APRIL_2026): """
-        kind: sales_register_rows
-        document_types: {Invoice: add}
-        supply_types: [Taxable]
-    """,
-    ("in.gst.gstr3b.table_3_1_b", APRIL_2026): """
-        kind: sales_register_rows
-        document_types: {Invoice: add}
-        supply_types: [Zero Rated]
-    """,
-    ("in.gst.gstr3b.table_3_1_c", APRIL_2026): """
-        kind: sales_register_rows
-        document_types: {Invoice: add}
-        supply_types: [Nil Rated, Exempted]
-    """,
-    ("in.gst.gstr3b.table_3_1_e", APRIL_2026): """
-        kind: sales_register_rows
-        document_types: {Invoice: add}
-        supply_types: [Non-GST]
-    """,
-    ("in.gst.gstr3b.table_4_a_5", APRIL_2026): """
-        kind: eligible_itc
-    """,
+GSTR3B_ENTRIES: dict[tuple[str, date], gstr3b.SalesRegisterRows | gstr3b.EligibleItc] = {
+    # "sales-register rows (Document Type Invoice) dated in the period with Supply Type "Taxable""
+    ("in.gst.gstr3b.table_3_1_a", APRIL_2026): gstr3b.SalesRegisterRows(
+        document_types=frozenset({"Invoice"}), supply_types=frozenset({"Taxable"})
+    ),
+    # "sales-register rows dated in the period with Supply Type "Zero Rated""
+    ("in.gst.gstr3b.table_3_1_b", APRIL_2026): gstr3b.SalesRegisterRows(
+        document_types=frozenset({"Invoice"}), supply_types=frozenset({"Zero Rated"})
+    ),
+    # "sales-register rows dated in the period with Supply Type "Nil Rated" or "Exempted""
+    ("in.gst.gstr3b.table_3_1_c", APRIL_2026): gstr3b.SalesRegisterRows(
+        document_types=frozenset({"Invoice"}), supply_types=frozenset({"Nil Rated", "Exempted"})
+    ),
+    # "sales-register rows dated in the period with Supply Type "Non-GST""
+    ("in.gst.gstr3b.table_3_1_e", APRIL_2026): gstr3b.SalesRegisterRows(
+        document_types=frozenset({"Invoice"}), supply_types=frozenset({"Non-GST"})
+    ),
+    # "the eligible ITC of the gstr2b_itc match for the period ... invoices less credit notes, per
+    # tax head"
+    ("in.gst.gstr3b.table_4_a_5", APRIL_2026): gstr3b.EligibleItc(),
 }
 
-BAS_BLOCKS: dict[tuple[str, date], str] = {
-    (bas.LABEL_G1, JULY_2026): """
-        kind: xero_label
-        counts:
-          - {type: RECEIVE, tax_type: OUTPUT}
-          - {type: RECEIVE, tax_type: EXEMPTOUTPUT}
-          - {type: RECEIVE, tax_type: INPUTTAXED}
-        leaves_out:
-          - {type: RECEIVE, tax_type: BASEXCLUDED}
-        value: sale
-        gst_added: {Inclusive: false, Exclusive: true, NoTax: false}
-    """,
-    (bas.LABEL_1A, JULY_2026): """
-        kind: xero_label
-        counts:
-          - {type: RECEIVE, tax_type: OUTPUT}
-        value: tax_amount
-    """,
-    (bas.LABEL_1B, JULY_2026): """
-        kind: xero_label
-        counts:
-          - {type: SPEND, tax_type: INPUT}
-        leaves_out:
-          - {type: SPEND, tax_type: INPUTTAXED}
-          - {type: SPEND, tax_type: EXEMPTEXPENSES}
-          - {type: SPEND, tax_type: BASEXCLUDED}
-        value: tax_amount
-    """,
+BAS_ENTRIES: dict[tuple[str, date], bas.LabelMapping] = {
+    # "RECEIVE lines coded OUTPUT (taxable sales), EXEMPTOUTPUT (GST-free sales) or INPUTTAXED
+    # (input-taxed sales) ... Line value: LineAmountTypes Inclusive -> LineAmount; Exclusive ->
+    # LineAmount + TaxAmount; NoTax -> LineAmount; with bas_g1_includes_gst false the line's
+    # TaxAmount is taken off. BASEXCLUDED lines ... are left out."
+    (bas.LABEL_G1, JULY_2026): bas.LabelMapping(
+        counts=frozenset({("RECEIVE", "OUTPUT"), ("RECEIVE", "EXEMPTOUTPUT"), ("RECEIVE", "INPUTTAXED")}),
+        leaves_out=frozenset({("RECEIVE", "BASEXCLUDED")}),
+        value=bas.LineValue.SALE,
+        gst_added=MappingProxyType({"Inclusive": False, "Exclusive": True, "NoTax": False}),
+    ),
+    # "the sum of TaxAmount on RECEIVE lines coded OUTPUT."
+    (bas.LABEL_1A, JULY_2026): bas.LabelMapping(
+        counts=frozenset({("RECEIVE", "OUTPUT")}),
+        leaves_out=frozenset(),
+        value=bas.LineValue.TAX_AMOUNT,
+        gst_added=MappingProxyType({}),
+    ),
+    # "the sum of TaxAmount on SPEND lines coded INPUT (INPUTTAXED and EXEMPTEXPENSES purchases
+    # carry no credit)"; BASEXCLUDED (e.g. paying the ATO) is outside the BAS.
+    (bas.LABEL_1B, JULY_2026): bas.LabelMapping(
+        counts=frozenset({("SPEND", "INPUT")}),
+        leaves_out=frozenset(
+            {("SPEND", "INPUTTAXED"), ("SPEND", "EXEMPTEXPENSES"), ("SPEND", "BASEXCLUDED")}
+        ),
+        value=bas.LineValue.TAX_AMOUNT,
+        gst_added=MappingProxyType({}),
+    ),
 }
 
 PACKS = {jurisdiction: load_pack(ROOT / "packs", jurisdiction) for jurisdiction in ("in", "au")}
+GOLDEN_PERIOD_END = date(2026, 9, 30)  # in-gstr3b-2026-09 and au-bas-2026q1 both end here
 
 
-def with_block(pack: RulePack, key: tuple[str, date], block: str) -> Rule:
-    """The pack's rule version ``key`` with ``block`` as its ``computes:``, validated afresh.
-
-    Before ISS-0045 step A the pack file has no block; once Team 1 adds it, the pack's block must
-    equal the proven one here, so the pack data is pinned to the code table too (ISS-0045 STEP 0).
-    """
+def version(pack: RulePack, key: tuple[str, date]) -> Rule:
+    """The pack's rule version ``key`` (rule id, effective_from)."""
     rule_id, effective_from = key
-    (version,) = [r for r in pack.rules if r.id == rule_id and r.effective_from == effective_from]
-    data: dict[str, Any] = {**version.model_dump(exclude={"computes"}), "computes": yaml.safe_load(block)}
-    rule = Rule.model_validate(data)
-    assert version.computes is None or version.computes == rule.computes, (
-        f"{rule_id}@{effective_from}: the pack's computes: block differs from the proven block"
-    )
-    return rule
+    (found,) = [r for r in pack.rules if r.id == rule_id and r.effective_from == effective_from]
+    return found
 
 
-def test_every_code_table_entry_has_a_block_and_no_more() -> None:
-    assert set(GSTR3B_BLOCKS) == set(gstr3b.MAPPINGS)
-    assert set(BAS_BLOCKS) == set(bas.MAPPINGS)
+def test_every_drafted_row_and_label_is_pinned_for_its_version_in_effect() -> None:
+    """The entries cover what the golden periods draft, so no block the drafts read goes unpinned."""
+    rule_ids = {"in": [row.rule_id for row in gstr3b.ROWS], "au": [label.rule_id for label in bas.LABELS]}
+    in_effect = {
+        jurisdiction: {
+            (r.id, r.effective_from)
+            for r in (PACKS[jurisdiction].active(i, GOLDEN_PERIOD_END, production=False) for i in ids)
+        }
+        for jurisdiction, ids in rule_ids.items()
+    }
+    assert set(GSTR3B_ENTRIES) == in_effect["in"]
+    assert set(BAS_ENTRIES) == in_effect["au"]
 
 
-@pytest.mark.parametrize("key", sorted(GSTR3B_BLOCKS))
-def test_gstr3b_block_converts_to_the_code_table_entry(key: tuple[str, date]) -> None:
-    computes = with_block(PACKS["in"], key, GSTR3B_BLOCKS[key]).computes
-    assert isinstance(computes, schema.SalesRegisterRows | schema.EligibleItc)
-    assert gstr3b.from_computes(computes) == gstr3b.MAPPINGS[key]
+@pytest.mark.parametrize("key", sorted(GSTR3B_ENTRIES))
+def test_gstr3b_block_converts_to_the_pinned_entry(key: tuple[str, date]) -> None:
+    rule = version(PACKS["in"], key)
+    (row,) = [row for row in gstr3b.ROWS if row.rule_id == rule.id]
+    assert isinstance(rule.computes, row.computes), f"{key}: no block of the row's kind"
+    assert gstr3b.from_computes(rule.computes) == GSTR3B_ENTRIES[key]
+    assert gstr3b.mapping_of(row, rule) == GSTR3B_ENTRIES[key]
 
 
-@pytest.mark.parametrize("key", sorted(BAS_BLOCKS))
-def test_bas_block_converts_to_the_code_table_entry(key: tuple[str, date]) -> None:
-    computes = with_block(PACKS["au"], key, BAS_BLOCKS[key]).computes
-    assert isinstance(computes, schema.XeroLabel)
+@pytest.mark.parametrize("key", sorted(BAS_ENTRIES))
+def test_bas_block_converts_to_the_pinned_entry(key: tuple[str, date]) -> None:
+    computes = version(PACKS["au"], key).computes
+    assert isinstance(computes, schema.XeroLabel), f"{key}: no xero_label block"
     converted = bas.label_mapping(computes)
-    assert converted == bas.MAPPINGS[key]
+    assert converted == BAS_ENTRIES[key]
     assert isinstance(converted.value, bas.LineValue)  # the member, not just an equal string
 
 
 def test_conversion_is_not_vacuous() -> None:
     """Different blocks convert to different entries, so equality above means the same mapping."""
-    gstr3b_entries = [gstr3b.MAPPINGS[key] for key in GSTR3B_BLOCKS]
-    bas_entries = [bas.MAPPINGS[key] for key in BAS_BLOCKS]
-    for entries in (gstr3b_entries, bas_entries):
+    for entries in (list(GSTR3B_ENTRIES.values()), list(BAS_ENTRIES.values())):
         assert all(a != b for a, b in itertools.combinations(entries, 2))
-    g1 = schema.XeroLabel.model_validate(yaml.safe_load(BAS_BLOCKS[(bas.LABEL_G1, JULY_2026)]))
+    g1_key = (bas.LABEL_G1, JULY_2026)
+    g1 = version(PACKS["au"], g1_key).computes
+    assert isinstance(g1, schema.XeroLabel)
     for change in (
         {"gst_added": {**g1.gst_added, "NoTax": True}},
         {"leaves_out": ()},
         {"counts": g1.counts[:-1]},
     ):
-        assert bas.label_mapping(g1.model_copy(update=change)) != bas.MAPPINGS[(bas.LABEL_G1, JULY_2026)]
-    row = schema.SalesRegisterRows.model_validate(
-        yaml.safe_load(GSTR3B_BLOCKS[("in.gst.gstr3b.table_3_1_c", APRIL_2026)])
-    )
-    narrowed = row.model_copy(update={"supply_types": ("Nil Rated",)})
-    assert gstr3b.from_computes(narrowed) != gstr3b.MAPPINGS[("in.gst.gstr3b.table_3_1_c", APRIL_2026)]
+        assert bas.label_mapping(g1.model_copy(update=change)) != BAS_ENTRIES[g1_key]
+    c_key = ("in.gst.gstr3b.table_3_1_c", APRIL_2026)
+    row = version(PACKS["in"], c_key).computes
+    assert isinstance(row, schema.SalesRegisterRows)
+    for update in (
+        {"supply_types": ("Nil Rated",)},
+        {"document_types": {"Invoice": "add", "Debit Note": "add"}},
+    ):
+        assert gstr3b.from_computes(row.model_copy(update=update)) != GSTR3B_ENTRIES[c_key]
 
 
 def test_schema_value_sets_match_what_the_readers_accept() -> None:

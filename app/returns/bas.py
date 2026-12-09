@@ -3,12 +3,15 @@
 Accounts method only. The records are the AUTHORISED Spend/Receive Money bank transactions of
 ``profile.xero_organisation`` dated in the period, read through the ``xero`` connector and parsed by
 M2's ``parse_xero`` (app/reconcile/ledger_vs_feed_sources.py). Every line is classified by its
-(``Type``, ``TaxType``) pair through ``MAPPINGS``, the one table of what each label rule version
-counts; a pair no rule in effect names makes G1, 1A and 1B unknown (``mapping.xero:<Type>/<TaxType>``),
-never dropped or guessed. Each label is the exact sum of its lines, then rounded down to whole
-dollars by ``au.gst.bas.whole_dollars`` (``ROUNDING``); ``exact_amount`` keeps the cents. Every figure
-cites the version of its label rule and the rounding rule in effect on the period's last day; with
-no version in effect the figure is unknown (``rule.<id>``).
+(``Type``, ``TaxType``) pair through the ``computes:`` block (kind ``xero_label``, ISS-0045) of each
+label rule version in effect, converted by ``label_mapping``; a pair no label rule in effect names
+makes G1, 1A and 1B unknown (``mapping.xero:<Type>/<TaxType>``), never dropped or guessed. Each label
+is the exact sum of its lines, then rounded down to whole dollars by ``au.gst.bas.whole_dollars``
+(``ROUNDING``); ``exact_amount`` keeps the cents. Every figure cites the version of its label rule
+and the rounding rule in effect on the period's last day; with no version in effect the figure is
+unknown (``rule.<id>``), and a label version without an ``xero_label`` block (or a rounding version
+``ROUNDING`` does not list) makes every label unknown (``mapping.<id>@<effective_from>``), never
+computed with another version's mapping.
 
 A line whose ``TaxType`` differs from its account's default (M2's ``gst_coding_mismatch``) is counted
 as coded, never recoded, and flags every label the coding affects: the labels it is counted in, and
@@ -119,9 +122,8 @@ class LabelMapping:
 
 
 def label_mapping(computes: schema.XeroLabel) -> LabelMapping:
-    """The mapping a label rule version's ``computes:`` block encodes (ISS-0040). ``MAPPINGS`` is
-    still what ``compute`` reads; unit/test_rules_computes.py proves each entry has an equal block,
-    so reading ``rule.computes`` through this instead (and deleting ``MAPPINGS``) changes no figure."""
+    """The mapping a label rule version's ``computes:`` block encodes (ISS-0040). unit/test_rules_computes.py
+    pins the pack's blocks to the mappings they convert to."""
     return LabelMapping(
         counts=frozenset((line.type, line.tax_type) for line in computes.counts),
         leaves_out=frozenset((line.type, line.tax_type) for line in computes.leaves_out),
@@ -130,43 +132,10 @@ def label_mapping(computes: schema.XeroLabel) -> LabelMapping:
     )
 
 
-# The one table of label mappings, keyed by (rule id, effective_from) of the pack rule version it
-# encodes; each entry restates that version's ``notes`` (packs/au/gst/bas_labels). A rule version
-# missing here makes the labels unknown (``mapping.<rule id>@<effective_from>``).
-MAPPINGS: Mapping[tuple[str, date], LabelMapping] = MappingProxyType(
-    {
-        # "RECEIVE lines coded OUTPUT (taxable sales), EXEMPTOUTPUT (GST-free sales) or INPUTTAXED
-        # (input-taxed sales) ... Line value: LineAmountTypes Inclusive -> LineAmount; Exclusive ->
-        # LineAmount + TaxAmount; NoTax -> LineAmount; with bas_g1_includes_gst false the line's
-        # TaxAmount is taken off. BASEXCLUDED lines ... are left out."
-        (LABEL_G1, date(2026, 7, 1)): LabelMapping(
-            counts=frozenset({("RECEIVE", "OUTPUT"), ("RECEIVE", "EXEMPTOUTPUT"), ("RECEIVE", "INPUTTAXED")}),
-            leaves_out=frozenset({("RECEIVE", "BASEXCLUDED")}),
-            value=LineValue.SALE,
-            gst_added=MappingProxyType({"Inclusive": False, "Exclusive": True, "NoTax": False}),
-        ),
-        # "the sum of TaxAmount on RECEIVE lines coded OUTPUT."
-        (LABEL_1A, date(2026, 7, 1)): LabelMapping(
-            counts=frozenset({("RECEIVE", "OUTPUT")}),
-            leaves_out=frozenset(),
-            value=LineValue.TAX_AMOUNT,
-            gst_added=MappingProxyType({}),
-        ),
-        # "the sum of TaxAmount on SPEND lines coded INPUT (INPUTTAXED and EXEMPTEXPENSES purchases
-        # carry no credit)"; BASEXCLUDED (e.g. paying the ATO) is outside the BAS.
-        (LABEL_1B, date(2026, 7, 1)): LabelMapping(
-            counts=frozenset({("SPEND", "INPUT")}),
-            leaves_out=frozenset(
-                {("SPEND", "INPUTTAXED"), ("SPEND", "EXEMPTEXPENSES"), ("SPEND", "BASEXCLUDED")}
-            ),
-            value=LineValue.TAX_AMOUNT,
-            gst_added=MappingProxyType({}),
-        ),
-    }
-)
-
 # "round down to whole dollars (don't show cents)": (rule id, effective_from) -> the quantum each
 # label is rounded down to. Negative figures are not encoded (the same page: don't report them).
+# Still a code table: no ``computes:`` kind covers rounding (a ``round`` kind is a follow-up), so a
+# whole_dollars version missing here makes every label unknown.
 ROUNDING: Mapping[tuple[str, date], Decimal] = MappingProxyType(
     {(WHOLE_DOLLARS, date(2026, 7, 1)): Decimal(1)}
 )
@@ -188,9 +157,17 @@ def _version_key(lookup: RuleLookup) -> tuple[str, date] | None:
     return None if lookup.rule is None else (lookup.rule.id, lookup.rule.effective_from)
 
 
+def _label_mapping(lookup: RuleLookup) -> LabelMapping | None:
+    """The mapping of the label rule version in effect, from its ``computes:`` block; None when no
+    version is in effect or the version has no ``xero_label`` block."""
+    computes = None if lookup.rule is None else lookup.rule.computes
+    return label_mapping(computes) if isinstance(computes, schema.XeroLabel) else None
+
+
 def _missing_version(lookup: RuleLookup) -> str:
     """``rule.<id>`` when no version is in effect; ``mapping.<id>@<effective_from>`` when the version
-    in effect has no entry in this module's tables."""
+    in effect has no mapping (a label version without an ``xero_label`` block, a rounding version
+    ``ROUNDING`` does not list)."""
     if lookup.rule is None:
         return missing_rule(lookup.rule_id)
     return f"mapping.{lookup.rule.id}@{lookup.rule.effective_from.isoformat()}"
@@ -322,11 +299,11 @@ def compute(request: DraftRequest) -> FormDraft:
     missing: list[str] = []
     mappings: dict[str, LabelMapping] = {}
     for name, lookup in label_rules.items():
-        key = _version_key(lookup)
-        if key is None or key not in MAPPINGS:
+        mapping = _label_mapping(lookup)
+        if mapping is None:
             missing.append(_missing_version(lookup))
         else:
-            mappings[name] = MAPPINGS[key]
+            mappings[name] = mapping
     rounding_key = _version_key(rounding_rule)
     quantum = ROUNDING.get(rounding_key) if rounding_key is not None else None
     if quantum is None:
@@ -342,7 +319,7 @@ def compute(request: DraftRequest) -> FormDraft:
         missing.append(f"profile.{ORGANISATION}")
         return _draft(unknown(every), missing)
     if len(mappings) != len(LABELS) or quantum is None:
-        # The line classification is joint across the labels, so an incomplete table drafts none.
+        # The line classification is joint across the labels, so a label without a mapping drafts none.
         return _draft(unknown(every), missing)
 
     xero = _read_xero(request, organisation.strip())

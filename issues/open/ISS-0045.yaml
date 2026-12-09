@@ -205,3 +205,30 @@ notes: |
     STEP B's fixer: once the engines read the block, reword that paragraph's "Until then"
     sentences (fixers may not touch packs/; hand it back to Team 1 or the orchestrator).
   claimed_by set to null for STEP B.
+
+  FIXER-34 (2026-12-09, branch fix/ISS-0045-read-computes, from main 073b68d): STEP B done.
+  - gstr3b.py: each Row names the computes kind it takes (Row.computes: SalesRegisterRows for
+    3.1(a)/(b)/(c)/(e), EligibleItc for 4(A)(5)); mapping_of(row, rule) converts the block of the
+    version in effect (request.rule(<id>).rule) through from_computes, and gives None for no block
+    or a block of the other kind, which keeps the marker mapping.<id>:<date>. bas.py:
+    _label_mapping(lookup) converts an xero_label block through label_mapping; no block or any
+    other kind gives mapping.<id>@<date>, and any label without a mapping still makes G1, 1A and
+    1B unknown (the "neither list" union is unchanged). Both MAPPINGS tables deleted; docstrings
+    updated (gstr3b.py, bas.py, app/returns/rules.py). bas.ROUNDING stays a code table (no kind
+    covers rounding): a `round` kind (schema, then Team 1 data) is a follow-up, not filed.
+  - unit/: test_rules_computes.py pins the pack blocks to the former table entries, now dataclass
+    literals in the test (GSTR3B_ENTRIES / BAS_ENTRIES) with the "different blocks give different
+    entries" checks; the YAML copies, with_block and the MAPPINGS key check are gone.
+    test_gstr3b.py and test_returns_bas.py read mappings from the pack and build in-memory packs
+    (a version without a block, an older version with one, a block of another kind, a changed
+    block); every unknown marker is the one pinned before.
+  - Checked: the four failing_tests cases pass; acceptance 469 passed / 18 failed (main 073b68d:
+    465 / 22; the 18 are the same ids); make test-unit 837 passed; lint, typecheck, rules-check ok.
+  - packs/README.md "Computation rules (M3)" is now stale (Team 1 or the orchestrator): "The block
+    is the data; ISS-0045 STEP B switches app/returns/gstr3b.py and app/returns/bas.py to read the
+    block of the version in effect and deletes their MAPPINGS code tables. Until then the engines
+    apply those tables, which unit/test_rules_computes.py pins equal to these blocks, and a version
+    the table does not list is unknown. Either way a version without a mapping ..." should say the
+    engines read the block of the version in effect (unit/test_rules_computes.py pins the blocks),
+    and a version in effect without a block, or with a block of another kind, makes its figure
+    unknown (mapping.<id>:<date> / mapping.<id>@<date>).

@@ -7,11 +7,11 @@ GSTR-3B" for the Table 3.1 columns, as quoted in the pack rules packs/in/gst/gst
 
 Rules drive the figures. Each row names its pack rule; the version in effect on the period's last
 day (``request.rule``) is cited on every figure of the row as ``{id, effective_from}``, and with no
-version in effect the row is unknown with ``missing: rule.<id>``. Which source lines a version maps
-to is the one table ``MAPPINGS`` below, keyed by (rule id, effective_from) and quoting the rule's
-``notes``; a version that is not in the table makes its row unknown (``mapping.<id>:<date>``),
-never computed with an older version's mapping. The table goes once the pack rules carry their
-``computes:`` block (schema: app/rules_engine/schema.py; ``from_computes`` converts it).
+version in effect the row is unknown with ``missing: rule.<id>``. Which source lines a row sums is
+that version's ``computes:`` block (packs/in/gst/gstr3b_tables/, schema app/rules_engine/schema.py,
+ISS-0045), converted by ``from_computes``. A version in effect without a block, or with a block of
+another kind than the row takes (``Row.computes``), makes its row unknown (``mapping.<id>:<date>``),
+never computed with another version's mapping.
 
 Every column is the exact ``Decimal`` sum of what the sources record: no rate, threshold or rounding
 is applied, so ``amount`` = ``computed_amount`` = ``exact_amount``. A source that is absent or
@@ -21,7 +21,6 @@ unreadable makes its rows unknown (never 0.00) with ``missing`` naming it. No mo
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date
 from decimal import Decimal
 from functools import cached_property
 
@@ -39,7 +38,7 @@ from app.returns.computation import DraftRequest, FormDraft
 from app.returns.content import DocumentLine, Figure, RuleRef
 from app.returns.rules import missing_rule
 from app.returns.sales_register import SalesLine, read_sales_register
-from app.rules_engine import schema
+from app.rules_engine import Rule, schema
 
 # Figure columns -> the source amount they sum (``Amounts`` attributes / ITC tax heads).
 TABLE_3_1_COLUMNS = (
@@ -53,12 +52,18 @@ TABLE_4_COLUMNS = TABLE_3_1_COLUMNS[1:]  # Table 4 has no taxable value
 AMOUNTS = ("taxable_value", *TAX_HEADS)
 
 
+# The ``computes:`` kinds a row can take: Table 3.1 rows sum sales-register rows, Table 4(A)(5) is
+# the eligible ITC of the GSTR-2B match.
+type RowComputes = type[schema.SalesRegisterRows] | type[schema.EligibleItc]
+
+
 @dataclass(frozen=True)
 class Row:
     row: str
     label: str
     rule_id: str
     columns: tuple[tuple[str, str, str], ...]
+    computes: RowComputes  # the kind of ``computes:`` block the row's rule versions carry
 
 
 # The rows this pass drafts, in the order their figures are listed (tests/m3_support.py item 6).
@@ -68,16 +73,36 @@ ROWS: tuple[Row, ...] = (
         "Outward taxable supplies (other than zero rated, nil rated and exempted)",
         "in.gst.gstr3b.table_3_1_a",
         TABLE_3_1_COLUMNS,
+        schema.SalesRegisterRows,
     ),
-    Row("3.1(b)", "Outward taxable supplies (zero rated)", "in.gst.gstr3b.table_3_1_b", TABLE_3_1_COLUMNS),
+    Row(
+        "3.1(b)",
+        "Outward taxable supplies (zero rated)",
+        "in.gst.gstr3b.table_3_1_b",
+        TABLE_3_1_COLUMNS,
+        schema.SalesRegisterRows,
+    ),
     Row(
         "3.1(c)",
         "Other outward supplies (nil rated, exempted)",
         "in.gst.gstr3b.table_3_1_c",
         TABLE_3_1_COLUMNS,
+        schema.SalesRegisterRows,
     ),
-    Row("3.1(e)", "Non-GST outward supplies", "in.gst.gstr3b.table_3_1_e", TABLE_3_1_COLUMNS),
-    Row("4(A)(5)", "ITC available: all other ITC", "in.gst.gstr3b.table_4_a_5", TABLE_4_COLUMNS),
+    Row(
+        "3.1(e)",
+        "Non-GST outward supplies",
+        "in.gst.gstr3b.table_3_1_e",
+        TABLE_3_1_COLUMNS,
+        schema.SalesRegisterRows,
+    ),
+    Row(
+        "4(A)(5)",
+        "ITC available: all other ITC",
+        "in.gst.gstr3b.table_4_a_5",
+        TABLE_4_COLUMNS,
+        schema.EligibleItc,
+    ),
 )
 
 # Rows this pass does not draft: listed in ``not_prepared``, never given a figure (never 0.00).
@@ -198,41 +223,24 @@ class EligibleItc:
         return Total(itc_total(p.document for p in pairs), lineage)
 
 
-# THE mapping table: (rule id, effective_from) -> which source lines feed the row. One entry per
-# rule version; quotes from each version's ``notes`` (packs/in/gst/gstr3b_tables/).
-MAPPINGS: dict[tuple[str, date], SalesRegisterRows | EligibleItc] = {
-    # "sales-register rows (Document Type Invoice) dated in the period with Supply Type "Taxable""
-    ("in.gst.gstr3b.table_3_1_a", date(2026, 4, 1)): SalesRegisterRows(
-        document_types=frozenset({"Invoice"}), supply_types=frozenset({"Taxable"})
-    ),
-    # "sales-register rows dated in the period with Supply Type "Zero Rated""
-    ("in.gst.gstr3b.table_3_1_b", date(2026, 4, 1)): SalesRegisterRows(
-        document_types=frozenset({"Invoice"}), supply_types=frozenset({"Zero Rated"})
-    ),
-    # "sales-register rows dated in the period with Supply Type "Nil Rated" or "Exempted""
-    ("in.gst.gstr3b.table_3_1_c", date(2026, 4, 1)): SalesRegisterRows(
-        document_types=frozenset({"Invoice"}), supply_types=frozenset({"Nil Rated", "Exempted"})
-    ),
-    # "sales-register rows dated in the period with Supply Type "Non-GST""
-    ("in.gst.gstr3b.table_3_1_e", date(2026, 4, 1)): SalesRegisterRows(
-        document_types=frozenset({"Invoice"}), supply_types=frozenset({"Non-GST"})
-    ),
-    # "the eligible ITC of the gstr2b_itc match for the period ... invoices less credit notes, per
-    # tax head"
-    ("in.gst.gstr3b.table_4_a_5", date(2026, 4, 1)): EligibleItc(),
-}
-
-
 def from_computes(computes: schema.SalesRegisterRows | schema.EligibleItc) -> SalesRegisterRows | EligibleItc:
-    """The mapping a rule version's ``computes:`` block encodes (ISS-0040). ``MAPPINGS`` is still
-    what ``compute`` reads; unit/test_rules_computes.py proves each entry has an equal block, so
-    reading ``rule.computes`` through this instead (and deleting ``MAPPINGS``) changes no figure.
-    Every ``document_types`` effect is ``add`` until ISS-0038 adds credit notes."""
+    """The mapping a rule version's ``computes:`` block encodes (ISS-0040). unit/test_rules_computes.py
+    pins the pack's blocks to the entries they convert to. Every ``document_types`` effect is ``add``
+    until ISS-0038 adds credit notes."""
     if isinstance(computes, schema.EligibleItc):
         return EligibleItc()
     return SalesRegisterRows(
         document_types=frozenset(computes.document_types), supply_types=frozenset(computes.supply_types)
     )
+
+
+def mapping_of(row: Row, rule: Rule) -> SalesRegisterRows | EligibleItc | None:
+    """What ``row`` sums under rule version ``rule``: its ``computes:`` block, converted. None when
+    the version has no block or a block of another kind than the row takes (ISS-0045)."""
+    computes = rule.computes
+    if not isinstance(computes, row.computes):
+        return None
+    return from_computes(computes)
 
 
 def _figures(row: Row, rules: tuple[RuleRef, ...], total: Total | None) -> list[Figure]:
@@ -253,12 +261,12 @@ def compute(request: DraftRequest) -> FormDraft:
     missing: list[str] = []
     for row in ROWS:
         lookup = request.rule(row.rule_id)
-        ref = lookup.ref
-        if ref is None:
+        rule, ref = lookup.rule, lookup.ref
+        if rule is None or ref is None:
             figures += _figures(row, (), None)
             missing.append(missing_rule(row.rule_id))
             continue
-        mapping = MAPPINGS.get((ref.id, ref.effective_from))
+        mapping = mapping_of(row, rule)
         result = (
             mapping.total(sources)
             if mapping is not None

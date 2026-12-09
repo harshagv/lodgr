@@ -5,8 +5,8 @@ version covers makes the figure unknown with ``missing: ["rule.<id>"]``, never g
 version. In production an unverified version is refused: ``UnverifiedRule`` propagates, and the
 draft is refused rather than computed from a rule no practitioner has signed off.
 
-This module only finds versions. Which source lines a rule maps to belongs to each form's
-computation (and, from the next pass, to the pack's ``computes:`` data), never here.
+This module only finds versions. Which source lines a rule maps to is the version's ``computes:``
+block (pack data), which each form's computation reads and converts, never here.
 """
 
 from __future__ import annotations
