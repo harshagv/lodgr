@@ -40,7 +40,7 @@ related:
 - ISS-0045
 - ISS-0047
 severity: medium
-claimed_by: null
+claimed_by: fixer-35
 attempts: []
 notes: |
   Medium, as ISS-0040 and ISS-0045 were: no wrong figure today (ROUNDING is pinned to the pack's
