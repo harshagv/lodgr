@@ -142,14 +142,17 @@ Tables 3.1(a) and 3.1(b) count invoices only (`document_types: {Invoice: add}`) 
 Their `notes` already describe ISS-0038's target (invoices and debit notes add, credit notes
 subtract), but until it lands a debit or credit note on those rows makes the row unknown
 (`mapping.sales_register:<Document Type>/<Supply Type>`). ISS-0038's fix adds the schema's
-`subtract` effect and changes both blocks. `au.gst.bas.whole_dollars` has no block: no `kind`
-covers rounding, so its quantum stays in code (`bas.ROUNDING`) until a `round` kind exists.
+`subtract` effect and changes both blocks. `au.gst.bas.whole_dollars` carries a `round` block
+(ISS-0046). Until ISS-0046 STEP 3 the BAS engine still rounds with the code table `bas.ROUNDING`,
+which `unit/test_rules_computes.py` pins equal to the block as `bas.rounding_quantum` converts it;
+STEP 3 switches the engine to the block of the version in effect and deletes the table.
 
 | `kind` | Pack | Keys |
 |---|---|---|
 | `sales_register_rows` | `in` | `document_types`: map of sales-register Document Type (`Invoice`, `Debit Note`; `Credit Note` is refused until its effect exists, ISS-0038) to its effect (`add`); at least one. `supply_types`: list of Supply Type (`Taxable`, `Zero Rated`, `Nil Rated`, `Exempted`, `Non-GST`), at least one, no repeats. The row sums every column over sales-register lines dated in the period with one of `supply_types`; such a line of a Document Type not listed makes the row unknown. |
 | `eligible_itc` | `in` | none. The row is the eligible ITC of the period's GSTR-2B ITC match, invoices less credit notes, per tax head. |
 | `xero_label` | `au` | `counts`: list of `{type, tax_type}` (Xero `Type` `RECEIVE`/`SPEND`; `TaxType` `OUTPUT`, `INPUT`, `EXEMPTOUTPUT`, `INPUTTAXED`, `BASEXCLUDED`, `EXEMPTEXPENSES`), at least one, no repeats: the lines summed into the label. `leaves_out`: same shape, optional: lines the rule names and leaves out (not also in `counts`). A line no label rule in effect names, in `counts` or `leaves_out`, makes every label unknown. `value`: `tax_amount` (the line's TaxAmount) or `sale` (its value as a sale). `gst_added`: required for `sale`, refused for `tax_amount`: map of `LineAmountTypes` (`Inclusive`, `Exclusive`, `NoTax`) to `true`/`false`, whether TaxAmount is added to LineAmount to make the GST-inclusive value; any other LineAmountTypes is unmapped. |
+| `round` | `au` | `quantum`: a power of ten from `0.01` up (`0.01`, `0.1`, `1`, `10`, ...), the multiple each BAS label's exact sum is rounded to; `1` is whole dollars. `direction`: `down`, the only value: towards zero, applied to a sum that is not negative; a negative sum has no rounding rule and makes its label unknown (`rule.au.gst.bas.whole_dollars:negative`). Both keys required. The label's `exact_amount` keeps the cents. Converted by `bas.rounding_quantum`. |
 
 ```yaml
 # packs/in/gst/gstr3b_tables/table_3_1_c.yaml
@@ -176,14 +179,21 @@ computes:
   value: sale
   gst_added: {Inclusive: false, Exclusive: true, NoTax: false}
 ```
+```yaml
+# packs/au/gst/bas_labels/whole_dollars.yaml
+computes:
+  kind: round
+  quantum: 1
+  direction: down
+```
 
 The Xero value sets are deliberately narrow (the six TaxTypes the bas_labels rules name); any
 other Xero type needs a schema change backed by a source (ISS-0040).
 
 Computation fixtures carry `kind: computation` and cases with `expect: { in_effect: true |
 false, version_effective_from?, form? }`; `tests/rules/test_computation_rules.py` runs them through
-`RulePack.active`, and checks that every GSTR-3B table rule and BAS label rule the drafts use
-carries a `computes:` block of the right kind. The first pass added (all `verified_on: null`): `in.gst.gstr3b.table_3_1_a`,
+`RulePack.active`, and checks that every GSTR-3B table rule, BAS label rule and the BAS rounding
+rule the drafts use carries a `computes:` block of the right kind. The first pass added (all `verified_on: null`): `in.gst.gstr3b.table_3_1_a`,
 `table_3_1_b`, `table_3_1_c`, `table_3_1_e`, `table_4_a_5` (effective 2026-04-01) and
 `au.gst.bas.label_g1`, `label_1a`, `label_1b`, `whole_dollars` (effective 2026-07-01). Earlier
 periods were not checked, so they are not encoded.

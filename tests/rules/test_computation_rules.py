@@ -152,19 +152,20 @@ def test_rules_engine_picks_the_governing_version(case: dict[str, Any]) -> None:
         assert rule.form == expect["form"]
 
 
-# -- computes: blocks (ISS-0040 / ISS-0045) ---------------------------------------------------------
+# -- computes: blocks (ISS-0040 / ISS-0045 / ISS-0046) ---------------------------------------------
 
 # The golden drafts whose figures cite the rules the drafts use (expected/*.json ``rules``).
 DRAFTS = {"in": (IN_DATASET, "gstr3b_draft.json"), "au": (AU_DATASET, "bas_draft.json")}
-# Rounding is a computation rule no computes: kind covers (packs/README.md "Computation rules (M3)");
-# it keeps no block (ISS-0045).
-ROUNDING_RULES = {"au.gst.bas.whole_dollars"}
+# The rounding step every BAS label applies after summing (kind ``round``, ISS-0046).
+WHOLE_DOLLARS = "au.gst.bas.whole_dollars"
 
 
-def computes_kind(jurisdiction: str, field: str) -> str:
-    """The computes: kind a figure's row or label needs (packs/README.md "Computation rules (M3)"):
-    Table 3.1 rows sum sales-register rows, Table 4(A)(5) is the eligible ITC of the GSTR-2B match,
-    BAS labels sum Xero lines."""
+def computes_kind(jurisdiction: str, field: str, rule_id: str) -> str:
+    """The computes: kind a figure's rule needs (packs/README.md "Computation rules (M3)"): Table
+    3.1 rows sum sales-register rows, Table 4(A)(5) is the eligible ITC of the GSTR-2B match, BAS
+    labels sum Xero lines, and the BAS rounding rule rounds each label's sum."""
+    if rule_id == WHOLE_DOLLARS:
+        return "round"
     if jurisdiction == "au":
         return "xero_label"
     return "eligible_itc" if field.startswith("4(A)(5).") else "sales_register_rows"
@@ -176,20 +177,21 @@ def test_every_mapped_computation_rule_carries_a_computes_block() -> None:
     https://tutorial.gst.gov.in/userguide/returns/GSTR3B.htm (FAQ 6: Table 3.1 rows from the outward
     supplies, 4A(5) "All other ITC");
     https://www.ato.gov.au/businesses-and-organisations/gst-excise-and-indirect-taxes/gst/completing-your-bas-for-gst/complete-your-bas/step-1-sales
-    and .../step-5-summary (G1, 1A, 1B from the records).
+    and .../step-5-summary (G1, 1A, 1B from the records);
+    https://www.ato.gov.au/businesses-and-organisations/gst-excise-and-indirect-taxes/gst/completing-your-bas-for-gst/complete-your-bas
+    ("round down to whole dollars (don't show cents)").
 
-    Every GSTR-3B table rule and BAS label rule the drafts use carries, in every version in the
-    pack, a ``computes:`` block of the kind its figure needs, so the mapping is pack data and not
-    code (ISS-0045 STEP A). The rounding rule has no kind and is left out."""
+    Every GSTR-3B table rule, BAS label rule and the BAS rounding rule the drafts use carries, in
+    every version in the pack, a ``computes:`` block of the kind its figure needs, so the mapping
+    and the rounding step are pack data and not code (ISS-0045 STEP A; ISS-0046 for the rounding
+    rule's ``round`` block)."""
     used: dict[tuple[str, str], str] = {}
     for jurisdiction, (dataset, name) in DRAFTS.items():
         for fig in expected(dataset, name)["figures"]:
             for ref in fig["rules"]:
-                if ref["id"] in ROUNDING_RULES:
-                    continue
-                kind = computes_kind(jurisdiction, fig["field"])
+                kind = computes_kind(jurisdiction, fig["field"], ref["id"])
                 assert used.setdefault((jurisdiction, ref["id"]), kind) == kind, ref["id"]
-    assert {rule_id for _, rule_id in used} == (EXPECTED_IDS["in"] | EXPECTED_IDS["au"]) - ROUNDING_RULES
+    assert {rule_id for _, rule_id in used} == EXPECTED_IDS["in"] | EXPECTED_IDS["au"]
     for (jurisdiction, rule_id), kind in sorted(used.items()):
         versions = [r for r in pack(jurisdiction).rules if r.id == rule_id]
         assert versions, rule_id
@@ -471,3 +473,105 @@ def test_a_rule_version_without_a_computes_block_is_unknown(
             assert by_rule_id(fig["rules"]) == by_rule_id(golden_figs[field]["rules"]), field
         else:
             assert (fig["status"], fig["amount"]) == ("computed", golden_figs[field]["amount"]), field
+
+
+# -- the BAS rounding step is the rule version's round block (ISS-0046) ----------------------------
+
+WHOLE_DOLLARS_FILE = "au/gst/bas_labels/whole_dollars.yaml"
+WHOLE_DOLLARS_MARKER = "mapping.au.gst.bas.whole_dollars@2026-07-01"
+# packs/README.md "Computation rules (M3)": the whole_dollars@2026-07-01 block, round down to $1.
+WHOLE_DOLLARS_BLOCK = {"kind": "round", "quantum": 1, "direction": "down"}
+
+
+def whole_dollars_block(rule: dict[str, Any]) -> dict[str, Any]:
+    block: dict[str, Any] = rule["computes"]
+    assert block == WHOLE_DOLLARS_BLOCK
+    return block
+
+
+def quantum(value: int | float) -> Callable[[dict[str, Any]], None]:
+    def change(rule: dict[str, Any]) -> None:
+        whole_dollars_block(rule)["quantum"] = value
+
+    return change
+
+
+def no_round_block(rule: dict[str, Any]) -> None:
+    whole_dollars_block(rule)
+    del rule["computes"]
+
+
+def label_1a_block(rule: dict[str, Any]) -> None:
+    """A block of another kind: label_1a's ``xero_label`` block, which the schema accepts on an au
+    computation rule but which is no rounding step."""
+    whole_dollars_block(rule)
+    rule["computes"] = load(PACKS / "au/gst/bas_labels/label_1a.yaml")["computes"]
+
+
+@pytest.mark.parametrize(
+    ("change", "shown"),
+    [
+        pytest.param(no_round_block, None, id="no-block"),
+        pytest.param(label_1a_block, None, id="block-of-another-kind"),
+        # Golden exact sums: G1 21,450.40, 1A 1,800.00, 1B 532.05 (au-bas-2026q1 README).
+        pytest.param(quantum(0.01), {"G1": "21450.40", "1A": "1800.00", "1B": "532.05"}, id="quantum-0.01"),
+        pytest.param(quantum(100), {"G1": "21400.00", "1A": "1800.00", "1B": "500.00"}, id="quantum-100"),
+    ],
+)
+def test_bas_rounding_reads_the_rule_version(
+    tmp_path: Path,
+    harness_factory: Callable[..., Harness],
+    start_simulator: Callable[..., str],
+    change: Callable[[dict[str, Any]], None],
+    shown: dict[str, str] | None,
+) -> None:
+    """Golden: au-bas-2026q1 (README: G1 = 21,450.40 -> 21,450.00, 1A = 1,800.00, 1B = 532.05 ->
+    532.00, each "rounded down to whole dollars after summing"). Sources:
+    https://www.ato.gov.au/businesses-and-organisations/gst-excise-and-indirect-taxes/gst/completing-your-bas-for-gst/complete-your-bas
+    ("round down to whole dollars (don't show cents)", the rule's cited source); packs/README.md
+    "Computation rules (M3)" (the ``round`` kind; a version in effect without a block, or with a
+    block of another kind, makes its figures unknown, ``mapping.<id>@<date>`` for BAS, never
+    computed with another version's mapping); CLAUDE.md non-negotiables 3 (packs are data) and 5
+    (unknown means unknown); ISS-0046.
+
+    With a copy of packs/ in which the version in effect of au.gst.bas.whole_dollars (2026-07-01)
+    is changed:
+    - no ``computes:`` block, or a block of another kind (label_1a's ``xero_label`` block): the
+      draft is unknown with exactly ``mapping.au.gst.bas.whole_dollars@2026-07-01`` missing, and G1,
+      1A and 1B have no amount but still cite their label rule and whole_dollars@2026-07-01;
+    - ``quantum: 0.01`` or ``quantum: 100``: the draft is ok and each label's amount is its golden
+      exact sum rounded down to that quantum (exact_amount keeps the cents), citing the same rules.
+    The changed blocks are test inputs, not proposed rules.
+
+    Pins that app/returns/bas.py takes the rounding step from the ``round`` block of the
+    whole_dollars version in effect (ISS-0046 STEP 3), not from a code table: an engine that kept
+    ``bas.ROUNDING`` would still draft the golden 21,450.00 / 1,800.00 / 532.00 in every case."""
+    packs = copy_packs(tmp_path, WHOLE_DOLLARS_FILE, change)
+    task, ret = draft_with(packs, "au", harness_factory, start_simulator)
+    dataset, name = DRAFTS["au"]
+    golden_figs = {f["field"]: f for f in expected(dataset, name)["figures"]}
+    figs = figures(ret)
+    assert set(figs) == set(golden_figs) == {"G1", "1A", "1B"}
+    if shown is None:
+        assert task["outcome"] == "unknown", task["summary"]
+        assert task["result"]["missing"] == [WHOLE_DOLLARS_MARKER]
+        assert ret["outcome"] == "unknown" and ret["missing"] == [WHOLE_DOLLARS_MARKER]
+        for field, fig in figs.items():
+            assert (fig["status"], fig["amount"], fig["computed_amount"], fig.get("exact_amount")) == (
+                "unknown",
+                None,
+                None,
+                None,
+            ), field
+            assert by_rule_id(fig["rules"]) == by_rule_id(golden_figs[field]["rules"]), field
+        return
+    assert ret["outcome"] == "ok", ret.get("missing")
+    assert {
+        field: (f["status"], f["amount"], f["computed_amount"], f["exact_amount"])
+        for field, f in figs.items()
+    } == {
+        field: ("computed", amount, amount, golden_figs[field]["exact_amount"])
+        for field, amount in shown.items()
+    }
+    for field, fig in figs.items():
+        assert by_rule_id(fig["rules"]) == by_rule_id(golden_figs[field]["rules"]), field

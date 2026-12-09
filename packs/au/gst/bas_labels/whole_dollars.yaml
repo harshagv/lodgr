@@ -17,3 +17,7 @@ notes: >-
   exact_amount. The same page: don't report negative figures (not encoded; no label here can be
   negative in the golden data). Page last updated 14 September 2026; periods before FY 2026-27 are
   not encoded.
+computes:
+  kind: round
+  quantum: 1
+  direction: down

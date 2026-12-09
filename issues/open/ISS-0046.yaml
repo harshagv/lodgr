@@ -3,9 +3,10 @@ title: BAS whole-dollar rounding is still a code table (bas.ROUNDING), not pack 
 kind: feature
 milestone: M3
 failing_tests:
-- unit/test_rules_engine.py::test_computation_rule_accepts_a_round_block
-- unit/test_rules_computes.py::test_round_block_converts_to_the_quantum
-- tests/rules/test_computation_rules.py::test_bas_rounding_reads_the_rule_version
+- tests/rules/test_computation_rules.py::test_bas_rounding_reads_the_rule_version[no-block]
+- tests/rules/test_computation_rules.py::test_bas_rounding_reads_the_rule_version[block-of-another-kind]
+- tests/rules/test_computation_rules.py::test_bas_rounding_reads_the_rule_version[quantum-0.01]
+- tests/rules/test_computation_rules.py::test_bas_rounding_reads_the_rule_version[quantum-100]
 expected: |
   CLAUDE.md non-negotiable 3 ("packs are data"), finishing what ISS-0040 / ISS-0045 did for the
   label mappings:
@@ -40,7 +41,7 @@ related:
 - ISS-0045
 - ISS-0047
 severity: medium
-claimed_by: team1
+claimed_by: null
 attempts: []
 notes: |
   Medium, as ISS-0040 and ISS-0045 were: no wrong figure today (ROUNDING is pinned to the pack's
@@ -139,3 +140,24 @@ notes: |
   - Then drop ROUNDING_RULES from test_every_mapped_computation_rule_carries_a_computes_block
     (whole_dollars must carry a `round` block), write test_bas_rounding_reads_the_rule_version
     (fails until STEP 3), and set claimed_by to null for STEP 3.
+
+  TEAM 1 STEP 2 (2026-12-09, branch tests/2026-12-09-round-data, from main 1faffe5): done.
+  - packs/au/gst/bas_labels/whole_dollars.yaml: appended the block above, nothing else changed.
+    The rule already says it (source_excerpt "round down to whole dollars (don't show cents)";
+    notes: the exact sum rounded down to whole dollars, exact_amount kept). verified_* stay null.
+  - packs/README.md "Computation rules (M3)": the hand-off sentence, the `round` row and the yaml
+    example, as given (checked against bas.py and schema.py: accurate). Also the closing paragraph
+    now says test_computation_rules.py checks the BAS rounding rule's block too.
+  - tests/rules/test_computation_rules.py: ROUNDING_RULES dropped; whole_dollars must carry a
+    `round` block in every version. New test_bas_rounding_reads_the_rule_version, four cases on a
+    tmp copy of packs/ (golden au-bas-2026q1): no-block and block-of-another-kind (label_1a's
+    xero_label block) -> unknown, missing exactly [mapping.au.gst.bas.whole_dollars@2026-07-01],
+    G1/1A/1B no amount, same rules cited; quantum-0.01 -> 21450.40 / 1800.00 / 532.05 and
+    quantum-100 -> 21400.00 / 1800.00 / 500.00, exact_amount unchanged. All four fail on this
+    branch for the intended reason (bas.py rounds with ROUNDING, ignoring the block: outcome ok
+    instead of unknown; G1 21450.00 and 1B 532.00 instead of the block's figures).
+  - Checked with a scratch, uncommitted edit to compute() (quantum = rounding_quantum(computes)
+    when the whole_dollars version in effect has a Round block, else None -> the existing marker):
+    all four pass and acceptance is 474 passed / 18 failed, the same 18 ids as main 1faffe5.
+  - failing_tests now lists the four acceptance cases; the two unit ids were dropped because they
+    pass on main since STEP 1. claimed_by: null for STEP 3 (fixer).
