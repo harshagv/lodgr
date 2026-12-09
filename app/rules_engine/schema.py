@@ -4,6 +4,7 @@ computation rule, an optional ``computes`` block) and holiday calendars."""
 from __future__ import annotations
 
 from datetime import date
+from decimal import Decimal
 from typing import Annotated, Any, ClassVar, Literal, Self
 
 from pydantic import (
@@ -67,8 +68,8 @@ class Due(BaseModel):
         return self
 
 
-# ``computes``: which source lines a computation rule's figure sums (packs/README.md "Computation
-# rules"). One model per ``kind``, every value from a closed set, so a typo in a pack fails
+# ``computes``: which source lines a computation rule's figure sums, or the rounding step it applies
+# (packs/README.md "Computation rules"). One model per ``kind``, every value from a closed set, so a typo in a pack fails
 # ``make rules-check`` instead of computing a wrong figure. The sets restate what the readers accept
 # (app/returns/sales_register.py; the Xero types cited in packs/au/gst/bas_labels), and unit tests
 # check they agree. Plain strings only: app/returns converts each kind to the dataclass it runs.
@@ -154,7 +155,27 @@ class XeroLabel(BaseModel):
         return self
 
 
-Computes = Annotated[SalesRegisterRows | EligibleItc | XeroLabel, Field(discriminator="kind")]
+def _power_of_ten(quantum: Decimal) -> Decimal:
+    if quantum.normalize().as_tuple().digits != (1,):
+        raise ValueError("quantum must be a power of ten (0.01, 0.1, 1, 10, ...)")
+    return quantum
+
+
+class Round(BaseModel):
+    """BAS: each label's exact sum rounded ``direction`` to a multiple of ``quantum``, a power of ten
+    no smaller than a cent (app/returns/bas.py ``round_down`` rounds to the quantum's decimal place).
+    Only ``down`` exists: towards zero, applied to a sum that is not negative; a negative sum has no
+    rounding rule and stays unknown."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    JURISDICTION: ClassVar[str] = "au"
+
+    kind: Literal["round"]
+    quantum: Annotated[Decimal, Field(ge=Decimal("0.01"), allow_inf_nan=False), AfterValidator(_power_of_ten)]
+    direction: Literal["down"]
+
+
+Computes = Annotated[SalesRegisterRows | EligibleItc | XeroLabel | Round, Field(discriminator="kind")]
 
 
 class Rule(BaseModel):

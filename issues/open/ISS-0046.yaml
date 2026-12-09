@@ -40,7 +40,7 @@ related:
 - ISS-0045
 - ISS-0047
 severity: medium
-claimed_by: fixer-35
+claimed_by: team1
 attempts: []
 notes: |
   Medium, as ISS-0040 and ISS-0045 were: no wrong figure today (ROUNDING is pinned to the pack's
@@ -74,3 +74,68 @@ notes: |
     loosened, keeping the exact missing marker.
   If a source shows a BAS label rounds differently from the others, that is a rule question for
   Team 1 first, not a reason to widen the kind.
+
+  FIXER-35 STEP 1 (2026-12-09, branch fix/ISS-0046-round-kind, from main d2e0978): done.
+  - Schema (app/rules_engine/schema.py): kind `round`, model schema.Round, JURISDICTION au, in the
+    Computes union. Keys, both required, no others (extra="forbid"): `quantum`, a Decimal that is
+    finite, >= 0.01 and a power of ten (0.01, 0.1, 1, 10, ...; 5 or 0.25 refused), and
+    `direction`, Literal["down"] only. Gated like the other kinds by Rule._consistent: refused on a
+    rule with a due block and in the in pack.
+  - Why it matches bas.py: round_down(exact, quantum) returns None for exact < 0 (compute() marks
+    the label unknown, rule.au.gst.bas.whole_dollars:negative) and otherwise
+    exact.quantize(quantum, ROUND_DOWN), i.e. towards zero on a non-negative sum, to the quantum's
+    decimal place (quantize uses the quantum's exponent, so only a power of ten means "a multiple
+    of the quantum"); cents are the smallest unit money() holds. So `down` and a power-of-ten
+    quantum from a cent up describe exactly what the code does, nothing wider.
+  - Converter: bas.rounding_quantum(computes: schema.Round) -> Decimal, next to label_mapping:
+    Decimal(1).scaleb(quantum.adjusted()), the quantum written with its own exponent (YAML 1.00
+    loads as Decimal('1.0'), which quantize would treat as one decimal place; it converts to
+    Decimal('1')). bas.py still reads ROUNDING; nothing in compute() changed (STEP 3).
+  - Tests: unit/test_rules_engine.py test_computation_rule_accepts_a_round_block, and 15 `round`
+    cases in test_computes_block_is_refused (due block, in pack, extra key, missing quantum or
+    direction, quantum 0 / -1 / 0.001 / 5 / 0.25 / .inf / true / text, direction up / half_up);
+    rules-engine branch coverage 100% from that file alone. unit/test_rules_computes.py
+    test_round_block_converts_to_the_quantum: the literal block {kind: round, quantum: 1,
+    direction: down} converts to Decimal(1) == bas.ROUNDING[(au.gst.bas.whole_dollars,
+    2026-07-01)], same exponent, same round_down results; 1.0 converts to the same, 0.01 and 10
+    to others; the pack version's block, when present, must equal the literal. Relaxed
+    unit/test_returns_bas.py test_every_label_rule_version_in_the_pack_has_a_block_and_rounding_
+    has_one_entry_each from "whole_dollars has no block" to "no block, or a round block
+    converting to its ROUNDING entry"; test_a_rule_version_without_a_mapping_is_unknown now also
+    drops a whole_dollars block from its in-memory pack (same exact markers either way). Refreshed
+    the 3.1(a)/(b)/(c)/(e) note quotes in unit/test_rules_computes.py to the notes on main.
+  - Checked in a scratch copy with the block below added to whole_dollars.yaml: rules-check ok,
+    make test-unit 854 passed (same as without), acceptance 470 passed / 18 failed, same ids as
+    main d2e0978; with quantum 0.01 both pins fail; with quantum 5 rules-check fails. The README
+    text below passes test_packs_readme_names_only_code_that_exists there.
+
+  TEAM 1, STEP 2 (claimed_by team1):
+  - packs/au/gst/bas_labels/whole_dollars.yaml, append (no other change):
+      computes:
+        kind: round
+        quantum: 1
+        direction: down
+  - packs/README.md "Computation rules (M3)": replace the sentence "`au.gst.bas.whole_dollars` has
+    no block: no `kind` covers rounding, so its quantum stays in code (`bas.ROUNDING`) until a
+    `round` kind exists." with:
+      `au.gst.bas.whole_dollars` carries a `round` block (ISS-0046). Until ISS-0046 STEP 3 the BAS
+      engine still rounds with the code table `bas.ROUNDING`, which `unit/test_rules_computes.py`
+      pins equal to the block as `bas.rounding_quantum` converts it; STEP 3 switches the engine to
+      the block of the version in effect and deletes the table.
+    add this row to the kind table, after `xero_label`:
+      | `round` | `au` | `quantum`: a power of ten from `0.01` up (`0.01`, `0.1`, `1`, `10`, ...), the multiple each BAS label's exact sum is rounded to; `1` is whole dollars. `direction`: `down`, the only value: towards zero, applied to a sum that is not negative; a negative sum has no rounding rule and makes its label unknown (`rule.au.gst.bas.whole_dollars:negative`). Both keys required. The label's `exact_amount` keeps the cents. Converted by `bas.rounding_quantum`. |
+    and, optionally, after the label_g1 example:
+      ```yaml
+      # packs/au/gst/bas_labels/whole_dollars.yaml
+      computes:
+        kind: round
+        quantum: 1
+        direction: down
+      ```
+  - test_packs_readme_names_only_code_that_exists checks every `module.NAME` the section names:
+    `bas.rounding_quantum` is the converter's exact name, and the test still requires
+    `bas.ROUNDING` to be named until STEP 3 deletes it (keep that mention; STEP 3 changes README
+    and test together).
+  - Then drop ROUNDING_RULES from test_every_mapped_computation_rule_carries_a_computes_block
+    (whole_dollars must carry a `round` block), write test_bas_rounding_reads_the_rule_version
+    (fails until STEP 3), and set claimed_by to null for STEP 3.

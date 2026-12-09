@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -26,7 +27,7 @@ from app.rules_engine import (
 )
 from app.rules_engine.lint import lint, main
 from app.rules_engine.obligation import fact_types, known_fact, same_value
-from app.rules_engine.schema import EligibleItc, SalesRegisterRows, XeroLabel, XeroLine
+from app.rules_engine.schema import EligibleItc, Round, SalesRegisterRows, XeroLabel, XeroLine
 
 
 def rule(**overrides: Any) -> dict[str, Any]:
@@ -241,6 +242,7 @@ value: sale
 gst_added: {Inclusive: false, Exclusive: true}
 """
 TAX_LABEL = "{kind: xero_label, counts: [{type: SPEND, tax_type: INPUT}], value: tax_amount}"
+ROUND = "{kind: round, quantum: 1, direction: down}"  # au.gst.bas.whole_dollars (ISS-0046)
 
 
 def computation(computes: str | None, jurisdiction: str = "in") -> dict[str, Any]:
@@ -275,6 +277,18 @@ def test_computation_rule_accepts_a_computes_block() -> None:
 
     tax = Rule.model_validate(computation(TAX_LABEL, "au")).computes
     assert isinstance(tax, XeroLabel) and tax.leaves_out == () and tax.gst_added == {}
+
+
+def test_computation_rule_accepts_a_round_block() -> None:
+    """``round`` (ISS-0046): an au computation rule's rounding step, a power-of-ten quantum from a
+    cent up, rounded down. The quantum is kept as written; bas.rounding_quantum normalises it."""
+    whole = Rule.model_validate(computation(ROUND, "au")).computes
+    assert isinstance(whole, Round)
+    assert (whole.kind, whole.quantum, whole.direction) == ("round", Decimal(1), "down")
+    for written, quantum in (("0.01", "0.01"), ("1.00", "1"), ("'10'", "10"), ("1e2", "100")):
+        block = ROUND.replace("quantum: 1", f"quantum: {written}")
+        rounded = Rule.model_validate(computation(block, "au")).computes
+        assert isinstance(rounded, Round) and rounded.quantum == Decimal(quantum), written
 
 
 def test_rules_without_computes_load_as_before() -> None:
@@ -329,6 +343,22 @@ ONE_OUTPUT = "[{type: RECEIVE, tax_type: OUTPUT}]"
         (xero(ONE_OUTPUT, "value: sale, gst_added: {Exclusive: 'yes'}"), "valid boolean"),
         (xero(ONE_OUTPUT, "value: sale, gst_added: {Exclusive: 1}"), "valid boolean"),
         (xero(ONE_OUTPUT, "value: sale, gst_added: {Excluded: true}"), "Exclusive"),
+        # round (ISS-0046)
+        (rule(jurisdiction="au", id="au.x.due", computes=yaml.safe_load(ROUND)), "computation rules only"),
+        (computation(ROUND), "for the 'au' pack"),
+        (computation(ROUND.replace("}", ", places: 0}"), "au"), "Extra inputs"),
+        (computation("{kind: round, direction: down}", "au"), "quantum"),
+        (computation("{kind: round, quantum: 1}", "au"), "direction"),
+        (computation(ROUND.replace("quantum: 1", "quantum: 0"), "au"), "greater than or equal to 0.01"),
+        (computation(ROUND.replace("quantum: 1", "quantum: -1"), "au"), "greater than or equal to 0.01"),
+        (computation(ROUND.replace("quantum: 1", "quantum: 0.001"), "au"), "greater than or equal to 0.01"),
+        (computation(ROUND.replace("quantum: 1", "quantum: 5"), "au"), "power of ten"),
+        (computation(ROUND.replace("quantum: 1", "quantum: 0.25"), "au"), "power of ten"),
+        (computation(ROUND.replace("quantum: 1", "quantum: .inf"), "au"), "finite"),
+        (computation(ROUND.replace("quantum: 1", "quantum: true"), "au"), "Decimal input"),
+        (computation(ROUND.replace("quantum: 1", "quantum: whole"), "au"), "valid decimal"),
+        (computation(ROUND.replace("down", "up"), "au"), "'down'"),
+        (computation(ROUND.replace("down", "half_up"), "au"), "'down'"),
     ],
 )
 def test_computes_block_is_refused(data: dict[str, Any], message: str) -> None:

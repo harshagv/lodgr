@@ -1,4 +1,5 @@
-"""ISS-0040 / ISS-0045: the pack's ``computes:`` blocks convert to exactly the proven mappings.
+"""ISS-0040 / ISS-0045 / ISS-0046: the pack's ``computes:`` blocks convert to exactly the proven
+mappings and rounding quantum.
 
 The engines read each rule version's ``computes:`` block (app/returns/gstr3b.py ``mapping_of``,
 app/returns/bas.py ``_label_mapping``). The entries below are the mappings the GSTR-3B and BAS code
@@ -6,16 +7,22 @@ tables held before ISS-0045 deleted them, quoting each version's ``notes``; gold
 in-gstr3b-2026-09 and au-bas-2026q1 pin the figures they give. Each pinned pack version's block must
 convert to an object equal to its entry, and different blocks must convert to different entries,
 so the equality is not vacuous.
+
+The rounding rule's ``round`` block (ISS-0046) is pinned to ``bas.ROUNDING``, which bas.py still reads
+until ISS-0046 STEP 3; the pack's whole_dollars version carries the block once Team 1 adds it
+(STEP 2), and is checked whenever it does.
 """
 
 from __future__ import annotations
 
 import itertools
 from datetime import date
+from decimal import Decimal
 from types import MappingProxyType
 from typing import get_args
 
 import pytest
+import yaml
 
 from app.agents import AGENTS  # noqa: F401 - import order: app.returns.gstr3b needs the registry first
 from app.config import ROOT
@@ -27,19 +34,24 @@ APRIL_2026 = date(2026, 4, 1)
 JULY_2026 = date(2026, 7, 1)
 
 GSTR3B_ENTRIES: dict[tuple[str, date], gstr3b.SalesRegisterRows | gstr3b.EligibleItc] = {
-    # "sales-register rows (Document Type Invoice) dated in the period with Supply Type "Taxable""
+    # "sales-register rows (Document Type Invoice, Debit Note or Credit Note) dated in the period
+    # with Supply Type "Taxable"": the notes give ISS-0038's target; the block counts invoices only
+    # until ISS-0038 lands (packs/README.md "Computation rules (M3)"), so a note makes the row unknown.
     ("in.gst.gstr3b.table_3_1_a", APRIL_2026): gstr3b.SalesRegisterRows(
         document_types=frozenset({"Invoice"}), supply_types=frozenset({"Taxable"})
     ),
-    # "sales-register rows dated in the period with Supply Type "Zero Rated""
+    # "sales-register rows (Document Type Invoice, Debit Note or Credit Note) dated in the period
+    # with Supply Type "Zero Rated"": invoices only until ISS-0038, as for 3.1(a).
     ("in.gst.gstr3b.table_3_1_b", APRIL_2026): gstr3b.SalesRegisterRows(
         document_types=frozenset({"Invoice"}), supply_types=frozenset({"Zero Rated"})
     ),
-    # "sales-register rows dated in the period with Supply Type "Nil Rated" or "Exempted""
+    # "sales-register rows (Document Type Invoice) dated in the period with Supply Type "Nil Rated"
+    # or "Exempted" ... A debit or credit note with one of those Supply Types ... makes the row unknown"
     ("in.gst.gstr3b.table_3_1_c", APRIL_2026): gstr3b.SalesRegisterRows(
         document_types=frozenset({"Invoice"}), supply_types=frozenset({"Nil Rated", "Exempted"})
     ),
-    # "sales-register rows dated in the period with Supply Type "Non-GST""
+    # "sales-register rows (Document Type Invoice) dated in the period with Supply Type "Non-GST" ...
+    # A debit or credit note with that Supply Type ... makes the row unknown"
     ("in.gst.gstr3b.table_3_1_e", APRIL_2026): gstr3b.SalesRegisterRows(
         document_types=frozenset({"Invoice"}), supply_types=frozenset({"Non-GST"})
     ),
@@ -77,6 +89,11 @@ BAS_ENTRIES: dict[tuple[str, date], bas.LabelMapping] = {
         gst_added=MappingProxyType({}),
     ),
 }
+
+# "round down to whole dollars (don't show cents)" (au.gst.bas.whole_dollars source_excerpt and notes:
+# "the exact sum rounded down to whole dollars"); bas.ROUNDING's entry for the version.
+ROUNDING_KEY = (bas.WHOLE_DOLLARS, JULY_2026)
+WHOLE_DOLLARS_BLOCK = "{kind: round, quantum: 1, direction: down}"
 
 PACKS = {jurisdiction: load_pack(ROOT / "packs", jurisdiction) for jurisdiction in ("in", "au")}
 GOLDEN_PERIOD_END = date(2026, 9, 30)  # in-gstr3b-2026-09 and au-bas-2026q1 both end here
@@ -119,6 +136,30 @@ def test_bas_block_converts_to_the_pinned_entry(key: tuple[str, date]) -> None:
     converted = bas.label_mapping(computes)
     assert converted == BAS_ENTRIES[key]
     assert isinstance(converted.value, bas.LineValue)  # the member, not just an equal string
+
+
+def test_round_block_converts_to_the_quantum() -> None:
+    """The whole_dollars block converts to ``bas.ROUNDING``'s quantum, exponent included (round_down
+    rounds to the quantum's exponent), and rounds every amount the same way. The pack version's
+    block is checked only when present, so this holds before and after Team 1 adds it."""
+    literal = schema.Round.model_validate(yaml.safe_load(WHOLE_DOLLARS_BLOCK))
+    quantum = bas.rounding_quantum(literal)
+    assert quantum == Decimal(1) == bas.ROUNDING[ROUNDING_KEY]
+    assert quantum.as_tuple() == bas.ROUNDING[ROUNDING_KEY].as_tuple()
+    for exact in ("0.00", "0.99", "7.99", "532.05", "21450.40"):
+        assert bas.round_down(Decimal(exact), quantum) == bas.round_down(
+            Decimal(exact), bas.ROUNDING[ROUNDING_KEY]
+        )
+    # Written as 1.0 (YAML float) it is the same quantum; other quanta convert to other values.
+    assert bas.rounding_quantum(literal.model_copy(update={"quantum": Decimal("1.0")})).as_tuple() == (
+        quantum.as_tuple()
+    )
+    for other in ("0.01", "10"):
+        assert bas.rounding_quantum(literal.model_copy(update={"quantum": Decimal(other)})) != quantum
+    computes = version(PACKS["au"], ROUNDING_KEY).computes
+    if computes is not None:  # ISS-0046 STEP 2 (Team 1) adds the block to whole_dollars.yaml
+        assert computes == literal, f"{ROUNDING_KEY}: the pack's block differs from the proven block"
+        assert bas.rounding_quantum(computes).as_tuple() == quantum.as_tuple()
 
 
 def test_conversion_is_not_vacuous() -> None:

@@ -132,10 +132,19 @@ def label_mapping(computes: schema.XeroLabel) -> LabelMapping:
     )
 
 
+def rounding_quantum(computes: schema.Round) -> Decimal:
+    """The quantum a rounding rule version's ``computes:`` block (kind ``round``, ISS-0046) rounds
+    each label down to, for ``round_down``. Written with the exponent of its decimal place (``1``,
+    not ``1.0``), because ``round_down`` rounds to the quantum's exponent. unit/test_rules_computes.py
+    pins it to ``ROUNDING``. The block's only ``direction`` is ``down``, which is ``round_down``."""
+    return Decimal(1).scaleb(computes.quantum.adjusted())
+
+
 # "round down to whole dollars (don't show cents)": (rule id, effective_from) -> the quantum each
 # label is rounded down to. Negative figures are not encoded (the same page: don't report them).
-# Still a code table: no ``computes:`` kind covers rounding (a ``round`` kind is a follow-up), so a
-# whole_dollars version missing here makes every label unknown.
+# Still a code table: the ``round`` kind and ``rounding_quantum`` exist (ISS-0046 STEP 1), but the
+# pack's whole_dollars version has no block until Team 1 adds it (STEP 2), so compute() reads this
+# table until STEP 3; a whole_dollars version missing here makes every label unknown.
 ROUNDING: Mapping[tuple[str, date], Decimal] = MappingProxyType(
     {(WHOLE_DOLLARS, date(2026, 7, 1)): Decimal(1)}
 )

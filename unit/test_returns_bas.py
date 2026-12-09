@@ -1,5 +1,5 @@
 """BAS draft (ISS-0026): each label's mapping from its rule version's ``computes:`` block (ISS-0045),
-the whole-dollar rounding table, whole-dollar round-down, each label's sum, the
+the whole-dollar rounding table (and the ``round`` block, ISS-0046), whole-dollar round-down, each label's sum, the
 GST-coding flag, unknown paths (rules, profile, connector, mapping, currency, bank account,
 negative sums) and the production refusal."""
 
@@ -109,7 +109,11 @@ def test_every_label_rule_version_in_the_pack_has_a_block_and_rounding_has_one_e
     assert all(isinstance(r.computes, schema.XeroLabel) for r in labels)
     rounding = [r for r in PACK.rules if r.id == bas.WHOLE_DOLLARS]
     assert set(bas.ROUNDING) == {(r.id, r.effective_from) for r in rounding}
-    assert all(r.computes is None for r in rounding)  # no computes: kind covers rounding
+    for r in rounding:  # no block until ISS-0046 STEP 2; then a round block equal to ROUNDING's entry
+        if r.computes is not None:
+            assert isinstance(r.computes, schema.Round), r.effective_from
+            quantum = bas.ROUNDING[(r.id, r.effective_from)]
+            assert bas.rounding_quantum(r.computes).as_tuple() == quantum.as_tuple(), r.effective_from
 
 
 def test_the_mapping_counts_each_side_only_and_never_both_ways() -> None:
@@ -393,8 +397,12 @@ def revalidated(rule: Rule, **changes: Any) -> Rule:
 def test_a_rule_version_without_a_mapping_is_unknown(
     factory: sessionmaker[Session], settings: Settings, xero: list[Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """1B's version in effect has no computes: block, and ROUNDING has no whole_dollars entry."""
-    pack = with_versions(revalidated(label_version(bas.LABEL_1B), computes=None))
+    """1B's version in effect has no computes: block, and neither has whole_dollars's (nor has
+    ROUNDING an entry for it)."""
+    pack = with_versions(
+        revalidated(label_version(bas.LABEL_1B), computes=None),
+        revalidated(label_version(bas.WHOLE_DOLLARS), computes=None),
+    )
     monkeypatch.setattr(bas, "ROUNDING", {})
     draft = bas.compute(request(factory, settings, pack=pack))
     assert draft.missing == (
