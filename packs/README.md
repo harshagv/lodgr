@@ -128,14 +128,15 @@ The mapping a computation rule applies (which register rows or Xero lines feed i
 rule's `computes:` block, validated by `app/rules_engine/schema.py`. It is allowed only on a
 computation rule (no `due` block) of the jurisdiction its `kind` belongs to. Every value comes from
 a closed list and no other keys are accepted, so a typo fails `make rules-check` instead of
-computing a wrong figure. The block is the data; ISS-0045 STEP B switches `app/returns/gstr3b.py`
-and `app/returns/bas.py` to read the block of the version in effect and deletes their `MAPPINGS`
-code tables. Until then the engines apply those tables, which `unit/test_rules_computes.py` pins
-equal to these blocks, and a version the table does not list is unknown. Either way a version
-without a mapping makes its figure unknown (`mapping.<id>:<date>` for GSTR-3B,
-`mapping.<id>@<date>` for BAS), never computed with another version's mapping. `notes` keeps the
-prose and the source reasoning, and golden datasets `in-gstr3b-2026-09` and `au-bas-2026q1` pin
-the figures.
+computing a wrong figure. The block is the data: the engines read the block of the rule version
+in effect on the period's last day, `app/returns/gstr3b.py` for each row (`gstr3b.from_computes`)
+and `app/returns/bas.py` for each label (`bas.label_mapping`). `unit/test_rules_computes.py` pins
+the blocks of the versions in effect on the golden periods to the mappings they convert to. A
+version in effect without a block, or with a block of another kind than its row or label takes,
+makes its figure unknown (`mapping.<id>:<date>` for GSTR-3B, `mapping.<id>@<date>` for BAS), never
+computed with another version's mapping; for BAS that makes G1, 1A and 1B all unknown, because the
+label rules classify the Xero lines together. `notes` keeps the prose and the source reasoning,
+and golden datasets `in-gstr3b-2026-09` and `au-bas-2026q1` pin the figures.
 
 Tables 3.1(a) and 3.1(b) count invoices only (`document_types: {Invoice: add}`) until ISS-0038.
 Their `notes` already describe ISS-0038's target (invoices and debit notes add, credit notes

@@ -17,17 +17,19 @@ pointed at a copy of packs/ (tests/m3_support.py items 5-8).
 
 from __future__ import annotations
 
+import ast
 import functools
+import re
 import shutil
 from collections.abc import Callable
 from datetime import date
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 import pytest
 import yaml
 
-from app.rules_engine import RuleNotFound, RulePack, load_pack
+from app.rules_engine import RuleNotFound, RulePack, load_pack, schema
 from tests.acceptance_support import ROOT, Harness, golden
 from tests.m3_support import (
     AU_DATASET,
@@ -197,6 +199,98 @@ def test_every_mapped_computation_rule_carries_a_computes_block() -> None:
             assert version.computes.kind == kind, where
 
 
+# -- packs/README.md names only code that exists (ISS-0047) ----------------------------------------
+
+README_SECTION = "## Computation rules (M3)"
+# A repository file the README names: app/..., unit/..., packs/... and the like, with an extension.
+REPO_PATH = re.compile(r"(?<![\w/])(?:app|unit|tests|packs|scripts|sim)/[\w./-]*\w\.(?:py|yaml|json|md)\b")
+MODULE_NAME = re.compile(r"([a-z_][a-z0-9_]*)\.([A-Za-z_]\w*)")  # `bas.ROUNDING`, `gstr3b.from_computes`
+CONSTANT = re.compile(r"[A-Z][A-Z0-9_]+")  # `MAPPINGS`, or a closed-list value such as `BASEXCLUDED`
+# Bare upper-case words the section may use as data, not code: the Xero values the schema accepts.
+XERO_VALUES = set(get_args(schema.XeroType)) | set(get_args(schema.XeroTaxType))
+
+
+def readme_section(title: str) -> str:
+    """The text of packs/README.md from the ``## title`` heading to the next ``## `` heading."""
+    text = (PACKS / "README.md").read_text(encoding="utf-8")
+    start = text.index(f"\n{title}\n")
+    end = text.find("\n## ", start + 1)
+    return text[start : end if end != -1 else len(text)]
+
+
+def top_level_names(path: Path) -> set[str]:
+    """The names a Python module defines at top level (assignments, functions, classes, imports)."""
+    names: set[str] = set()
+    for node in ast.parse(path.read_text(encoding="utf-8")).body:
+        if isinstance(node, ast.Assign):
+            names |= {t.id for t in node.targets if isinstance(t, ast.Name)}
+        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            names.add(node.target.id)
+        elif isinstance(node, ast.TypeAlias):
+            names.add(node.name.id)
+        elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+            names.add(node.name)
+        elif isinstance(node, ast.Import | ast.ImportFrom):
+            names |= {(a.asname or a.name).split(".")[0] for a in node.names}
+    return names
+
+
+def test_packs_readme_names_only_code_that_exists() -> None:
+    """Source: packs/README.md "Computation rules (M3)", the reference pack authors and reviewers
+    rely on; ISS-0047 (after ISS-0045 deleted the engines' ``MAPPINGS`` code tables, the section
+    still said the engines apply them).
+
+    Every piece of code the section names must exist on this checkout:
+    - a repository file path (``app/returns/bas.py``, ``unit/test_rules_computes.py``, the pack files
+      in its examples) is a file on disk;
+    - ``module.NAME`` whose module is a Python file under app/ (``bas.ROUNDING``) names a file the
+      section also gives by path, and NAME is defined at the top level of that file;
+    - a bare upper-case word in backticks is either a Xero ``Type``/``TaxType`` value the schema
+      accepts (``RECEIVE``, ``BASEXCLUDED``) or a name defined at the top level of a module the
+      section gives by path (``MAPPINGS`` is neither once ISS-0045 deleted it).
+    The names it must find (``bas.ROUNDING``, the two engines and the schema) keep it from passing
+    vacuously; when ISS-0046 deletes ``bas.ROUNDING``, the README and this list change with it."""
+    section = readme_section(README_SECTION)
+    problems: list[str] = []
+
+    paths = set(REPO_PATH.findall(section))
+    problems += [f"{p}: no such file" for p in sorted(paths) if not (ROOT / p).is_file()]
+    modules: dict[str, set[str]] = {}
+    for p in sorted(paths):
+        if p.startswith("app/") and p.endswith(".py") and (ROOT / p).is_file():
+            modules.setdefault(Path(p).stem, set()).update(top_level_names(ROOT / p))
+    app_stems = {path.stem for path in (ROOT / "app").rglob("*.py")}
+
+    code_names: set[str] = set()
+    constants: set[str] = set()
+    for token in re.findall(r"`([^`\n]+)`", section):
+        if m := MODULE_NAME.fullmatch(token):
+            module, name = m.groups()
+            if module not in app_stems:
+                continue  # not a module name (e.g. a rule id or a key path)
+            code_names.add(token)
+            if module not in modules:
+                problems.append(f"`{token}`: the section does not name the file of module {module}")
+            elif name not in modules[module]:
+                problems.append(f"`{token}`: {module} defines no {name}")
+        elif CONSTANT.fullmatch(token):
+            constants.add(token)
+            if token not in XERO_VALUES and not any(token in names for names in modules.values()):
+                problems.append(
+                    f"`{token}`: neither a Xero value the schema accepts nor defined in {sorted(modules)}"
+                )
+
+    assert problems == [], "\n".join(problems)
+    assert {"bas.ROUNDING"} <= code_names, code_names
+    assert {
+        "app/returns/gstr3b.py",
+        "app/returns/bas.py",
+        "app/rules_engine/schema.py",
+        "unit/test_rules_computes.py",
+    } <= paths, paths
+    assert {"RECEIVE", "SPEND", "BASEXCLUDED"} <= constants, constants
+
+
 def copy_packs(tmp_path: Path, rule_file: str, change: Callable[[dict[str, Any]], None]) -> Path:
     """A copy of packs/ under ``tmp_path`` with one rule file changed by ``change`` (YAML round trip)."""
     packs = tmp_path / "packs"
@@ -291,9 +385,9 @@ def test_drafts_read_the_mapping_from_the_rule_version(
     the block says and every other figure stays the golden one. The changed blocks are test
     inputs, not proposed rules.
 
-    Fails on main 709a6dd for the reason ISS-0045 is open: app/returns/gstr3b.py and bas.py still
-    read their MAPPINGS code tables, so 3.1(c) stays 16,500.00 and G1 21,450.00. Passes once ISS-0045
-    STEP B makes them read ``rule.computes`` of the version in effect."""
+    Pins that app/returns/gstr3b.py and bas.py take the mapping from ``rule.computes`` of the
+    version in effect (ISS-0045): an engine that ignored the pack's block would keep 3.1(c) at
+    16,500.00 and G1 at 21,450.00."""
     packs = copy_packs(tmp_path, rule_file, change)
     _, ret = draft_with(packs, jurisdiction, harness_factory, start_simulator)
     assert ret["outcome"] == "ok", ret.get("missing")
@@ -360,9 +454,8 @@ def test_a_rule_version_without_a_computes_block_is_unknown(
     figures have no amount but still cite the version in effect; every other figure is the golden
     one.
 
-    Fails on main 709a6dd for the reason ISS-0045 is open: the engines still take the mapping from
-    their MAPPINGS code tables, so the figure is computed although the pack version has no block.
-    Passes once ISS-0045 STEP B makes them read ``rule.computes``."""
+    Pins that the engines never fall back to a mapping held anywhere but the version in effect
+    (ISS-0045): a block-less version gives its exact unknown marker, not a computed figure."""
     packs = copy_packs(tmp_path, rule_file, drop_block)
     task, ret = draft_with(packs, jurisdiction, harness_factory, start_simulator)
     assert task["outcome"] == "unknown", task["summary"]

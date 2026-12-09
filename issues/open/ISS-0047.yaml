@@ -42,7 +42,7 @@ related:
 - ISS-0046
 - ISS-0038
 severity: low
-claimed_by: team1
+claimed_by: null
 attempts: []
 notes: |
   Low: wording only, no figure moves. Filed rather than left as a note because the false sentence
@@ -66,3 +66,40 @@ notes: |
   rows dated in the period with Supply Type ...", while their blocks are invoice-only, so a nil
   rated, exempted or non-GST debit or credit note makes the row unknown (ISS-0045 STEP A
   observation 1; stricter than the notes, in the safe direction).
+
+  TEAM 1 (2026-12-09, branch tests/2026-12-09-docs-round, from main ae527ad): done, for Team 2 to
+  resolve.
+  - Guard: tests/rules/test_computation_rules.py::test_packs_readme_names_only_code_that_exists
+    (the failing_tests id above, name kept). In packs/README.md "Computation rules (M3)": every
+    repository file path is a file on disk; every `module.NAME` whose module is a .py file under
+    app/ names a file the section also gives by path, and NAME is defined at its top level (ast,
+    no import); every bare upper-case word in backticks is a Xero Type/TaxType value the schema
+    accepts or a top-level name of a module the section names. Not vacuous: it must find
+    bas.ROUNDING, app/returns/gstr3b.py, app/returns/bas.py, app/rules_engine/schema.py,
+    unit/test_rules_computes.py and RECEIVE/SPEND/BASEXCLUDED. With main ae527ad's README swapped
+    in it fails with exactly "`MAPPINGS`: neither a Xero value the schema accepts nor defined in
+    ['bas', 'gstr3b', 'schema']"; it passes with the new README. A scratch edit renaming
+    bas.ROUNDING, gstr3b.from_computes and a unit/ path fails it on all three, so ISS-0046's fixer
+    (deleting bas.ROUNDING) must reword the whole_dollars sentence with it.
+  - packs/README.md: the MAPPINGS sentences replaced: the engines read the block of the version
+    in effect on the period's last day (gstr3b.from_computes per row, bas.label_mapping per label);
+    unit/test_rules_computes.py pins the blocks of the versions in effect on the golden periods; a
+    version in effect with no block or a block of another kind makes its figure unknown
+    (mapping.<id>:<date> / mapping.<id>@<date>), never another version's mapping, and for BAS all
+    of G1, 1A, 1B (bas.py compute: a label without a mapping drafts none). The 3.1(a)/(b) and
+    whole_dollars sentences are unchanged.
+  - Docstrings of the two ISS-0045 tests now say what each pins; no "Fails on main ... MAPPINGS".
+  - label_1b notes: "SPEND lines coded BASEXCLUDED (e.g. a payment to the ATO, golden
+    au-bas-2026q1 line #8) are left out too: 1B reports only the GST credits the business is
+    eligible to claim (source_excerpt), and such a line claims none." SOURCE CAVEAT: the cited
+    ATO page (step-5-summary) refused the automated fetch (HTTP 403) on 2026-12-09, so it was not
+    re-read; the sentence rests on the rule's recorded source_excerpt (checked 2026-12-02: "Report
+    at 1B the total amount of GST credits ... you are eligible to claim"). That excerpt does not
+    name BAS-excluded amounts; that a BASEXCLUDED line claims no credit is the Xero coding's
+    meaning (the Xero types page did not render for the fetch either). A practising CPA should
+    confirm it with the rule's verification. checked_on, value, block, source, verified_* unchanged.
+  - Optional item taken: the 3.1(c) and 3.1(e) notes now say "(Document Type Invoice)" and that a
+    debit or credit note with their Supply Types is not mapped in this pass and makes the row
+    unknown, as their blocks do. (unit/test_rules_computes.py comments still quote the old notes
+    wording; comments only, outside Team 1's paths.)
+  - Acceptance: 470 passed / 18 failed (main ae527ad: 469 / 18, same 18 ids; +1 the guard).
