@@ -1,4 +1,4 @@
-# The merge gate (CLAUDE.md -> Merge gate). Branch protection on main should require both jobs.
+# The merge gate (CLAUDE.md -> Merge gate). Branch protection on main should require every job.
 name: gate
 on:
   push:
@@ -53,3 +53,34 @@ jobs:
           python-version: "3.12"
       - run: pip install -r requirements-dev.txt
       - run: python -m pytest unit -q -m postgres
+
+  # ISS-0037: the acceptance suite on PostgreSQL must give what it gives on SQLite (same tree,
+  # both databases; known failures are held to their issues by the gate job). The service
+  # database is scratch: every acceptance test drops every table in it.
+  postgres-acceptance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: lodgr
+          POSTGRES_PASSWORD: lodgr-ci
+          POSTGRES_DB: lodgr_accept
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U lodgr" --health-interval 3s --health-retries 20
+    env:
+      LODGR_TEST_DATABASE_URL: postgresql+psycopg://lodgr:lodgr-ci@localhost:5432/lodgr_accept
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements-dev.txt
+      - run: python scripts/acceptance_postgres.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: acceptance-postgres-results
+          path: results/

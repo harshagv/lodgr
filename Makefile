@@ -4,7 +4,7 @@ VENV   := .venv
 BIN    := $(VENV)/bin
 BASE   ?=
 
-.PHONY: help install env check-config dev up down test test-unit test-acceptance test-postgres \
+.PHONY: help install env check-config dev up down test test-unit test-acceptance test-postgres acceptance-postgres \
         lint typecheck rules-check issues-lint gate site-data site site-dev clean
 
 help:
@@ -58,6 +58,11 @@ test-acceptance: install
 test-postgres: install
 	@test -n "$$LODGR_TEST_DATABASE_URL" || (echo "set LODGR_TEST_DATABASE_URL=postgresql+psycopg://..." && exit 1)
 	$(BIN)/python -m pytest unit -q -m postgres
+
+# ISS-0037: tests/ on SQLite and on the scratch PostgreSQL LODGR_TEST_DATABASE_URL names; they must agree.
+acceptance-postgres: install
+	@test -n "$$LODGR_TEST_DATABASE_URL" || (echo "set LODGR_TEST_DATABASE_URL=postgresql+psycopg://... (a scratch database)" && exit 1)
+	$(BIN)/python scripts/acceptance_postgres.py
 
 lint: install
 	$(BIN)/python -m ruff check .

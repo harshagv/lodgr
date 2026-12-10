@@ -187,3 +187,15 @@ notes: |
   18, 77 s (SQLite 46 s). The 18 failing ids and their failure lines are identical to SQLite's on
   both runs (existing M2/M3 failures in test_bas_draft_au, test_ledger_vs_feed_au,
   test_gstr3b_draft_in, test_itc_match_in). No PostgreSQL-only failure, no flake across the runs.
+
+  ORCHESTRATOR, PART 2 CI (2026-12-10, branch ci/ISS-0037-postgres-acceptance): new job
+  postgres-acceptance in .github/workflows/gate.yml (postgres:17 service, scratch database
+  lodgr_accept, timeout 20 min) runs scripts/acceptance_postgres.py (also `make acceptance-postgres`).
+  It runs tests/ in the same tree on SQLite (LODGR_TEST_DATABASE_URL removed) and then on
+  PostgreSQL, and fails when a test passes on SQLite but not on PostgreSQL, when the two runs hold
+  different test ids, when either run is empty, or on any skip; a test failing on both is a known
+  failure (held to its issue by the gate job) and only listed. results/acceptance-postgres-summary.json
+  and both junit files are uploaded. The comparison is unit-tested (unit/test_acceptance_postgres.py,
+  8 cases). The gate job's environment is unchanged (no LODGR_TEST_DATABASE_URL). Local run
+  (PostgreSQL 17.12): SQLite 476 / 18, PostgreSQL 476 / 18, known on both 18, PASS. With this,
+  parts 1 and 2 are in place; Team 2 can resolve once CI runs the new job green on main.
