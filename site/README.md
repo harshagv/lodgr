@@ -4,6 +4,10 @@ Single-page static site for <https://lodgr.harshagv.me>, built with [Astro](http
 (pinned in `package.json`, no other npm dependencies, no client framework). Spec: `CLAUDE.md` →
 Marketing site.
 
+`package.json` `overrides` pins Astro's transitive `css-what` to 8.1.0 (Dependabot alerts 1-3:
+7.0.0 is affected and `svgo` 4.1.0 still asks for `^7.0.0`; the 8.x API is the same and the built
+site was byte-identical). Drop the override once `svgo` accepts `css-what` 8.1.0 or later.
+
 ```bash
 make site       # acceptance run -> scripts/build_site_data.py -> npm ci && npm run build -> site/dist
 make site-dev   # Astro dev server (after make site-data)
