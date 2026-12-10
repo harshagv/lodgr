@@ -106,3 +106,13 @@ notes: |
   in from_computes / SalesRegisterRows with the pin unchanged (STEP 1); then one orchestrator
   branch changes the 3.1(a)/(b) blocks and GSTR3B_ENTRIES together (STEP 2), or the orchestrator
   routes it otherwise. The orchestrator should decide before a fixer claims this.
+
+  TEAM 2 (2026-12-10, main aacfc8f): no change to this issue's tests or code (both still fail as
+  described). See ISS-0046's resolution "ORDERING LESSONS" for a second trap besides the unit-pin
+  one above: a guard test naming code a fixer must delete or rename.
+  tests/rules/test_computation_rules.py test_packs_readme_names_only_code_that_exists fails if
+  packs/README.md "Computation rules (M3)" names a file or `module.NAME` that no longer exists (it
+  names gstr3b.from_computes and app/returns/gstr3b.py), so a fixer renaming or removing one of
+  those needs Team 1 to reword the README first. The README's 3.1(a)/(b) interim sentence
+  ("count invoices only ... until ISS-0038") names no code symbol, so the guard will not catch it
+  going stale: whoever lands the 3.1(a)/(b) block change must route that sentence to Team 1 too.

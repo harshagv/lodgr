@@ -13,11 +13,11 @@ expected: |
     coding cannot be checked against the account's default tax type) carries a flag (e.g.
     gst_coding_unchecked) the approver must acknowledge, as gst_coding_mismatch does.
 actual: |
-  - app/returns/bas.py:76 NOT_PREPARED lists G2, G3, G10, G11, W1-W5, 4, T1-T4, T7-T9, T11, 5A, 5B,
+  - app/returns/bas.py:77 NOT_PREPARED lists G2, G3, G10, G11, W1-W5, 4, T1-T4, T7-T9, T11, 5A, 5B,
     8A, 8B, 9; 1C-1F (WET, LCT, fuel tax credit adjustments) and 7C/7D (fuel tax credit) are
     absent. The golden test checks only a subset (EXPECTED["not_prepared_includes"] <= not_prepared,
     test_bas_draft_au.py:94), so the code list is not pinned by any source.
-  - app/returns/bas.py:228: `default = xero.account_tax_types.get(line.account_code)`; when the
+  - app/returns/bas.py:232: `default = xero.account_tax_types.get(line.account_code)`; when the
     account is missing, default is None, `miscoded` is False, and the line is summed with no flag.
 suspected_root_cause: |
   Spec gaps, not code bugs: golden au-bas-2026q1 README ("Not prepared in this pass: G2, G3, G10,
@@ -63,3 +63,9 @@ notes: |
   gst_coding_unchecked flag). Line numbers updated for ISS-0045 STEP B (da573ee deleted bas.py's
   MAPPINGS table): NOT_PREPARED 73 -> 76, the account default lookup 251 -> 228 (code unchanged).
   This issue never depended on MAPPINGS.
+
+  TEAM 2 (2026-12-10, main aacfc8f): actual rechecked; both tests still fail as described
+  (not_prepared lacks 1C-1F, 6A/6B, 7, 7A, 7C, 7D, F1-F4, G21-G24; G1/1A/1B carry no
+  gst_coding_unchecked flag). Line numbers updated for ISS-0046 (2b249e4 read the round block,
+  aacfc8f deleted bas.ROUNDING): NOT_PREPARED 76 -> 77, the account default lookup 228 -> 232
+  (code unchanged). This issue never depended on the rounding.

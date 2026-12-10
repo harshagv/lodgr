@@ -103,3 +103,32 @@ notes: |
     unknown, as their blocks do. (unit/test_rules_computes.py comments still quote the old notes
     wording; comments only, outside Team 1's paths.)
   - Acceptance: 470 passed / 18 failed (main ae527ad: 469 / 18, same 18 ids; +1 the guard).
+resolved_on: 2026-12-10
+resolved_by_commit: 46886e8d058571a7f095ab3dea0ce5e46b6d1fac
+resolution: |
+  Fixed by 46886e8 (tests: ISS-0047 guard that packs/README.md names only existing code; README,
+  docstrings and 1B notes match main), Team 1, on main. Data and docs only, no code change:
+  packs/README.md "Computation rules (M3)" no longer says the engines apply MAPPINGS tables (it
+  says they read the block of the version in effect, and a version without a block, or with a block
+  of another kind, is unknown); the two ISS-0045 test docstrings no longer say they fail on main;
+  label_1b.yaml notes state SPEND BASEXCLUDED lines are left out of 1B; the optional 3.1(c)/(e)
+  notes item was also taken (Document Type Invoice; a debit or credit note is unknown).
+  Checked: the failing_tests id exists and passes on main aacfc8f (tests/rules/
+  test_computation_rules.py 36 passed). On the parent ae527ad, run in a clean export (git archive),
+  the id does not exist (pytest: not found); in an export of 46886e8 with ae527ad's packs/README.md
+  swapped in, it fails with exactly "`MAPPINGS`: neither a Xero value the schema accepts nor defined
+  in ['bas', 'gstr3b', 'schema']"; in the export of 46886e8 itself it passes. grep: packs/README.md
+  names no MAPPINGS; the test file names it only in the guard's own docstring and comment, as the
+  historical example. CI on 46886e8: gate run 48263547628 and pages run 48263547409 success.
+  The guard did its job later: ISS-0046 STEP 3c could not delete bas.ROUNDING while the README and
+  the guard still named it, which is why ISS-0046 STEP 3 was split (see ISS-0046's resolution).
+  Resolve pass on main aacfc8f (2026-12-10): make test-unit 862 passed (5 deselected);
+  make test-acceptance 474 passed / 18 failed (none of this issue's; each of the 18 is in exactly
+  one open issue: ISS-0013 (8), ISS-0016 (6), ISS-0038 (2), ISS-0039 (2)).
+  OPEN HUMAN ITEM (does not block resolution: the issue's expected is wording that matches the
+  code and the rule's block): the new label_1b sentence that SPEND lines coded BASEXCLUDED are left
+  out of 1B rests on the rule's recorded source_excerpt ("... GST credits ... you are eligible to
+  claim", checked 2026-12-02) and on what Xero's BASEXCLUDED code means. Team 1 could not re-read
+  the cited ATO page (HTTP 403 on 2026-12-09), and the excerpt does not name BAS-excluded amounts.
+  label_1b.yaml verified_on / verified_by are still null: a practising CPA confirms the sentence
+  when verifying the rule.

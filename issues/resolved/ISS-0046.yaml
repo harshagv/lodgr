@@ -281,3 +281,59 @@ notes: |
     passed (862 before; no test dropped, one renamed); ruff, format, mypy, rules-check ok.
   - failing_tests: the four test_bas_rounding_reads_the_rule_version cases, passing since 2b249e4
     (STEP 3a made them pass; this commit finishes the issue). resolved_by_commit is Team 2's call.
+resolved_on: 2026-12-10
+resolved_by_commit: 2b249e46a14a53c29732328234d5f0d5232bee4f
+resolution: |
+  Fixed by 2b249e4 (fix(ISS-0046): BAS rounding reads the whole_dollars round block (STEP 3a)) and
+  completed by aacfc8f (fix(ISS-0046): delete bas.ROUNDING; ... (STEP 3c)), both on main. Route as
+  landed: STEP 1 1faffe5 (fixer-35, claim d2e0978: schema.Round, kind `round`, and the converter
+  bas.rounding_quantum); STEP 2 f7f284f (Team 1: whole_dollars.yaml round block {quantum: 1,
+  direction: down}, packs/README.md `round` row, the four failing_tests); then the human's ROUTE
+  CHANGE split STEP 3 into 3a 2b249e4 (fixer-36, claim f797481: compute() takes the quantum from
+  the round block of the whole_dollars version in effect, else the existing
+  mapping.au.gst.bas.whole_dollars@<effective_from> marker with G1/1A/1B unknown; ROUNDING kept but
+  unread), 3b 90d476b (Team 1: README sentence and its guard name bas.rounding_quantum, not
+  bas.ROUNDING) and 3c aacfc8f (fixer-37, claim 6bbed26: ROUNDING deleted; unit pins compare the
+  block to the literal Decimal("1")).
+  Why resolved_by_commit is 2b249e4, not aacfc8f: as in ISS-0032, resolved_by_commit names the
+  commit that turned this issue's failing_tests from failing to passing on main (team2.md resolves
+  on the failing_tests). Run in clean exports (git archive): all four
+  test_bas_rounding_reads_the_rule_version cases fail on f797481 (2b249e4's parent) and pass on
+  2b249e4. 90d476b and aacfc8f added no test of this issue; aacfc8f is the commit that finished
+  the expected (bas.ROUNDING deleted), recorded here.
+  Checked on main aacfc8f: the four failing_tests ids pass (tests/rules/test_computation_rules.py
+  36 passed); `grep -rn ROUNDING app unit tests packs` is empty; whole_dollars.yaml carries the
+  round block; golden au-bas-2026q1 figures unchanged (acceptance ids identical to the pre-ISS-0046
+  run apart from the four now passing). CI on aacfc8f: gate run 48488618036 and pages run
+  48488618248 success.
+  Resolve pass on main aacfc8f (2026-12-10): make test-unit 862 passed (5 deselected);
+  make test-acceptance 474 passed / 18 failed (none of this issue's; each of the 18 is in exactly
+  one open issue: ISS-0013 (8), ISS-0016 (6), ISS-0038 (2), ISS-0039 (2)). No open issue names
+  bas.ROUNDING or describes the rounding as a code table (grep issues/open).
+  Reviewer points, recorded (none blocks resolution):
+  - The kind is deliberately narrow: schema.Round accepts a quantum that is a power of ten from
+    0.01 up (schema.py _power_of_ten; 5 or 0.25 refused) and direction `down` only, which is
+    exactly what bas.round_down does (exact.quantize(quantum, ROUND_DOWN); a negative sum is
+    unknown). Any other rounding needs a sourced rule first, then a schema change, not a wider kind.
+  - The unit pin lists the whole_dollars versions exactly: unit/test_returns_bas.py
+    test_every_label_and_rounding_rule_version_in_the_pack_has_a_block asserts the set equals
+    {(au.gst.bas.whole_dollars, 2026-07-01)} and each block converts to Decimal("1");
+    unit/test_rules_computes.py pins WHOLE_DOLLAR_QUANTUM = Decimal("1"). A new whole_dollars pack
+    version (Team 1, packs/) therefore fails the unit suite until unit/ is updated (fixer or
+    orchestrator): plan both in one change, see the ordering lessons below.
+  - whole_dollars is still awaiting CPA verification: verified_on / verified_by null. The block
+    restates the rule's source_excerpt ("round down to whole dollars"); a practising CPA confirms
+    it with the rule.
+  ORDERING LESSONS (for whoever routes the next data-plus-code change; cross-referenced from
+  ISS-0038's ORDERING TRAP note):
+  1. A guard test that names code a fixer must delete. test_packs_readme_names_only_code_that_exists
+     (ISS-0047) required packs/README.md to name bas.ROUNDING while it existed and to stop naming it
+     once deleted; fixers may not edit tests/ or packs/, so "delete ROUNDING" could not land in one
+     fixer commit. Fix: route the deletion as code-reads-new-thing (fixer), docs-and-guard switch
+     (Team 1), delete (fixer), as 3a/3b/3c did. When a guard or doc names a symbol an issue will
+     delete, write the route in that order before a fixer claims it.
+  2. Unit pins versus pack data. unit/ literals that pin pack values (here the whole_dollars
+     versions and quantum; in ISS-0045 and ISS-0038 the GSTR3B/BAS entries) fail the moment Team 1
+     changes or adds pack data, and Team 1 may not edit unit/. Either make the pin pass both before
+     and after the data lands (as STEP 1 did: "when present and equal"), or change pack and pin in
+     one orchestrator branch.
