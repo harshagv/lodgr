@@ -206,7 +206,8 @@ def test_every_mapped_computation_rule_carries_a_computes_block() -> None:
 README_SECTION = "## Computation rules (M3)"
 # A repository file the README names: app/..., unit/..., packs/... and the like, with an extension.
 REPO_PATH = re.compile(r"(?<![\w/])(?:app|unit|tests|packs|scripts|sim)/[\w./-]*\w\.(?:py|yaml|json|md)\b")
-MODULE_NAME = re.compile(r"([a-z_][a-z0-9_]*)\.([A-Za-z_]\w*)")  # `bas.ROUNDING`, `gstr3b.from_computes`
+# A `module.NAME` the README names: `bas.rounding_quantum`, `gstr3b.from_computes`.
+MODULE_NAME = re.compile(r"([a-z_][a-z0-9_]*)\.([A-Za-z_]\w*)")
 CONSTANT = re.compile(r"[A-Z][A-Z0-9_]+")  # `MAPPINGS`, or a closed-list value such as `BASEXCLUDED`
 # Bare upper-case words the section may use as data, not code: the Xero values the schema accepts.
 XERO_VALUES = set(get_args(schema.XeroType)) | set(get_args(schema.XeroTaxType))
@@ -245,13 +246,14 @@ def test_packs_readme_names_only_code_that_exists() -> None:
     Every piece of code the section names must exist on this checkout:
     - a repository file path (``app/returns/bas.py``, ``unit/test_rules_computes.py``, the pack files
       in its examples) is a file on disk;
-    - ``module.NAME`` whose module is a Python file under app/ (``bas.ROUNDING``) names a file the
-      section also gives by path, and NAME is defined at the top level of that file;
+    - ``module.NAME`` whose module is a Python file under app/ (``bas.rounding_quantum``) names a
+      file the section also gives by path, and NAME is defined at the top level of that file;
     - a bare upper-case word in backticks is either a Xero ``Type``/``TaxType`` value the schema
       accepts (``RECEIVE``, ``BASEXCLUDED``) or a name defined at the top level of a module the
       section gives by path (``MAPPINGS`` is neither once ISS-0045 deleted it).
-    The names it must find (``bas.ROUNDING``, the two engines and the schema) keep it from passing
-    vacuously; when ISS-0046 deletes ``bas.ROUNDING``, the README and this list change with it."""
+    The names it must find (``bas.rounding_quantum``, the two engines and the schema) keep it from
+    passing vacuously; if the section stops naming the converter, the README and this list change
+    together."""
     section = readme_section(README_SECTION)
     problems: list[str] = []
 
@@ -283,7 +285,7 @@ def test_packs_readme_names_only_code_that_exists() -> None:
                 )
 
     assert problems == [], "\n".join(problems)
-    assert {"bas.ROUNDING"} <= code_names, code_names
+    assert {"bas.rounding_quantum"} <= code_names, code_names
     assert {
         "app/returns/gstr3b.py",
         "app/returns/bas.py",
@@ -544,8 +546,9 @@ def test_bas_rounding_reads_the_rule_version(
     The changed blocks are test inputs, not proposed rules.
 
     Pins that app/returns/bas.py takes the rounding step from the ``round`` block of the
-    whole_dollars version in effect (ISS-0046 STEP 3), not from a code table: an engine that kept
-    ``bas.ROUNDING`` would still draft the golden 21,450.00 / 1,800.00 / 532.00 in every case."""
+    whole_dollars version in effect (ISS-0046 STEP 3), not from a code table: an engine that
+    rounded with a code table would still draft the golden 21,450.00 / 1,800.00 / 532.00 in every
+    case."""
     packs = copy_packs(tmp_path, WHOLE_DOLLARS_FILE, change)
     task, ret = draft_with(packs, "au", harness_factory, start_simulator)
     dataset, name = DRAFTS["au"]

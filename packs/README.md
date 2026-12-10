@@ -143,9 +143,11 @@ Their `notes` already describe ISS-0038's target (invoices and debit notes add, 
 subtract), but until it lands a debit or credit note on those rows makes the row unknown
 (`mapping.sales_register:<Document Type>/<Supply Type>`). ISS-0038's fix adds the schema's
 `subtract` effect and changes both blocks. `au.gst.bas.whole_dollars` carries a `round` block
-(ISS-0046). Until ISS-0046 STEP 3 the BAS engine still rounds with the code table `bas.ROUNDING`,
-which `unit/test_rules_computes.py` pins equal to the block as `bas.rounding_quantum` converts it;
-STEP 3 switches the engine to the block of the version in effect and deletes the table.
+(ISS-0046): the BAS engine rounds every label down to the quantum of the block of the whole_dollars
+version in effect, as `bas.rounding_quantum` converts it, and `unit/test_rules_computes.py` pins
+the pack's block to whole dollars. A whole_dollars version in effect without a `round` block makes
+every label unknown (`mapping.au.gst.bas.whole_dollars@<effective_from>`), never rounded with
+another version's quantum.
 
 | `kind` | Pack | Keys |
 |---|---|---|

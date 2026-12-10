@@ -41,7 +41,7 @@ related:
 - ISS-0045
 - ISS-0047
 severity: medium
-claimed_by: team1
+claimed_by: null
 attempts: []
 notes: |
   Medium, as ISS-0040 and ISS-0045 were: no wrong figure today (ROUNDING is pinned to the pack's
@@ -245,3 +245,19 @@ notes: |
     and the comments at :95 and :144.
   - Acceptance must stay 474 / 18 with main's ids; then Team 2 resolves (failing_tests are the
     four cases above).
+
+  TEAM 1 STEP 3b (2026-12-10, branch tests/2026-12-10-round-docs, from main 2b249e4): done.
+  - packs/README.md "Computation rules (M3)": the hand-off sentence, with one correction checked
+    against bas.py on main: the engine rounds each label DOWN to the quantum (round_down), so the
+    text says "rounds every label down to the quantum". Every other claim matches compute(),
+    _rounding_quantum, _missing_version and unit/test_rules_computes.py. `bas.ROUNDING` is named
+    nowhere in packs/README.md or tests/ (grep empty).
+  - tests/rules/test_computation_rules.py test_packs_readme_names_only_code_that_exists: must-find
+    is now {"bas.rounding_quantum"} (the sentence and the `round` row name it); docstring
+    examples and the MODULE_NAME comment name bas.rounding_quantum; nothing else in the guard
+    changed. test_bas_rounding_reads_the_rule_version's docstring says "a code table".
+  - Proofs (scratch, uncommitted): a README naming `bas.NOPE` fails the guard ("bas defines no
+    NOPE"); a README without `bas.rounding_quantum` fails the must-find; the guard passes with
+    bas.ROUNDING defined (this branch) and, in a scratch copy with ROUNDING and its comment deleted
+    from bas.py, tests/rules/test_computation_rules.py passes (36), so STEP 3c needs no test change.
+  - claimed_by: null for STEP 3c (fixer). failing_tests unchanged.
