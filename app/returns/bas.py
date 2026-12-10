@@ -6,12 +6,13 @@ M2's ``parse_xero`` (app/reconcile/ledger_vs_feed_sources.py). Every line is cla
 (``Type``, ``TaxType``) pair through the ``computes:`` block (kind ``xero_label``, ISS-0045) of each
 label rule version in effect, converted by ``label_mapping``; a pair no label rule in effect names
 makes G1, 1A and 1B unknown (``mapping.xero:<Type>/<TaxType>``), never dropped or guessed. Each label
-is the exact sum of its lines, then rounded down to whole dollars by ``au.gst.bas.whole_dollars``
-(``ROUNDING``); ``exact_amount`` keeps the cents. Every figure cites the version of its label rule
-and the rounding rule in effect on the period's last day; with no version in effect the figure is
-unknown (``rule.<id>``), and a label version without an ``xero_label`` block (or a rounding version
-``ROUNDING`` does not list) makes every label unknown (``mapping.<id>@<effective_from>``), never
-computed with another version's mapping.
+is the exact sum of its lines, then rounded down to the quantum of the ``computes:`` block (kind
+``round``, ISS-0046) of the ``au.gst.bas.whole_dollars`` version in effect, converted by
+``rounding_quantum`` (whole dollars in the pack); ``exact_amount`` keeps the cents. Every figure
+cites the version of its label rule and the rounding rule in effect on the period's last day; with
+no version in effect the figure is unknown (``rule.<id>``), and a label version without an
+``xero_label`` block (or a rounding version without a ``round`` block) makes every label unknown
+(``mapping.<id>@<effective_from>``), never computed with another version's mapping or rounding.
 
 A line whose ``TaxType`` differs from its account's default (M2's ``gst_coding_mismatch``) is counted
 as coded, never recoded, and flags every label the coding affects: the labels it is counted in, and
@@ -136,15 +137,17 @@ def rounding_quantum(computes: schema.Round) -> Decimal:
     """The quantum a rounding rule version's ``computes:`` block (kind ``round``, ISS-0046) rounds
     each label down to, for ``round_down``. Written with the exponent of its decimal place (``1``,
     not ``1.0``), because ``round_down`` rounds to the quantum's exponent. unit/test_rules_computes.py
-    pins it to ``ROUNDING``. The block's only ``direction`` is ``down``, which is ``round_down``."""
+    pins the pack's block to whole dollars. The block's only ``direction`` is ``down``, which is
+    ``round_down``."""
     return Decimal(1).scaleb(computes.quantum.adjusted())
 
 
-# "round down to whole dollars (don't show cents)": (rule id, effective_from) -> the quantum each
-# label is rounded down to. Negative figures are not encoded (the same page: don't report them).
-# Still a code table: the ``round`` kind and ``rounding_quantum`` exist (ISS-0046 STEP 1), but the
-# pack's whole_dollars version has no block until Team 1 adds it (STEP 2), so compute() reads this
-# table until STEP 3; a whole_dollars version missing here makes every label unknown.
+# NOT READ by compute(), which takes the quantum from the whole_dollars version's ``round`` block
+# (ISS-0046 STEP 3a). Kept only until ISS-0046 STEP 3c deletes it, because packs/README.md
+# "Computation rules (M3)" and its guard (tests/rules/test_computation_rules.py
+# test_packs_readme_names_only_code_that_exists) still name ``bas.ROUNDING`` until Team 1 changes
+# them together (STEP 3b). unit/test_returns_bas.py and unit/test_rules_computes.py pin it equal to
+# the pack's block so it cannot drift meanwhile. Do not read it from new code.
 ROUNDING: Mapping[tuple[str, date], Decimal] = MappingProxyType(
     {(WHOLE_DOLLARS, date(2026, 7, 1)): Decimal(1)}
 )
@@ -162,8 +165,11 @@ def unmapped(what: str, value: str | None) -> str:
     return f"mapping.xero:{what}/{value if value is not None else '(none)'}"
 
 
-def _version_key(lookup: RuleLookup) -> tuple[str, date] | None:
-    return None if lookup.rule is None else (lookup.rule.id, lookup.rule.effective_from)
+def _rounding_quantum(lookup: RuleLookup) -> Decimal | None:
+    """The quantum of the rounding rule version in effect, from its ``computes:`` block; None when
+    no version is in effect or the version has no ``round`` block."""
+    computes = None if lookup.rule is None else lookup.rule.computes
+    return rounding_quantum(computes) if isinstance(computes, schema.Round) else None
 
 
 def _label_mapping(lookup: RuleLookup) -> LabelMapping | None:
@@ -176,7 +182,7 @@ def _label_mapping(lookup: RuleLookup) -> LabelMapping | None:
 def _missing_version(lookup: RuleLookup) -> str:
     """``rule.<id>`` when no version is in effect; ``mapping.<id>@<effective_from>`` when the version
     in effect has no mapping (a label version without an ``xero_label`` block, a rounding version
-    ``ROUNDING`` does not list)."""
+    without a ``round`` block)."""
     if lookup.rule is None:
         return missing_rule(lookup.rule_id)
     return f"mapping.{lookup.rule.id}@{lookup.rule.effective_from.isoformat()}"
@@ -313,8 +319,7 @@ def compute(request: DraftRequest) -> FormDraft:
             missing.append(_missing_version(lookup))
         else:
             mappings[name] = mapping
-    rounding_key = _version_key(rounding_rule)
-    quantum = ROUNDING.get(rounding_key) if rounding_key is not None else None
+    quantum = _rounding_quantum(rounding_rule)
     if quantum is None:
         missing.append(_missing_version(rounding_rule))
 

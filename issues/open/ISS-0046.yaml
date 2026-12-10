@@ -41,7 +41,7 @@ related:
 - ISS-0045
 - ISS-0047
 severity: medium
-claimed_by: fixer-36
+claimed_by: team1
 attempts: []
 notes: |
   Medium, as ISS-0040 and ISS-0045 were: no wrong figure today (ROUNDING is pinned to the pack's
@@ -161,3 +161,87 @@ notes: |
     all four pass and acceptance is 474 passed / 18 failed, the same 18 ids as main 1faffe5.
   - failing_tests now lists the four acceptance cases; the two unit ids were dropped because they
     pass on main since STEP 1. claimed_by: null for STEP 3 (fixer).
+
+  ROUTE CHANGE (human, 2026-12-10): STEP 3 cannot land in one fixer commit. Deleting bas.ROUNDING
+  breaks tests/rules/test_computation_rules.py::test_packs_readme_names_only_code_that_exists (its
+  must-find set is {"bas.ROUNDING"} and the packs/README.md whole_dollars sentence names it), and
+  fixers may not edit tests/ or packs/. Split into 3a (fixer: engine reads the block), 3b (Team 1:
+  README sentence and guard together), 3c (fixer: delete ROUNDING), then Team 2 resolves.
+
+  FIXER-36 STEP 3a (2026-12-10, branch fix/ISS-0046-read-round, from main f797481): done.
+  - app/returns/bas.py compute(): the quantum is _rounding_quantum(request.rule(WHOLE_DOLLARS)),
+    which converts the `computes:` block of the whole_dollars version in effect through
+    rounding_quantum when it is a schema.Round, and gives None otherwise. None (no version in
+    effect, a version with no block, or a block of another kind) keeps today's path: missing gets
+    _missing_version, i.e. `rule.au.gst.bas.whole_dollars` with no version or
+    `mapping.au.gst.bas.whole_dollars@<effective_from>`, and G1, 1A, 1B are all unknown (citing
+    their label rule and the version in effect, if any); never an older version's block, never
+    ROUNDING. The negative-sum path (round_down -> None, `rule.au.gst.bas.whole_dollars:negative`)
+    is unchanged. _version_key (only used for the ROUNDING lookup) is replaced by
+    _rounding_quantum. Module docstring and the _missing_version / rounding_quantum docstrings say
+    what the engine reads now.
+  - bas.ROUNDING stays defined, unchanged, and is NOT READ; its comment says it is kept only until
+    STEP 3c because packs/README.md and its guard still name it. unit/test_returns_bas.py
+    test_every_label_rule_version_in_the_pack_has_a_block_and_rounding_has_one_entry_each and
+    unit/test_rules_computes.py test_round_block_converts_to_the_quantum pin it equal to the pack's
+    block, and both now require the block (no longer "when present").
+  - unit/test_returns_bas.py: test_a_rule_version_without_a_mapping_is_unknown no longer
+    monkeypatches ROUNDING to {}: pack data only (1B and whole_dollars versions without a block),
+    asserting ROUNDING still lists the version, same exact markers. New:
+    test_a_rounding_version_without_a_round_block_is_unknown [no-block, xero_label-block,
+    eligible_itc-block (model_copy past the schema)]: exactly
+    mapping.au.gst.bas.whole_dollars@2026-07-01, G1/1A/1B unknown, rules cited, Xero not asked;
+    test_rounding_follows_the_round_block_of_the_version_in_effect [0.01, 1, 10, 100];
+    test_an_older_rounding_versions_block_is_never_used (an older version with a 0.01 block is not
+    used when the version in effect has no block, nor over the in-effect 100 block). All but the
+    quantum-1 case fail with the old ROUNDING lookup.
+  - Checked: the four failing_tests pass; acceptance 474 passed / 18 failed, the same 18 ids as
+    main f797481 (470 / 22); make test-unit 862 passed; ruff, format, mypy, rules-check,
+    issues-lint ok; test_packs_readme_names_only_code_that_exists passes. In a scratch copy, 3b
+    below alone passes tests/rules/test_computation_rules.py (36), and 3b + 3c together give
+    acceptance 474 / 18 (same ids) and unit 862 passed.
+  - failing_tests: the four ids now pass but stay listed (the lint needs a non-empty list and the
+    issue stays open for 3b and 3c, which add no new test); Team 2 resolves after 3c.
+  - claimed_by: team1 for STEP 3b.
+
+  TEAM 1, STEP 3b (claimed_by team1; one tests/ branch, README and guard together):
+  - packs/README.md "Computation rules (M3)": replace the sentences "`au.gst.bas.whole_dollars`
+    carries a `round` block (ISS-0046). Until ISS-0046 STEP 3 the BAS engine still rounds with the
+    code table `bas.ROUNDING`, which `unit/test_rules_computes.py` pins equal to the block as
+    `bas.rounding_quantum` converts it; STEP 3 switches the engine to the block of the version in
+    effect and deletes the table." with:
+      `au.gst.bas.whole_dollars` carries a `round` block (ISS-0046): the BAS engine rounds every
+      label to the quantum of the block of the whole_dollars version in effect, as
+      `bas.rounding_quantum` converts it, and `unit/test_rules_computes.py` pins the pack's block
+      to whole dollars. A whole_dollars version in effect without a `round` block makes every
+      label unknown (`mapping.au.gst.bas.whole_dollars@<effective_from>`), never rounded with
+      another version's quantum.
+    (Nothing else in the section names `bas.ROUNDING`.)
+  - tests/rules/test_computation_rules.py test_packs_readme_names_only_code_that_exists: change
+    `assert {"bas.ROUNDING"} <= code_names, code_names` to
+    `assert {"bas.rounding_quantum"} <= code_names, code_names` (still non-vacuous: the sentence
+    above and the `round` row name it), and reword the docstring examples (``bas.ROUNDING`` at
+    :248 and :253, and the "when ISS-0046 deletes ``bas.ROUNDING``" clause at :254) and the
+    MODULE_NAME comment at :209 to name ``bas.rounding_quantum``. Optionally reword
+    test_bas_rounding_reads_the_rule_version's last docstring line (:548, "an engine that kept
+    ``bas.ROUNDING``") to "a code table". Do not touch app/ or unit/: bas.ROUNDING must still
+    exist when 3b lands (unit pins read it) and the guard passes either way.
+  - Then set claimed_by to null for STEP 3c (fixer).
+
+  FIXER, STEP 3c (after 3b is on main):
+  - app/returns/bas.py: delete ROUNDING and the comment above it; check the module docstring,
+    rounding_quantum's docstring and anything else in app/ no longer name ROUNDING
+    (`grep -rn ROUNDING app` empty).
+  - unit/test_returns_bas.py: in
+    test_every_label_rule_version_in_the_pack_has_a_block_and_rounding_has_one_entry_each drop the
+    ROUNDING comment and `set(bas.ROUNDING) == ...` and pin each whole_dollars version's block to
+    the literal whole-dollar quantum (rounding_quantum(r.computes).as_tuple() ==
+    Decimal("1").as_tuple()), consider renaming it; drop the two `... in bas.ROUNDING` asserts
+    (test_a_rule_version_without_a_mapping_is_unknown, test_a_rounding_version_without_a_round_
+    block_is_unknown) and the docstring mentions (:403, :473, :507).
+  - unit/test_rules_computes.py: replace `bas.ROUNDING[ROUNDING_KEY]` with the literal
+    Decimal("1") (keep the exponent check and the round_down comparisons, so the pin stays
+    literal, not vacuous), rename ROUNDING_KEY if wished, and update the module docstring (:11-14)
+    and the comments at :95 and :144.
+  - Acceptance must stay 474 / 18 with main's ids; then Team 2 resolves (failing_tests are the
+    four cases above).
