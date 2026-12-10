@@ -67,7 +67,7 @@ related:
 - ISS-0027
 - ISS-0036
 severity: medium
-claimed_by: null
+claimed_by: fixer-39
 attempts: []
 notes: |
   Medium, as ISS-0037 was: a role check one request stale, on PostgreSQL only. Every effect it
