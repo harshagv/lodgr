@@ -31,6 +31,7 @@ import pytest
 
 from tests.acceptance_support import Harness, golden
 from tests.m2_support import ID, document_bytes, expected, seed_reco_firm, upload, upload_ok
+from tests.m3_support import database_bytes
 
 DATASET = "in-reco-2026q2"
 CLASSIFICATION = expected(DATASET, "classification.json")["documents"]
@@ -92,7 +93,9 @@ def test_documents_are_encrypted_at_rest(harness: Harness, tmp_path: Path) -> No
     is the directory in the ``LODGR_DOCUMENTS_DIR`` setting (acceptance_support points it at
     tmp_path/documents). After an upload, and before any agent reads the document, the store holds
     something for it, and no file under tmp_path (store, SQLite database, journal) contains the
-    plaintext or a file whose bytes hash to the plaintext's SHA-256."""
+    plaintext or a file whose bytes hash to the plaintext's SHA-256. On PostgreSQL
+    (``LODGR_TEST_DATABASE_URL``) the database is not under tmp_path, so the database's stored
+    values (``tests.m3_support.database_bytes``) are checked too."""
     marker = "ZZZ-ENCRYPTION-AT-REST-CANARY-6c1f0b7e9a2d4c58"
     content = (
         "Date,Narration,Chq./Ref.No.,Value Dt,Withdrawal Amt.,Deposit Amt.,Closing Balance\n"
@@ -108,6 +111,7 @@ def test_documents_are_encrypted_at_rest(harness: Harness, tmp_path: Path) -> No
         data = path.read_bytes()
         assert marker.encode() not in data, f"plaintext found in {path.relative_to(tmp_path)}"
         assert hashlib.sha256(data).hexdigest() != digest, f"{path.relative_to(tmp_path)} is the plaintext"
+    assert marker.encode() not in database_bytes(harness), "plaintext found in the database"
 
 
 @pytest.mark.parametrize("name", sorted(CLASSIFICATION))

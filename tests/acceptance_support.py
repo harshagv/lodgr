@@ -12,14 +12,22 @@ already stored that the PUT would now refuse (ISS-0043); no API can create such 
 
 Tests never read ``sim/data``; each one starts the simulator against a dataset under
 ``tests/golden/<dataset-id>/sim``.
+
+Databases (CLAUDE.md "Conventions decided at M0", Databases; ISS-0037): by default every test runs
+on its own SQLite file in its tmp_path. With ``LODGR_TEST_DATABASE_URL`` set (CI's PostgreSQL
+acceptance job), every test runs on that database instead, starting from an empty schema
+(``empty_database``), and reads it back only through SQLAlchemy (``read_only_connection``).
 """
 
 from __future__ import annotations
 
 import json
+import os
 import socket
 import threading
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -27,8 +35,11 @@ from typing import Any
 import httpx
 import uvicorn
 from fastapi.testclient import TestClient
+from sqlalchemy import Connection, create_engine, text
+from sqlalchemy.engine import make_url
 
 from app.config import Settings, load_settings
+from app.db import Base, init_db, make_engine
 from app.models import Client, ClientProfile, Tenant
 from app.orchestrator import Orchestrator
 from sim.server import create_sim_app
@@ -49,10 +60,62 @@ def load_json(path: Path) -> Any:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+# -- the database under test ----------------------------------------------------------------------
+
+# Set (e.g. postgresql+psycopg://lodgr@localhost:5432/lodgr_test) to run the suite on that database.
+SHARED_DATABASE_ENV = "LODGR_TEST_DATABASE_URL"
+
+
+def shared_database_url() -> str | None:
+    """The database every test runs on when ``LODGR_TEST_DATABASE_URL`` is set, else None (each
+    test then has its own SQLite file in its tmp_path)."""
+    return os.environ.get(SHARED_DATABASE_ENV, "").strip() or None
+
+
+def is_sqlite(database_url: str) -> bool:
+    return make_url(database_url).get_backend_name() == "sqlite"
+
+
+def empty_database(database_url: str) -> None:
+    """Drop every table, then create the schema with ``app.db.init_db``, as unit/'s PostgreSQL tests
+    do. A shared database outlives each test's tmp_path, so every test that builds an app on it
+    starts from here (conftest.py ``harness_factory``)."""
+    engine = make_engine(database_url)
+    try:
+        with engine.begin() as conn:
+            if conn.dialect.name == "postgresql":
+                # A connection left idle in a transaction by an earlier test would block DROP TABLE
+                # for ever; fail loudly instead.
+                conn.execute(text("SET LOCAL lock_timeout = '30s'"))
+            Base.metadata.drop_all(conn)
+        init_db(engine)
+    finally:
+        engine.dispose()
+
+
+@contextmanager
+def read_only_connection(database_url: str) -> Iterator[Connection]:
+    """A read-only SQLAlchemy connection to the database under test, separate from the app's own
+    engine, as a reviewer reading the database would have: SQLite opened with ``mode=ro``,
+    PostgreSQL in a READ ONLY transaction."""
+    url = make_url(database_url)
+    if url.get_backend_name() == "sqlite":
+        engine = create_engine(f"sqlite:///file:{url.database}?mode=ro&uri=true")
+        options: dict[str, Any] = {}
+    else:
+        engine = create_engine(url)
+        options = {"postgresql_readonly": True}
+    try:
+        with engine.connect().execution_options(**options) as conn:
+            yield conn
+    finally:
+        engine.dispose()
+
+
 def make_settings(tmp_path: Path, **env: str) -> Settings:
     values = {
         "LODGR_MODE": "test",
-        "DATABASE_URL": f"sqlite:///{tmp_path / 'lodgr.db'}",
+        "DATABASE_URL": shared_database_url() or f"sqlite:///{tmp_path / 'lodgr.db'}",
         "LODGR_PACKS_DIR": str(ROOT / "packs"),
         "LODGR_SIM_URL": NO_SIMULATOR,
         "LODGR_MODEL_PROVIDER": "recorded",

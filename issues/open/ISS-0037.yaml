@@ -148,3 +148,42 @@ notes: |
     scenarios and canaries, against it, e.g. `python -m pytest tests -q -m "not sqlite_only"`
     (whatever marker Team 1 picks), compared with the same known-failure baseline as the SQLite
     run. The unit-level part needs no workflow change: postgres-queue already runs these tests.
+
+  TEAM 1 PART 2 (2026-12-10, branch tests/2026-12-10-pg-harness, from main db34957): the
+  acceptance harness runs on PostgreSQL when LODGR_TEST_DATABASE_URL is set; unset, it is unchanged
+  (each test on its own tmp_path SQLite file). Part 2's .github change is still open (orchestrator).
+  - tests/acceptance_support.py: make_settings takes DATABASE_URL from LODGR_TEST_DATABASE_URL when
+    set (shared_database_url); empty_database (drop_all with a 30 s lock_timeout on PostgreSQL, then
+    init_db, as unit/ does); read_only_connection (SQLAlchemy; SQLite mode=ro, PostgreSQL READ ONLY).
+  - tests/conftest.py harness_factory: empties the shared database before a test's first app (not
+    per app: tests that build two apps share one database, as on SQLite) and disposes each app's
+    engine at teardown so a PostgreSQL run does not keep a connection pool per finished test.
+  - tests/m3_support.py audit_rows: SQLAlchemy, SELECT actor, action, subject, CAST(data AS TEXT)
+    (the stored JSON text on both); the two private sqlite3 audit readers in
+    tests/canaries/test_pii_canaries.py and test_document_pii.py now use it. No sqlite3 left in tests/.
+  - tests/m3_support.py database_bytes: SQLite unchanged (file + WAL/journal, byte for byte). On
+    PostgreSQL, the live value of every column of every base table in the current schema
+    (information_schema): bytea as raw bytes, everything else CAST AS TEXT, i.e. pg_dump
+    --data-only with bytea decoded. No sqlite_only marker: every test runs on both. Gap on
+    PostgreSQL (documented in the docstring and tests/README.md): dead row versions and the WAL are
+    not read, so a secret written and then overwritten or deleted within one test is caught on
+    SQLite only (no current canary depends on that); large objects are not read (the app has none).
+  - tests/scenarios/in/test_intake_in.py test_documents_are_encrypted_at_rest: on PostgreSQL the
+    database is not under tmp_path, so it now also checks the marker is not in database_bytes.
+  - New guard tests/scenarios/test_harness_database.py (2 tests, pass on both): the app runs on
+    exactly LODGR_TEST_DATABASE_URL when set (else the tmp_path SQLite file) and starts empty; and
+    database_bytes / audit_rows see a text and a JSON value the app stored. Bite: without the reset
+    the first fails (and 16 of 18 in a test_auth_tokens + guard run fail on leftover rows); with
+    database_bytes returning b"" the second fails while test_auth_tokens' at-rest canary passes
+    vacuously.
+  CI command (no marker; addopts' -m 'not postgres and not nightly' still applies, so do not pass
+  another -m): LODGR_MODE=test LODGR_TEST_DATABASE_URL=postgresql+psycopg://... python -m pytest
+  tests -q -p no:cacheprovider --continue-on-collection-errors
+  --junitxml=results/acceptance-postgres.xml. The database must be a scratch one: every test drops
+  every table in it. Do not set LODGR_TEST_DATABASE_URL in the gate job's environment
+  (scripts/gate.py runs base and head acceptance with os.environ; base's harness ignores it).
+  Results (local PostgreSQL 17.12, M4 Max): SQLite 476 passed / 18 failed = main's 474 / 18 plus the
+  2 guards, same 18 ids. PostgreSQL run 1: 476 passed / 18 failed, 75 s wall clock; run 2: 476 /
+  18, 77 s (SQLite 46 s). The 18 failing ids and their failure lines are identical to SQLite's on
+  both runs (existing M2/M3 failures in test_bas_draft_au, test_ledger_vs_feed_au,
+  test_gstr3b_draft_in, test_itc_match_in). No PostgreSQL-only failure, no flake across the runs.

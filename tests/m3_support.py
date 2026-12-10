@@ -253,15 +253,15 @@ import io
 import json
 import os
 import re
-import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 from unittest import mock
 
 import httpx
+from sqlalchemy import text
 
-from tests.acceptance_support import ROOT, Harness, golden, load_json
+from tests.acceptance_support import ROOT, Harness, golden, is_sqlite, load_json, read_only_connection
 
 MONEY = re.compile(r"^-?\d+\.\d{2}$")
 TOKEN = re.compile(r"^lodgr_[A-Za-z0-9_-]{40,}$")
@@ -639,19 +639,53 @@ def to_approved(h: Harness, firm: Firm, return_id: str) -> tuple[str, str, dict[
 
 
 def database_bytes(h: Harness) -> bytes:
-    """The SQLite database file (and its WAL, if any), as an attacker with disk access sees it."""
-    path = Path(h.settings.database_url.removeprefix("sqlite:///"))
-    data = b""
-    for p in (path, Path(f"{path}-wal"), Path(f"{path}-journal")):
-        if p.exists():
-            data += p.read_bytes()
-    return data
+    """What an attacker with disk or dump access reads from the database (the at-rest canaries
+    assert a secret is not in it).
+
+    SQLite: the database file and its WAL or journal, byte for byte, so values since overwritten
+    but still on disk are included. PostgreSQL (``LODGR_TEST_DATABASE_URL``): the live value of
+    every column of every table in the schema, read through SQLAlchemy: ``bytea`` as its raw bytes,
+    everything else as its text form (JSON as stored), i.e. what ``pg_dump --data-only`` writes,
+    with bytea decoded. Not covered on PostgreSQL: dead row versions and the WAL, which the server
+    keeps on disk until vacuum and checkpoint, so a secret written and then overwritten or deleted
+    within a test would be caught on SQLite but not here; and large objects (the app has none).
+    """
+    url = h.settings.database_url
+    if is_sqlite(url):
+        path = Path(url.removeprefix("sqlite:///"))
+        data = b""
+        for p in (path, Path(f"{path}-wal"), Path(f"{path}-journal")):
+            if p.exists():
+                data += p.read_bytes()
+        return data
+    chunks: list[bytes] = []
+    with read_only_connection(url) as conn:
+        quote = conn.dialect.identifier_preparer.quote
+        columns = conn.execute(
+            text(
+                "SELECT c.table_name, c.column_name, c.data_type FROM information_schema.columns c "
+                "JOIN information_schema.tables t "
+                "ON t.table_schema = c.table_schema AND t.table_name = c.table_name "
+                "WHERE c.table_schema = current_schema() AND t.table_type = 'BASE TABLE' "
+                "ORDER BY c.table_name, c.ordinal_position"
+            )
+        ).all()
+        assert columns, "the database under test has no tables"
+        for table, column, data_type in columns:
+            expr = quote(column) if data_type == "bytea" else f"CAST({quote(column)} AS TEXT)"
+            for (value,) in conn.execute(text(f"SELECT {expr} FROM {quote(table)}")):  # noqa: S608
+                if value is not None:
+                    chunks.append(bytes(value) if data_type == "bytea" else str(value).encode())
+    return b"\0".join(chunks)
 
 
 def audit_rows(h: Harness) -> list[tuple[str, str, str, str]]:
-    path = h.settings.database_url.removeprefix("sqlite:///")
-    with sqlite3.connect(f"file:{path}?mode=ro", uri=True) as conn:
-        rows = conn.execute("SELECT actor, action, subject, data FROM audit_events ORDER BY seq").fetchall()
+    """Every audit event as (actor, action, subject, data as stored JSON text), oldest first, read
+    from the database under test (SQLite or PostgreSQL) as a peer reviewer would read an export."""
+    with read_only_connection(h.settings.database_url) as conn:
+        rows = conn.execute(
+            text("SELECT actor, action, subject, CAST(data AS TEXT) FROM audit_events ORDER BY seq")
+        ).all()
     return [(str(a), str(b), str(c), str(d)) for a, b, c, d in rows]
 
 

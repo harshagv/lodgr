@@ -8,8 +8,9 @@ appears where it should not).
 The canary values are synthetic: the PAN uses the ZZZ prefix; the Aadhaar and TFN carry valid
 check digits (so the masker must recognise them) but are made-up numbers.
 
-The audit log has no export endpoint yet, so the canary reads the test database file directly with
-sqlite3, as a peer reviewer would read an exported log.
+The audit log has no export endpoint yet, so the canary reads the test database directly with
+SQLAlchemy (tests.m3_support.audit_rows, on SQLite or PostgreSQL), as a peer reviewer would read an
+exported log.
 """
 
 from __future__ import annotations
@@ -17,7 +18,6 @@ from __future__ import annotations
 import io
 import json
 import logging
-import sqlite3
 from collections.abc import Callable, Iterator
 from typing import ClassVar
 
@@ -29,6 +29,7 @@ from app.orchestrator import Orchestrator
 from app.schemas import AgentResult, Outcome
 from app.task_types import Payload
 from tests.acceptance_support import Harness
+from tests.m3_support import audit_rows
 
 FIRM = "firm-canary"
 CLIENT = "canary-client"
@@ -86,11 +87,9 @@ def canary(log_buffer: io.StringIO, harness_factory: Callable[..., Harness]) -> 
 
 
 def audit_text(h: Harness) -> str:
-    path = h.settings.database_url.removeprefix("sqlite:///")
-    with sqlite3.connect(f"file:{path}?mode=ro", uri=True) as conn:
-        rows = conn.execute("SELECT actor, action, subject, data FROM audit_events ORDER BY seq").fetchall()
+    rows = audit_rows(h)
     assert rows, "the audit log should have events for the task"
-    return "\n".join(" ".join(str(col) for col in row) for row in rows)
+    return "\n".join(" ".join(row) for row in rows)
 
 
 def submit_document_with_pii(h: Harness) -> str:

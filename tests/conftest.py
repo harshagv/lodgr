@@ -9,16 +9,25 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.api import create_app
-from tests.acceptance_support import Harness, SimServer, make_settings
+from tests.acceptance_support import Harness, SimServer, empty_database, make_settings, shared_database_url
 
 
 @pytest.fixture
 def harness_factory(tmp_path: Path) -> Iterator[Callable[..., Harness]]:
-    """Build a Harness with optional settings overrides (one app per test)."""
+    """Build a Harness with optional settings overrides (one app per test).
+
+    Every app a test builds shares one database: its tmp_path SQLite file, or the database named by
+    ``LODGR_TEST_DATABASE_URL``, which is emptied before the test's first app is built (a shared
+    database outlives tmp_path). Each app's engine is disposed afterwards, so a PostgreSQL run does
+    not hold a pool of connections per finished test."""
     opened: list[TestClient] = []
+    emptied: list[str] = []
 
     def build(**env: str) -> Harness:
         settings = make_settings(tmp_path, **env)
+        if settings.database_url == shared_database_url() and not emptied:
+            empty_database(settings.database_url)
+            emptied.append(settings.database_url)
         client = TestClient(create_app(settings))
         client.__enter__()
         opened.append(client)
@@ -27,6 +36,7 @@ def harness_factory(tmp_path: Path) -> Iterator[Callable[..., Harness]]:
     yield build
     for client in opened:
         client.__exit__(None, None, None)
+        client.app.state.factory.kw["bind"].dispose()  # type: ignore[attr-defined]
 
 
 @pytest.fixture

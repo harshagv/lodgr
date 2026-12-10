@@ -101,3 +101,21 @@ a test run: `app.config.load_settings({"LODGR_MODE": "test", "DATABASE_URL": "sq
   tokens stay 403. Staff roles and the M0 header path are unchanged.
 - `seed_firm` creates its client user with the dataset's client as `client_id`; tests are in
   `tests/canaries/test_client_scoping.py`.
+
+## Running on PostgreSQL (ISS-0037)
+
+- By default every test has its own SQLite file in its tmp_path. With `LODGR_TEST_DATABASE_URL`
+  set (e.g. `postgresql+psycopg://lodgr@localhost:5432/lodgr_test`), `make_settings` points the
+  app at that database instead and `harness_factory` empties it (`Base.metadata.drop_all`, then
+  `init_db`) before each test's first app, because a shared database outlives tmp_path. Use a
+  scratch database: the run drops every table in it.
+- Tests read the database only through SQLAlchemy (`acceptance_support.read_only_connection`):
+  `m3_support.audit_rows` on either database; `m3_support.database_bytes` (the at-rest canaries)
+  is the SQLite file and its WAL byte for byte, or on PostgreSQL the live value of every column of
+  every table (bytea raw, everything else as text). PostgreSQL's version does not see dead row
+  versions or the WAL, so a secret written and then overwritten in one test is caught only on
+  SQLite. No test is SQLite-only.
+- `tests/scenarios/test_harness_database.py` checks the app really ran on the database it was
+  given, started empty, and that the readers see what was stored.
+- Command (as CI's PostgreSQL acceptance job):
+  `LODGR_MODE=test LODGR_TEST_DATABASE_URL=postgresql+psycopg://... python -m pytest tests -q -p no:cacheprovider`

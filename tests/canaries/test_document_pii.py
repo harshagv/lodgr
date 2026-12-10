@@ -19,7 +19,6 @@ from __future__ import annotations
 import io
 import json
 import logging
-import sqlite3
 from collections.abc import Callable, Iterator
 from typing import Any
 
@@ -27,6 +26,7 @@ import pytest
 
 from tests.acceptance_support import Harness, golden
 from tests.m2_support import document_bytes, processed_tasks, seed_reco_firm, upload_ok
+from tests.m3_support import audit_rows
 
 PAN = "ZZZPK1234Q"
 AADHAAR = "2345 6789 0124"
@@ -54,11 +54,9 @@ def log_buffer() -> Iterator[io.StringIO]:
 
 
 def audit_text(h: Harness) -> str:
-    path = h.settings.database_url.removeprefix("sqlite:///")
-    with sqlite3.connect(f"file:{path}?mode=ro", uri=True) as conn:
-        rows = conn.execute("SELECT actor, action, subject, data FROM audit_events ORDER BY seq").fetchall()
+    rows = audit_rows(h)
     assert rows, "the audit log should have events for the uploads and tasks"
-    return "\n".join(" ".join(str(col) for col in row) for row in rows)
+    return "\n".join(" ".join(row) for row in rows)
 
 
 def replace_once(content: bytes, old: str, new: str) -> bytes:

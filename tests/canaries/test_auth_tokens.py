@@ -111,7 +111,8 @@ def test_m3_endpoints_need_a_token(harness: Harness, path: str) -> None:
 
 def test_tokens_are_stored_hashed_and_listed_without_secrets(harness: Harness) -> None:
     """Source: CLAUDE.md "Secrets" (API tokens encrypted, shown once). The plaintext of every token
-    issued appears nowhere in the database file, and the token listing shows ids and dates only."""
+    issued appears nowhere in the database (m3_support.database_bytes: the SQLite file, or every
+    stored value on PostgreSQL), and the token listing shows ids and dates only."""
     firm = seed_firm(harness, IN_DATASET, PEOPLE_IN)
     extra = issue_token(harness, firm.preparer, firm.preparer.user_id, "laptop")
     assert extra.status_code == 201 and TOKEN.match(extra.json()["token"])
