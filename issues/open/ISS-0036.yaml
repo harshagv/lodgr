@@ -10,10 +10,10 @@ expected: |
   when two partners demote each other concurrently; a firm that has had a partner never re-enters
   the bootstrap state.
 actual: |
-  app/identity.py:231 change_role checks only the membership rules; app/api.py:550 update_user lets
+  app/identity.py:399 change_role checks only the membership rules; app/api.py:657 update_user lets
   any partner change any user's role, including their own and the last partner's. After that:
   - no user of the firm can manage users or tokens of others (_require_partner), and
-  - app/identity.py:300 bootstrap_partner finds no partner and will mint a new partner and token for
+  - app/identity.py:481 bootstrap_partner finds no partner and will mint a new partner and token for
     whoever runs `python -m app bootstrap-partner` on the host (tests/m3_support.py item 3 refuses
     bootstrap only "when the firm ... already has a partner").
 suspected_root_cause: |
@@ -37,3 +37,7 @@ notes: |
   interface (a new 409 on PATCH /api/users), Team 1 may pin it in tests/canaries/test_auth_tokens.py.
 
   Reported by the M3 fixers and reviewers (relayed by the orchestrator, 2026-12-04); checked against main a945e4a by Team 2.
+
+  TEAM 2 (2026-12-11, main 781603b): line references in actual updated to the current code (app/api.py
+  moved in db34957 and earlier; app/identity.py since the M3 changes); the behaviour described is
+  unchanged. The failing_tests id is still not written.

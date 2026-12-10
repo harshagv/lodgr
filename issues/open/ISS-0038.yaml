@@ -22,14 +22,14 @@ actual: |
   {Invoice: add}`, ISS-0045 STEP A interim). A credit or debit note on a selected supply type yields
   `missing: mapping.sales_register:<Document Type>/<Supply Type>` and the row is unknown (correct
   under non-negotiable 5, but most real months have notes). The schema cannot express a credit
-  note yet: app/rules_engine/schema.py:103 allows only the effect `add`, and
-  _no_credit_note_added (schema.py:107) refuses Credit Note. Place of supply is read and discarded
+  note yet: app/rules_engine/schema.py:104 allows only the effect `add`, and
+  _no_credit_note_added (schema.py:108) refuses Credit Note. Place of supply is read and discarded
   (`_pos` at sales_register.py:71): igst, cgst and sgst are summed as the register states them.
 suspected_root_cause: |
   Not mapped in the first pass (ISS-0025 scope). Team 1's golden cases, tests and rule notes now
   exist (notes below); a CA ruling is still pending. The mapping change is: a `subtract` effect in
-  app/rules_engine/schema.py SalesRegisterRows.document_types (today Literal["add"], schema.py:103)
-  with _no_credit_note_added (schema.py:107) lifted; gstr3b.from_computes / SalesRegisterRows
+  app/rules_engine/schema.py SalesRegisterRows.document_types (today Literal["add"], schema.py:104)
+  with _no_credit_note_added (schema.py:108) lifted; gstr3b.from_computes / SalesRegisterRows
   (gstr3b.py:226, :180) applying the sign; and the 3.1(a)/(b) computes: blocks in
   packs/in/gst/gstr3b_tables/table_3_1_a.yaml and table_3_1_b.yaml changed to the ruling (e.g.
   {Invoice: add, Debit Note: add, Credit Note: subtract}), with the proven entries in
@@ -116,3 +116,9 @@ notes: |
   those needs Team 1 to reword the README first. The README's 3.1(a)/(b) interim sentence
   ("count invoices only ... until ISS-0038") names no code symbol, so the guard will not catch it
   going stale: whoever lands the 3.1(a)/(b) block change must route that sentence to Team 1 too.
+
+  TEAM 2 (2026-12-11, main 781603b): schema.py line references updated (:103 -> :104, :107 -> :108,
+  moved by ISS-0046 STEP 1 1faffe5); gstr3b.py :180 / :226 and sales_register.py :31 / :71 unchanged.
+  Both tests still fail with the same messages (3.1 rows unknown with
+  mapping.sales_register:Credit Note/Taxable, Debit Note/Taxable, Credit Note/Zero Rated; no flag on
+  3.1(a)), on SQLite and on PostgreSQL (make acceptance-postgres).

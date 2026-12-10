@@ -199,3 +199,56 @@ notes: |
   8 cases). The gate job's environment is unchanged (no LODGR_TEST_DATABASE_URL). Local run
   (PostgreSQL 17.12): SQLite 476 / 18, PostgreSQL 476 / 18, known on both 18, PASS. With this,
   parts 1 and 2 are in place; Team 2 can resolve once CI runs the new job green on main.
+
+  TEAM 2 (2026-12-11, main 781603b): resolved; see resolution. New issue ISS-0048 from fixer-38's
+  finding (edit, dry run, request review and reopen authorise with the role read at token check).
+resolved_on: 2026-12-11
+resolved_by_commit: db349573e21c675606fd86e1abc0591bdc6da167
+resolution: |
+  Route as landed on main: part 1 db34957 (fixer-38, claim 98b1fe2): unit/test_returns_postgres.py,
+  postgres-marked tests for every M3 lock (run by CI's postgres-queue job with
+  `pytest unit -q -m postgres`), and the app/api.py fix (_task_client_id: the client-scoped task
+  lookup matches only a JSON-string client_id, the same on both databases); part 2 harness 8d3d8fa
+  (Team 1: tests/ runs on PostgreSQL when LODGR_TEST_DATABASE_URL is set; database_bytes reads
+  every column; guard tests/scenarios/test_harness_database.py); part 2 CI 2476495 (orchestrator:
+  gate.yml job postgres-acceptance running scripts/acceptance_postgres.py, failing on any
+  PostgreSQL-only failure, id mismatch, empty run or skip; unit/test_acceptance_postgres.py).
+
+  Why resolved_by_commit is db34957, not 2476495: as in ISS-0032 and ISS-0046, it names the commit
+  that turned this issue's failing_tests from failing (or absent) to passing on main. Checked in
+  clean exports (git archive) against a scratch PostgreSQL 17.12: at the parent 98b1fe2 the file
+  does not exist; db34957's test file run on 98b1fe2's app gives 12 passed / 2 failed (the
+  client-scoped lookup test, [sqlite] and [postgresql]: the locks were already correct, the lookup
+  was not); at db34957, 14 passed. 8d3d8fa and 2476495 met the acceptance half of `expected`.
+
+  Resolve pass on main 781603b (2026-12-11):
+  - every failing_tests id (14 cases, 9 ids) passes on PostgreSQL:
+    `pytest unit/test_returns_postgres.py -m postgres` 14 passed; `make test-postgres` 19 passed /
+    870 deselected;
+  - `make acceptance-postgres`: SQLite 476 passed / 18 failed, PostgreSQL 476 / 18, the same 18
+    known on both, 0 problems, PASS;
+  - `make test-unit` 870 passed / 19 deselected; `make test-acceptance` 476 passed / 18 failed (the
+    18 are ISS-0013, ISS-0016, ISS-0038, ISS-0039, unchanged);
+  - CI gate run 48576509535 (push, main, 781603b): success; jobs gate, postgres-queue (19 passed,
+    870 deselected) and postgres-acceptance (sqlite 476/18, postgres 476/18, known on both 18,
+    PASS) all success.
+  Note: the scratch PostgreSQL on port 55432 named for this pass was not running (no process, no
+  socket), so Team 2 ran these against its own throwaway PostgreSQL 17.12 in a scratch directory
+  (initdb, trust auth, port 55439), stopped and removed afterwards.
+
+  Reviewer points recorded at resolution (none blocks it):
+  (a) At-rest canaries on PostgreSQL read live column values only (tests/m3_support.py
+      database_bytes): dead row versions, the WAL and large objects are not read, so a secret
+      written and then overwritten or deleted within one test is caught on SQLite only. No current
+      canary depends on that and the app has no large objects (documented in the docstring and
+      tests/README.md).
+  (b) app/returns/workflow.py _lock_return selects the Return FOR UPDATE without
+      populate_existing (unlike _user_now). If the Return were already in the session's identity
+      map, the lock would wait for the latest committed row but SQLAlchemy would keep the stale
+      attributes. Safe today: its only callers are workflow edit, dry_run, request_review, reopen
+      (via _locked_return), approve and export, each called once per request from app/api.py with
+      only the token's ApiToken and User loaded before it. A future caller that loads the Return
+      first must add populate_existing.
+  (c) The app/api.py client_id type check (_task_client_id) changed SQLite visibility only for
+      payloads queue.enqueue cannot store (a non-string client_id: 5, true, a list, an object);
+      every stored task's visibility is unchanged on both databases.

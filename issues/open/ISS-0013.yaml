@@ -81,3 +81,9 @@ notes: |
   (contract in the test module docstring and tests/m2_support.py). A practising CA's ruling is
   still needed on those four treatments before Team 1 turns them into figures. All 8 fail now
   (typ D / Debit Note / extra sections refused as unreadable; rev Y counted as ordinary ITC).
+
+  TEAM 2 (2026-12-11, main 781603b): rechecked. All 8 cases still fail with the messages in actual
+  (unknown with missing [document:<id>] for b2ba, cdnra, isd, impg and impgsez; "Document Type is
+  neither Invoice nor Credit Note" for the two debit-note cases; the rev "Y" invoice matched as
+  ordinary ITC, eligible INR 64040.00). They fail identically on PostgreSQL (make acceptance-postgres).
+  No app/reconcile change since the last check.

@@ -70,3 +70,8 @@ notes: |
   its own currency. Contract in the test module docstring. All six fail now. Severity raised to
   high as these notes asked: the scenarios show a USD account's figures labelled AUD, and a
   non-zero unexplained_difference (150.00 / 330.00) reported when every line is explained.
+
+  TEAM 2 (2026-12-11, main 781603b): rechecked. The six still fail as in actual (totals with no
+  not_on_statement_total etc.; MalformedSource on the two-account shape, missing [connector.xero];
+  the USD account labelled AUD). They fail identically on PostgreSQL (make acceptance-postgres).
+  ledger_vs_feed.py CURRENCY (:51) and the flag() calls (:173, :177, :185) are where named.

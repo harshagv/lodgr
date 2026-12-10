@@ -1,0 +1,112 @@
+id: ISS-0048
+title: On PostgreSQL, edit, dry run, request review and reopen authorise with the role read at token check, so a demotion racing one of them is not serialised
+kind: bug
+milestone: M3
+failing_tests:
+- unit/test_returns_postgres.py::test_a_role_change_racing_a_preparing_action_never_acts_with_a_lost_role
+expected: |
+  Every return action authorises with the role the user holds when the action commits, as approve
+  and export already do (app/returns/workflow.py module docstring: "their role now, not when the
+  token was checked"). On PostgreSQL, a role change racing edit, dry run, request review or reopen
+  is one of the two serial orders, never a mix:
+  - action first: the role change waits for it, and the audit chain shows the action before
+    user.role_changed;
+  - role change first: the action is Forbidden with the new role named, and nothing is written
+    (no new version, dry run, state change, reopening, invalidation or audit event).
+  Never: the role change committed and recorded in the chain first, then the action committed
+  under the role the user no longer holds.
+actual: |
+  Checked on main 781603b by reading the code (no test yet).
+  - app/returns/workflow.py:136 _locked_return authorises with `user.role not in PREPARING_ROLES`,
+    on the User object the caller passed, then takes the return's FOR UPDATE lock (_lock_return,
+    :125). edit (:156), dry_run (:246), request_review (:298) and reopen (:438) use it. The user
+    row is never read again or locked in these four actions.
+  - That User is the one app/api.py _user (:198) loaded via identity.authenticate (app/identity.py
+    :287, a plain SELECT of ApiToken joined to User, no lock) in the request's transaction
+    (app/api.py _session :117, factory.begin()).
+  - approve (:384-387) and export (:503-506) instead call _user_now (:324): User re-read with
+    populate_existing and, on PostgreSQL, FOR SHARE, so identity.change_role's UPDATE of that row
+    (app/identity.py :399) waits for them, or they see the committed new role. Fixer-38 proved that
+    lock with test_a_role_change_racing_an_approval_never_approves_with_a_lost_role (ISS-0037).
+  - On PostgreSQL (READ COMMITTED), the four actions and change_role share no row lock. Both append
+    to the audit chain, which only orders them (pg_advisory_xact_lock in app/audit.py append, :56).
+    So a demotion that commits after the token check and before the action commits lets the action
+    commit with the old role, and the chain then shows user.role_changed (to viewer, say) followed
+    by return.edited / return.reopened by that user.
+  - SQLite is not affected: every transaction starts with BEGIN IMMEDIATE (app/db.py :41-42) and the
+    token read is inside the request's transaction, so no role change can commit inside it.
+  Which role changes matter: only a move out of PREPARING_ROLES (partner, manager, preparer,
+  article; app/identity.py :87) to viewer or client. All four preparing roles may do all four
+  actions, so a demotion between preparing roles (partner to manager, manager to preparer) changes
+  nothing here. That case matters only for approve, which is already covered.
+  What a user demoted to viewer or client can still do in the window (one in-flight request, from
+  the token check to commit):
+  - edit: set or clear figures by hand on a draft. This makes a new version authored by them and
+    adds them to prepared_by.
+  - dry run: record a dry run of the current version (any state).
+  - request review: send a draft to in_review, which makes it immutable.
+  - reopen: send an in_review, approved or exported return back to draft, and invalidate every
+    valid approval of it.
+  A user being demoted to client of one client is, for that request, not held to client_scope
+  (ISS-0032), so they can still edit or reopen another client's return in the firm. This is
+  not a cross-firm tenancy breach (tenant_id is fixed) and not a four-eyes bypass: an edited or
+  re-reviewed version still needs a fresh approval, and approve re-reads the signer's role under
+  FOR SHARE before export can run.
+suspected_root_cause: |
+  app/returns/workflow.py _locked_return (:136) checks the role of the User passed in, from the token
+  check, and never re-reads it under a lock. The fix is probably to use _user_now there, after
+  _lock_return, as approve and export do: lock order return then user, the same as approve. The
+  check must then use the re-read user's role (and that user as actor/created_by), and the
+  Forbidden message names the role held now. Another option is a FOR SHARE on the User (and
+  ApiToken) row in identity.authenticate on PostgreSQL, which would cover every endpoint (see
+  notes). The fixer picks one; whichever they pick, check that lock order against approve and
+  export to avoid a deadlock.
+related:
+- ISS-0037
+- ISS-0028
+- ISS-0027
+- ISS-0036
+severity: medium
+claimed_by: null
+attempts: []
+notes: |
+  Medium, as ISS-0037 was: a role check one request stale, on PostgreSQL only. Every effect it
+  allows still passes through approve, which re-reads the signer's role under FOR SHARE before an
+  export can run. So no figure leaves the firm without a current signer's approval (no four-eyes or
+  approval bypass), and no data crosses firms. The worst outcomes are a version authored, or an
+  approval invalidated by reopen, by someone who no longer holds a preparing role, with the audit
+  chain recording that out of order. If a human counts a stale-role write as an authorisation
+  bypass (team2.md "high"), raise to high and add needs_human.
+
+  Found by fixer-38 while writing ISS-0037's PostgreSQL tests (db34957), relayed by the
+  orchestrator. Checked against main 781603b by Team 2 by reading app/returns/workflow.py,
+  app/api.py, app/identity.py, app/audit.py and app/db.py.
+
+  The failing_tests id is NOT YET WRITTEN (rename freely and update this list). It belongs in
+  unit/test_returns_postgres.py (pytestmark postgres; CI's postgres-queue job runs it). It should
+  be parametrised over action (edit, dry_run, request_review, reopen) x first (action, demote), like
+  test_a_role_change_racing_an_approval_never_approves_with_a_lost_role, using that file's
+  deterministic race harness (PG.tx pausing at "held", _race asserting the second waited). Demote a
+  preparer to viewer: identity.change_role with role=Role.VIEWER, actor the partner.
+  - [<action>-demote] fails today. The demotion is paused at "held" with its UPDATE and its audit
+    advisory lock taken. The action reads the old role, waits only on the advisory lock in
+    audit.append, and commits after the demotion. The chain shows user.role_changed before the
+    action's event, and the action's write is there.
+  - [<action>-action] passes today (the demotion waits on the advisory lock) and must keep passing.
+  Setup per action: edit and request review need a draft (request review also needs a dry run of
+  the current version); reopen needs in_review or approved (pg.in_review exists); dry run works in
+  any state.
+  Bite: after the fix, dropping the new FOR SHARE (or the re-read) must make the [demote] cases fail
+  again.
+
+  Same pattern outside this issue (not filed; checked only far enough to name it): app/api.py
+  _require_role / _require_partner (:233, :239) check the token's User for user management
+  (:640, :658, :678, :711), queueing tasks (:591), uploads (:556) and client profiles (:832). Also,
+  no action, approve and export included, re-checks the ApiToken row, so a token revocation racing
+  a request is not serialised either. A lock in identity.authenticate would cover all of these.
+  Whether to widen this issue to them is the orchestrator's call; ISS-0036 (last partner
+  demotion) is the related user-management case.
+
+  ROUTE: fixer (app/returns/workflow.py, and app/identity.py if the authenticate option is chosen;
+  the test in unit/test_returns_postgres.py, which fixers may change). No packs/, tests/ or
+  .github/ change.

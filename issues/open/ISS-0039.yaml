@@ -69,3 +69,8 @@ notes: |
   gst_coding_unchecked flag). Line numbers updated for ISS-0046 (2b249e4 read the round block,
   aacfc8f deleted bas.ROUNDING): NOT_PREPARED 76 -> 77, the account default lookup 228 -> 232
   (code unchanged). This issue never depended on the rounding.
+
+  TEAM 2 (2026-12-11, main 781603b): rechecked. Both still fail as in the 2026-12-08 note (not_prepared
+  lacks 1C-1F, 6A/6B, 7, 7A, 7C, 7D, F1-F4, G21-G24; no gst_coding_unchecked flag on G1). They
+  fail identically on PostgreSQL (make acceptance-postgres). bas.py :77 NOT_PREPARED and :232 are
+  where named.
