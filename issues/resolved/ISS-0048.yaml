@@ -161,3 +161,53 @@ notes: |
   18, PostgreSQL 476 / 18, known on both 18, PASS (the same 18 ids as main: test_bas_draft_au,
   test_ledger_vs_feed_au, test_gstr3b_draft_in, test_itc_match_in); scripts/gate.py --base main:
   PASS (rules-engine branch coverage 100%; acceptance base 476 / 18, head 476 / 18, no regression).
+
+  TEAM 2 (2026-12-11, main 608d0e3): resolved; see resolution. The out-of-scope items in the notes
+  above (partner-only and role-gated app/api.py writes, token revocation, uploads) are filed as
+  ISS-0049.
+resolved_on: 2026-12-11
+resolved_by_commit: 608d0e3aa9814a8269f4bd01111e6450b8291c57
+resolution: |
+  Fixed by 608d0e3 (fixer-39, claim b5d8aae): app/returns/workflow.py _locked_return, used by edit,
+  dry_run, request_review and reopen, re-reads the acting user with _user_now (populate_existing;
+  FOR SHARE on PostgreSQL) after the return's FOR UPDATE and refuses a role that is not a preparing
+  role, naming the role held now. Lock order return then user, as in approve and export.
+
+  Why resolved_by_commit is 608d0e3: as in ISS-0032, ISS-0037 and ISS-0046, it names the commit
+  that turned this issue's failing_tests from failing to passing on main. Checked in clean exports
+  (git archive) against the scratch PostgreSQL 17 on localhost:55432 (lodgr_test):
+  - b5d8aae's app with 608d0e3's unit/test_returns_postgres.py and unit/test_returns_workflow.py:
+    `pytest -m postgres unit/test_returns_postgres.py` 8 failed / 22 passed, exactly the 8
+    [<action>-demote-<viewer|client>] cases; the 8 [<action>-action-*] cases pass (the demotion
+    waits on the audit advisory lock), as the notes predicted. SQLite
+    test_the_role_that_counts_for_every_preparing_action_is_the_one_now: 4 failed.
+  - 608d0e3: the same file 30 passed; the SQLite test 4 passed.
+
+  Resolve pass on main 608d0e3 (2026-12-11):
+  - both failing_tests ids pass: 20 passed (16 postgres cases + 4 SQLite cases);
+  - `make test-postgres` 35 passed / 874 deselected;
+  - `make test-unit` 874 passed / 35 deselected;
+  - `make test-acceptance` 476 passed / 18 failed (the 18 are ISS-0013, ISS-0016, ISS-0038,
+    ISS-0039, unchanged; 608d0e3 changed no code they exercise);
+  - `make acceptance-postgres` (lodgr_accept): SQLite 476 / 18, PostgreSQL 476 / 18, known on
+    both 18, PASS;
+  - CI gate run 48640243379 (push, main, 608d0e3): success; jobs gate, postgres-queue and
+    postgres-acceptance all success.
+  The expected is met: each of the four actions is one of the two serial orders against a
+  demotion to viewer or client (action first: the chain shows the action then user.role_changed;
+  demotion first: Forbidden "role viewer|client may not ...", nothing written but
+  user.role_changed).
+
+  Reviewer points recorded at resolution (none blocks it):
+  (a) The token-role pre-check in _locked_return is kept: a role refused at token check is still
+      403 before any "not found", so every SQLite answer, and its order, is unchanged; the re-read
+      only adds a second check after the return lock.
+  (b) _user_now raises Forbidden("unknown approver") when the user row is gone. The wording fits
+      approve, not edit, dry run, request review or reopen, but it is unreachable: users are never
+      deleted (no session.delete of a User anywhere in app/; identity.py deletes only
+      MembershipHolder rows). If user deletion is ever added, give it a neutral message.
+  (c) Out of scope, now ISS-0049: the app/api.py writes gated by _require_role / _require_partner on
+      the token's User (user management, token issue/revoke, queueing, client profiles), no
+      re-check of the ApiToken row by any action (approve and export included), and the upload's
+      second transaction reusing the first transaction's caller. A FOR SHARE in
+      identity.authenticate is one of the fixes named there.

@@ -1,0 +1,131 @@
+id: ISS-0049
+title: A demoted partner can still mint tokens and change roles, and a revoked or demoted user can still upload, in a request already past its token check
+kind: bug
+milestone: M3
+failing_tests:
+- unit/test_identity_postgres.py::test_a_role_change_or_revocation_racing_a_gated_write_never_acts_with_a_lost_right
+- unit/test_documents.py::test_an_upload_is_authorised_again_when_it_is_recorded
+expected: |
+  Every write authorises with the role, client and token state held when it commits, as the return
+  workflow already does for the role (ISS-0037 approve/export, ISS-0048 edit/dry run/request
+  review/reopen). Reads are out of scope: a read that began before the change can be ordered before
+  it and writes nothing.
+  1. PostgreSQL, one transaction per request (app/api.py _session): a role change
+     (identity.change_role) or a token revocation (identity.revoke_token) racing a gated write is
+     one of the two serial orders, never a mix:
+     - write first: the change waits for it; the chain shows the write's event, then
+       user.role_changed / token.revoked;
+     - change first: the write gets the answer a fresh request would get (401 for a revoked token,
+       403 "role <role now> may not ...", 404 for a client now out of scope) and nothing is
+       written.
+     Writes covered: POST /api/users, PATCH /api/users/{id}, POST /api/users/{id}/tokens and
+     DELETE /api/tokens/{id} (partner-only for another user), POST /api/tasks, PUT
+     /api/clients/{id}/profile, and the return workflow for revocation (edit, dry run, request
+     review, approve, reopen, export).
+  2. Uploads, both databases: a token revoked, a role changed out of the upload roles, or a client
+     user moved to another client while the body is read, is refused when the upload is recorded
+     with the answer a fresh request would get (401 / 403 / 404), and nothing is stored (no
+     Document row, no blob, no document.uploaded event, no task). The header path (no user, demo
+     and test modes) is unchanged.
+actual: |
+  Checked on main 608d0e3 by reading app/api.py, app/identity.py, app/returns/workflow.py,
+  app/audit.py and app/db.py, and by two scratch probes (not committed).
+  PostgreSQL (READ COMMITTED): app/api.py _user (:198) and _resolve_caller (:170) load the User via
+  identity.authenticate (app/identity.py :287: a plain SELECT of ApiToken joined to User, no lock,
+  revoked_at read once). The gates use that object: _require_role / _require_partner (:233, :239)
+  in create_task (:591), create_user (:640), update_user (:658), _own_or_partner (:678, used by
+  issue_token :682 and list_tokens :694), revoke_token (:711) and put_client_profile (:832).
+  Nothing re-reads the User or the ApiToken row before the write; the only shared lock with
+  change_role / revoke_token is the audit advisory lock (app/audit.py :56), which orders the events
+  but not the authorisation. approve and export re-read the User (_user_now, workflow.py :393,
+  :512) but not the ApiToken row; ISS-0048 added the same User re-read to the other four actions.
+  What a partner demoted (say to preparer) after their request's token check can still do in that
+  request:
+  - POST /api/users/{other}/tokens: mint a working bearer token for any user of the firm, a partner
+    included. Probe (scratch PostgreSQL 17): P2's request authenticated as partner, P1 demoted P2 to
+    preparer and committed, P2's request then issued a token for P1 and committed; the chain ends
+    user.role_changed, token.issued (actor P2), and the minted token authenticates as P1, partner.
+    The token outlives the window: with it the ex-partner acts as P1 everywhere, including approve
+    (_user_now re-reads P1, still a partner), so a return they prepared can be signed "by P1".
+  - PATCH /api/users/{other}: change another user's role, e.g. promote an accomplice to partner
+    (persists). Two partners demoting each other concurrently both commit (ISS-0036's concurrent
+    case). On their own row the stale identity-map object has nothing to flush, so their role is
+    unchanged (probed), but a user.role_changed "partner -> partner" event by them is recorded after
+    their demotion.
+  - POST /api/users (create a user of any role), DELETE /api/tokens/{other} (revoke a colleague's
+    token).
+  A user demoted out of PREPARING_ROLES (to viewer or client) can still queue a task (POST
+  /api/tasks, requested_by them) or set a client profile (PUT /api/clients/{id}/profile, facts that
+  feed the drafts; client.profile_set by them); a client user moved to another client is not held to
+  the new client_scope (ISS-0032) for that request. A revoked token still completes any write it
+  had started, the return workflow included.
+  SQLite: not affected for these, as in ISS-0048 (BEGIN IMMEDIATE, app/db.py :41-42, and the token
+  read is inside the request's transaction).
+  Uploads, both databases, window controlled by the uploader: upload_document (:857) authenticates
+  in _upload_caller (:545) in a short session of its own, then reads the body outside any
+  transaction (_read_upload :433, no time limit in app code), then _store_upload (:473) records it
+  in a new transaction with the first session's Caller: it re-checks the client with that stale
+  user's client_scope (:481) and never re-checks the token or the role. Probe (SQLite, the change
+  committed while the body was read): token revoked -> 201; preparer demoted to viewer -> 201;
+  client user moved from a-client to a-client-2 -> 201 into a-client; each time a Document row,
+  document.uploaded and task.enqueued by that user after token.revoked / user.role_changed. The same
+  request sent after the change gets 401 / 403 / 404. The document then feeds Intake and that
+  client's drafts.
+suspected_root_cause: |
+  app/identity.py authenticate (:287) reads ApiToken and User without a lock, and app/api.py's
+  gated writes (_require_role / _require_partner, :233, :239) trust that read until commit. For
+  uploads, app/api.py _store_upload (:473) reuses the Caller from _upload_caller's closed session
+  instead of authenticating again. Likely fix: on PostgreSQL, authenticate takes FOR SHARE on the
+  ApiToken and User rows (populate_existing), so change_role's and revoke_token's UPDATEs wait for
+  the request or the request sees them; this also covers the return workflow's token check. And
+  _store_upload re-runs the token check (same user id), the upload role check and client_scope
+  with the fresh user, in its own transaction, before writing anything.
+related:
+- ISS-0048
+- ISS-0037
+- ISS-0036
+- ISS-0032
+- ISS-0023
+severity: high
+needs_human: true
+claimed_by: null
+attempts: []
+notes: |
+  High, needs_human: a partner demoted while one of their requests is in flight can mint a working
+  token for another partner, which survives the window and lets them approve as that partner (an
+  approval / four-eyes bypass, team2.md "high"); and an upload lets a revoked, demoted or re-scoped
+  user write into a client's documents on both databases, for as long as they keep the body open
+  (per-client tenancy, ISS-0032 class). The PostgreSQL window is one request, from the token check
+  to commit, so it is hard to hit on purpose; the upload window is not. A human may lower the
+  PostgreSQL half to medium as ISS-0048 was, if minting a token for another user is treated as a
+  partner's ordinary power exercised one request late; the upload half stays high.
+
+  Filed by Team 2 on main 608d0e3 from the out-of-scope notes of ISS-0048 (fixer-38's and
+  fixer-39's findings, relayed by the orchestrator), checked against the code and by probes. Not a
+  duplicate: ISS-0036 is the last-partner policy (its concurrent mutual demotion is one effect of
+  this race, but its fix is a firm-level rule); ISS-0048 covered only the return workflow's role.
+
+  The failing_tests ids are NOT YET WRITTEN (rename freely and update this list).
+  - unit/test_identity_postgres.py (pytestmark postgres; CI's postgres-queue job runs it), using
+    the deterministic race harness of unit/test_returns_postgres.py (PG.tx pausing at "held",
+    _race waiting on pg_stat_activity; no sleeps): parametrise over write (issue a token for
+    another partner, PATCH another user, POST /api/users, DELETE another's token, POST
+    /api/tasks, PUT client profile, and one return action for revocation, e.g. approve) x change
+    (demote to preparer or viewer as fits the gate; revoke the token) x first (write, change).
+    [*-change] must fail today; [*-write] passes today and must keep passing.
+  - unit/test_documents.py (SQLite; add a postgres case if cheap): commit the change between
+    _upload_caller and _store_upload (e.g. monkeypatch app.api._read_upload to commit it before
+    reading, as the probe did) for revoke, demote to viewer, and client moved to another client;
+    expect 401 / 403 / 404 and nothing stored (no Document, no blob, no event, no task).
+  Bite: dropping the new FOR SHARE (or the upload re-check) must make those cases fail again.
+
+  Deadlock risk to check if authenticate takes FOR SHARE on the User row: two partners demoting
+  each other at once would each hold a share lock on their own row and wait for the other's to
+  UPDATE it; PostgreSQL aborts one with a deadlock error, which must not surface as a 500 (409, or
+  a retry, as ISS-0035 did for memberships). A partner changing their own row already holds the
+  share lock in the same transaction, which is fine. Check the order against _user_now in approve
+  and export (already share-locked by authenticate, so no new cycle with the Return lock).
+
+  ROUTE: fixer (app/identity.py, app/api.py; tests in unit/). No packs/, tests/ or .github/
+  change. If the HTTP interface changes (e.g. a 409 on a deadlocked PATCH), Team 1 may pin it in
+  tests/canaries/test_auth_tokens.py.
