@@ -40,7 +40,7 @@ related:
 - ISS-0035
 - ISS-0032
 severity: medium
-claimed_by: orchestrator
+claimed_by: fixer-38
 attempts: []
 notes: |
   Medium: an untested lock could let two approvals or an edit and an approval both commit in
