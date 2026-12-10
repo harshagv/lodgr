@@ -3,7 +3,15 @@ title: CI's PostgreSQL job runs only the queue test; the M3 workflow row locks (
 kind: feature
 milestone: M3
 failing_tests:
+- unit/test_returns_postgres.py::test_two_concurrent_approvals_of_one_return_exactly_one_commits
 - unit/test_returns_postgres.py::test_concurrent_approve_and_edit_never_both_commit
+- unit/test_returns_postgres.py::test_an_export_racing_a_reopen_is_one_of_the_serial_orders
+- unit/test_returns_postgres.py::test_a_role_change_racing_an_approval_never_approves_with_a_lost_role
+- unit/test_returns_postgres.py::test_a_redraft_racing_an_edit_never_both_commit
+- unit/test_returns_postgres.py::test_two_concurrent_first_drafts_of_one_return_make_one_return
+- unit/test_returns_postgres.py::test_concurrent_bootstraps_of_one_firm_make_one_partner
+- unit/test_returns_postgres.py::test_the_audit_chain_stays_verifiable_under_concurrent_writes_to_two_returns
+- unit/test_returns_postgres.py::test_the_client_scoped_task_lookup_means_the_same_on_both_databases
 expected: |
   CLAUDE.md "Databases": production uses PostgreSQL. Every concurrency guarantee M3 relies on is
   exercised against a real PostgreSQL in CI: two concurrent approvals of one return, an edit or
@@ -40,7 +48,7 @@ related:
 - ISS-0035
 - ISS-0032
 severity: medium
-claimed_by: fixer-38
+claimed_by: orchestrator
 attempts: []
 notes: |
   Medium: an untested lock could let two approvals or an edit and an approval both commit in
@@ -58,3 +66,85 @@ notes: |
      orchestrator.
 
   Reported by the M3 fixers and reviewers (relayed by the orchestrator, 2026-12-04); checked against main a945e4a by Team 2.
+
+  FIXER-38 (2026-12-10, branch fix/ISS-0037-pg-locks, from main 98b1fe2): PART 1 DONE, part 2 open.
+  Added unit/test_returns_postgres.py (pytestmark postgres, so CI's postgres-queue job already runs
+  it with `python -m pytest unit -q -m postgres`; no workflow change). Every race is deterministic,
+  not timed: the first transaction runs to a pause point with its locks taken and its writes
+  flushed, the second is started into it, the test waits until pg_stat_activity shows a backend
+  waiting for a lock, then lets the first commit. Each test asserts that the second really waited
+  (the race overlapped), that the outcome is the legal serial order "first, then second", and that
+  audit.verify(s).ok. Pause points: PG.tx's "held" (direct workflow and identity calls), the draft
+  computation's "compute" (task claimed and prechecked, no lock held) and "recorded" (inside the
+  orchestrator's apply transaction, after service.record_draft).
+  - test_two_concurrent_approvals_of_one_return_exactly_one_commits: _lock_return; the second
+    approval is a Conflict, one ReturnApproval, one return.approved.
+  - test_concurrent_approve_and_edit_never_both_commit[approve|reopen]: an approval racing a reopen
+    and the edit after it. Approve first: the reopen (from approved) invalidates it, then the edit
+    makes v2. Reopen first: the approval is a Conflict (draft). Never a valid approval of an
+    edited return.
+  - test_an_export_racing_a_reopen_is_one_of_the_serial_orders[export|reopen]: export first: one
+    export record, the reopen (from "exported") invalidates the approval; reopen first: export
+    Conflict, nothing exported. (An edit can only follow a reopen, so export-vs-edit is this race.)
+  - test_a_role_change_racing_an_approval_never_approves_with_a_lost_role[approve|demote]:
+    _user_now FOR SHARE. Demotion first: approval Forbidden (preparer). Approval first: the
+    demotion waits; return.approved precedes user.role_changed in the chain.
+  - test_a_redraft_racing_an_edit_never_both_commit[edit|redraft]: edit first (the redraft already
+    claimed and computing): record_draft waits on service._find's lock, then refuses (hand-set
+    figure). Redraft first: the edit waits on _lock_return, then is a stale-version Conflict.
+  - test_two_concurrent_first_drafts_of_one_return_make_one_return: both tasks past precheck; the
+    second waits on record_draft's client lock, then finds the first's return (created false,
+    unchanged version); one Return row, both tasks done.
+  - test_concurrent_bootstraps_of_one_firm_make_one_partner: bootstrap_partner's firm lock; the
+    second is BootstrapRefused, one partner.
+  - test_the_audit_chain_stays_verifiable_under_concurrent_writes_to_two_returns: edits of two
+    different returns (no shared row lock); only the advisory lock orders the appends.
+  - test_the_client_scoped_task_lookup_means_the_same_on_both_databases[sqlite|postgresql]:
+    GET /api/tasks/{id} as client users and a staff user over payloads naming their own client,
+    another client, no client_id, JSON null, 5, true, a list and an object; also checks the SQL
+    each database ran.
+  Bite proofs (scratch edits, not committed; each a run of `pytest unit -m postgres`):
+  - drop with_for_update in workflow._lock_return: 6 fail (two approvals; approve/edit both
+    orders; export/reopen both orders; redraft[redraft]), all on outcomes (both committed).
+  - drop with_for_update(read=True) in workflow._user_now: role change [demote] fails (the
+    approval commits with role manager after the demotion committed).
+  - drop with_for_update in service._find: redraft[edit] fails (the redraft overwrites the edit).
+  - drop the client with_for_update in service.record_draft: first drafts fails (IntegrityError on
+    uq_returns_period in the second task).
+  - drop with_for_update in identity.bootstrap_partner: bootstraps fails (two partners).
+  - drop pg_advisory_xact_lock in audit.append: the audit-chain test fails (prev_hash does not
+    match previous event), and so does test_postgres_queue's claims test.
+  - main's task lookup (before the fix below): the lookup test fails on both databases.
+  Flake check: `pytest unit -q -m postgres` 10 runs in a row, 19 passed each time.
+
+  APP FIX (in this commit): ISS-0032's client-scoped task lookup let a non-string client_id
+  through, differently on each database. `Task.payload["client_id"].as_string()` compiles to
+  CAST((payload ->> 'client_id') AS VARCHAR) on PostgreSQL and CAST(JSON_EXTRACT(payload,
+  '$."client_id"') AS VARCHAR) on SQLite. Both render any JSON scalar as text, so payload
+  client_id 5 reached a client user of client "5" on both, and true reached client "true" on
+  PostgreSQL but client "1" on SQLite. JSON null and a missing key were already NULL (no match) on
+  both. app/api.py `_task_client_id` now wraps it in CASE WHEN json_typeof(payload -> 'client_id')
+  = 'string' (PostgreSQL) / json_type(payload, '$."client_id"') = 'text' (SQLite) THEN ... END, so
+  only a JSON string ever matches, the same on both. Not reachable through the API today
+  (queue.enqueue validates every client_id as a string and is the only writer of tasks), so no
+  stored task's visibility changes on either database, and SQLite behaviour for every payload the
+  app can store is identical.
+
+  HAND-OFF, PART 2 (claimed_by set back to orchestrator, per the ROUTE):
+  - Team 1, tests/m3_support.py: the two SQLite-file helpers, database_bytes (:641, path at :643)
+    and audit_rows (:651, path at :652; `import sqlite3` at :256), open
+    h.settings.database_url.removeprefix("sqlite:///"). Give them a PostgreSQL mode. audit_rows can
+    read through SQLAlchemy on either database (make_engine(url); SELECT actor, action, subject,
+    data FROM audit_events ORDER BY seq). database_bytes (the at-rest canaries) has no file on
+    PostgreSQL: either mark the tests that use it (for example a `sqlite_only` marker, deselected
+    in the PostgreSQL job) or produce the bytes an attacker with disk access sees from the
+    database (pg_dump --data-only, or every text and bytea column). Also,
+    tests/acceptance_support.py:55 make_settings hard-codes DATABASE_URL sqlite:///{tmp_path}/lodgr.db:
+    take it from LODGR_TEST_DATABASE_URL when set, and start each test from an empty schema
+    (Base.metadata.drop_all, then init_db, as unit/ does), because a PostgreSQL database outlives
+    tmp_path.
+  - Orchestrator, .github/workflows/gate.yml: a job like postgres-queue (the same postgres:17
+    service and LODGR_TEST_DATABASE_URL) that runs the acceptance suite, or at least the M3
+    scenarios and canaries, against it, e.g. `python -m pytest tests -q -m "not sqlite_only"`
+    (whatever marker Team 1 picks), compared with the same known-failure baseline as the SQLite
+    run. The unit-level part needs no workflow change: postgres-queue already runs these tests.

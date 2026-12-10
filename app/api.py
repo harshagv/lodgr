@@ -25,7 +25,7 @@ from typing import Annotated, Any
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Path, Query, Request, Response, status
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import ColumnElement, case, func, select
 from sqlalchemy.orm import Session, sessionmaker
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
@@ -35,7 +35,7 @@ from app import __version__, audit, identity, queue
 from app.agents import AGENTS
 from app.config import Mode, Settings, check, load_settings
 from app.connectors import CONNECTORS
-from app.db import init_db, make_engine, make_session_factory
+from app.db import init_db, is_postgres, make_engine, make_session_factory
 from app.documents import MAX_DOCUMENT_BYTES, DocumentIntegrityError, DocumentKeyError, DocumentStore
 from app.identity import PREPARING_ROLES, STAFF_ROLES, Role
 from app.masking import install_log_masking, mask_text
@@ -359,6 +359,20 @@ def _document_or_404(session: Session, caller: Caller, client_id: str, document_
     return doc
 
 
+def _task_client_id(session: Session) -> ColumnElement[Any]:
+    """The client id a task's payload names, as text; NULL when it names none (no key, JSON null)
+    or names one with anything but a JSON string (ISS-0037). Both databases render a JSON scalar as
+    text here (PostgreSQL ``->>``: 5 -> '5', true -> 'true'; SQLite ``CAST(JSON_EXTRACT ...)``:
+    5 -> '5', true -> '1'), so without the type check a number or boolean would reach a client user
+    whose client id is that text. ``queue.enqueue`` stores only strings, so no stored task changes."""
+    named = Task.payload["client_id"]
+    if is_postgres(session):
+        is_string = func.json_typeof(named) == "string"
+    else:
+        is_string = func.json_type(Task.payload, '$."client_id"') == "text"
+    return case((is_string, named.as_string()))
+
+
 def _task_or_404(session: Session, caller: Caller, task_id: str) -> Task:
     """The caller's firm's task ``task_id`` if the caller may reach the client its payload names (a
     client user: their own client only, so never a task that names no client); one 404 otherwise."""
@@ -366,7 +380,7 @@ def _task_or_404(session: Session, caller: Caller, task_id: str) -> Task:
         select(Task).where(
             Task.id == task_id,
             Task.tenant_id == caller.tenant_id,
-            identity.client_scope(caller.user, Task.payload["client_id"].as_string()),
+            identity.client_scope(caller.user, _task_client_id(session)),
         )
     )
     if task is None:
