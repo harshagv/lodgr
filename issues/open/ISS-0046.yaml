@@ -261,3 +261,23 @@ notes: |
     bas.ROUNDING defined (this branch) and, in a scratch copy with ROUNDING and its comment deleted
     from bas.py, tests/rules/test_computation_rules.py passes (36), so STEP 3c needs no test change.
   - claimed_by: null for STEP 3c (fixer). failing_tests unchanged.
+
+  FIXER-37 STEP 3c (2026-12-10, branch fix/ISS-0046-drop-rounding, from main 6bbed26): done; all
+  steps (1, 2, 3a, 3b, 3c) are done and Team 2 can resolve.
+  - app/returns/bas.py: ROUNDING and the comment above it deleted (Mapping, MappingProxyType and date
+    are still used elsewhere, so no import changed). `grep -rn ROUNDING app unit tests packs` is
+    empty.
+  - unit/test_returns_bas.py: the table test is now
+    test_every_label_and_rounding_rule_version_in_the_pack_has_a_block: `set(bas.ROUNDING) == ...`
+    became the literal `{(whole_dollars, 2026-07-01)}` (the versions the table listed), and each
+    version's block must convert to Decimal("1"), exponent included. The two `... in bas.ROUNDING`
+    asserts and the docstring mentions are gone; UNKNOWN_ROUNDING renamed NOT_A_ROUND_BLOCK.
+  - unit/test_rules_computes.py: bas.ROUNDING[ROUNDING_KEY] became the literal WHOLE_DOLLAR_QUANTUM =
+    Decimal("1") (value and exponent checks kept); the round_down comparisons are kept and each
+    result is also pinned to its literal whole-dollar value (0, 0, 7, 532, 21450). ROUNDING_KEY
+    renamed WHOLE_DOLLARS_KEY; module docstring and comments updated. In a scratch run, a converter
+    giving 1.0, 0.01 or 10 fails both rewritten pins.
+  - Checked: acceptance 474 passed / 18 failed, the same 18 ids as main 6bbed26; make test-unit 862
+    passed (862 before; no test dropped, one renamed); ruff, format, mypy, rules-check ok.
+  - failing_tests: the four test_bas_rounding_reads_the_rule_version cases, passing since 2b249e4
+    (STEP 3a made them pass; this commit finishes the issue). resolved_by_commit is Team 2's call.

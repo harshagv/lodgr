@@ -142,17 +142,6 @@ def rounding_quantum(computes: schema.Round) -> Decimal:
     return Decimal(1).scaleb(computes.quantum.adjusted())
 
 
-# NOT READ by compute(), which takes the quantum from the whole_dollars version's ``round`` block
-# (ISS-0046 STEP 3a). Kept only until ISS-0046 STEP 3c deletes it, because packs/README.md
-# "Computation rules (M3)" and its guard (tests/rules/test_computation_rules.py
-# test_packs_readme_names_only_code_that_exists) still name ``bas.ROUNDING`` until Team 1 changes
-# them together (STEP 3b). unit/test_returns_bas.py and unit/test_rules_computes.py pin it equal to
-# the pack's block so it cannot drift meanwhile. Do not read it from new code.
-ROUNDING: Mapping[tuple[str, date], Decimal] = MappingProxyType(
-    {(WHOLE_DOLLARS, date(2026, 7, 1)): Decimal(1)}
-)
-
-
 def round_down(exact: Decimal, quantum: Decimal) -> Decimal | None:
     """``exact`` rounded down to ``quantum``; None for a negative amount, which has no rule."""
     if exact < 0:

@@ -103,19 +103,17 @@ def refs(*locators: str) -> list[str]:
 # -- The tables --------------------------------------------------------------------------------------
 
 
-def test_every_label_rule_version_in_the_pack_has_a_block_and_rounding_has_one_entry_each() -> None:
+def test_every_label_and_rounding_rule_version_in_the_pack_has_a_block() -> None:
     labels = [r for r in PACK.rules if r.id in LABEL_RULES.values()]
     assert {r.id for r in labels} == set(LABEL_RULES.values())
     assert all(isinstance(r.computes, schema.XeroLabel) for r in labels)
     rounding = [r for r in PACK.rules if r.id == bas.WHOLE_DOLLARS]
-    assert rounding and all(isinstance(r.computes, schema.Round) for r in rounding)
-    # compute() reads the round block, not bas.ROUNDING; the table is kept only until ISS-0046 STEP 3c
-    # (packs/README.md and its guard still name it), pinned here to the blocks so it cannot drift.
-    assert set(bas.ROUNDING) == {(r.id, r.effective_from) for r in rounding}
+    # The rounding versions the old code table listed: exactly whole_dollars@2026-07-01.
+    assert {(r.id, r.effective_from) for r in rounding} == {(bas.WHOLE_DOLLARS, date(2026, 7, 1))}
+    # Each rounds to whole dollars, exponent included (round_down rounds to the quantum's exponent).
     for r in rounding:
-        assert isinstance(r.computes, schema.Round)
-        quantum = bas.ROUNDING[(r.id, r.effective_from)]
-        assert bas.rounding_quantum(r.computes).as_tuple() == quantum.as_tuple(), r.effective_from
+        assert isinstance(r.computes, schema.Round), r.effective_from
+        assert bas.rounding_quantum(r.computes).as_tuple() == Decimal("1").as_tuple(), r.effective_from
 
 
 def test_the_mapping_counts_each_side_only_and_never_both_ways() -> None:
@@ -400,12 +398,11 @@ def test_a_rule_version_without_a_mapping_is_unknown(
     factory: sessionmaker[Session], settings: Settings, xero: list[Any]
 ) -> None:
     """1B's version in effect has no computes: block, and neither has whole_dollars's (pack data
-    only: bas.ROUNDING still lists whole_dollars@2026-07-01 and is not read)."""
+    only)."""
     pack = with_versions(
         revalidated(label_version(bas.LABEL_1B), computes=None),
         revalidated(label_version(bas.WHOLE_DOLLARS), computes=None),
     )
-    assert (bas.WHOLE_DOLLARS, date(2026, 7, 1)) in bas.ROUNDING
     draft = bas.compute(request(factory, settings, pack=pack))
     assert draft.missing == (
         "mapping.au.gst.bas.label_1b@2026-07-01",
@@ -451,7 +448,7 @@ def test_a_label_block_of_another_kind_is_unknown(
     assert xero[1:] == []
 
 
-UNKNOWN_ROUNDING = (
+NOT_A_ROUND_BLOCK = (
     pytest.param(lambda v: revalidated(v, computes=None), id="no-block"),
     pytest.param(
         lambda v: revalidated(v, computes=label_version(bas.LABEL_1A).computes), id="xero_label-block"
@@ -464,16 +461,15 @@ UNKNOWN_ROUNDING = (
 )
 
 
-@pytest.mark.parametrize("change", UNKNOWN_ROUNDING)
+@pytest.mark.parametrize("change", NOT_A_ROUND_BLOCK)
 def test_a_rounding_version_without_a_round_block_is_unknown(
     factory: sessionmaker[Session], settings: Settings, xero: list[Any], change: Any
 ) -> None:
     """whole_dollars's version in effect has no block, or a block of another kind: every label is
-    unknown with exactly its marker, still citing its label rule and whole_dollars@2026-07-01, and
-    bas.ROUNDING (which still lists the version) is not used in its place."""
+    unknown with exactly its marker, still citing its label rule and whole_dollars@2026-07-01, never
+    rounded with a quantum from anywhere else."""
     changed = change(label_version(bas.WHOLE_DOLLARS))
     assert not isinstance(changed.computes, schema.Round)
-    assert (changed.id, changed.effective_from) in bas.ROUNDING
     draft = bas.compute(request(factory, settings, pack=with_versions(changed)))
     assert draft.missing == ("mapping.au.gst.bas.whole_dollars@2026-07-01",)
     assert figures(draft) == {f: ("unknown", None, None) for f in ("G1", "1A", "1B")}
@@ -504,8 +500,9 @@ def rounded_by(quantum: str) -> Rule:
 def test_rounding_follows_the_round_block_of_the_version_in_effect(
     factory: sessionmaker[Session], settings: Settings, xero: list[Any], quantum: str, shown: dict[str, str]
 ) -> None:
-    """Each label is its exact sum rounded down to the block's quantum (bas.ROUNDING says 1 for
-    every case); exact_amount keeps the cents and the cited rules are unchanged."""
+    """Each label is its exact sum rounded down to the block's quantum (the pack's is 1, so every
+    case but quantum-1 differs from it); exact_amount keeps the cents and the cited rules are
+    unchanged."""
     draft = bas.compute(request(factory, settings, pack=with_versions(rounded_by(quantum))))
     assert draft.missing == ()
     exact = {"G1": "2250.40", "1A": "200.00", "1B": "32.05"}

@@ -8,10 +8,9 @@ in-gstr3b-2026-09 and au-bas-2026q1 pin the figures they give. Each pinned pack 
 convert to an object equal to its entry, and different blocks must convert to different entries,
 so the equality is not vacuous.
 
-The rounding rule's ``round`` block (ISS-0046) is pinned to the whole-dollar quantum; bas.py reads it
-(``_rounding_quantum``) since ISS-0046 STEP 3a. ``bas.ROUNDING`` is no longer read and is kept only
-until STEP 3c (packs/README.md and its guard still name it); it is pinned equal to the block here so
-it cannot drift meanwhile.
+The rounding rule's ``round`` block (ISS-0046) is pinned to the literal whole-dollar quantum,
+``Decimal("1")``, the value the BAS code table held before ISS-0046 deleted it; bas.py reads the
+block of the version in effect (``_rounding_quantum``).
 """
 
 from __future__ import annotations
@@ -92,9 +91,10 @@ BAS_ENTRIES: dict[tuple[str, date], bas.LabelMapping] = {
 }
 
 # "round down to whole dollars (don't show cents)" (au.gst.bas.whole_dollars source_excerpt and notes:
-# "the exact sum rounded down to whole dollars"); bas.ROUNDING's entry for the version (kept, not
-# read, until ISS-0046 STEP 3c).
-ROUNDING_KEY = (bas.WHOLE_DOLLARS, JULY_2026)
+# "the exact sum rounded down to whole dollars"): the quantum the BAS code table held for this
+# version before ISS-0046 deleted it.
+WHOLE_DOLLARS_KEY = (bas.WHOLE_DOLLARS, JULY_2026)
+WHOLE_DOLLAR_QUANTUM = Decimal("1")
 WHOLE_DOLLARS_BLOCK = "{kind: round, quantum: 1, direction: down}"
 
 PACKS = {jurisdiction: load_pack(ROOT / "packs", jurisdiction) for jurisdiction in ("in", "au")}
@@ -141,25 +141,31 @@ def test_bas_block_converts_to_the_pinned_entry(key: tuple[str, date]) -> None:
 
 
 def test_round_block_converts_to_the_quantum() -> None:
-    """The whole_dollars block converts to whole dollars (``bas.ROUNDING``'s quantum until STEP 3c),
+    """The whole_dollars block converts to whole dollars (the literal ``Decimal("1")``),
     exponent included (round_down rounds to the quantum's exponent), and rounds every amount the
     same way. The pack version must carry exactly this block (ISS-0046 STEP 2)."""
     literal = schema.Round.model_validate(yaml.safe_load(WHOLE_DOLLARS_BLOCK))
     quantum = bas.rounding_quantum(literal)
-    assert quantum == Decimal(1) == bas.ROUNDING[ROUNDING_KEY]
-    assert quantum.as_tuple() == bas.ROUNDING[ROUNDING_KEY].as_tuple()
-    for exact in ("0.00", "0.99", "7.99", "532.05", "21450.40"):
-        assert bas.round_down(Decimal(exact), quantum) == bas.round_down(
-            Decimal(exact), bas.ROUNDING[ROUNDING_KEY]
-        )
+    assert quantum == WHOLE_DOLLAR_QUANTUM
+    assert quantum.as_tuple() == WHOLE_DOLLAR_QUANTUM.as_tuple()
+    for exact, whole in (
+        ("0.00", "0"),
+        ("0.99", "0"),
+        ("7.99", "7"),
+        ("532.05", "532"),
+        ("21450.40", "21450"),
+    ):
+        rounded = bas.round_down(Decimal(exact), quantum)
+        assert rounded == bas.round_down(Decimal(exact), WHOLE_DOLLAR_QUANTUM)
+        assert rounded is not None and rounded.as_tuple() == Decimal(whole).as_tuple(), exact
     # Written as 1.0 (YAML float) it is the same quantum; other quanta convert to other values.
     assert bas.rounding_quantum(literal.model_copy(update={"quantum": Decimal("1.0")})).as_tuple() == (
         quantum.as_tuple()
     )
     for other in ("0.01", "10"):
         assert bas.rounding_quantum(literal.model_copy(update={"quantum": Decimal(other)})) != quantum
-    computes = version(PACKS["au"], ROUNDING_KEY).computes
-    assert computes == literal, f"{ROUNDING_KEY}: the pack's block differs from the proven block"
+    computes = version(PACKS["au"], WHOLE_DOLLARS_KEY).computes
+    assert computes == literal, f"{WHOLE_DOLLARS_KEY}: the pack's block differs from the proven block"
     assert isinstance(computes, schema.Round)
     assert bas.rounding_quantum(computes).as_tuple() == quantum.as_tuple()
 
