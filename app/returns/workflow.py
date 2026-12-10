@@ -4,7 +4,9 @@
 prepare -> **dry run** -> **review** -> **approve** -> **execute = export**.
 
 - Only the preparing roles (partner, manager, preparer, article) act here; the user always comes
-  from the bearer token. Another firm's return is "not found", never "forbidden".
+  from the bearer token, and every action reads them again with the return locked (PostgreSQL
+  ``FOR SHARE`` on their row), so the role that counts is the one held now, not when the token was
+  checked. Another firm's return is "not found", never "forbidden".
 - Every action names the ``version`` it acts on; a version that is not the current one is a
   conflict. The return row is locked (PostgreSQL ``FOR UPDATE``; SQLite serialises every
   transaction with ``BEGIN IMMEDIATE``) and every check runs in the transaction that writes.
@@ -135,10 +137,16 @@ def _lock_return(session: Session, tenant_id: str, return_id: str) -> Return:
 
 def _locked_return(session: Session, user: User, return_id: str, what: str) -> Return:
     """The user's firm's return ``return_id``, locked for this transaction, if their role may
-    ``what``."""
+    ``what``: checked on the token's user, then, after the return lock (the order approve and
+    export take them in), on the user read again by ``_user_now``, so on PostgreSQL a role change
+    racing the action either waits for it or is the role checked (ISS-0048)."""
     if user.role not in PREPARING_ROLES:
         raise Forbidden(f"role {user.role} may not {what}")
-    return _lock_return(session, user.tenant_id, return_id)
+    ret = _lock_return(session, user.tenant_id, return_id)
+    current = _user_now(session, user)
+    if current.role not in PREPARING_ROLES:
+        raise Forbidden(f"role {current.role} may not {what}")
+    return ret
 
 
 def _require_current(ret: Return, version: str) -> None:

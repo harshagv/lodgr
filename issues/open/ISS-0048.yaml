@@ -4,6 +4,7 @@ kind: bug
 milestone: M3
 failing_tests:
 - unit/test_returns_postgres.py::test_a_role_change_racing_a_preparing_action_never_acts_with_a_lost_role
+- unit/test_returns_workflow.py::test_the_role_that_counts_for_every_preparing_action_is_the_one_now
 expected: |
   Every return action authorises with the role the user holds when the action commits, as approve
   and export already do (app/returns/workflow.py module docstring: "their role now, not when the
@@ -110,3 +111,53 @@ notes: |
   ROUTE: fixer (app/returns/workflow.py, and app/identity.py if the authenticate option is chosen;
   the test in unit/test_returns_postgres.py, which fixers may change). No packs/, tests/ or
   .github/ change.
+
+  FIXER-39 (2026-12-11, branch fix/ISS-0048-role-recheck, from main b5d8aae): fix and tests in one
+  commit; not resolved (Team 2's call).
+  APP FIX (app/returns/workflow.py, the only app change): _locked_return, used by edit, dry_run,
+  request_review and reopen, keeps its check of the token user's role first (unchanged, so every
+  refusal SQLite gave before, and its order before "not found", is the same), then takes the
+  return's FOR UPDATE (_lock_return, unchanged), then re-reads the user with _user_now, the same
+  helper approve and export use (populate_existing; FOR SHARE on PostgreSQL), and refuses with
+  Forbidden "role <role now> may not <what>" when that role is not a preparing role. Lock order is
+  return then user, as in approve and export; change_role locks only the user row, so no new
+  deadlock cycle. Actor/created_by/reopened_by stay user.id, which is the re-read row's id (the
+  query filters on it); for a user loaded in the same session (every API request), populate_existing
+  refreshes that very object. The authenticate option was not taken (out of scope per the notes);
+  app/api.py _require_role/_require_partner callers and token revocation are unchanged and still
+  open as the notes describe. The module docstring now says every action re-reads the user.
+  On SQLite nothing changes through the API: the token is read inside the same BEGIN IMMEDIATE
+  transaction, so the re-read always returns the role already checked (one extra SELECT per action).
+  TESTS:
+  - unit/test_returns_postgres.py::test_a_role_change_racing_a_preparing_action_never_acts_with_a_lost_role
+    (postgres; 16 cases = action edit|dry_run|request_review|reopen x first action|demote x to
+    viewer|client): a fresh preparer (not yet among the return's preparers) acts while the partner
+    demotes them to viewer, or to client of b-client (the return is a-client's). Setup: edit and dry
+    run on the draft; request review after the preparer's edit and dry run; reopen of an approved
+    return (so a reopen would invalidate the manager's approval). fixer-38's harness: the first
+    transaction pauses at PG.tx "held", _race starts the second and waits on pg_stat_activity for a
+    Lock wait, no sleeps as synchronisation. A footprint (state, version, counts of versions, dry
+    runs, reopenings, invalidations, prepared_by, every audit (action, actor)) is taken before.
+    [action]: no error; the chain gains exactly (action event, actor) then (user.role_changed,
+    partner); only the action's own fields changed (edit adds the actor to prepared_by). [demote]:
+    Forbidden "role viewer|client may not"; the footprint is unchanged but for user.role_changed.
+  - unit/test_returns_workflow.py::test_the_role_that_counts_for_every_preparing_action_is_the_one_now
+    (SQLite; 4 cases): a User object loaded before a demotion to viewer (still says preparer) is
+    refused by each of the four actions with the role now, and the return (GET) and the audit count
+    are unchanged; the analogue of the approve test above it.
+  FAIL BEFORE (main's app, these tests): postgres 8 failed / 27 passed, exactly the 8 [*-demote-*]
+  cases, each "Forbidden expected, error None": the action waited only on the audit advisory lock
+  and committed after the demotion (e.g. reopen-demote-client reopened and invalidated the
+  approval; edit-demote-viewer added the demoted user to prepared_by). SQLite test: 4 failed.
+  AFTER: postgres 35 passed (19 before + 16), SQLite 4 passed.
+  BITE (scratch copy, not committed): main's workflow.py -> the 8 [demote] cases and the 4 SQLite
+  cases fail; drop with_for_update(read=True) in _user_now -> the 8 [demote] cases fail, and so
+  does the approval [demote] case; keep the re-read but not check its role -> the 8 [demote] cases
+  and the 4 SQLite cases fail. The [action] cases pass in every variant (the demotion also waits on
+  the audit advisory lock), as the notes predicted.
+  FLAKE: `pytest unit -q -m postgres` 10 runs in a row, 35 passed each time.
+  CHECKS: make test-unit 874 passed / 35 deselected; ruff, format, mypy strict clean; rules-check
+  ok; issues-lint clean; make acceptance-postgres (local PostgreSQL 17, lodgr_accept): SQLite 476 /
+  18, PostgreSQL 476 / 18, known on both 18, PASS (the same 18 ids as main: test_bas_draft_au,
+  test_ledger_vs_feed_au, test_gstr3b_draft_in, test_itc_match_in); scripts/gate.py --base main:
+  PASS (rules-engine branch coverage 100%; acceptance base 476 / 18, head 476 / 18, no regression).

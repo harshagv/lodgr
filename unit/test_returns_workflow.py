@@ -58,6 +58,7 @@ from app.returns.content import (
 )
 from app.returns.export import CSV_HEADER, build_export
 from app.returns.workflow import REVERSAL, dry_run_report
+from app.schemas import FigureEdit
 
 RULE = "in.gst.gstr3b.table_3_1_e"
 KNOWN, OTHER = "3.1(e).taxable_value", "3.1(e).cess"
@@ -886,6 +887,59 @@ def test_the_role_that_counts_is_the_one_in_the_database_now(
     with pytest.raises(workflow.Forbidden, match="preparer"), factory.begin() as s:
         workflow.approve(s, stale, flow.return_id, version, [OTHER])
     _assert_nothing_approved(flow, factory)
+
+
+@pytest.mark.parametrize("action", ["edit", "dry_run", "request_review", "reopen"])
+def test_the_role_that_counts_for_every_preparing_action_is_the_one_now(
+    flow: Flow, factory: sessionmaker[Session], action: str
+) -> None:
+    """ISS-0048: a preparer demoted to viewer after their token was checked (the request's User
+    object still says preparer) can no longer edit, dry-run, request review or reopen: like approve
+    and export, each action reads the user again inside its transaction. Nothing is written."""
+    version, run = flow.get()["version"], ""
+    if action == "request_review":
+        version = flow.edit(version, [{"field": OTHER, "amount": "12.00", "note": "x"}]).json()["version"]
+        run = flow.dry_run(version)["dry_run_id"]
+    elif action == "reopen":
+        version = _in_review(flow)
+        assert (
+            _approve(flow, _auth(factory, _user(factory, Role.MANAGER, number="990002")), version).status_code
+            == 201
+        )
+    preparer = _user(factory, Role.PREPARER)
+    with factory.begin() as s:
+        stale = s.get_one(User, preparer)
+    with factory.begin() as s:
+        identity.change_role(
+            s,
+            s.get_one(User, preparer),
+            role=Role.VIEWER,
+            membership_body=None,
+            membership_number=None,
+            actor="t",
+        )
+    assert stale.role == "preparer"
+    before = flow.get()
+    with factory() as s:
+        events = len(s.scalars(select(AuditEvent.seq)).all())
+    with pytest.raises(workflow.Forbidden, match="role viewer may not"), factory.begin() as s:
+        if action == "edit":
+            workflow.edit(
+                s,
+                stale,
+                flow.return_id,
+                version,
+                [FigureEdit(field=OTHER, amount="12.00", note="x")],
+            )
+        elif action == "dry_run":
+            workflow.dry_run(s, stale, flow.return_id, version)
+        elif action == "request_review":
+            workflow.request_review(s, stale, flow.return_id, version, run)
+        else:
+            workflow.reopen(s, stale, flow.return_id, "recheck")
+    assert flow.get() == before
+    with factory() as s:
+        assert len(s.scalars(select(AuditEvent.seq)).all()) == events
 
 
 def test_an_approver_needs_a_membership_on_record(flow: Flow, factory: sessionmaker[Session]) -> None:

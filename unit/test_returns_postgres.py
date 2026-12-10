@@ -38,8 +38,11 @@ from app.models import (
     Client,
     Return,
     ReturnApproval,
+    ReturnApprovalInvalidation,
+    ReturnDryRun,
     ReturnExportRecord,
     ReturnReopening,
+    ReturnVersion,
     Task,
     Tenant,
     User,
@@ -469,6 +472,124 @@ def test_a_role_change_racing_an_approval_never_approves_with_a_lost_role(
         assert isinstance(approving.error, workflow.Forbidden) and "preparer" in str(approving.error)
         assert approvals == [] and pg.ret(return_id).state == "in_review"
         assert order == ["user.role_changed"]
+    pg.chain_ok()
+
+
+# The four preparing actions (ISS-0048): each re-reads its user under the same FOR SHARE as approve.
+_EVENT = {
+    "edit": "return.edited",
+    "dry_run": "return.dry_run",
+    "request_review": "return.review_requested",
+    "reopen": "return.reopened",
+}
+
+
+def _footprint(pg: PG, return_id: str) -> dict[str, Any]:
+    """Everything the four preparing actions write: the return's state and version, its versions,
+    dry runs, reopenings, approval invalidations and preparers, and the audit chain (action, actor)."""
+    with pg.factory() as s:
+        ret = s.get_one(Return, return_id)
+
+        def count(model: Any) -> int:
+            return len(s.scalars(select(model).where(model.return_id == return_id)).all())
+
+        return {
+            "state": ret.state,
+            "version": ret.version,
+            "versions": count(ReturnVersion),
+            "dry_runs": count(ReturnDryRun),
+            "reopenings": count(ReturnReopening),
+            "invalidations": count(ReturnApprovalInvalidation),
+            "prepared_by": service.prepared_by(s, ret),
+            "events": [(e.action, e.actor) for e in s.scalars(select(AuditEvent).order_by(AuditEvent.seq))],
+        }
+
+
+@pytest.mark.parametrize("to", ["viewer", "client"])
+@pytest.mark.parametrize("first_action", ["action", "demote"])
+@pytest.mark.parametrize("action", list(_EVENT))
+def test_a_role_change_racing_a_preparing_action_never_acts_with_a_lost_role(
+    pg: PG, team: dict[str, str], action: str, first_action: str, to: str
+) -> None:
+    """A partner demotes a preparer (to viewer, or to client of another client than the return's)
+    while the preparer edits, dry-runs, requests review of or reopens the return: either the action
+    commits first and the demotion after it (in that order in the chain), or the demotion commits
+    first and the action is Forbidden naming the role held now, and writes nothing."""
+    return_id, preparer = team["return"], team["preparer"]
+    actor = pg.user(Role.PREPARER)  # not yet among the return's preparers
+    with pg.factory.begin() as s:
+        s.add(Client(id="b-client", tenant_id="firm-a", name="B Client", jurisdiction="in"))
+    version = pg.ret(return_id).version
+    run = ""
+    if action == "request_review":  # a draft with no unknown figure and a dry run of it
+        version = pg.act(
+            preparer, lambda s, u: workflow.edit(s, u, return_id, version, [_edit(CESS)]).version
+        )
+        run = pg.act(preparer, lambda s, u: workflow.dry_run(s, u, return_id, version).row.id)
+    elif action == "reopen":  # approved, so a reopen would invalidate the manager's approval
+        version, _ = pg.approved(return_id, preparer, team["manager"])
+
+    def act(s: Session, user: User) -> Any:
+        if action == "edit":
+            return workflow.edit(s, user, return_id, version, [_edit(CESS)])
+        if action == "dry_run":
+            return workflow.dry_run(s, user, return_id, version)
+        if action == "request_review":
+            return workflow.request_review(s, user, return_id, version, run)
+        return workflow.reopen(s, user, return_id, "recheck")
+
+    def acting() -> Any:
+        return pg.tx(lambda s: act(s, s.get_one(User, actor)))
+
+    def demote() -> str:
+        return pg.tx(
+            lambda s: (
+                identity.change_role(
+                    s,
+                    s.get_one(User, actor),
+                    role=Role(to),
+                    membership_body=None,
+                    membership_number=None,
+                    actor=team["partner"],
+                    client_id="b-client" if to == "client" else None,
+                ).role
+            )
+        )
+
+    before = _footprint(pg, return_id)
+    pg.pauses.add("A:held")
+    if first_action == "action":
+        working = Racer("A", acting)
+        demoting = _race(pg, working, "A:held", demote)
+    else:
+        demoting = Racer("A", demote)
+        working = _race(pg, demoting, "A:held", acting)
+
+    assert demoting.error is None and demoting.value == to
+    after = _footprint(pg, return_id)
+    if first_action == "action":  # the action, then the demotion, in that order in the chain
+        assert working.error is None
+        assert after["events"] == [
+            *before["events"],
+            (_EVENT[action], actor),
+            ("user.role_changed", team["partner"]),
+        ]
+        changed = {key for key in before if before[key] != after[key]}
+        assert (
+            changed
+            == {
+                "edit": {"version", "versions", "prepared_by", "events"},
+                "dry_run": {"dry_runs", "events"},
+                "request_review": {"state", "events"},
+                "reopen": {"state", "reopenings", "invalidations", "events"},
+            }[action]
+        )
+        if action == "edit":
+            assert after["prepared_by"] == [*before["prepared_by"], actor]
+    else:  # the demotion, then the action is refused with the role held now and writes nothing
+        assert isinstance(working.error, workflow.Forbidden), working.error
+        assert f"role {to} may not" in str(working.error)
+        assert after == {**before, "events": [*before["events"], ("user.role_changed", team["partner"])]}
     pg.chain_ok()
 
 
