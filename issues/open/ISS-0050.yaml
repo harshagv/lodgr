@@ -4,6 +4,7 @@ kind: bug
 milestone: M3
 failing_tests:
 - unit/test_identity_postgres.py::test_a_waiting_role_change_or_revocation_is_not_overtaken_by_a_later_request
+- unit/test_identity_postgres.py::test_a_request_changing_its_own_users_token_goes_ahead_of_the_change_waiting_for_it
 expected: |
   A role change (identity.change_role) or token revocation (identity.revoke_token) that is waiting
   for requests already in flight with that user or token (ISS-0049) waits for those requests only.
@@ -91,3 +92,70 @@ notes: |
 
   ROUTE: fixer (app/identity.py; tests in unit/). No packs/, tests/ or .github/ change; the HTTP
   interface does not change (the same 401 / 403 / 409 answers).
+
+  FIXER-42 (2026-12-11, branch fix/ISS-0050-fair-locks, from main 2c727df): fixed, not resolved
+  (Team 2's call); claim left as is.
+  APP FIX (app/identity.py only): one transaction-scoped advisory lock per user, PostgreSQL only.
+  - authenticate: looks up the token's owner by hash (a plain read: a token's user_id never
+    changes), takes pg_advisory_xact_lock_shared on that user, then reads ApiToken + User as before
+    (populate_existing, FOR SHARE), so the rows are read after the lock is granted and a change that
+    committed first is seen (401 / 403 as fresh). Unknown hash: None, no lock.
+  - _lock_for_change (change_role, revoke_token; already inside _deadlock_refused): first
+    pg_advisory_xact_lock on the user changed (for a token, its owner), then the row read again FOR
+    NO KEY UPDATE as before, then the writes, then audit.append's lock.
+  PostgreSQL's lock manager queues a new shared request behind a waiting exclusive one, so a change
+  waits only for the requests in flight when it was sent; later ones wait for it.
+  DEVIATION from the suggested per-user and per-token locks: one lock per user, also for
+  revocations. A token's requests are all requests of its owner, so a revocation still waits for
+  them (and also for the owner's requests with other tokens: more waiting, bounded by what is in
+  flight). With one lock a request never waits for an advisory lock while holding one, so no request
+  that does not itself change a user or token can be in a lock cycle; with two (token then user, or
+  user then token) a request queued for its second lock while holding its first closes a cycle with
+  a self-change of the same user (PostgreSQL would reorder that soft deadlock after deadlock_timeout,
+  letting the later request overtake).
+  KEY: the two-int4 advisory space, (7_316_050, first 32 bits of SHA-256(user id) as signed int4).
+  PostgreSQL keeps it apart from the bigint keys (audit 7_316_001, _PG_HOLDERS_LOCK_KEY 7_316_035).
+  Two users sharing the 32 bits share a lock: more serialisation, at worst a 409 between two changes,
+  never a change let through early.
+  ROW LOCKS KEPT: FOR SHARE in authenticate and FOR NO KEY UPDATE in _lock_for_change. Behind the
+  advisory lock they never wait for a request of the user changed (every FOR SHARE holder of that
+  user's rows holds the shared lock; _user_now re-reads the request's own user), the FOR NO KEY
+  UPDATE read is the re-read the change needs anyway, and a future path that reads these rows FOR
+  SHARE without authenticate would still be waited for. The ISS-0049 tests pass unchanged.
+  LOCK ORDER (PostgreSQL). Request: user advisory shared (authenticate, first, holding no row or
+  advisory lock) -> token + user FOR SHARE -> return FOR UPDATE (return actions) -> own user FOR
+  SHARE in _user_now (held) -> audit advisory lock (last). Change: own user shared + own rows (its
+  request's authenticate) -> target user advisory exclusive -> target row FOR NO KEY UPDATE -> UPDATE
+  / membership holder rows -> audit advisory lock. A change of the requester's own row or token
+  upgrades its shared lock; PostgreSQL grants an upgrade ahead of waiters it blocks, so it waits only
+  for the user's other requests in flight (tested). Upload: _upload_caller's session takes the shared
+  lock and is closed (rolled back) before the body is read; _store_upload's transaction takes it
+  first thing again, after the body is read; nothing is held while it streams.
+  DEADLOCKS: a plain request waits only in authenticate, holding no row or advisory lock, so every
+  cycle through these locks is between two changes, each holding its own user's shared lock and
+  waiting for the other's exclusive (the four ISS-0049 cycles, plus two users sharing a key): 40P01
+  inside _deadlock_refused -> ConcurrentChange -> 409. HTTP interface unchanged.
+  TESTS (unit/test_identity_postgres.py, postgres, existing harness, no sleeps as synchronisation):
+  - test_a_waiting_role_change_or_revocation_is_not_overtaken_by_a_later_request: 6 = demote p2 to
+    viewer | revoke p2's token x B = list p1's tokens (read) | POST /api/tasks (write) | issue a token
+    for p1 (partner-only write). A (p2, GET /api/me) paused at "held"; the change seen waiting; B
+    sent and seen waiting too (2 backends waiting); A released. A 200, change committed, B 403 "role
+    viewer may not ..." / 401 equal to a fresh request's, footprint = before + the change only.
+  - test_a_request_changing_its_own_users_token_goes_ahead_of_the_change_waiting_for_it: p1's A
+    (token p1) paused after its token check; a demotion of p1 waits; p1's B (token p1b) waits
+    behind it; A revokes p1b: 204 (upgrade granted, no deadlock, no 409 / 500), the demotion
+    commits, B 401; chain token.revoked then user.role_changed.
+  FAIL BEFORE (main 2c727df's app/identity.py): all 7 fail, B answered while the change waited
+  (read 200, write 202, issue token 201; 200 in the second test). AFTER: 7 passed; file 47 passed.
+  BITE (scratch copies): no shared lock in authenticate -> the 7 fail; no exclusive lock in
+  _lock_for_change -> the 7 fail; the exclusive lock taken outside _deadlock_refused -> the 4 cycle
+  cases fail with 500 ("Internal Server Error" beside the winner's 200 / 204).
+  PROBES (Team 2's shape, scratch copies, lodgr_test): viewer revokes token Ta with Tb while N
+  clients loop GET /api/users with Ta: main N=8 / 12 / 24: 0.10 / 3.81 / 4.79 s and 108 / 4119 /
+  5089 200s with Ta after it was sent; fix: 0.02 / 0.02 / 0.05 s and 12 / 18 / 38 (requests already
+  in flight or ahead of the revocation's own token check). Demotion with 40 looping clients
+  (starve_n.py): main: demotion 1.54 s, the mint 1 s after it 201 and the minted token is P1,
+  partner; fix: demotion 0.06 s, mint 403.
+  RUNS: postgres unit 82 passed, 5 runs in a row; make test-unit 878 passed; lint, format, mypy
+  strict, rules-check, issues-lint clean; acceptance-postgres (lodgr_accept) 476 passed / 18 failed
+  on SQLite and PostgreSQL, known on both 18, PASS.

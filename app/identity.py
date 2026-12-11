@@ -19,15 +19,38 @@ decides, also between concurrent transactions on PostgreSQL, and a write it refu
 ``MembershipTaken`` (409) like the early ``check_membership``. The history ``UserMembership`` keeps
 every membership a user has held, as entered.
 
-Concurrency on PostgreSQL (ISS-0049; SQLite serialises every transaction with BEGIN IMMEDIATE):
-``authenticate`` share-locks the token and user rows it reads (FOR SHARE) until the request ends,
-and ``change_role`` and ``revoke_token`` lock the row they change (FOR NO KEY UPDATE, read again)
-before anything else they write, the audit chain's advisory lock included. So a role change or a
-revocation racing a request that authenticated with that user or token waits for it to commit, or
-commits first and the request, which then reads the row after it, sees the change. Two changes
-that each wait for the other's share lock (two partners demoting each other, or revoking each
-other's tokens, at once) are a deadlock PostgreSQL breaks by aborting one: that one is refused with
-``ConcurrentChange`` (409), having written nothing, and the other commits.
+Concurrency on PostgreSQL (ISS-0049, ISS-0050; SQLite serialises every transaction with BEGIN
+IMMEDIATE). Every request that authenticates takes its user's lock in shared mode
+(``pg_advisory_xact_lock_shared``) before it reads its token and user rows, and holds it until it
+ends; ``change_role`` and ``revoke_token`` take the lock of the user they change (for a token, its
+owner) in exclusive mode (``pg_advisory_xact_lock``) before anything else, then read their row again.
+So a role change or a revocation racing a request of that user waits for it to commit, or commits
+first and the request, which reads its rows after it, sees the change (401 / 403 as fresh).
+PostgreSQL's lock manager queues a new shared request behind a waiting exclusive one, so a change
+waits only for the requests already in flight when it was sent: a request sent after it is ordered
+after it, however many the user keeps sending (ISS-0050; a row lock, which ISS-0049 used alone, lets
+new share lockers overtake a waiting updater). The row locks stay as a second line (FOR SHARE in
+``authenticate``, FOR NO KEY UPDATE in ``_lock_for_change``); behind the advisory lock they never
+wait for a request of the user being changed.
+
+One lock per user, not one per token as well: a token's requests are all requests of its owner
+(``ApiToken.user_id`` never changes), so a revocation waits for them; it also waits for the owner's
+requests with their other tokens, which is the price of a request holding one advisory lock only. A
+request therefore never waits for an advisory lock while holding one (``authenticate`` runs first in
+its transaction), so no request that does not change a user or token can be in a lock cycle.
+
+Key (``_user_lock_key``): the two-int4 advisory key space, (``_PG_USER_LOCK_CLASS``, the first 32
+bits of SHA-256 of the user id as a signed int). PostgreSQL keeps that space apart from the bigint
+keys (the audit chain's ``audit._PG_LOCK_KEY``, ``_PG_HOLDERS_LOCK_KEY``), so they never collide.
+Two users whose ids share the 32 bits share a lock: that only serialises their requests and changes
+more than needed (and can turn two changes of them into a 409 cycle), never lets one through early.
+
+Two changes that each wait for the other's shared lock (two partners demoting each other, or
+revoking each other's tokens, at once, or one user's two requests changing their own row) are a
+deadlock PostgreSQL breaks by aborting one (SQLSTATE 40P01, for advisory and row locks alike): that
+one is refused with ``ConcurrentChange`` (409), having written nothing, and the other commits. A
+change of the requester's own row or token upgrades the shared lock it holds; PostgreSQL grants that
+ahead of changes queued behind it, so it waits only for the user's other requests in flight.
 """
 
 from __future__ import annotations
@@ -70,6 +93,13 @@ _TOKEN_BYTES = 32  # 256 bits; token_urlsafe gives 43 characters
 _TOKEN_SHAPE = re.compile(rf"^{TOKEN_PREFIX}[A-Za-z0-9_-]{{43}}$")
 _PG_HOLDERS_LOCK_KEY = 7_316_035  # arbitrary, fixed: serialises backfill_membership_holders
 _PG_DEADLOCK_DETECTED = "40P01"  # SQLSTATE deadlock_detected
+# The first key of every user's advisory lock in the two-int4 key space (module docstring); arbitrary,
+# fixed. That space is apart from the bigint keys above and audit._PG_LOCK_KEY.
+_PG_USER_LOCK_CLASS = 7_316_050
+_PG_USER_LOCK_SHARED = text(
+    "SELECT pg_advisory_xact_lock_shared(CAST(:class AS integer), CAST(:key AS integer))"
+)
+_PG_USER_LOCK_EXCLUSIVE = text("SELECT pg_advisory_xact_lock(CAST(:class AS integer), CAST(:key AS integer))")
 
 
 class Role(StrEnum):
@@ -298,12 +328,28 @@ def _deadlock_refused() -> Iterator[None]:
         ) from exc
 
 
+def _user_lock_key(user_id: str) -> int:
+    """The second key of ``user_id``'s advisory lock: the first 32 bits of SHA-256 of the id, as a
+    signed int4 (deterministic across processes, unlike ``hash``)."""
+    return int.from_bytes(hashlib.sha256(user_id.encode("utf-8")).digest()[:4], "big", signed=True)
+
+
+def _lock_user(session: Session, user_id: str, *, exclusive: bool) -> None:
+    """PostgreSQL only: take ``user_id``'s advisory lock until this transaction ends, shared for a
+    request that authenticated as them, exclusive for a change of them or their tokens."""
+    lock = _PG_USER_LOCK_EXCLUSIVE if exclusive else _PG_USER_LOCK_SHARED
+    session.execute(lock, {"class": _PG_USER_LOCK_CLASS, "key": _user_lock_key(user_id)})
+
+
 def _lock_for_change[Row: (User, ApiToken)](session: Session, row: Row) -> Row:
-    """PostgreSQL: ``row`` read again and locked for this transaction (FOR NO KEY UPDATE), first:
-    it waits for every request that authenticated with it (FOR SHARE) to commit, and what the
-    change keeps or compares is the row as it is then. SQLite: ``row`` as it is."""
+    """PostgreSQL: first the exclusive advisory lock of the user ``row`` is (or, for a token,
+    belongs to), which waits for every request of that user already in flight and holds off every
+    later one; then ``row`` read again and locked (FOR NO KEY UPDATE), so what the change keeps or
+    compares is the row as it is then. SQLite: ``row`` as it is. The caller wraps this in
+    ``_deadlock_refused``."""
     if not is_postgres(session):
         return row
+    _lock_user(session, row.id if isinstance(row, User) else row.user_id, exclusive=True)
     model = type(row)
     query = (
         select(model)
@@ -334,12 +380,21 @@ class IssuedToken:
 
 def authenticate(session: Session, token: str) -> User | None:
     """The user a token belongs to, or None when it is malformed, unknown or revoked (callers must
-    not tell these apart). On PostgreSQL the token and user rows stay share-locked until the
-    caller's transaction ends, so the role and the token that authorised a request are still the
-    ones held when it commits (module docstring)."""
+    not tell these apart). On PostgreSQL the user's advisory lock is held shared, and the token and
+    user rows share-locked, until the caller's transaction ends, so the role and the token that
+    authorised a request are still the ones held when it commits (module docstring). Call it first
+    in the transaction: it may wait for a change of the user, and must hold no row or advisory lock
+    then."""
     if not _TOKEN_SHAPE.fullmatch(token):
         return None
     digest = hash_token(token)
+    if is_postgres(session):
+        # Only to name the lock: a token's owner never changes. The rows are read after the lock is
+        # granted, so a change that committed before it is seen.
+        owner = session.scalar(select(ApiToken.user_id).where(ApiToken.token_hash == digest))
+        if owner is None:
+            return None
+        _lock_user(session, owner, exclusive=False)
     query = (
         select(ApiToken, User)
         .join(User, and_(User.id == ApiToken.user_id, User.tenant_id == ApiToken.tenant_id))

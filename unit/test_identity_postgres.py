@@ -540,3 +540,115 @@ def test_two_concurrent_revocations_of_one_token_record_it_once(firm: Firm) -> N
     new_events = f.footprint()["events"][len(before["events"]) :]
     assert new_events == [("token.revoked", f.ids["p1"], f.token_ids["other"])]
     f.pg.chain_ok()
+
+
+# -- ISS-0050: a waiting role change or revocation is not overtaken by later requests -------------
+
+
+def _until_waiting_for_locks(engine: Engine, n: int, racer: Racer) -> bool:
+    """True once at least ``n`` other backends wait for a lock; False if ``racer`` finished first
+    (it never waited)."""
+    deadline = time.monotonic() + TIMEOUT
+    while time.monotonic() < deadline:
+        with engine.begin() as conn:  # a new transaction each time: pg_stat_activity is a snapshot
+            waiting = conn.execute(
+                text(
+                    "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database()"
+                    " AND pid <> pg_backend_pid() AND wait_event_type = 'Lock'"
+                )
+            ).scalar_one()
+        if waiting >= n:
+            return True
+        if not racer.thread.is_alive():
+            return False
+        time.sleep(0.01)
+    return False
+
+
+# What p2 sends after the change began waiting: (method, url, body, what) where "role viewer may not
+# <what>" is the refusal after the demotion.
+LATER = {
+    "read": ("GET", "/api/users/{p1}/tokens", None, "list another user's tokens"),
+    "write": (
+        "POST", "/api/tasks",
+        {"task_type": "reconcile.requested", "payload": VALID_PAYLOADS["reconcile.requested"]},
+        "queue tasks",
+    ),
+    "issue_token_for_a_partner": ("POST", "/api/users/{p1}/tokens", {"label": "later"}, "issue tokens for another user"),
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("later", list(LATER))
+@pytest.mark.parametrize("change", ["demote", "revoke"])
+def test_a_waiting_role_change_or_revocation_is_not_overtaken_by_a_later_request(
+    firm: Firm, change: str, later: str
+) -> None:
+    """p2's request A has authenticated and is still open; p1 demotes p2 to viewer, or revokes p2's
+    token, and waits for A; p2 then sends request B with the same token. B is ordered after the
+    change: it waits for it (not only for A), then gets what a fresh request gets (403 naming the
+    role now, 401 for the revoked token) and writes nothing. Before ISS-0050, B's share lock was
+    granted at once while the change waited, so B acted with the right being taken away, and enough
+    such requests postponed the change indefinitely."""
+    f = firm
+    method, url, body, what = LATER[later]
+    url = _url_of(f, url)
+    before = f.footprint()
+
+    f.gates.add("A:held")
+    a = Racer("A", lambda: f.request("p2", "GET", "/api/me", race="A:held"))
+    f.gates.reached("A:held")  # A authenticated with p2's token and is still open
+    c = Racer("C", _change(f, change, "p2", Role.VIEWER))
+    assert _until_waiting_for_locks(f.pg.engine, 1, c), "the change never waited for request A"
+    b = Racer("B", lambda: f.request("p2", method, url, body))
+    b_waited = _until_waiting_for_locks(f.pg.engine, 2, b)
+    overtaken = None if b_waited else b.done().value.status_code
+    f.gates.go("A:held")
+    for racer in (a, c, b):
+        racer.done()
+
+    assert overtaken is None, f"B was answered {overtaken} while the change waited for A"
+    assert a.value.status_code == 200, a.value.text
+    assert c.error is None, c.error
+    answer: httpx.Response = b.value
+    if change == "revoke":
+        assert answer.status_code == 401, answer.text
+    else:
+        assert answer.status_code == 403, answer.text
+        assert answer.json()["detail"] == f"role viewer may not {what}"
+    changed = _changed(f, before, change, "p2", Role.VIEWER)
+    assert f.footprint() == changed  # the change, recorded, and nothing of B
+    assert _refusal(answer) == _refusal(f.request("p2", method, url, body))
+    assert f.footprint() == changed
+    f.pg.chain_ok()
+
+
+def test_a_request_changing_its_own_users_token_goes_ahead_of_the_change_waiting_for_it(firm: Firm) -> None:
+    """p1's request A (token p1) has checked its token; a demotion of p1 waits for A, and p1's
+    request B (token p1b) waits behind the demotion. A then revokes p1b: its lock upgrade is granted
+    ahead of the waiting demotion (which waits for A anyway), so nothing deadlocks and nothing
+    answers 409 or 500. The order is A, the demotion, B: B finds p1b revoked (401)."""
+    f, p1 = firm, firm.ids["p1"]
+    before = f.footprint()
+    f.gates.add("A:checked")
+    f.gates.racer_of[f.tokens["p1"]] = "A"
+    a = Racer("A", lambda: f.request("p1", "DELETE", f"/api/tokens/{f.token_ids['p1b']}"))
+    f.gates.reached("A:checked")
+    c = Racer("C", _change(f, "demote", "p1", Role.PREPARER))
+    assert _until_waiting_for_locks(f.pg.engine, 1, c), "the demotion never waited for request A"
+    b = Racer("B", lambda: f.request("p1b", "GET", "/api/me"))
+    b_waited = _until_waiting_for_locks(f.pg.engine, 2, b)
+    f.gates.go("A:checked")
+    for racer in (a, c, b):
+        racer.done()
+
+    assert b_waited, f"B was answered {b.value.status_code} while the demotion waited for A"
+    assert a.value.status_code == 204, a.value.text
+    assert c.error is None, c.error
+    assert b.value.status_code == 401, b.value.text
+    expected = copy.deepcopy(before)
+    revoked = f.token_ids["p1b"]
+    expected["tokens"] = sorted((i, u, gone or i == revoked) for i, u, gone in before["tokens"])
+    expected["users"] = sorted((i, "preparer" if i == p1 else r) for i, r in before["users"])
+    expected["events"] += [("token.revoked", p1, revoked), ("user.role_changed", p1, p1)]
+    assert f.footprint() == expected
+    f.pg.chain_ok()
