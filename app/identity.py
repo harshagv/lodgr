@@ -18,6 +18,16 @@ CPA 990001 another. Within a firm one user holds it: the unique constraint on ``
 decides, also between concurrent transactions on PostgreSQL, and a write it refuses is answered with
 ``MembershipTaken`` (409) like the early ``check_membership``. The history ``UserMembership`` keeps
 every membership a user has held, as entered.
+
+Concurrency on PostgreSQL (ISS-0049; SQLite serialises every transaction with BEGIN IMMEDIATE):
+``authenticate`` share-locks the token and user rows it reads (FOR SHARE) until the request ends,
+and ``change_role`` and ``revoke_token`` lock the row they change (FOR NO KEY UPDATE, read again)
+before anything else they write, the audit chain's advisory lock included. So a role change or a
+revocation racing a request that authenticated with that user or token waits for it to commit, or
+commits first and the request, which then reads the row after it, sees the change. Two changes
+that each wait for the other's share lock (two partners demoting each other, or revoking each
+other's tokens, at once) are a deadlock PostgreSQL breaks by aborting one: that one is refused with
+``ConcurrentChange`` (409), having written nothing, and the other commits.
 """
 
 from __future__ import annotations
@@ -37,7 +47,7 @@ from typing import Annotated, Any
 
 from pydantic import StringConstraints
 from sqlalchemy import ColumnElement, and_, false, select, text, true
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import QueryableAttribute, Session
 
 from app import audit
@@ -59,6 +69,7 @@ TOKEN_PREFIX = "lodgr_"  # noqa: S105 - a public prefix, not a secret
 _TOKEN_BYTES = 32  # 256 bits; token_urlsafe gives 43 characters
 _TOKEN_SHAPE = re.compile(rf"^{TOKEN_PREFIX}[A-Za-z0-9_-]{{43}}$")
 _PG_HOLDERS_LOCK_KEY = 7_316_035  # arbitrary, fixed: serialises backfill_membership_holders
+_PG_DEADLOCK_DETECTED = "40P01"  # SQLSTATE deadlock_detected
 
 
 class Role(StrEnum):
@@ -266,6 +277,43 @@ class BootstrapRefused(RuntimeError):
     pass
 
 
+class ConcurrentChange(RuntimeError):
+    """PostgreSQL aborted this change to break a lock cycle with another change made at the same
+    time (module docstring). Nothing of it is kept; sent again, it gets the answer the state then
+    gives."""
+
+
+@contextmanager
+def _deadlock_refused() -> Iterator[None]:
+    """Turn PostgreSQL's deadlock abort of the statements inside into ``ConcurrentChange``. The
+    caller must then end the transaction (the API's request transaction rolls back)."""
+    try:
+        yield
+    except DBAPIError as exc:
+        if getattr(exc.orig, "sqlstate", None) != _PG_DEADLOCK_DETECTED:
+            raise
+        raise ConcurrentChange(
+            "another change to these users or tokens was made at the same time; nothing was changed,"
+            " send the request again"
+        ) from exc
+
+
+def _lock_for_change[Row: (User, ApiToken)](session: Session, row: Row) -> Row:
+    """PostgreSQL: ``row`` read again and locked for this transaction (FOR NO KEY UPDATE), first:
+    it waits for every request that authenticated with it (FOR SHARE) to commit, and what the
+    change keeps or compares is the row as it is then. SQLite: ``row`` as it is."""
+    if not is_postgres(session):
+        return row
+    model = type(row)
+    query = (
+        select(model)
+        .where(model.id == row.id)
+        .with_for_update(key_share=True)
+        .execution_options(populate_existing=True)
+    )
+    return session.scalars(query).one()
+
+
 def new_token() -> str:
     return TOKEN_PREFIX + secrets.token_urlsafe(_TOKEN_BYTES)
 
@@ -286,15 +334,21 @@ class IssuedToken:
 
 def authenticate(session: Session, token: str) -> User | None:
     """The user a token belongs to, or None when it is malformed, unknown or revoked (callers must
-    not tell these apart)."""
+    not tell these apart). On PostgreSQL the token and user rows stay share-locked until the
+    caller's transaction ends, so the role and the token that authorised a request are still the
+    ones held when it commits (module docstring)."""
     if not _TOKEN_SHAPE.fullmatch(token):
         return None
     digest = hash_token(token)
-    row = session.execute(
+    query = (
         select(ApiToken, User)
         .join(User, and_(User.id == ApiToken.user_id, User.tenant_id == ApiToken.tenant_id))
         .where(ApiToken.token_hash == digest)
-    ).first()
+        .execution_options(populate_existing=True)
+    )
+    if is_postgres(session):
+        query = query.with_for_update(read=True)
+    row = session.execute(query).first()
     if row is None:
         return None
     stored, user = row
@@ -407,7 +461,10 @@ def change_role(
     client_id: str | None = None,
 ) -> User:
     """Set ``user``'s role; membership details not given are kept, and so is a client user's
-    client when none is given and they stay a client user. A staff role clears the client."""
+    client when none is given and they stay a client user. A staff role clears the client.
+    ConcurrentChange when PostgreSQL aborts it to break a lock cycle (module docstring)."""
+    with _deadlock_refused():
+        user = _lock_for_change(session, user)
     if membership_body is None and membership_number is None and user.membership_body is not None:
         membership_body = MembershipBody(user.membership_body)
         membership_number = user.membership_number
@@ -420,7 +477,7 @@ def change_role(
     recheck = partial(
         check_membership, session, tenant_id, role, membership_body, membership_number, user_id=user_id
     )
-    with _membership_write(session, recheck):
+    with _deadlock_refused(), _membership_write(session, recheck):
         user.role = role.value
         user.membership_body = membership_body.value if membership_body else None
         user.membership_number = membership_number
@@ -464,10 +521,13 @@ def issue_token(session: Session, user: User, *, label: str | None, actor: str) 
 
 
 def revoke_token(session: Session, row: ApiToken, *, actor: str) -> None:
-    """Revoke ``row`` (a no-op if it already is)."""
-    if row.revoked_at is not None:
-        return
-    row.revoked_at = utcnow()
+    """Revoke ``row`` (a no-op if it already is, also when a concurrent revocation committed
+    first). ConcurrentChange when PostgreSQL aborts it to break a lock cycle (module docstring)."""
+    with _deadlock_refused():
+        row = _lock_for_change(session, row)
+        if row.revoked_at is not None:
+            return
+        row.revoked_at = utcnow()
     audit.append(
         session,
         tenant_id=row.tenant_id,

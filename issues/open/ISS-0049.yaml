@@ -4,6 +4,9 @@ kind: bug
 milestone: M3
 failing_tests:
 - unit/test_identity_postgres.py::test_a_role_change_or_revocation_racing_a_gated_write_never_acts_with_a_lost_right
+- unit/test_identity_postgres.py::test_a_write_past_its_token_check_holds_off_a_role_change_or_revocation
+- unit/test_identity_postgres.py::test_two_changes_waiting_for_each_other_get_one_commit_and_one_409_never_500
+- unit/test_identity_postgres.py::test_two_concurrent_revocations_of_one_token_record_it_once
 - unit/test_documents.py::test_an_upload_is_authorised_again_when_it_is_recorded
 expected: |
   Every write authorises with the role, client and token state held when it commits, as the return
@@ -161,3 +164,73 @@ notes: |
   no role re-check -> preparer_demoted_to_viewer fails (201); client checked with the first
   caller's user -> client_user_moved_to_another_client fails (201); each on both databases, the
   other cases passing.
+
+  FIXER-41 (2026-12-11, branch fix/ISS-0049-share-lock, from main 50fb1b2): STEP 2 OF 2 DONE
+  (expected item 1, PostgreSQL gated writes). Not resolved (Team 2's call); claim left as is.
+  APP FIX (app/identity.py, app/api.py):
+  - identity.authenticate: the ApiToken+User SELECT has populate_existing and, on PostgreSQL only,
+    FOR SHARE (both rows), so the request's token and user rows stay share-locked until it commits.
+    SQLite unchanged (BEGIN IMMEDIATE), the same dialect branch as workflow._user_now.
+  - identity.change_role and identity.revoke_token first read their row again with FOR NO KEY
+    UPDATE and populate_existing (_lock_for_change; PostgreSQL only), before any other write and
+    before audit.append's advisory lock. Their UPDATE needs a lock that conflicts with FOR SHARE, so
+    they wait for every request that authenticated with that user or token; or, committing first,
+    the request's FOR SHARE waits for them and returns the changed row (401 / 403 as fresh). The
+    lock comes before the chain's advisory lock on purpose: without it revoke_token's UPDATE was
+    flushed inside audit.append, after the advisory lock, so a change waiting on a share lock while
+    holding the chain lock deadlocked with the request it waited for (bite 3 below). revoke_token
+    then decides "already revoked" on the fresh row, so two concurrent revocations of one token give
+    one token.revoked (before: two).
+  - Deadlocks: two changes that each wait for the other's share lock (two partners demoting each
+    other, revoking each other's tokens, one of each, or one partner's two requests changing their
+    own row at once) are a cycle PostgreSQL breaks (40P01). identity._deadlock_refused turns that
+    into ConcurrentChange around the lock and the UPDATE; app/api.py answers 409 (via _user_error)
+    on PATCH /api/users/{id} and DELETE /api/tokens/{id}. Chosen over a retry: the request
+    transaction (and its share lock, needed to let the other commit) must end first, and the API
+    has no request replay; 409 follows ISS-0035. The refused request wrote nothing; sent again it
+    gets the answer of the state then (401 / 403).
+  LOCK ORDER (PostgreSQL), per request: token+user FOR SHARE (authenticate, first) -> return FOR
+  UPDATE (return actions) -> user FOR SHARE again in _user_now (already held: no wait) -> audit
+  advisory lock (last). Change ops: own token+user FOR SHARE -> target row FOR NO KEY UPDATE ->
+  UPDATE (FOR UPDATE if a membership key changes) -> membership holder rows -> audit advisory lock.
+  Only change ops wait for a share lock, and while waiting they hold only their own share locks, so
+  every cycle through a share lock has two change ops in it: the ones above, all 409. approve /
+  export / the other return actions add no cycle (no change op locks a return; no return action
+  updates a user or token row). Upload: _store_upload's re-check calls authenticate, so the step 1
+  window on PostgreSQL is closed by the same share lock; upload code unchanged.
+  HTTP INTERFACE (Team 1 may pin in tests/canaries/test_auth_tokens.py): PostgreSQL only, PATCH
+  /api/users/{id} and DELETE /api/tokens/{id} may answer 409 {"detail": "another change to these
+  users or tokens was made at the same time; nothing was changed, send the request again"} when
+  they deadlock with another such change. Otherwise no change: every answer is one a serial order
+  gives; requests may now wait for an in-flight role change or revocation (and vice versa).
+  TESTS (unit/test_identity_postgres.py, postgres; harness of test_returns_postgres.py, request
+  pause hooks in the test file only: a session dependency override pausing at "held" by header,
+  and a wrapper of app.api._token_user pausing at "checked" by token):
+  - test_a_role_change_or_revocation_racing_a_gated_write_never_acts_with_a_lost_right: 28 =
+    7 writes (issue a token for a partner, PATCH another user, POST /api/users, DELETE another's
+    token, POST /api/tasks, PUT client profile, approve) x demote|revoke x write|change first.
+    Write first: 2xx, chain ends write event then the change; only the write's tables changed
+    besides it. Change first: 401 / 403 "role <now> may not ...", footprint = before + the change
+    only, and the answer equals a fresh request's (status, body, WWW-Authenticate).
+  - test_a_write_past_its_token_check_holds_off_a_role_change_or_revocation: 2 (demote|revoke);
+    the write paused right after its token check (before any event): the change still waits, and
+    no deadlock on the chain's advisory lock.
+  - test_two_changes_waiting_for_each_other_get_one_commit_and_one_409_never_500: 4 cycles; one
+    request commits, the other 409 (observed: always B, the one PostgreSQL saw waiting first; the
+    test does not depend on which); footprint = before + the winner's change; chain valid; the
+    retry of the refused one gets 401/403 and writes nothing.
+  - test_two_concurrent_revocations_of_one_token_record_it_once: 204, 204, one token.revoked.
+  - test_a_partner_changes_their_own_row_and_revokes_their_own_token_on_postgres (passes on main
+    too): own PATCH and own revocation under the request's own share lock still work.
+  FAIL BEFORE (main's app, these tests): 20 failed / 20 passed in the file. The 13 change-first
+  cases fail with the write's 2xx instead of 401 / 403 (the write waited on the chain lock, then
+  committed with the lost right); approve-demote-change passes (ISS-0037's _user_now); all 14
+  write-first cases pass. The after-check test and the 4 cycles fail (no share lock: no wait), the
+  double revocation records two events. AFTER: 40 passed.
+  BITE (scratch edits, restored): no FOR SHARE in authenticate -> the 13 change-first cases, both
+  after-check cases and the 4 cycles fail (19); no deadlock handling -> the 4 cycles get 500;
+  no _lock_for_change -> revoke_each_others_token and demote_one_revoke_the_other get 500 (the
+  deadlock moves into audit.append, after the advisory lock) and the double revocation records two.
+  RUNS: postgres unit 75 passed, 5 runs in a row; make test-unit 878 passed; lint, format, mypy
+  strict, rules-check, issues-lint clean; acceptance 476 passed / 18 failed on both SQLite and
+  PostgreSQL (acceptance-postgres PASS, same 18 as main); scripts/gate.py --base main PASS.

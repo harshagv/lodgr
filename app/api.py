@@ -12,6 +12,13 @@ Per-client tenancy (ISS-0032): a client user reaches only their own client. Ever
 and task lookup goes through ``_client_or_404``, ``_document_or_404`` or ``_task_or_404``, which put
 ``identity.client_scope`` inside the query, so another client of the firm takes the same 404 path
 as an id that does not exist.
+
+Authorisation holds until commit (ISS-0049): on PostgreSQL the token check share-locks the token and
+user rows for the whole request (app.identity), so a role change or a revocation racing a request
+is ordered before or after it, never in between. ``PATCH /api/users/{id}`` and
+``DELETE /api/tokens/{id}`` answer 409 when they deadlock with another such change made at the same
+time (two partners demoting each other); nothing is written, and sent again the request gets the
+answer the state then gives.
 """
 
 from __future__ import annotations
@@ -278,6 +285,7 @@ _UserRefused = (
     identity.MembershipTaken,
     identity.ClientIdInvalid,
     identity.UnknownClient,
+    identity.ConcurrentChange,
 )
 
 
@@ -285,10 +293,11 @@ def _user_error(
     exc: identity.MembershipRequired
     | identity.MembershipTaken
     | identity.ClientIdInvalid
-    | identity.UnknownClient,
+    | identity.UnknownClient
+    | identity.ConcurrentChange,
 ) -> HTTPException:
     """The answer to a refused user create or change (nothing has been written)."""
-    if isinstance(exc, identity.MembershipTaken):
+    if isinstance(exc, identity.MembershipTaken | identity.ConcurrentChange):
         return HTTPException(status.HTTP_409_CONFLICT, str(exc))
     if isinstance(exc, identity.UnknownClient):
         return HTTPException(status.HTTP_404_NOT_FOUND, "unknown client")
@@ -724,7 +733,10 @@ def _routes(app: FastAPI) -> None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "unknown token")
         if row.user_id != user.id:
             _require_partner(user, "revoke another user's tokens")
-        identity.revoke_token(session, row, actor=user.id)
+        try:
+            identity.revoke_token(session, row, actor=user.id)
+        except identity.ConcurrentChange as exc:
+            raise _user_error(exc) from exc
         return Response(status_code=status.HTTP_204_NO_CONTENT)
 
     # -- returns (M3: bearer token only; another firm's return is 404) -------------------------
