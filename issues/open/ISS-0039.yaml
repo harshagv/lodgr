@@ -74,3 +74,10 @@ notes: |
   lacks 1C-1F, 6A/6B, 7, 7A, 7C, 7D, F1-F4, G21-G24; no gst_coding_unchecked flag on G1). They
   fail identically on PostgreSQL (make acceptance-postgres). bas.py :77 NOT_PREPARED and :232 are
   where named.
+
+  USER DECISION (2026-12-11, recorded by the orchestrator): go ahead with Team 1's interim now,
+  before the CPA confirms: a fixer makes both written tests pass (not_prepared equal to the 41
+  labels in expected/bas_draft.json; the gst_coding_unchecked flag on every label a line on an
+  account missing from the chart is counted in). Both make the draft more cautious. needs_human
+  stays true: a practising CPA must still confirm the label list against the ATO BAS instructions
+  and rule whether an unchecked coding is a flag or makes the label unknown. ROUTE: fixer now.

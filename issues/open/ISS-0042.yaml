@@ -24,7 +24,7 @@ related:
 - ISS-0028
 - ISS-0029
 severity: low
-needs_human: true
+needs_human: false
 claimed_by: null
 attempts: []
 notes: |
@@ -45,3 +45,10 @@ notes: |
 
   TEAM 2 (2026-12-11, main 8da71ca): line references in actual updated again (app/api.py and
   app/identity.py moved in 9c18c47 and 8da71ca, ISS-0049); the behaviour described is unchanged.
+
+  USER DECISION (2026-12-11, recorded by the orchestrator): yes: every refused approve and every
+  refused export is audited, whatever the reason (four-eyes, role, stale version, unacknowledged
+  flags, no valid approval, wrong dry run). One event per refusal, in its own transaction after the
+  refused one rolls back: actor user id, return id, version, refusal reason (masked, no token). No
+  rate limit in the log for now. The refusal's HTTP answer is unchanged and the refused approval or
+  export row is never written. needs_human is cleared. ROUTE: fixer (the test goes in unit/).

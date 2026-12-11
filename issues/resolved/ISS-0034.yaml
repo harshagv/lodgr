@@ -60,3 +60,7 @@ resolution: |
   - `ok` is chain-wide: a tamper anywhere in the one global chain shows ok:false to every firm.
     That is correct (a firm's events are only as sound as every link before them) and reveals one
     bit, not which firm or where; a per-firm chain would be a design change, not a fix.
+
+  USER DECISION (2026-12-11, recorded by the orchestrator): the role set stays as built: GET
+  /api/audit/verify answers partners and managers only (AUDIT_VERIFY_ROLES in app/api.py). No change
+  needed.

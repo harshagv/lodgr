@@ -28,7 +28,7 @@ related:
 - ISS-0023
 - ISS-0032
 severity: medium
-needs_human: true
+needs_human: false
 claimed_by: team1
 attempts: []
 notes: |
@@ -52,3 +52,11 @@ notes: |
 
   TEAM 2 (2026-12-11, main 21a0268): line references in actual updated (app/identity.py moved in
   21a0268, ISS-0050); the behaviour described is unchanged.
+
+  USER DECISION (2026-12-11, recorded by the orchestrator): GET /api/users per role: partners and
+  managers see every user's full record, membership_body and membership_number included; viewers,
+  articles and preparers see each user's id, name and role only (no membership_body,
+  membership_number or client_id); client users keep the 403 from ISS-0032. /api/me still returns
+  the caller's own full record to every role. needs_human is cleared. ROUTE: Team 1 (claimed_by
+  team1) updates tests/m3_support.py item 1 and writes the test, then sets claimed_by to null for a
+  fixer.

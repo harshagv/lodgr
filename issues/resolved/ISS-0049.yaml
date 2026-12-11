@@ -91,7 +91,7 @@ related:
 - ISS-0032
 - ISS-0023
 severity: high
-needs_human: true
+needs_human: false
 claimed_by: fixer-41
 attempts: []
 notes: |
@@ -314,3 +314,6 @@ resolution: |
       409 on PostgreSQL (on SQLite, by reading: serialised by BEGIN IMMEDIATE, the second request's
       token check sees its own demotion, 403), so concurrency alone no longer leaves a
       firm with no partner; one partner demoting the other, then themselves, still does.
+
+  USER DECISION (2026-12-11, recorded by the orchestrator): the user accepted the share-lock and
+  per-user advisory-lock design as reviewed in this resolution; needs_human is cleared.

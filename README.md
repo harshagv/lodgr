@@ -4,9 +4,13 @@
 practices in Australia: document intake, reconciliations, return drafts, statutory calendars and
 notice replies, always reviewed and signed by a qualified human.
 
-> **Status: M0 skeleton.** Every agent accepts its task types and replies `not_implemented`. Nothing
-> is prepared, filed or sent. Production mode is refused until authentication, roles and sign-off
-> gates exist. Lodgr prepares work for a qualified professional; it is not tax or legal advice.
+> **Status: M3 in progress.** Health Check and Compliance Watchdog (M1), Intake and Reconcile (M2)
+> and Returns Prep drafts with lineage, bearer-token users and four-eyes sign-off (M3) are built
+> and tested against synthetic data only. Notice Desk, Audit Assist and Practice Desk still reply
+> `not_implemented`. Several tax treatments await a practising CA's or CPA's ruling (`issues/open/`),
+> and no rule in `packs/` has been verified by a human yet. Nothing is filed or sent, and production
+> mode is still refused. Lodgr prepares work for a qualified professional; it is not tax or legal
+> advice.
 
 ## Run it
 
@@ -42,9 +46,9 @@ one issue at a time. A change reaches `main` only through the merge gate.
 | Milestone | Scope | Status |
 |---|---|---|
 | M0 | Skeleton: typed task queue, 8 agents (`not_implemented`), audit chain, simulators, gate | built |
-| M1 | Health Check + Compliance Watchdog | not yet |
-| M2 | Intake + Reconcile | not yet |
-| M3 | Returns Prep with lineage and approvals | not yet |
+| M1 | Health Check + Compliance Watchdog | built |
+| M2 | Intake + Reconcile | built; open issues await CA rulings |
+| M3 | Returns Prep with lineage and approvals | in progress |
 | M4 | Notice Desk, Audit Assist, Practice Desk | not yet |
 | M5 | Marketing site, docs, generated status page | not yet |
 

@@ -87,3 +87,11 @@ notes: |
   neither Invoice nor Credit Note" for the two debit-note cases; the rev "Y" invoice matched as
   ordinary ITC, eligible INR 64040.00). They fail identically on PostgreSQL (make acceptance-postgres).
   No app/reconcile change since the last check.
+
+  USER DECISION (2026-12-11, recorded by the orchestrator): go ahead with Team 1's interim now,
+  before the CA ruling: a fixer makes the 8 written tests pass (debit notes counted with the figures
+  Team 1 cited; reverse-charge invoices, amendments, ISD credits and imports set aside as unknown
+  with ruling.gstr2b_<topic>, counted in no total). This removes the possible wrong eligible-ITC
+  figure for rev "Y" invoices. needs_human stays true: a practising CA must still rule on the four
+  set-aside treatments (and check the debit-note figures and the GSTR-2B field names) before they
+  become figures. ROUTE: fixer now.

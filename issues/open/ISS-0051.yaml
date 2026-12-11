@@ -158,8 +158,8 @@ suspected_root_cause: |
 related:
 - ISS-0050
 - ISS-0049
-severity: medium
-needs_human: true
+severity: high
+needs_human: false
 claimed_by: null
 attempts: []
 notes: |
@@ -209,3 +209,18 @@ notes: |
   cap value, the 429 / 503 contract and the settings names (README / check-config), and for any new
   dependency. If the 429 becomes part of the HTTP contract, Team 1 may want an acceptance test in
   tests/ (contract) citing the decision; no packs/ or .github/ change.
+
+  USER DECISION (2026-12-11, recorded by the orchestrator): severity raised from medium to high (any
+  signed-in user of any role can stall every firm's requests; the deployment is one process, so a
+  stall near a filing deadline risks a missed deadline). The fix contract:
+  - a per-user cap of 8 concurrent requests, checked before the request takes a worker thread or a
+    database connection; over the cap the answer is 429 with a Retry-After header, nothing done;
+  - a global admission cap kept below the worker-thread count;
+  - a pool checkout that times out answers 503 (with Retry-After), never an unhandled 500;
+  - pool size, pool timeout, thread count and both caps become explicit settings (app/config.py),
+    with the caps kept below the pool size; defaults documented;
+  - no new dependency: the cap is Lodgr's own code (no rate-limit library);
+  - the root fix (one worker thread per request, so a request never queues for a thread while
+    holding a connection) is a later step, not part of this fix unless it falls out cheaply.
+  needs_human is cleared: the decisions are made. ROUTE: fixer (app/api.py, app/db.py,
+  app/config.py, unit/); Team 1 may pin the 429/503 contract in tests/ afterwards.

@@ -75,3 +75,10 @@ notes: |
   not_on_statement_total etc.; MalformedSource on the two-account shape, missing [connector.xero];
   the USD account labelled AUD). They fail identically on PostgreSQL (make acceptance-postgres).
   ledger_vs_feed.py CURRENCY (:51) and the flag() calls (:173, :177, :185) are where named.
+
+  USER DECISION (2026-12-11, recorded by the orchestrator): Team 1's contract (TEAM 1 note,
+  2026-12-07) is confirmed as written: keep the three category names not_on_statement,
+  unmatched_transaction and gst_coding_unchecked, each with its own total, and
+  unexplained_difference adds back not_on_statement and unmatched_transaction; a client with more
+  than one Xero bank account must name one in profile.xero_bank_account, otherwise the run is
+  unknown; a non-AUD account is reported in its own currency. ROUTE: fixer, now.

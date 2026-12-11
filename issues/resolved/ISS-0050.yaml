@@ -66,7 +66,7 @@ related:
 - ISS-0035
 - ISS-0051
 severity: high
-needs_human: true
+needs_human: false
 claimed_by: fixer-42
 attempts: []
 notes: |
@@ -262,3 +262,6 @@ resolution: |
       plain burst of about 100 concurrent requests stalls the server the same way with no lock
       wait, and the cause is a cycle between threads and connections (a request holds its
       connection while it queues for its next worker thread), not only the pool's size.
+
+  USER DECISION (2026-12-11, recorded by the orchestrator): the user accepted the share-lock and
+  per-user advisory-lock design as reviewed in this resolution; needs_human is cleared.
