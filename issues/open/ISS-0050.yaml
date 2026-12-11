@@ -65,7 +65,7 @@ related:
 - ISS-0035
 severity: high
 needs_human: true
-claimed_by: null
+claimed_by: fixer-42
 attempts: []
 notes: |
   High, needs_human: a revocation (the control for a stolen token) or a partner's demotion can be
