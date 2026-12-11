@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 from typing import Any
 
@@ -16,8 +16,10 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 import app.api as api_module
+from app import identity
 from app.api import StartupRefused, create_app
 from app.config import Mode, Settings, check, load_settings
+from app.db import Base, make_engine
 from app.documents import (
     MAGIC,
     DocumentIntegrityError,
@@ -28,7 +30,8 @@ from app.documents import (
     parse_key,
     resolve_key,
 )
-from app.models import AuditEvent, Client, Task
+from app.identity import Role
+from app.models import ApiToken, AuditEvent, Client, Document, Task, TaskRequester, Tenant, User
 from app.tenant_data import TenantReader
 
 DOC_ID = "0123456789abcdef0123456789abcdef"
@@ -349,3 +352,148 @@ def _demo_client(api: TestClient) -> str:
     factory: sessionmaker[Session] = api.app.state.factory  # type: ignore[attr-defined]
     with factory() as s:
         return s.scalars(select(Client.id).where(Client.tenant_id == "demo-firm").limit(1)).one()
+
+
+# -- an upload is authorised again when it is recorded (ISS-0049) ---------------------------------
+
+OTHER_CLIENT = "a-client-2"
+
+
+def _revoke(s: Session, user: User, token_id: str) -> None:
+    identity.revoke_token(s, s.get_one(ApiToken, token_id), actor="test")
+
+
+def _demote_to_viewer(s: Session, user: User, token_id: str) -> None:
+    identity.change_role(
+        s, user, role=Role.VIEWER, membership_body=None, membership_number=None, actor="test"
+    )
+
+
+def _move_to_another_client(s: Session, user: User, token_id: str) -> None:
+    identity.change_role(
+        s,
+        user,
+        role=Role.CLIENT,
+        membership_body=None,
+        membership_number=None,
+        actor="test",
+        client_id=OTHER_CLIENT,
+    )
+
+
+# change -> (the uploader's role and client, what changes while the body is read, the status)
+_CHANGES: dict[str, tuple[Role, str | None, Callable[[Session, User, str], None] | None, int]] = {
+    "unchanged": (Role.PREPARER, None, None, 201),
+    "token_revoked": (Role.PREPARER, None, _revoke, 401),
+    "preparer_demoted_to_viewer": (Role.PREPARER, None, _demote_to_viewer, 403),
+    "client_user_moved_to_another_client": (Role.CLIENT, "a-client", _move_to_another_client, 404),
+}
+
+
+def _stored(factory: sessionmaker[Session], documents_dir: Path) -> dict[str, Any]:
+    with factory() as s:
+        return {
+            "documents": s.scalars(select(Document.id)).all(),
+            "uploaded": s.scalars(
+                select(AuditEvent.actor).where(AuditEvent.action == "document.uploaded")
+            ).all(),
+            "tasks": s.scalars(select(Task.id)).all(),
+            "requested_by": s.scalars(select(TaskRequester.user_id)).all(),
+            "blobs": sorted(p.name for p in documents_dir.rglob("*") if p.is_file())
+            if documents_dir.exists()
+            else [],
+        }
+
+
+def _answer(r: Any) -> tuple[int, Any, str | None]:
+    return r.status_code, r.json(), r.headers.get("www-authenticate")
+
+
+def _check_an_upload_raced_by(
+    api: TestClient,
+    factory: sessionmaker[Session],
+    documents_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    change: str,
+) -> None:
+    """The uploader passes the first check (_upload_caller); ``change`` commits while the body is
+    read; the upload must then get the answer a fresh request gets, and store nothing."""
+    role, client_id, alter, status = _CHANGES[change]
+    with factory.begin() as s:
+        user = identity.create_user(
+            s,
+            tenant_id="firm-a",
+            name=f"{role} (synthetic)",
+            role=role,
+            membership_body=None,
+            membership_number=None,
+            client_id=client_id,
+            actor="test",
+        )
+        issued = identity.issue_token(s, user, label=None, actor="test")
+    headers = {"Authorization": f"Bearer {issued.token}"}
+    url = "/api/clients/a-client/documents"
+    files = {"file": ("bank.csv", CSV, "text/csv")}
+    before = _stored(factory, documents_dir)
+
+    read = api_module._read_upload
+
+    async def change_then_read(request: Any, client_id: str) -> Any:
+        if alter is not None:
+            with factory.begin() as s:  # committed after the first check, before the body is read
+                alter(s, s.get_one(User, issued.user_id), issued.token_id)
+        return await read(request, client_id)
+
+    monkeypatch.setattr(api_module, "_read_upload", change_then_read)
+    raced = api.post(url, headers=headers, files=files)
+    monkeypatch.setattr(api_module, "_read_upload", read)
+
+    assert raced.status_code == status, raced.text
+    after = _stored(factory, documents_dir)
+    if alter is None:
+        doc = raced.json()["document_id"]
+        assert after == {
+            "documents": [*before["documents"], doc],
+            "uploaded": [*before["uploaded"], issued.user_id],
+            "tasks": [*before["tasks"], raced.json()["task_id"]],
+            "requested_by": [*before["requested_by"], issued.user_id],
+            "blobs": sorted([*before["blobs"], f"{doc}.enc"]),
+        }
+        return
+    # Nothing stored: no Document row, no blob, no document.uploaded event, no task.
+    assert after == before
+    fresh = api.post(url, headers=headers, files=files)
+    assert _answer(raced) == _answer(fresh)
+    assert _stored(factory, documents_dir) == before
+
+
+@pytest.mark.parametrize("change", list(_CHANGES))
+def test_an_upload_is_authorised_again_when_it_is_recorded(
+    api: TestClient,
+    settings: Settings,
+    factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    change: str,
+) -> None:
+    with factory.begin() as s:
+        s.add(Client(id=OTHER_CLIENT, tenant_id="firm-a", name="A Client 2", jurisdiction="in"))
+    _check_an_upload_raced_by(api, factory, settings.documents_dir, monkeypatch, change)
+
+
+@pytest.mark.postgres
+@pytest.mark.parametrize("change", list(_CHANGES))
+def test_an_upload_is_authorised_again_when_it_is_recorded_on_postgres(
+    pg_url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    engine = make_engine(pg_url)
+    Base.metadata.drop_all(engine)
+    engine.dispose()
+    settings = make_settings(tmp_path, DATABASE_URL=pg_url)
+    with TestClient(create_app(settings)) as api:  # init_db creates the tables
+        factory: sessionmaker[Session] = api.app.state.factory  # type: ignore[attr-defined]
+        with factory.begin() as s:
+            s.add(Tenant(id="firm-a", name="Firm A"))
+            s.flush()
+            for client in ("a-client", OTHER_CLIENT):
+                s.add(Client(id=client, tenant_id="firm-a", name=client, jurisdiction="in"))
+        _check_an_upload_raced_by(api, factory, settings.documents_dir, monkeypatch, change)

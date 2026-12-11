@@ -129,3 +129,35 @@ notes: |
   ROUTE: fixer (app/identity.py, app/api.py; tests in unit/). No packs/, tests/ or .github/
   change. If the HTTP interface changes (e.g. a 409 on a deadlocked PATCH), Team 1 may pin it in
   tests/canaries/test_auth_tokens.py.
+
+  FIXER-40 (2026-12-11, branch fix/ISS-0049-upload-reauth, from main 574660c): STEP 1 OF 2 DONE
+  (expected item 2, uploads, both databases). STEP 2 REMAINS: expected item 1 (PostgreSQL gated
+  writes: FOR SHARE in identity.authenticate, deadlock handling, and the test
+  unit/test_identity_postgres.py::test_a_role_change_or_revocation_racing_a_gated_write_never_acts_with_a_lost_right,
+  not written). Split by the user; not resolved, claim left for the orchestrator to release.
+  APP FIX (app/api.py only): the three upload checks moved into one helper, _authorise_upload
+  (token or header via _resolve_caller -> 401; _require_role(_UPLOAD_ROLES) -> 403 "role <role>
+  may not upload documents"; _client_or_404 with the fresh user's client_scope -> 404), run with
+  the same inputs (_UploadAuth: settings, Authorization, X-Lodgr-Tenant) twice: by _upload_caller
+  in its short session before the body is read (unchanged answers), and by _store_upload first
+  thing in its transaction, before the Document row, the audit event, the task or the blob. The
+  re-check must name the same firm and actor as the first (unreachable: a token never changes
+  user; 401 if it ever did). No transaction is held while the body streams. The blob is written
+  last in that transaction (store.put after the row, event and task), so a refusal leaves none.
+  The header path runs the same code (no user: role and client_scope pass as before).
+  On PostgreSQL the re-check is a plain read inside the store transaction, so a change committing
+  between it and that commit is the one-request window of item 1; step 2's FOR SHARE in
+  authenticate would close it for uploads too, as _resolve_caller calls authenticate.
+  TESTS: unit/test_documents.py::test_an_upload_is_authorised_again_when_it_is_recorded (SQLite;
+  unchanged -> 201 and exactly one Document, document.uploaded by the user, task requested by the
+  user and blob; token_revoked -> 401; preparer_demoted_to_viewer -> 403;
+  client_user_moved_to_another_client -> 404; the change is committed by a monkeypatched
+  app.api._read_upload before the body is read; refused: status, body and WWW-Authenticate equal
+  a fresh request's, and Documents, document.uploaded events, tasks, requesters and blobs
+  unchanged), and ..._on_postgres (the same 4 cases, postgres-marked).
+  FAIL BEFORE (main's app): 3 failed per database, each 201 (stored) instead of 401/403/404;
+  the unchanged case passed. AFTER: 4 + 4 passed.
+  BITE (scratch copies): no token re-check (fresh user by id) -> token_revoked fails (201);
+  no role re-check -> preparer_demoted_to_viewer fails (201); client checked with the first
+  caller's user -> client_user_moved_to_another_client fails (201); each on both databases, the
+  other cases passing.

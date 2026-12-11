@@ -471,14 +471,22 @@ async def _read_upload(request: Request, client_id: str) -> _Upload:
 
 
 def _store_upload(
-    factory: sessionmaker[Session], store: DocumentStore, caller: Caller, upload: _Upload
+    factory: sessionmaker[Session],
+    store: DocumentStore,
+    auth: _UploadAuth,
+    first: Caller,
+    upload: _Upload,
 ) -> DocumentUploaded:
-    """Record, audit, queue and encrypt one upload in a single transaction (the client is re-checked
-    here because the body was read outside any transaction)."""
+    """Record, audit, queue and encrypt one upload in a single transaction. The body was read
+    outside any transaction, so the upload is authorised again here, from scratch and before
+    anything is written (ISS-0049): a token revoked, a role changed or a client user moved while
+    it streamed gets the answer a fresh request would get (401 / 403 / 404) and nothing is stored."""
     meta = upload.meta
-    tenant_id = caller.tenant_id
     with factory.begin() as session:
-        client = _client_or_404(session, caller, meta.client_id)
+        caller, client = _authorise_upload(session, auth, meta.client_id)
+        if (caller.tenant_id, caller.actor) != (first.tenant_id, first.actor):
+            raise _unauthorized()  # a token never changes hands; refuse rather than act as another
+        tenant_id = caller.tenant_id
         doc = Document(
             id=new_id(),
             tenant_id=tenant_id,
@@ -542,20 +550,27 @@ def _return_reader(user: UserDep) -> User:
 ReturnReaderDep = Annotated[User, Depends(_return_reader)]
 
 
-def _upload_caller(
-    factory: sessionmaker[Session],
-    settings: Settings,
-    authorization: str | None,
-    x_lodgr_tenant: str | None,
-    client_id: str,
-) -> Caller:
-    """Authenticate an upload and check its client (scoped: a client user's other client is 404), in
-    a short session of its own, before any of the body is read."""
+@dataclass(frozen=True)
+class _UploadAuth:
+    """What an upload is authorised with: the same inputs every time it is checked."""
+
+    settings: Settings
+    authorization: str | None
+    x_lodgr_tenant: str | None
+
+
+def _authorise_upload(session: Session, auth: _UploadAuth, client_id: str) -> tuple[Caller, Client]:
+    """The token (or header), the upload role, then the client (scoped: a client user's other client
+    is 404), in that order, read in ``session``."""
+    caller = _resolve_caller(session, auth.settings, auth.authorization, auth.x_lodgr_tenant)
+    _require_role(caller.user, _UPLOAD_ROLES, "upload documents")
+    return caller, _client_or_404(session, caller, client_id)
+
+
+def _upload_caller(factory: sessionmaker[Session], auth: _UploadAuth, client_id: str) -> Caller:
+    """Authorise an upload in a short session of its own, before any of the body is read."""
     with factory() as session:
-        caller = _resolve_caller(session, settings, authorization, x_lodgr_tenant)
-        _require_role(caller.user, _UPLOAD_ROLES, "upload documents")
-        _client_or_404(session, caller, client_id)
-        return caller
+        return _authorise_upload(session, auth, client_id)[0]
 
 
 def _routes(app: FastAPI) -> None:
@@ -862,17 +877,16 @@ def _routes(app: FastAPI) -> None:
     ) -> DocumentUploaded:
         """Multipart part ``file`` (the document) and optional ``source`` (portal | email | whatsapp).
 
-        No database transaction is held while the body streams in: the firm and client are checked
-        first (404 before reading anything), then again when the document is recorded.
+        No database transaction is held while the body streams in: the token, role and client are
+        checked first (401 / 403 / 404 before reading anything), then all again when the document
+        is recorded (ISS-0049).
         """
         factory: sessionmaker[Session] = request.app.state.factory
-        settings: Settings = request.app.state.settings
-        caller = await run_in_threadpool(
-            _upload_caller, factory, settings, authorization, x_lodgr_tenant, client_id
-        )
+        auth = _UploadAuth(request.app.state.settings, authorization, x_lodgr_tenant)
+        caller = await run_in_threadpool(_upload_caller, factory, auth, client_id)
         upload = await _read_upload(request, client_id)
         store: DocumentStore = request.app.state.documents
-        return await run_in_threadpool(_store_upload, factory, store, caller, upload)
+        return await run_in_threadpool(_store_upload, factory, store, auth, caller, upload)
 
     @app.get("/api/clients/{client_id}/documents")
     def list_documents(client_id: ClientIdPath, session: SessionDep, caller: CallerDep) -> list[DocumentView]:
