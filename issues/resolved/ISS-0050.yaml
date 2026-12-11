@@ -64,6 +64,7 @@ related:
 - ISS-0049
 - ISS-0048
 - ISS-0035
+- ISS-0051
 severity: high
 needs_human: true
 claimed_by: fixer-42
@@ -256,3 +257,8 @@ resolution: |
       requests queued behind a change each hold a connection while they wait, before it a waiting
       change held one while later requests kept the rest busy. Not a regression and not filed
       (a deployment sizing / per-user concurrency question); a human may want a follow-up.
+      FOLLOW-UP (Team 2, 2026-12-11, main c55094d): filed as ISS-0051 at the user's request (the
+      user whose token is revoked controls the load). Re-probing found it wider than above: a
+      plain burst of about 100 concurrent requests stalls the server the same way with no lock
+      wait, and the cause is a cycle between threads and connections (a request holds its
+      connection while it queues for its next worker thread), not only the pool's size.

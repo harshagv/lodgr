@@ -1,0 +1,211 @@
+id: ISS-0051
+title: About 80 concurrent requests deadlock the API's 40 worker threads against its 15 database connections (about 40-60 when they queue on a lock, e.g. one user's requests behind their own revocation, or writes to one return), so every firm's requests wait 30-120 s or get 500
+kind: bug
+milestone: M3
+failing_tests:
+- unit/test_capacity_postgres.py::test_requests_holding_connections_while_queued_for_a_thread_do_not_stall_another_firm
+- unit/test_capacity_postgres.py::test_one_users_requests_queued_behind_their_role_change_or_revocation_do_not_stall_another_firm
+expected: |
+  One API process on PostgreSQL keeps serving every firm under a burst of concurrent requests,
+  whoever sends them and whether or not they wait for a lock:
+  1. No request holds a pooled database connection while it waits for a worker thread, or the pool
+     is never smaller than what the requests holding a connection can need, so the worker threads
+     and the connection pool cannot wait on each other. A request of another firm sent during the
+     burst is answered (200 for GET /api/me) within a bound that does not depend on the burst's
+     size: queueing for a thread or connection at most, never a pool timeout, never 500.
+  2. One user (or one token) cannot take more than a set share of the server's concurrent requests.
+     Requests of that user beyond the share are refused at once with 429 (and Retry-After) before
+     they take a thread or a connection, or wait without holding either. This holds in particular
+     for the user's requests queued behind a change of that user (identity.change_role,
+     identity.revoke_token; the per-user advisory lock of ISS-0050): however many there are, the
+     change commits once the requests in flight when it was sent have finished, and another firm's
+     request is not delayed by them.
+  3. A database or lock wait that does end in an error answers 503 / 409 with a message, never an
+     unhandled 500 (today sqlalchemy.exc.TimeoutError from the pool surfaces as 500).
+  ISS-0049's and ISS-0050's guarantees stay (serial orders, a waiting change not overtaken, 409 for
+  two changes in a cycle). SQLite unchanged.
+actual: |
+  Checked on main c55094d (app/ identical to 21a0268) by reading the code and with Team 2's probes
+  (uvicorn in one process as app/__main__.py:44 runs it; scratch PostgreSQL 17 on localhost:55432,
+  lodgr_test, tables dropped after; scripts not committed).
+
+  Code (c55094d):
+  - app/db.py:25: create_engine(url, pool_pre_ping=True) for PostgreSQL, no pool arguments, so
+    SQLAlchemy 2.1's QueuePool defaults: pool_size 5 + max_overflow 10 = 15 connections, timeout 30 s.
+    No setting changes it (app/config.py has none); no lock_timeout / statement_timeout in app/.
+  - Worker threads: every route except the upload is a plain def, and every dependency is sync.
+    FastAPI 0.165 runs each step in its own anyio.to_thread call on the default CapacityLimiter, 40
+    tokens (anyio 4.16, anyio/_backends/_asyncio.py:3257; app/ never changes it), FIFO: the
+    session dependency's __enter__ (fastapi/concurrency.py:37), the _user / _caller dependency
+    (fastapi/dependencies/utils.py:768), the endpoint (fastapi/routing.py:383), the response
+    validation (routing.py:347, every route with a response model), then __exit__ on a limiter of
+    its own (concurrency.py:51), which commits and returns the connection.
+  - Where the connection is taken: app/api.py:124-127 _session opens factory.begin(), which connects
+    lazily; the first statement is identity.authenticate's owner lookup (app/identity.py:394, via
+    _token_user app/api.py:171), then the user's shared advisory lock (:397 -> _lock_user :341).
+    From there the request holds its connection (and, on PostgreSQL, the shared lock and the
+    FOR SHARE row locks) until __exit__, i.e. also while it queues again for a thread for its
+    endpoint and for its response validation.
+  So 40 threads and 15 connections can wait on each other: when the 15 connections are held by
+  requests queued for their next thread and all 40 threads are in requests blocked on a pool
+  checkout (or, below, on a lock whose holder is queued for a thread), nothing moves until a
+  checkout times out after 30 s; that request gets 500 and frees one thread, and the pattern
+  repeats while the load lasts.
+
+  Probes on c55094d. N clients loop GET /api/me with tokens of firm-a; a partner of firm-b (the
+  bystander) sends GET /api/me while they run. "Change": a partner of firm-a revokes the looping
+  user's token (revoke), the user revokes it with their other token (revoke-self), or a partner
+  demotes the looping preparer to viewer (demote), sent 1.5 s into the load, bystander 0.5 s later.
+  The state was read 2.5 s after the change (or during the bystander's first request) from an
+  async probe route (the anyio limiter) and pg_stat_activity.
+  | N   | one user, no change | 10 users, no change | revoke | revoke-self | demote |
+  | 40  | 0.05 / 0.05 / 0.05 s | 0.04 / 0.07 / 0.04 s | 0.08 s (revoke 0.03 s) | 0.07 s (0.03 s) | 0.02 s (0.08 s); an earlier run: 29.57 s (demotion 30.02 s, 11 x 500) |
+  | 60  | 0.09 / 0.06 / 0.06 s | 0.06 / 0.06 / 0.06 s | 29.67 s (revoke 30.08 s) | 29.59 s (30.05 s) | 500 after 59.57 s (demotion 60.06 s) |
+  | 80  | 200 58.71 s, 500 60.02 s, 500 30.05 s | - | - | - | - |
+  | 100 | 500 58.74 s, 200 90.04 s, 500 60.05 s | 200 58.77 s, 90.06 s, 90.07 s | 118.22 s (revoke 118.76 s) | 500 58.26 s (revoke 500 58.77 s) | 500 58.24 s (demotion 500 58.74 s) |
+  | 200 | 500 149.04 s, then no answer in 150 s twice (client timeout) | - | - | - | - |
+  Bystander time(s); 200 unless shown. The loopers' own answers include 500s in every stalled run
+  (N=60 revoke 28, demote 50; N=80 no change 183 of 413; N=100 no change 277 of 502, 10 users 323
+  of 623; N=200: 68 x 200 against 287 x 500 and 486 client timeouts), and some clients saw the
+  connection dropped (httpx ReadError; at N=200 also connect errors, not analysed).
+  State while stalled, every stalled run: threads 40/40 busy, 19-62 tasks waiting for a thread,
+  pool 15/15 checked out. With a change: 3-7 backends "active Lock/advisory" (the change and the
+  user's later requests queued behind it, each holding a connection and a thread) and the rest
+  "idle in transaction" (requests holding a connection, and the shared lock the change waits for,
+  while they wait for a thread for their endpoint; inferred from the code above, the probe sees
+  only the limiter's counts). Without a change at N=100: 15 "idle in
+  transaction", i.e. all 15 connections held by requests waiting for a thread, every thread blocked
+  in a checkout (N=80 and 100 runs, before any change is sent). Unstalled runs show 0 tasks waiting
+  (N=40) or a queue that keeps moving (N=60).
+  Return row lock, no change of any user: N clients of one preparer (or of ten preparers) loop
+  POST /api/returns/{id}/dry-run on one draft return (201; app/returns/workflow.py:127
+  _lock_return, FOR UPDATE); bystander GET /api/me x3:
+  - N=40, one user: 500 30.01 s, 500 30.01 s, 200 30.01 s; ten users: 200 30.01 s, 500, 500 (30.01 s);
+  - N=60, one user: 500 58.15 / 60.02 / 60.01 s; ten users: 500 58.15 / 60.05 / 60.04 s; the
+    loopers got 28 x 201 against 179 x 500 (and 13 timeouts) in the run.
+  State: 12-13 backends "active Lock/tuple" + 1 "Lock/transactionid" (the queue on the return row,
+  each with a connection and a thread), 1-2 "idle in transaction" (the holder, its dry run written,
+  by inference waiting for a thread for its response validation, routing.py:347), threads 40/40, pool 15/15.
+  Only successful actions matter here: a refused one (409 / 403) raises inside the endpoint
+  thread and its lock is released by __exit__ on its own limiter, so it never waits for a thread
+  while holding the lock.
+  So: no lock wait is needed (60-80 or more concurrent requests of anyone, one user or ten, stall
+  it); a lock wait lowers the threshold to about 40-60, because the requests queued on it hold a
+  connection and a thread each while the request they wait for needs one more thread to finish.
+  Any lock works: the per-user advisory lock behind a revocation or demotion (ISS-0050), or a
+  return's row lock under successful workflow writes (edit, dry run, request review, approve,
+  reopen, export), from one user or several of one firm.
+  A single user alone can cause the low-threshold form: any user may revoke their own tokens and
+  issue themselves new ones (app/api.py:706, :728), so revoke-self needs nobody else. Before
+  21a0268 the same stall happened through the row locks (ISS-0050 resolution (g)).
+suspected_root_cause: |
+  Capacity sizing and admission, not lock logic:
+  - app/db.py:25 leaves PostgreSQL's pool at SQLAlchemy's defaults (15 connections, 30 s timeout)
+    while the API runs on anyio's default 40-thread limiter, and a request keeps its connection
+    from authenticate (app/identity.py:394) to the session's __exit__ across several separate
+    thread acquisitions (app/api.py:124 _session as a sync yield dependency, then sync dependency,
+    sync endpoint, response validation). Threads > connections, and holding a connection while
+    queued for a thread, make the cycle possible.
+  - Nothing caps a user's or token's concurrent requests (no rate or concurrency limit in app/;
+    uvicorn runs with defaults, app/__main__.py:44), so one user decides how many of the 15
+    connections and 40 threads wait on their own advisory lock (identity.py:397, _lock_for_change
+    :352) or simply sit in the queue; nothing caps how many requests of a firm queue on one
+    return's row lock (app/returns/workflow.py:127) either.
+  - The pool timeout surfaces as an unhandled sqlalchemy.exc.TimeoutError (500).
+  Candidate fixes (fixer's choice; may combine):
+  a) Admission before any thread or connection: an async (event-loop) gate, e.g. a middleware or
+     an async dependency, keyed by token hash (or by its owner once known), counting the user's
+     requests in flight and answering 429 + Retry-After above a cap (a setting, e.g. 4-8), plus a
+     global cap no larger than what the pool can serve (requests beyond it wait on an
+     anyio.Semaphore in the event loop, holding nothing, or get 503). FastAPI 0.165's
+     Depends(..., max_concurrency=n) (fastapi/concurrency.py:75-98) gives the global wait-without-
+     a-thread part on the session dependency, but it is not per user and would still let one user
+     fill all n slots with lock waiters. A per-user cap alone does not cover the return-lock form
+     sent by several users of one firm (ten preparers above), so the global cap (or c) is needed
+     too. Cost: an in-process counter (one process today; several
+     workers would each count, so the cap is per process); a per-user cap the human must pick so
+     that a firm's real client (the Next.js app, scripts) never hits it. A library such as slowapi
+     would need dependency sign-off (CLAUDE.md, approved dependencies); a small in-app counter
+     does not.
+  b) Pool sized to the threads: pool_size + max_overflow >= the thread limiter's tokens (or the
+     limiter set to the pool size at startup, anyio.to_thread.current_default_thread_limiter()),
+     with both in settings. Removes the plain-burst deadlock (a request blocked on checkout can no
+     longer be what starves a holder of a thread). It does not remove the lock forms on its own
+     and can make them worse: 40 requests queued on the advisory lock or on a return's row lock
+     still hold all 40 threads, so the holder still cannot get the thread it needs to finish, and
+     with no pool checkout left to time out nothing breaks the cycle (a hang until clients give up,
+     instead of 30 s). Also needs max_connections headroom in PostgreSQL (100 by default) per API
+     process plus the workers.
+  c) Run the request's DB work in one thread: make _session/_user/the endpoint async or wrap the
+     whole request in a single run_in_threadpool, so a request never queues for a second thread
+     while it holds a connection or a lock. Removes the cycle at its root; a larger refactor of
+     app/api.py.
+  d) lock_timeout on the advisory waits (SET LOCAL lock_timeout before identity.py:397 and :352),
+     answering 503 (request) / 409 (change) after a few seconds. Bounds the stall at that timeout
+     instead of the pool's 30 s, but the bystander still waits for it, a change can be refused
+     under the user's own load (a revocation that fails is worse than a slow one: ISS-0050), and it
+     does nothing for the plain burst. Useful only as a backstop.
+  e) Not possible: taking the advisory lock without holding a pooled connection. A transaction-level
+     advisory lock (pg_advisory_xact_lock_shared) is held by the backend session that runs the
+     transaction, and its wait is a statement blocked on that backend, so the waiter must have its
+     connection checked out for the whole wait; the lock is the reason the request's later reads
+     and writes are ordered after a change, so it cannot be dropped and retaken. The waiting can
+     only be moved in front of the connection: an in-process, event-loop queue per user (a fair
+     reader/writer lock that a change takes before its request takes a connection) would do that
+     for one process, as part of (a), with the advisory lock kept for correctness across processes;
+     or made unable to starve the holder (c).
+  Plus, whichever is chosen: map sqlalchemy.exc.TimeoutError (pool) to 503 with Retry-After.
+related:
+- ISS-0050
+- ISS-0049
+severity: medium
+needs_human: true
+claimed_by: null
+attempts: []
+notes: |
+  Filed by Team 2 on main c55094d (2026-12-11) at the user's request: ISS-0050 resolution (g) had
+  left it unfiled as a sizing question; the user decided it is a real issue because the user whose
+  token is revoked controls the load. Re-probing showed it is wider than (g) said: a plain burst of
+  60-80 or more requests deadlocks too, with no lock wait and from ten users as from one, and
+  successful writes to one return deadlock it at 40 through the return's row lock.
+
+  Not a duplicate: nothing in issues/open or issues/resolved covers pool or thread exhaustion, rate
+  or concurrency limits, or 429 (searched for rate limit, 429, pool, thread, exhaust, availability,
+  denial). ISS-0050 (g) is the observation this issue turns into a fix.
+
+  SEVERITY medium, needs_human: team2.md's high list (wrong figure, missed deadline, data leak,
+  approval or four-eyes bypass, tenancy breach, simulated connector) does not name availability. It
+  is cross-tenant in effect (every firm on the deployment waits or gets 500), but no data or right
+  crosses firms, and it needs a valid token (any role, even viewer or client) or, for the plain
+  burst, enough legitimate traffic. A human may raise it to high: a self-hosted firm's single
+  process is the whole service, a stall near a filing deadline is a missed-deadline risk, and one
+  stolen low-privilege token is enough. needs_human also because the fix needs decisions a fixer
+  should not make alone: the per-user / per-token cap and the 429 contract, pool and thread
+  settings (and PostgreSQL max_connections in docker-compose.yml), and whether a rate-limit
+  library is worth a dependency sign-off.
+
+  The failing_tests ids are NOT YET WRITTEN (rename freely and update this list). Suggested
+  deterministic shape, unit/, marker postgres, the firm harness of unit/test_identity_postgres.py
+  (gates, Racer, _until_waiting_for_locks); no load loops, no sleeps as synchronisation:
+  - one server event loop for every request (uvicorn.Server in a thread, as the probes do, or one
+    TestClient portal shared by the racers: the harness's portal-per-request gives each request its
+    own 40-thread limiter, which hides the cycle);
+  - shrink both sides small: thread limiter T = 4 (set from a startup hook on that loop) and the
+    pool to C = 2, max_overflow 0, pool_timeout = TIMEOUT (through the fix's new settings, or a
+    make_engine monkeypatch in the test until they exist).
+  Test 1 (plain): hold C requests of user X just after their token check (the existing "checked"
+  pause: thread and connection held), send T - C more of X's (they block in checkout, all T threads
+  busy), release the held ones (each now needs a second thread), then the bystander (firm-b, GET
+  /api/me): today nothing completes until pool_timeout and some answer 500; expected every request,
+  the bystander's included, 200 (or X's surplus 429) well inside TIMEOUT.
+  Test 2 (lock): A (X) held at "checked"; a demotion / revocation of X seen waiting
+  (_until_waiting_for_locks); then X's requests sent one by one until each is seen waiting for the
+  lock or answered 429; release A; expected: the change commits, A 200, the queued ones 401 / 403
+  as fresh (ISS-0050) or 429, the bystander 200, no 500. Parametrise demote | revoke | revoke-self.
+  Bite: with the fix removed (pool 15 / threads 40 replaced by the shrunk C < T and no admission),
+  the bystander must not finish before pool_timeout.
+
+  ROUTE: fixer (app/api.py, app/db.py, app/config.py; tests in unit/). Needs a human first for the
+  cap value, the 429 / 503 contract and the settings names (README / check-config), and for any new
+  dependency. If the 429 becomes part of the HTTP contract, Team 1 may want an acceptance test in
+  tests/ (contract) citing the decision; no packs/ or .github/ change.
