@@ -159,3 +159,100 @@ notes: |
   RUNS: postgres unit 82 passed, 5 runs in a row; make test-unit 878 passed; lint, format, mypy
   strict, rules-check, issues-lint clean; acceptance-postgres (lodgr_accept) 476 passed / 18 failed
   on SQLite and PostgreSQL, known on both 18, PASS.
+
+  TEAM 2 (2026-12-11, main 21a0268): resolved; see resolution. Nothing new filed (resolution,
+  points (f) and (g)).
+resolved_on: 2026-12-11
+resolved_by_commit: 21a0268e19670daab3c06cbd9cfdd0fa4cbe8876
+resolution: |
+  Fixed in 21a0268 (fixer-42, claim 2c727df), app/identity.py only, PostgreSQL only: authenticate
+  looks up the token's owner by hash, takes pg_advisory_xact_lock_shared on that user's key (two-int4
+  space: class 7_316_050, first 32 bits of SHA-256 of the user id), then reads ApiToken + User FOR
+  SHARE as before; _lock_for_change (change_role, revoke_token; inside _deadlock_refused) takes
+  pg_advisory_xact_lock on the user changed (a token's owner) before its FOR NO KEY UPDATE re-read.
+  PostgreSQL queues a new shared request behind a waiting exclusive one, so a change waits only for
+  the requests in flight when it was sent. The ISS-0049 row locks stay.
+
+  Checked in clean exports (git archive) against the scratch PostgreSQL 17 on localhost:55432
+  (lodgr_test): 21a0268's unit/test_identity_postgres.py with 2c727df's app (app/ identical to
+  2c727df's): the 7 failing_tests cases fail (6 x
+  test_a_waiting_role_change_or_revocation_is_not_overtaken_by_a_later_request: B answered 200 /
+  202 / 201 while the change waited; the own-token test: B answered 200); on 21a0268: 7 passed.
+
+  Resolve pass on main 21a0268 (2026-12-11):
+  - both failing_tests ids pass (7 cases);
+  - make test-unit 878 passed / 82 deselected; postgres unit (pytest -m postgres, lodgr_test) 82
+    passed;
+  - make test-acceptance 476 passed / 18 failed, failure lines identical to 8da71ca's (the 18 are
+    ISS-0013 (8, two of its ids parametrised x2), ISS-0016 (6), ISS-0038 (2), ISS-0039 (2), each
+    in exactly one open issue);
+  - make acceptance-postgres (lodgr_accept): SQLite 476 / 18, PostgreSQL 476 / 18, known on both
+    18, PASS;
+  - CI run 48714091071 (push, main, 21a0268): success; jobs gate, postgres-queue and
+    postgres-acceptance all success.
+  The expected is met: a later request of the user is ordered after a waiting change and gets the
+  fresh answer (401 / 403), writing nothing; ISS-0049's 40 cases still pass in the same file (47).
+
+  Probes re-run (Team 2's scripts, not committed; clean exports of 2c727df and 21a0268, lodgr_test,
+  tables dropped after):
+  - revocation: a viewer revokes token Ta with Tb while N clients loop GET /api/users with Ta.
+    Earlier (8da71ca): N=8 / 12 / 24: 0.07 / 25.5 / 7.6 s. Now, 2c727df: 0.03 / 9.26 / 44.97 s
+    (10,987 and 50,901 answers 200 with Ta at N=12 / 24 before the revocation landed); 21a0268:
+    0.02 / 0.03 / 0.04 s. A bystander of another firm answered in 0.01-0.03 s throughout.
+  - demotion: P2 loops GET /api/me with N clients; P1 demotes P2 to preparer; 1 s later P2 mints a
+    token for P1. Earlier (8da71ca, N=40): demotion 31.5 s, mint 201 (the minted token is P1,
+    partner). Now, 2c727df: N=12 0.06 s / mint 403; N=24 5.05 s / mint 201, minted token P1,
+    partner; N=40 30.54 s / mint 403 (the mint itself waited ~30 s for a thread and connection, so
+    that run does not separate lock starvation from pool waits). 21a0268: N=12 / 24 / 40: 0.03 /
+    0.03 / 0.05 s, mint 403 each time.
+
+  Reviewer points recorded at resolution (none blocks it):
+  (a) One lock per user, a deliberate deviation from the per-user-and-per-token lock suggested in
+      suspected_root_cause. Cost: a revocation waits for all of the owner's requests in flight (any
+      of their tokens), not only the revoked token's, and holds off all of the owner's later
+      requests until it commits. Gain: a request holds at most one user lock and waits for it
+      holding nothing, so it cannot be in a lock cycle; only two changes can (409).
+  (b) authenticate must stay first in its transaction (docstring says so). One caller today:
+      app/api.py _token_user (:171), reached from _resolve_caller (:177) and _user (:205), i.e. the
+      _caller, _user and _audit_caller dependencies and _authorise_upload (in _upload_caller's own
+      session, and first thing in _store_upload's transaction). Checked: _session (:124) opens
+      factory.begin() and runs no statement; no route declares two of these dependencies; the M0
+      header path takes no lock; no CLI, worker or agent path calls authenticate. A future caller
+      that locks rows (or another user's advisory lock) before it could close a cycle with a change
+      outside _deadlock_refused (a 500).
+  (c) A 32-bit key collision (two users of any firm whose ids share the first 32 bits of SHA-256)
+      only over-serialises: their requests and changes share one queue, two changes of them can be
+      a cycle (409); a change is never let through early.
+  (d) Per authenticated PostgreSQL request: one extra indexed read (api_tokens.token_hash, unique)
+      and one lock call. An unknown hash takes no lock; a revoked token's request does take its
+      owner's shared lock before it answers 401 (harmless: it is queued fairly like any other).
+  (e) The pre-existing FOR UPDATE on a membership-key change: an UPDATE of membership_body /
+      membership_number (columns of uq_users_membership) needs FOR UPDATE on the user row, which
+      waits for FOR KEY SHARE held by other transactions inserting rows that reference the user (a
+      partner issuing them a token; a worker recording a draft with them as created_by / preparer).
+      Those are other users' or the workers' transactions, brief, and meanwhile the changed user's
+      own requests are queued behind the exclusive advisory lock, so the user cannot use the old
+      rights or starve the change through this path. Inside _deadlock_refused (ISS-0049 (c)). A
+      role-only change (membership kept, e.g. partner -> viewer) takes FOR NO KEY UPDATE, which no
+      key-share lock blocks.
+  (f) Looked for what 21a0268 newly breaks or exposes; nothing filed:
+      - two modes in one transaction: only the upgrade (a request changing its own row or one of its
+        own tokens: shared, then exclusive), tested; two such requests of one user at once deadlock
+        -> one 409, as documented. No path takes a user lock exclusive and then shared.
+      - long-held requests: the shared lock lasts the request's transaction (its exit runs after the
+        response is sent, FastAPI 0.165), but no route streams and the upload releases it before
+        the body is read; a change waits for at most the requests in flight when sent.
+      - self-starvation through the row locks a change still takes: none. Once the change holds the
+        exclusive lock, the only FOR SHARE holders of that user's or token's rows are the user's own
+        requests (authenticate; _user_now re-reads only the requester's own row), all drained; FK
+        key-share locks do not conflict with FOR NO KEY UPDATE; for (e), see above.
+  (g) Load beyond the pools, pre-existing and unchanged by the fix: with N clients of one user
+      looping GET /api/me and that user's token revoked meanwhile, a bystander of another firm
+      waited 0.05 s at N=40 on both trees, but at N=60 28.67 s (2c727df; revocation 45.7 s) and
+      29.61 s (21a0268; revocation 30.07 s), and at N=100 2c727df gave the bystander 500 after
+      58.75 s (revocation 500, 59.26 s), 21a0268 200 after 88.71 s (revocation 500, 59.2 s).
+      Without a change, at N=60 the bystander answered in 0.03-0.07 s on both. The cause is the
+      40-thread anyio pool against the 15-connection QueuePool (30 s timeout): with the fix,
+      requests queued behind a change each hold a connection while they wait, before it a waiting
+      change held one while later requests kept the rest busy. Not a regression and not filed
+      (a deployment sizing / per-user concurrency question); a human may want a follow-up.
