@@ -30,6 +30,15 @@ def _check_config() -> int:
     print(f"listen: {settings.host}:{settings.port}")
     print(f"model provider: {settings.model_provider}")
     print(f"health check budget: {settings.health_check_budget_seconds:g}s")
+    print(
+        f"database pool: {settings.db_pool_size} connections, checkout timeout"
+        f" {settings.db_pool_timeout_seconds:g}s"
+    )
+    print(
+        f"api capacity: {settings.api_threads} worker threads, {settings.api_max_requests} requests at"
+        f" once, {settings.api_max_requests_per_user} per user, wait for a turn"
+        f" {settings.api_admission_wait_seconds:g}s"
+    )
     print(f"outbound hosts: {', '.join(settings.outbound_hosts()) or '(none)'}")
     for problem in problems:
         print(f"PROBLEM: {problem}", file=sys.stderr)
@@ -65,7 +74,9 @@ def _worker() -> int:
         print("\n".join(f"PROBLEM: {p}" for p in problems), file=sys.stderr)
         return 1
     install_log_masking()
-    engine = make_engine(settings.database_url)
+    engine = make_engine(
+        settings.database_url, pool_size=settings.db_pool_size, pool_timeout=settings.db_pool_timeout_seconds
+    )
     init_db(engine)
     stop = threading.Event()
 

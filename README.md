@@ -37,6 +37,15 @@ issued with `POST /api/users/{id}/tokens` (shown once, stored only as a SHA-256 
 with `DELETE /api/tokens/{id}`. Demo and test modes still accept the M0 `X-Lodgr-Tenant` header on
 the pre-M3 endpoints when no `Authorization` header is sent.
 
+**Capacity.** The API serves at most `LODGR_API_MAX_REQUESTS` (20) requests at once, at most
+`LODGR_API_MAX_REQUESTS_PER_USER` (8) of them one user's. A user's request beyond their share gets
+`429` with `Retry-After`, and nothing is done; beyond the total, a request waits up to
+`LODGR_API_ADMISSION_WAIT_SECONDS` (5) for a turn, then gets `503` with `Retry-After`, as does a
+request that finds no database connection within `LODGR_DB_POOL_TIMEOUT_SECONDS` (10). The total
+must not exceed `LODGR_DB_POOL_SIZE` (20) and must stay below `LODGR_API_THREADS` (40); startup and
+`make check-config` refuse anything else. Clients should send a refused request again after
+`Retry-After` seconds. Counts are per API process.
+
 ## How it is built
 
 Three agent teams with one job each (see `CLAUDE.md` and `agents/`): Team 1 writes tests from

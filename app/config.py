@@ -27,6 +27,17 @@ ANTHROPIC_API_HOST = "api.anthropic.com"
 HEALTH_CHECK_BUDGET_DEFAULT = 300.0
 HEALTH_CHECK_BUDGET_MAX = 540.0
 
+# Request capacity (ISS-0051). A request holds at most one database connection and one worker thread
+# at a time, so admitting at most API_MAX_REQUESTS requests, no more than the pool's connections and
+# fewer than the worker threads, means an admitted request never waits for a connection and the
+# requests holding a connection or a lock can always get a thread to finish (app/admission.py).
+DB_POOL_SIZE_DEFAULT = 20
+DB_POOL_TIMEOUT_DEFAULT = 10.0
+API_THREADS_DEFAULT = 40  # anyio's own default
+API_MAX_REQUESTS_DEFAULT = 20
+API_MAX_REQUESTS_PER_USER_DEFAULT = 8
+API_ADMISSION_WAIT_DEFAULT = 5.0
+
 
 class Mode(StrEnum):
     DEMO = "demo"
@@ -57,6 +68,16 @@ class Settings:
     document_key: str = field(repr=False)
     # Seconds one Health Check may spend on lookups; identifiers not looked up by then are unknown.
     health_check_budget_seconds: float
+    # Request capacity (ISS-0051, module constants above): the database connections one process may
+    # hold, how long a request waits for one (then 503), the API's worker threads, how many requests
+    # it serves at once, how many of them one user (or token, or caller) may have, and how long a
+    # request beyond the global number waits, holding nothing, for its turn (then 503).
+    db_pool_size: int
+    db_pool_timeout_seconds: float
+    api_threads: int
+    api_max_requests: int
+    api_max_requests_per_user: int
+    api_admission_wait_seconds: float
 
     @property
     def is_production(self) -> bool:
@@ -103,6 +124,22 @@ def read_env_file(path: Path) -> dict[str, str]:
     return values
 
 
+def _int(env: Mapping[str, str], name: str, default: int) -> int:
+    raw = env.get(name, "").strip()
+    try:
+        return int(raw) if raw else default
+    except ValueError as exc:
+        raise ConfigError(f"{name} must be a whole number") from exc
+
+
+def _seconds(env: Mapping[str, str], name: str, default: float) -> float:
+    raw = env.get(name, "").strip()
+    try:
+        return float(raw) if raw else default
+    except ValueError as exc:
+        raise ConfigError(f"{name} must be a number of seconds") from exc
+
+
 def load_settings(env: Mapping[str, str] | None = None) -> Settings:
     """Build settings from ``env`` (default: .env file overlaid by the process environment)."""
     if env is None:
@@ -134,11 +171,7 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
     except ValueError as exc:
         raise ConfigError("LODGR_PORT must be an integer") from exc
 
-    raw_budget = env.get("LODGR_HEALTH_CHECK_BUDGET_SECONDS", "").strip()
-    try:
-        health_check_budget = float(raw_budget) if raw_budget else HEALTH_CHECK_BUDGET_DEFAULT
-    except ValueError as exc:
-        raise ConfigError("LODGR_HEALTH_CHECK_BUDGET_SECONDS must be a number of seconds") from exc
+    health_check_budget = _seconds(env, "LODGR_HEALTH_CHECK_BUDGET_SECONDS", HEALTH_CHECK_BUDGET_DEFAULT)
 
     return Settings(
         mode=mode,
@@ -154,7 +187,58 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         documents_dir=Path(env.get("LODGR_DOCUMENTS_DIR", "").strip() or ROOT / "var" / "documents"),
         document_key=document_key,
         health_check_budget_seconds=health_check_budget,
+        db_pool_size=_int(env, "LODGR_DB_POOL_SIZE", DB_POOL_SIZE_DEFAULT),
+        db_pool_timeout_seconds=_seconds(env, "LODGR_DB_POOL_TIMEOUT_SECONDS", DB_POOL_TIMEOUT_DEFAULT),
+        api_threads=_int(env, "LODGR_API_THREADS", API_THREADS_DEFAULT),
+        api_max_requests=_int(env, "LODGR_API_MAX_REQUESTS", API_MAX_REQUESTS_DEFAULT),
+        api_max_requests_per_user=_int(
+            env, "LODGR_API_MAX_REQUESTS_PER_USER", API_MAX_REQUESTS_PER_USER_DEFAULT
+        ),
+        api_admission_wait_seconds=_seconds(
+            env, "LODGR_API_ADMISSION_WAIT_SECONDS", API_ADMISSION_WAIT_DEFAULT
+        ),
     )
+
+
+def capacity_problems(settings: Settings) -> list[str]:
+    """What is wrong with the request-capacity settings (ISS-0051): each must be positive, and the
+    caps must fit inside the pool and the worker threads, or the API could again hold every thread
+    waiting for a connection, or every connection waiting for a thread."""
+    s = settings
+    problems = [
+        f"{name} must be at least {least} (got {value})"
+        for name, value, least in (
+            ("LODGR_DB_POOL_SIZE", s.db_pool_size, 1),
+            ("LODGR_API_THREADS", s.api_threads, 2),
+            ("LODGR_API_MAX_REQUESTS", s.api_max_requests, 1),
+            ("LODGR_API_MAX_REQUESTS_PER_USER", s.api_max_requests_per_user, 1),
+        )
+        if value < least
+    ]
+    if not (math.isfinite(s.db_pool_timeout_seconds) and s.db_pool_timeout_seconds > 0):
+        problems.append(
+            f"LODGR_DB_POOL_TIMEOUT_SECONDS must be more than 0 (got {s.db_pool_timeout_seconds:g})"
+        )
+    if not (math.isfinite(s.api_admission_wait_seconds) and s.api_admission_wait_seconds >= 0):
+        problems.append(
+            f"LODGR_API_ADMISSION_WAIT_SECONDS must be 0 or more (got {s.api_admission_wait_seconds:g})"
+        )
+    if s.api_max_requests_per_user > s.api_max_requests:
+        problems.append(
+            f"LODGR_API_MAX_REQUESTS_PER_USER ({s.api_max_requests_per_user}) must not exceed"
+            f" LODGR_API_MAX_REQUESTS ({s.api_max_requests})"
+        )
+    if s.api_max_requests > s.db_pool_size:
+        problems.append(
+            f"LODGR_API_MAX_REQUESTS ({s.api_max_requests}) must not exceed LODGR_DB_POOL_SIZE"
+            f" ({s.db_pool_size}): every request admitted must be able to hold a connection at once"
+        )
+    if s.api_max_requests >= s.api_threads:
+        problems.append(
+            f"LODGR_API_MAX_REQUESTS ({s.api_max_requests}) must be less than LODGR_API_THREADS"
+            f" ({s.api_threads}): a request holding a connection or a lock must always find a free thread"
+        )
+    return problems
 
 
 def check(settings: Settings) -> list[str]:
@@ -180,6 +264,7 @@ def check(settings: Settings) -> list[str]:
             f"LODGR_HEALTH_CHECK_BUDGET_SECONDS must be more than 0 and at most {HEALTH_CHECK_BUDGET_MAX:g}"
             f" (got {budget:g})"
         )
+    problems.extend(capacity_problems(settings))
     if not settings.packs_dir.is_dir():
         problems.append(f"LODGR_PACKS_DIR does not exist: {settings.packs_dir}")
     if settings.document_key:

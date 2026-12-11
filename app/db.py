@@ -14,19 +14,29 @@ from sqlalchemy import Engine, create_engine, event, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
+from app.config import DB_POOL_SIZE_DEFAULT, DB_POOL_TIMEOUT_DEFAULT
+
 
 class Base(DeclarativeBase):
     pass
 
 
-def make_engine(url: str) -> Engine:
+def make_engine(
+    url: str, *, pool_size: int = DB_POOL_SIZE_DEFAULT, pool_timeout: float = DB_POOL_TIMEOUT_DEFAULT
+) -> Engine:
+    """An engine whose pool holds at most ``pool_size`` connections (no overflow) and whose checkout
+    waits ``pool_timeout`` seconds before raising ``sqlalchemy.exc.TimeoutError`` (the API answers
+    503). The API admits no more requests than that at once (ISS-0051, app/admission.py)."""
     parsed = make_url(url)
+    pool: dict[str, Any] = {"pool_size": pool_size, "max_overflow": 0, "pool_timeout": pool_timeout}
     if parsed.get_backend_name() != "sqlite":
-        return create_engine(url, pool_pre_ping=True)
+        return create_engine(url, pool_pre_ping=True, **pool)
 
     if parsed.database and parsed.database != ":memory:":
         Path(parsed.database).parent.mkdir(parents=True, exist_ok=True)
-    engine = create_engine(url, connect_args={"check_same_thread": False, "timeout": 30})
+    else:
+        pool = {}  # an in-memory database has one connection per thread (SingletonThreadPool), no pool
+    engine = create_engine(url, connect_args={"check_same_thread": False, "timeout": 30}, **pool)
 
     @event.listens_for(engine, "connect")
     def _on_connect(dbapi_conn: Any, _record: Any) -> None:

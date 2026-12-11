@@ -5,6 +5,10 @@ milestone: M3
 failing_tests:
 - unit/test_capacity_postgres.py::test_requests_holding_connections_while_queued_for_a_thread_do_not_stall_another_firm
 - unit/test_capacity_postgres.py::test_one_users_requests_queued_behind_their_role_change_or_revocation_do_not_stall_another_firm
+- unit/test_capacity_postgres.py::test_writes_queued_on_one_return_leave_another_firm_answered_or_refused_at_once
+- unit/test_capacity_postgres.py::test_one_user_gets_429_beyond_their_share_and_other_users_do_not
+- unit/test_capacity_postgres.py::test_no_connection_within_the_pool_timeout_is_503_not_500
+- unit/test_admission.py::test_no_connection_within_the_pool_timeout_is_503
 expected: |
   One API process on PostgreSQL keeps serving every firm under a burst of concurrent requests,
   whoever sends them and whether or not they wait for a lock:
@@ -224,3 +228,162 @@ notes: |
     holding a connection) is a later step, not part of this fix unless it falls out cheaply.
   needs_human is cleared: the decisions are made. ROUTE: fixer (app/api.py, app/db.py,
   app/config.py, unit/); Team 1 may pin the 429/503 contract in tests/ afterwards.
+
+  FIXER-43 (2026-12-11, branch fix/ISS-0051-admission-cap, from main 81c045d): fixed, not resolved
+  (Team 2's call); claim left as is. Implements the USER DECISION above; no new dependency.
+  WHERE ADMISSION RUNS: app/admission.py, a pure ASGI middleware added in create_app, so it runs on
+  the event loop before routing, i.e. before FastAPI resolves any dependency (the sync _session
+  dependency is the first thing that takes a worker thread; a connection is taken later, at
+  authenticate's first statement). FastAPI 0.165 runs every yield dependency's exit inside the
+  route's ASGI call (routing.py request_response: request_stack / function_stack), so the
+  middleware's finally runs after the response is sent and the transaction has ended. The ticket
+  is closed there on every exit path: normal end, exception, cancellation, a failing send (client
+  gone), streaming (held until the last chunk).
+  - Per caller: at most LODGR_API_MAX_REQUESTS_PER_USER (8) requests in flight, those waiting for a
+    turn included; one more is answered at once 429 + Retry-After: 1, before routing (no thread,
+    no connection, body not read, nothing done).
+  - Overall: at most LODGR_API_MAX_REQUESTS (20) admitted. Beyond it a request waits for a turn on
+    the event loop, holding nothing, first come first served, at most
+    LODGR_API_ADMISSION_WAIT_SECONDS (5; 0 = refuse at once), then 503 + Retry-After: 1. A turn that
+    ends is passed straight to the longest waiter (never freed while anyone waits).
+  - sqlalchemy.exc.TimeoutError (pool checkout) -> exception handler -> 503 + Retry-After: 1, logged
+    as a warning (was an unhandled 500).
+  KEYING (counting only; authorisation is unchanged and always from the database): a bearer token
+  is keyed by its SHA-256 (identity.hash_token, parsed as _token_user parses it) until this process
+  knows its user, then by user:<id>. The map token hash -> user id (OrderedDict, LRU, at most 10,000
+  entries) is filled (1) after a successful token check, by the request's own ticket
+  (_user/_caller/_audit_caller dependencies and the upload's first phase call ticket.identify), which
+  also moves that request's own count from the token key to the user key; (2) when the API issues a
+  token (POST /api/users/{id}/tokens learns it for its owner before it is returned), so a user who
+  mints tokens never gains requests at once by it (Team 2's multiplication point). A revoked token is
+  forgotten (DELETE /api/tokens/{id}), so a thief flooding with it is counted on the token's own key
+  and does not use up its owner's share. What stays: a token issued outside the API (the
+  bootstrap-partner CLI) or by an earlier process, or evicted from the 10,000, is counted on its own
+  key until its first request authenticates: one wave of at most 8 per such token, all inside the
+  global cap. Header path (no Authorization, demo/test): tenant:<X-Lodgr-Tenant>. Anything else (no
+  header, a non-Bearer scheme): one shared "anonymous" key (8), since none of those requests needs a
+  connection (401 / 422 before any statement). Counts are per process.
+  UPLOAD: the turn is held for the first phase (authorise in its own session: thread + connection),
+  given back while the body streams (no thread, no connection, ISS-0050's design), and waited for
+  again before _store_upload (503 + Retry-After if none comes within the admission wait; the body
+  was read, nothing is stored). The upload keeps its per-user count throughout, so one user has at
+  most 8 bodies streaming (memory bounded per user), while slow uploaders cannot exhaust the global
+  cap. Trade-off: under full load an upload can be refused 503 after its body was sent.
+  EXEMPT (no database, no lock; never counted or refused): /healthz, /api/agents, /api/task-types,
+  /api/trust, /api/docs, /api/openapi.json, /docs/oauth2-redirect (any method; other methods are 405
+  without a connection). Everything else, unknown paths included, is admitted.
+  CAPACITY ARITHMETIC. G = LODGR_API_MAX_REQUESTS, C = LODGR_DB_POOL_SIZE (pool_size = C,
+  max_overflow 0), T = LODGR_API_THREADS (applied in the lifespan to
+  anyio.to_thread.current_default_thread_limiter() of the serving loop). Startup (check(): create_app
+  StartupRefused, check-config PROBLEM) refuses unless 1 <= per-user <= G <= C, G < T, T >= 2,
+  pool timeout > 0, admission wait >= 0.
+  - Connections: an admitted request holds at most one connection at any moment: one session per
+    request (_session), the upload's two sessions are sequential (_upload_caller's is closed before
+    the body is read; its turn is given back in between), no endpoint opens a second session or
+    connection, and the API process has no other pool user while serving (init_db and seed_demo run
+    before the server starts; pool_pre_ping uses the connection being checked out; workers are other
+    processes with their own pools). So at most G <= C connections are wanted at once: an admitted
+    request never waits for a checkout, and the pool timeout is only a backstop (503).
+  - Threads: every step of an admitted request (sync dependency, endpoint, response validation,
+    run_in_threadpool) takes one default-limiter thread at a time; the session's __exit__ (commit)
+    runs on a limiter of its own (fastapi/concurrency.py exit_limiter), never the default one. So
+    admitted requests hold at most G <= T - 1 threads; the other threads go only to exempt routes,
+    which wait on nothing. A request holding a connection or a lock, or the holder of a lock others
+    wait on, therefore always finds a thread when it needs its next one: no thread/connection cycle.
+    Requests waiting on a lock hold their thread and connection, but they are admitted requests, so
+    they are counted in G and can starve no one outside it.
+  - Defaults: C 20, G 20, T 40, per-user 8, pool timeout 10 s, admission wait 5 s (PostgreSQL's
+    default max_connections 100 leaves room for the worker and psql). SQLite: the same pool settings
+    on a file database (an in-memory one keeps SQLAlchemy's SingletonThreadPool); BEGIN IMMEDIATE
+    unchanged.
+  ISS-0050's LOCK CASES: x's requests queued behind a revocation or demotion are at most 8 (x's
+  share), the change itself has its own caller's share, and the bystander gets one of the other
+  G - 9 turns at once. Many writes to one return from several users of one firm can fill all G turns
+  (each user 8, 3 users 24 > 20): other firms then wait up to the admission wait and get 503 (fast,
+  bounded, not 500, not the pool timeout) while the queue on the row drains (it always can: threads).
+  ROOT FIX (one thread per request): not done, it does not fall out cheaply (every route's sync
+  dependencies and endpoint would have to run as one threadpool call); with admission it is no
+  longer needed to break the cycle.
+  HTTP INTERFACE (for Team 1 to pin): 429 {"detail": "too many requests at once from this user or
+  token (at most 8); send it again after Retry-After seconds"}, header Retry-After: 1. 503 (no turn)
+  {"detail": "the server is at capacity; send the request again after Retry-After seconds"},
+  Retry-After: 1. 503 (pool) {"detail": "the database is busy; send the request again after
+  Retry-After seconds"}, Retry-After: 1. New settings (app/config.py, .env.example, README
+  "Capacity", check-config lines "database pool: ..." and "api capacity: ..."):
+  LODGR_DB_POOL_SIZE, LODGR_DB_POOL_TIMEOUT_SECONDS, LODGR_API_THREADS, LODGR_API_MAX_REQUESTS,
+  LODGR_API_MAX_REQUESTS_PER_USER, LODGR_API_ADMISSION_WAIT_SECONDS (the last is beyond the five the
+  decision names: how long a request beyond the global cap waits for a turn).
+  TESTS. unit/test_capacity_postgres.py (postgres, 7): the app under a real uvicorn server in-process
+  (uvicorn.Server on a thread, one event loop, so one thread limiter and one pool for every request;
+  lifespan on, so LODGR_API_THREADS is applied), capacity shrunk through the new settings, requests
+  held by the test at "checked" (token checked: thread + connection + the user's shared lock) or
+  "held" (transaction written, open at its end); waits on those points, pg_stat_activity, the
+  admission queue and a loop-side probe of the thread limiter; no sleeps as synchronisation.
+  - test_requests_holding_connections_while_queued_for_a_thread_do_not_stall_another_firm: T 4, C 2,
+    G 2; x and y held at checked, then 4 uploads (first step takes a connection at once) and firm-b's
+    GET /api/me: all wait for a turn holding nothing; released: 2 x 200, 4 x 201, firm-b 200 well
+    inside the pool timeout.
+  - test_one_users_requests_queued_behind_their_role_change_or_revocation_do_not_stall_another_firm
+    [demote | revoke | revoke-self]: T 6, C 5, G 5, per-user 3; x's A held at checked, the change
+    (p1's PATCH / DELETE, or x's own DELETE with a second token) seen waiting for the lock, x's later
+    requests each seen queued on the lock until x's share is full, the next 429 + Retry-After at
+    once; firm-b 200 at once while all of it is held; then A 200, change 200 / 204, queued ones 200
+    as viewer / 401 (ISS-0050), the event recorded, chain ok.
+  - test_writes_queued_on_one_return_leave_another_firm_answered_or_refused_at_once: T 5, C 4, G 4,
+    per-user 2, admission wait 0.5 s; x's dry run held at "held" (return row lock), y, y, z dry runs
+    queued on it (G full); firm-b 503 + Retry-After after the admission wait, not the pool timeout,
+    no 500; released: 4 x 201, firm-b 200.
+  - test_one_user_gets_429_beyond_their_share_and_other_users_do_not: T 12, C 10, G 10, per-user 8;
+    8 of x's requests held at checked (8 connections); x's 9th POST /api/tasks is 429 + Retry-After
+    with a used second token, with a token just minted through the API and never used, and with the
+    first token; no task written, still 8 connections; a token issued outside the API is admitted
+    once (counted on its own), then counted as x's (429); y (same firm) 200 / 202; released: 8 x 200,
+    x's next task 202.
+  - test_no_connection_within_the_pool_timeout_is_503_not_500: pool 1 held by the test, timeout
+    0.2 s: 503 + Retry-After "the database is busy", then 200.
+  unit/test_admission.py (SQLite / no database, 34): the counts (per-caller 429; 503 at once with
+  wait 0; FIFO turns passed on, never freed while anyone waits; wait timeout 503 leaves nothing;
+  cancelled while waiting, before or after the turn was passed, leaves nothing; a turn passed to a
+  waiter on another event loop and thread); keying (token until known, identify moves the request's
+  count, learn on issue, forget on revoke, tenant header, anonymous, non-Bearer; LRU bound); the
+  middleware (streaming holds the turn to the last chunk; error, client disconnect, cancellation
+  give it back; exempt paths and non-HTTP scopes pass uncounted; refusal body and Retry-After);
+  through the API on SQLite (429 does nothing, exempt routes and another firm served; header path
+  per firm; an unhandled 500 gives the turn back; an upload gives its turn back while its body
+  streams and is recorded when a turn comes, or 503 with nothing stored; pool timeout 503; threads
+  set by the lifespan); settings (defaults; 8 inconsistent combinations refused by check() and at
+  create_app; non-numbers ConfigError; check-config prints both lines and the PROBLEM).
+  FAIL BEFORE (main 81c045d, clean export; the PostgreSQL tests in a main-compatible copy: pool and
+  threads shrunk by a make_engine monkeypatch and a startup route, since main has no settings; the
+  waits on the admission queue replaced by the thread limiter's counts; x's requests sent until the
+  pool was full since main has no 429): plain: nothing moved for 10.16 s (= pool timeout), uploads
+  [500, 201, 201, 500]; lock x3: firm-b 500 after 10.17-10.18 s; return: firm-b 500 (not 503) after
+  10.19 s; pool timeout: 500. AFTER: all pass (7 in 3.6 s).
+  BITE (scratch copies of the branch): per-user cap off (admit never refuses a caller) -> the 9th
+  POST /api/tasks is 202 (task written) instead of 429, and in the lock tests x's next request queues
+  behind the change (answered 401 only when the hold timed out) instead of 429; 8 tests fail (4 PG, 4
+  SQLite). Global cap off (take_turn always admits) -> plain: uploads [201, 503, 503, 201] (pool
+  timeout, 10.16 s); return: firm-b took 10.02 s (pool timeout) instead of a fast 503; plus the 8
+  turn-queue / upload SQLite tests; 10 fail. 503 mapping off (no PoolTimeout handler) -> both
+  pool-timeout tests get 500; 2 fail.
+  PROBES (Team 2's iss51.py, copied, defaults: T 40, C 20, G 20, per-user 8; /_diag added to the
+  exempt paths in the probe only; lodgr_test, tables dropped after). Bystander (firm-b) GET /api/me:
+  - this branch: none N=60 0.12 / 0.12 / 0.12 s; none N=100 0.20 / 0.23 / 0.20 s; ten users N=100
+    0.28 / 0.27 / 0.33 s; revoke N=60 0.12 s (revoke 204 in 0.15 s); revoke N=100 0.20 s (0.22 s);
+    revoke-self N=100 0.19 s (0.18 s); demote N=100 0.19 s (demotion 0.29 s). No 500 anywhere; the
+    loopers got 429 for everything beyond 8 in flight (e.g. N=100 none: 9,499 x 429, 100 x 200);
+    threads at most 16/40 busy, 0 tasks waiting for a thread, pool at most 14/20.
+  - main (same machine): revoke N=60: firm-b 28.15 s, revoke 58.69 s, loopers 64 x 500; none N=100:
+    firm-b 500, 500, 500 (58.76 / 60.05 / 60.06 s), loopers 252 x 500; threads 40/40, 50-60 tasks
+    waiting for a thread, pool 15/15 "idle in transaction".
+  RUNS: make test-unit 912 passed / 89 deselected (878 before + 34); postgres unit (lodgr_test) 89
+  passed (82 before, ISS-0049 / ISS-0050 files unchanged, + 7), 5 runs in a row; ruff, ruff format,
+  mypy strict clean; rules-check ok; rules-engine branch coverage 100%; issues-lint clean;
+  acceptance-postgres (lodgr_accept): SQLite 476 / 18, PostgreSQL 476 / 18, known on both 18, PASS.
+  REVIEWER NOTES: (1) counts are per process (one API process today). (2) The header path in demo
+  shares 8 per firm, so a demo UI firing more than 8 requests at once gets 429s. (3) The 429 /
+  admission 503 are answered before routing, so an unknown path or a 405 can be refused too. (4)
+  identify() is called from the auth dependencies (_user, _caller, _audit_caller) and the upload, so a
+  new dependency that authenticates must call _counted_as too, or that token stays keyed apart until
+  another route authenticates it (counting only). (5) A request may wait on the per-user lock or a
+  row lock while admitted: unchanged, it only uses its own turn.

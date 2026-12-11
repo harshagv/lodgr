@@ -19,6 +19,13 @@ is ordered before or after it, never in between. ``PATCH /api/users/{id}`` and
 ``DELETE /api/tokens/{id}`` answer 409 when they deadlock with another such change made at the same
 time (two partners demoting each other); nothing is written, and sent again the request gets the
 answer the state then gives.
+
+Capacity (ISS-0051, app/admission.py): a request is admitted before it takes a worker thread or a
+database connection. One user (or token, or caller) may have at most
+``LODGR_API_MAX_REQUESTS_PER_USER`` requests in flight; one more is refused at once with 429 and
+``Retry-After``, nothing done. Beyond ``LODGR_API_MAX_REQUESTS`` in all, a request waits for a turn
+holding nothing, then gets 503 and ``Retry-After``. A connection not had within
+``LODGR_DB_POOL_TIMEOUT_SECONDS`` is 503 and ``Retry-After`` too, never 500.
 """
 
 from __future__ import annotations
@@ -26,19 +33,23 @@ from __future__ import annotations
 import hashlib
 import logging
 from collections.abc import AsyncGenerator, AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Annotated, Any
 
+import anyio.to_thread
 from fastapi import Depends, FastAPI, Header, HTTPException, Path, Query, Request, Response, status
 from pydantic import ValidationError
 from sqlalchemy import ColumnElement, case, func, select
+from sqlalchemy.exc import TimeoutError as PoolTimeout
 from sqlalchemy.orm import Session, sessionmaker
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 from starlette.formparsers import MultiPartException, MultiPartParser
+from starlette.responses import JSONResponse
 
-from app import __version__, audit, identity, queue
+from app import __version__, admission, audit, identity, queue
 from app.agents import AGENTS
 from app.config import Mode, Settings, check, load_settings
 from app.connectors import CONNECTORS
@@ -100,11 +111,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     except DocumentKeyError as exc:
         raise StartupRefused(str(exc)) from exc
 
-    engine = make_engine(settings.database_url)
+    engine = make_engine(
+        settings.database_url, pool_size=settings.db_pool_size, pool_timeout=settings.db_pool_timeout_seconds
+    )
     init_db(engine)
     factory = make_session_factory(engine)
     if settings.mode is Mode.DEMO:
         seed_demo(factory)
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        # The worker threads every sync dependency, endpoint and response validation runs in, on
+        # the server's event loop (ISS-0051: more than the requests admitted, app/admission.py).
+        anyio.to_thread.current_default_thread_limiter().total_tokens = settings.api_threads
+        yield
 
     app = FastAPI(
         title="Lodgr",
@@ -113,12 +133,29 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         docs_url="/api/docs",
         openapi_url="/api/openapi.json",
         redoc_url=None,
+        lifespan=lifespan,
     )
     app.state.settings = settings
     app.state.factory = factory
     app.state.documents = documents
+    app.state.admission = admission.Admission(
+        total=settings.api_max_requests,
+        per_caller=settings.api_max_requests_per_user,
+        wait_seconds=settings.api_admission_wait_seconds,
+    )
+    app.add_middleware(admission.AdmissionMiddleware, admission=app.state.admission)
+    app.add_exception_handler(PoolTimeout, _database_busy)
     _routes(app)
     return app
+
+
+async def _database_busy(request: Request, _exc: Exception) -> JSONResponse:
+    """No pooled connection within the pool timeout: 503, nothing done (the transaction never
+    began), rather than an unhandled 500."""
+    log.warning("no database connection within the pool timeout: %s %s", request.method, request.url.path)
+    return admission.Refusal(
+        503, "the database is busy; send the request again after Retry-After seconds"
+    ).response()
 
 
 def _session(request: Request) -> Any:
@@ -193,20 +230,31 @@ def _resolve_caller(
     return Caller(tenant_id=x_lodgr_tenant, user=None)
 
 
+def _counted_as(request: Request, user: User | None) -> None:
+    """The request's token authenticated as ``user``: count its requests as that user's
+    (app/admission.py; counting only, never authorisation)."""
+    if user is not None:
+        admission.ticket_of(request.scope).identify(user.id)
+
+
 def _caller(
     request: Request,
     session: SessionDep,
     authorization: AuthorizationHeader = None,
     x_lodgr_tenant: TenantHeader = None,
 ) -> Caller:
-    return _resolve_caller(session, request.app.state.settings, authorization, x_lodgr_tenant)
+    caller = _resolve_caller(session, request.app.state.settings, authorization, x_lodgr_tenant)
+    _counted_as(request, caller.user)
+    return caller
 
 
-def _user(session: SessionDep, authorization: AuthorizationHeader = None) -> User:
+def _user(request: Request, session: SessionDep, authorization: AuthorizationHeader = None) -> User:
     """M3 endpoints: a bearer token only, whatever the mode or other headers."""
     if authorization is None:
         raise _unauthorized()
-    return _token_user(session, authorization)
+    user = _token_user(session, authorization)
+    _counted_as(request, user)
+    return user
 
 
 def _resolve_audit_caller(
@@ -225,7 +273,9 @@ def _audit_caller(
     authorization: AuthorizationHeader = None,
     x_lodgr_tenant: TenantHeader = None,
 ) -> Caller:
-    return _resolve_audit_caller(session, request.app.state.settings, authorization, x_lodgr_tenant)
+    caller = _resolve_audit_caller(session, request.app.state.settings, authorization, x_lodgr_tenant)
+    _counted_as(request, caller.user)
+    return caller
 
 
 CallerDep = Annotated[Caller, Depends(_caller)]
@@ -703,10 +753,14 @@ def _routes(app: FastAPI) -> None:
         return target
 
     @app.post("/api/users/{user_id}/tokens", status_code=status.HTTP_201_CREATED)
-    def issue_token(user_id: IdPath, body: TokenCreate, session: SessionDep, user: UserDep) -> TokenIssued:
+    def issue_token(
+        user_id: IdPath, body: TokenCreate, request: Request, session: SessionDep, user: UserDep
+    ) -> TokenIssued:
         target = _own_or_partner(session, user, user_id, "issue tokens for another user")
         label = mask_text(body.label) if body.label else None
         issued = identity.issue_token(session, target, label=label, actor=user.id)
+        # Counted as its user's from its first request: more tokens never mean more requests at once.
+        request.app.state.admission.learn(issued.token, issued.user_id)
         return TokenIssued(
             token_id=issued.token_id,
             user_id=issued.user_id,
@@ -725,7 +779,7 @@ def _routes(app: FastAPI) -> None:
         return [_token_view(r) for r in rows]
 
     @app.delete("/api/tokens/{token_id}", status_code=status.HTTP_204_NO_CONTENT)
-    def revoke_token(token_id: IdPath, session: SessionDep, user: UserDep) -> Response:
+    def revoke_token(token_id: IdPath, request: Request, session: SessionDep, user: UserDep) -> Response:
         row = session.scalar(
             select(ApiToken).where(ApiToken.id == token_id, ApiToken.tenant_id == user.tenant_id)
         )
@@ -737,6 +791,8 @@ def _routes(app: FastAPI) -> None:
             identity.revoke_token(session, row, actor=user.id)
         except identity.ConcurrentChange as exc:
             raise _user_error(exc) from exc
+        # Its requests (401 now) no longer count against its user's share.
+        request.app.state.admission.forget(row.token_hash)
         return Response(status_code=status.HTTP_204_NO_CONTENT)
 
     # -- returns (M3: bearer token only; another firm's return is 404) -------------------------
@@ -891,12 +947,18 @@ def _routes(app: FastAPI) -> None:
 
         No database transaction is held while the body streams in: the token, role and client are
         checked first (401 / 403 / 404 before reading anything), then all again when the document
-        is recorded (ISS-0049).
+        is recorded (ISS-0049). Nor is a turn of the API's capacity (ISS-0051): it is given back
+        while the body streams and waited for again (503 if none comes in time) before recording;
+        the request still counts against its user's share throughout.
         """
         factory: sessionmaker[Session] = request.app.state.factory
+        ticket = admission.ticket_of(request.scope)
         auth = _UploadAuth(request.app.state.settings, authorization, x_lodgr_tenant)
         caller = await run_in_threadpool(_upload_caller, factory, auth, client_id)
+        _counted_as(request, caller.user)
+        ticket.release_turn()
         upload = await _read_upload(request, client_id)
+        await ticket.readmit()
         store: DocumentStore = request.app.state.documents
         return await run_in_threadpool(_store_upload, factory, store, auth, caller, upload)
 

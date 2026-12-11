@@ -1,0 +1,555 @@
+"""Request admission (ISS-0051, app/admission.py) and the capacity settings, without PostgreSQL.
+
+The counts (per caller and overall), the turn queue and every way a request can end are checked on
+the Admission and its middleware directly; the app's use of them (429 / 503 with Retry-After, what is
+exempt, which token counts as which user, an upload giving its turn back while its body streams, the
+pool timeout's 503, the worker threads set at startup, the settings checks) through the API on
+SQLite. tests in unit/test_capacity_postgres.py show the stalls themselves on PostgreSQL.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import threading
+import time
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from typing import Any
+
+import anyio.to_thread
+import httpx
+import pytest
+from conftest import make_settings
+from fastapi.testclient import TestClient
+from payloads import VALID_PAYLOADS
+from sqlalchemy import Engine, func, select
+from sqlalchemy.orm import Session, sessionmaker
+from starlette.types import Message, Receive, Scope, Send
+
+from app import admission, identity
+from app.__main__ import _check_config
+from app.admission import ANONYMOUS, Admission, AdmissionMiddleware, Refusal, Ticket, user_key
+from app.api import StartupRefused, create_app
+from app.config import Settings, check
+from app.identity import MembershipBody, Role
+from app.models import Document, Task
+
+TIMEOUT = 30.0
+TASK = {"task_type": "reconcile.requested", "payload": VALID_PAYLOADS["reconcile.requested"]}
+
+
+def _admit(a: Admission, key: str, digest: str | None = None) -> Ticket:
+    """A ticket taken from outside any server (the turn must be free, or this raises)."""
+    return asyncio.run(a.admit(key, digest))
+
+
+def _counts(a: Admission) -> tuple[dict[str, int], int, int]:
+    with a.lock:
+        return dict(a.in_flight), a.admitted, len(a.waiters)
+
+
+async def _until_waiting(a: Admission, n: int) -> None:
+    """Until ``n`` requests wait for a turn (the tasks waiting run on this loop meanwhile)."""
+    async with asyncio.timeout(TIMEOUT):
+        while _counts(a)[2] < n:
+            await asyncio.sleep(0)
+
+
+def _until(condition: Callable[[], bool], what: str) -> None:
+    deadline = time.monotonic() + TIMEOUT
+    while time.monotonic() < deadline:
+        if condition():
+            return
+        time.sleep(0.005)
+    raise AssertionError(f"never: {what}")
+
+
+# -- the counts --------------------------------------------------------------------------------------
+
+
+def test_a_caller_beyond_their_share_is_refused_at_once_and_others_are_not() -> None:
+    a = Admission(total=5, per_caller=2, wait_seconds=0)
+    tickets = [_admit(a, "user:x"), _admit(a, "user:x")]
+    with pytest.raises(Refusal) as refused:
+        _admit(a, "user:x")
+    assert refused.value.status_code == 429
+    assert refused.value.headers == {"Retry-After": "1"}
+    assert "at most 2" in refused.value.detail
+    other = _admit(a, "user:y")
+    assert _counts(a) == ({"user:x": 2, "user:y": 1}, 3, 0)
+    for t in (*tickets, other):
+        t.close()
+    assert _counts(a) == ({}, 0, 0)
+
+
+def test_beyond_the_total_a_request_is_refused_at_once_when_it_may_not_wait() -> None:
+    a = Admission(total=1, per_caller=1, wait_seconds=0)
+    first = _admit(a, "user:x")
+    with pytest.raises(Refusal) as refused:
+        _admit(a, "user:y")
+    assert (refused.value.status_code, refused.value.headers) == (503, {"Retry-After": "1"})
+    assert _counts(a) == ({"user:x": 1}, 1, 0)  # the refused request left nothing behind
+    first.close()
+    assert _counts(a) == ({}, 0, 0)
+
+
+def test_requests_beyond_the_total_wait_for_a_turn_first_come_first_served() -> None:
+    async def run() -> list[str]:
+        a = Admission(total=1, per_caller=3, wait_seconds=TIMEOUT)
+        first = await a.admit("user:x", None)
+        order: list[str] = []
+
+        async def wait(key: str) -> None:
+            ticket = await a.admit(key, None)
+            order.append(key)
+            ticket.close()
+
+        waiting = [asyncio.create_task(wait(k)) for k in ("user:y", "user:z", "user:x")]
+        await _until_waiting(a, 3)
+        assert _counts(a) == ({"user:x": 2, "user:y": 1, "user:z": 1}, 1, 3)
+        first.close()  # the turn passes on, never freed while anyone waits
+        await asyncio.gather(*waiting)
+        assert _counts(a) == ({}, 0, 0)
+        return order
+
+    assert asyncio.run(run()) == ["user:y", "user:z", "user:x"]
+
+
+def test_a_request_that_waits_too_long_for_a_turn_gets_503_and_leaves_nothing_behind() -> None:
+    async def run() -> None:
+        a = Admission(total=1, per_caller=1, wait_seconds=0.01)
+        first = await a.admit("user:x", None)
+        with pytest.raises(Refusal) as refused:
+            await a.admit("user:y", None)
+        assert refused.value.status_code == 503
+        assert _counts(a) == ({"user:x": 1}, 1, 0)
+        first.close()
+        assert _counts(a) == ({}, 0, 0)
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("granted", [False, True])
+def test_a_request_cancelled_while_it_waits_for_a_turn_leaves_nothing_behind(granted: bool) -> None:
+    """Cancelled (the server shutting down) before its turn came, or just after it was passed the
+    turn but before it ran: either way the turn and its count are given back."""
+
+    async def run() -> None:
+        a = Admission(total=1, per_caller=1, wait_seconds=TIMEOUT)
+        first = await a.admit("user:x", None)
+        waiting = asyncio.create_task(a.admit("user:y", None))
+        await _until_waiting(a, 1)
+        if granted:
+            first.close()  # the turn is passed to the waiter, which has not run yet
+            assert _counts(a) == ({"user:y": 1}, 1, 0)
+        waiting.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await waiting
+        if not granted:
+            first.close()
+        assert _counts(a) == ({}, 0, 0)
+        assert (await a.admit("user:z", None)).holds_turn
+
+    asyncio.run(run())
+
+
+def test_a_turn_passes_to_a_request_waiting_on_another_event_loop() -> None:
+    """The counts are shared by requests on any loop and thread (the tests' clients run a loop per
+    request): the turn given back in one thread wakes the waiter in another."""
+    a = Admission(total=1, per_caller=1, wait_seconds=TIMEOUT)
+    first = _admit(a, "user:x")
+    got: list[Ticket] = []
+    waiter = threading.Thread(target=lambda: got.append(_admit(a, "user:y")))
+    waiter.start()
+    _until(lambda: _counts(a)[2] == 1, "the second request waited")
+    first.close()
+    waiter.join(TIMEOUT)
+    assert got and got[0].holds_turn
+    got[0].close()
+    assert _counts(a) == ({}, 0, 0)
+
+
+def test_callers_are_users_once_their_token_is_known_and_tokens_until_then() -> None:
+    a = Admission(total=9, per_caller=9, wait_seconds=0)
+    token, other = identity.new_token(), identity.new_token()
+    digest = identity.hash_token(token)
+    assert a.caller(f"Bearer {token}", "firm-a") == (f"token:{digest}", digest)
+    assert a.caller(f"bearer  {token} ", None) == (f"token:{digest}", digest)  # as app.api parses it
+    assert a.caller(None, "firm-a") == ("tenant:firm-a", None)
+    assert a.caller(None, None) == (ANONYMOUS, None)
+    assert a.caller("Basic abc", "firm-a") == (ANONYMOUS, None)
+
+    ticket = _admit(a, f"token:{digest}", digest)
+    ticket.identify("u1")  # authenticated: this request, and the token from now on, are u1's
+    assert _counts(a)[0] == {"user:u1": 1}
+    assert a.caller(f"Bearer {token}", None) == (user_key("u1"), digest)
+    ticket.identify("u1")
+    assert _counts(a)[0] == {"user:u1": 1}
+    ticket.close()
+
+    a.learn(other, "u1")  # issued through the API: u1's before its first use
+    assert a.caller(f"Bearer {other}", None)[0] == "user:u1"
+    a.forget(identity.hash_token(other))  # revoked
+    assert a.caller(f"Bearer {other}", None)[0] == f"token:{identity.hash_token(other)}"
+
+
+def test_known_tokens_are_bounded_least_recently_used_first(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(admission, "KNOWN_TOKENS_MAX", 2)
+    a = Admission(total=1, per_caller=1, wait_seconds=0)
+    t1, t2, t3 = (identity.new_token() for _ in range(3))
+    a.learn(t1, "u1")
+    a.learn(t2, "u2")
+    assert a.caller(f"Bearer {t1}", None)[0] == "user:u1"  # used: now the most recent
+    a.learn(t3, "u3")
+    assert [a.caller(f"Bearer {t}", None)[0].split(":")[0] for t in (t1, t2, t3)] == ["user", "token", "user"]
+
+
+# -- the middleware: every way a request ends gives its turn back --------------------------------------
+
+
+def _scope(path: str = "/api/me", authorization: str | None = "Bearer t") -> Scope:
+    headers = [(b"authorization", authorization.encode())] if authorization else []
+    return {"type": "http", "method": "GET", "path": path, "headers": headers}
+
+
+async def _receive() -> Message:
+    return {"type": "http.disconnect"}
+
+
+def _run(app: Callable[[Scope, Receive, Send], Any], scope: Scope, a: Admission) -> list[Message]:
+    sent: list[Message] = []
+
+    async def send(message: Message) -> None:
+        sent.append(message)
+
+    asyncio.run(AdmissionMiddleware(app, a)(scope, _receive, send))
+    return sent
+
+
+def test_a_streaming_response_holds_its_turn_until_its_last_chunk_is_sent() -> None:
+    a = Admission(total=1, per_caller=1, wait_seconds=0)
+    seen: list[tuple[dict[str, int], int, int]] = []
+
+    async def streaming(scope: Scope, receive: Receive, send: Send) -> None:
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        for chunk in (b"a", b"b"):
+            seen.append(_counts(a))
+            await send({"type": "http.response.body", "body": chunk, "more_body": True})
+        await send({"type": "http.response.body", "body": b""})
+
+    _run(streaming, _scope(), a)
+    key = f"token:{identity.hash_token('t')}"
+    assert seen == [({key: 1}, 1, 0)] * 2
+    assert _counts(a) == ({}, 0, 0)
+
+
+@pytest.mark.parametrize("ending", ["error", "disconnect", "cancelled"])
+def test_a_request_ending_in_an_error_a_disconnect_or_cancelled_gives_its_turn_back(ending: str) -> None:
+    a = Admission(total=1, per_caller=1, wait_seconds=0)
+
+    async def failing(scope: Scope, receive: Receive, send: Send) -> None:
+        assert _counts(a)[1] == 1
+        if ending == "error":
+            raise RuntimeError("the endpoint failed")
+        if ending == "disconnect":
+            raise OSError("the client went away while the response was sent")
+        raise asyncio.CancelledError
+
+    expected = {"error": RuntimeError, "disconnect": OSError, "cancelled": asyncio.CancelledError}[ending]
+    with pytest.raises(expected):
+        _run(failing, _scope(), a)
+    assert _counts(a) == ({}, 0, 0)
+
+
+def test_exempt_routes_and_other_protocols_are_never_counted_or_refused() -> None:
+    a = Admission(total=1, per_caller=1, wait_seconds=0)
+    full = _admit(a, ANONYMOUS)
+    reached: list[str] = []
+
+    async def app(scope: Scope, receive: Receive, send: Send) -> None:
+        reached.append(scope["path"])
+        assert admission.SCOPE_KEY not in scope
+
+    for path in sorted(admission.EXEMPT_PATHS):
+        _run(app, _scope(path, None), a)
+    _run(app, {**_scope("/api/me", None), "type": "websocket"}, a)
+    assert reached == [*sorted(admission.EXEMPT_PATHS), "/api/me"]
+    refused = _run(app, _scope("/api/me", None), a)  # the same caller on a counted route
+    assert refused[0]["status"] == 429
+    assert (b"retry-after", b"1") in refused[0]["headers"]
+    full.close()
+
+
+# -- through the API, on SQLite ----------------------------------------------------------------------
+
+
+def _partner(factory: sessionmaker[Session], tenant: str, number: str) -> tuple[str, str]:
+    with factory.begin() as s:
+        user = identity.create_user(
+            s,
+            tenant_id=tenant,
+            name="Partner (synthetic)",
+            role=Role.PARTNER,
+            membership_body=MembershipBody.ICAI,
+            membership_number=number,
+            client_id=None,
+            actor="test",
+        )
+        return user.id, identity.issue_token(s, user, label=None, actor="test").token
+
+
+def _app(tmp_path: Path, factory: sessionmaker[Session], **env: str) -> Any:
+    del factory  # the firms exist first
+    return create_app(make_settings(tmp_path, **env))
+
+
+def _bearer(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
+
+
+def _assert_refused(answer: httpx.Response, status: int) -> None:
+    assert answer.status_code == status, answer.text
+    assert answer.headers["retry-after"] == "1"
+    assert "after Retry-After seconds" in answer.json()["detail"]
+
+
+def test_the_api_answers_429_for_a_user_beyond_their_share_and_does_nothing(
+    tmp_path: Path, factory: sessionmaker[Session]
+) -> None:
+    app = _app(tmp_path, factory, LODGR_API_MAX_REQUESTS_PER_USER="2", LODGR_API_MAX_REQUESTS="4")
+    a: Admission = app.state.admission
+    pa, ta = _partner(factory, "firm-a", "990001")
+    _, tb = _partner(factory, "firm-b", "990002")
+    api = TestClient(app)
+    assert api.get("/api/me", headers=_bearer(ta)).status_code == 200  # ta now known as pa's
+    minted = api.post(f"/api/users/{pa}/tokens", headers=_bearer(ta), json={"label": "second"})
+    assert minted.status_code == 201
+    second = minted.json()["token"]
+
+    in_flight = [_admit(a, user_key(pa)), _admit(a, user_key(pa))]
+    for token in (ta, second):
+        _assert_refused(api.post("/api/tasks", headers=_bearer(token), json=TASK), 429)
+    with factory() as s:
+        assert s.scalar(select(func.count()).select_from(Task)) == 0
+    assert api.get("/healthz").status_code == 200  # exempt
+    assert api.get("/api/openapi.json").status_code == 200
+    assert api.get("/api/me", headers=_bearer(tb)).status_code == 200  # another user, another firm
+    for t in in_flight:
+        t.close()
+    assert api.post("/api/tasks", headers=_bearer(second), json=TASK).status_code == 202
+
+    revoked = api.delete(f"/api/tokens/{minted.json()['token_id']}", headers=_bearer(ta))
+    assert revoked.status_code == 204
+    assert a.caller(f"Bearer {second}", None)[0].startswith("token:")  # no longer counted as pa's
+    assert _counts(a) == ({}, 0, 0)
+
+
+def test_the_header_path_is_counted_per_firm(tmp_path: Path, factory: sessionmaker[Session]) -> None:
+    app = _app(tmp_path, factory, LODGR_API_MAX_REQUESTS_PER_USER="1", LODGR_API_MAX_REQUESTS="2")
+    full = _admit(app.state.admission, "tenant:firm-a")
+    api = TestClient(app)
+    _assert_refused(api.get("/api/clients/a-client/documents", headers={"X-Lodgr-Tenant": "firm-a"}), 429)
+    assert api.get("/api/clients/b-client/documents", headers={"X-Lodgr-Tenant": "firm-b"}).json() == []
+    full.close()
+
+
+def test_a_request_that_fails_inside_the_app_gives_its_turn_back(
+    tmp_path: Path, factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = _app(tmp_path, factory)
+    _, ta = _partner(factory, "firm-a", "990001")
+
+    def broken(*_: Any) -> None:
+        raise RuntimeError("synthetic failure")
+
+    monkeypatch.setattr("app.api.returns.list_returns", broken)
+    answer = TestClient(app, raise_server_exceptions=False).get("/api/returns", headers=_bearer(ta))
+    assert answer.status_code == 500
+    assert _counts(app.state.admission) == ({}, 0, 0)
+
+
+class _HeldBody:
+    """A multipart upload body that stops after its first chunk until the test lets it go on."""
+
+    def __init__(self) -> None:
+        request = httpx.Request(
+            "POST", "http://t/", files={"file": ("ledger.csv", b"date,amount\n2026-04-01,1.00\n", "text/csv")}
+        )
+        self.content_type = request.headers["content-type"]
+        self.body = request.read()
+        self.go = threading.Event()
+
+    def __iter__(self) -> Iterator[bytes]:
+        yield self.body[:10]
+        assert self.go.wait(TIMEOUT)
+        yield self.body[10:]
+
+
+def _upload(app: Any, token: str, body: _HeldBody) -> httpx.Response:
+    client = TestClient(app, raise_server_exceptions=False)  # its own loop: the body may block it
+    return client.post(
+        "/api/clients/a-client/documents",
+        headers={**_bearer(token), "Content-Type": body.content_type},
+        content=iter(body),
+    )
+
+
+@pytest.mark.parametrize("turn_comes", [True, False])
+def test_an_upload_gives_its_turn_back_while_its_body_streams(
+    tmp_path: Path, factory: sessionmaker[Session], turn_comes: bool
+) -> None:
+    """With one turn: once authorised, an upload gives it back while its body streams (another
+    request is served meanwhile) and still counts against its user; it then waits for a turn
+    before it is recorded: recorded (201) when one comes, else 503 with Retry-After and nothing
+    stored."""
+    app = _app(
+        tmp_path,
+        factory,
+        LODGR_API_MAX_REQUESTS="1",
+        LODGR_API_MAX_REQUESTS_PER_USER="1",
+        LODGR_API_ADMISSION_WAIT_SECONDS=str(TIMEOUT if turn_comes else 0),
+    )
+    a: Admission = app.state.admission
+    pa, ta = _partner(factory, "firm-a", "990001")
+    _, tb = _partner(factory, "firm-b", "990002")
+    body = _HeldBody()
+    answers: list[httpx.Response] = []
+    uploading = threading.Thread(target=lambda: answers.append(_upload(app, ta, body)))
+    uploading.start()
+    _until(lambda: _counts(a) == ({user_key(pa): 1}, 0, 0), "the upload gave its turn back")
+
+    assert TestClient(app).get("/api/me", headers=_bearer(tb)).status_code == 200
+    other = _admit(a, "user:other")  # the one turn, taken while the body streams
+    body.go.set()
+    if turn_comes:
+        _until(lambda: _counts(a)[2] == 1, "the upload waited for a turn again")
+        other.close()
+    uploading.join(TIMEOUT)
+    if not turn_comes:
+        other.close()
+
+    assert len(answers) == 1
+    with factory() as s:
+        stored = s.scalar(select(func.count()).select_from(Document))
+    if turn_comes:
+        assert answers[0].status_code == 201, answers[0].text
+        assert stored == 1
+    else:
+        _assert_refused(answers[0], 503)
+        assert stored == 0
+    assert _counts(a) == ({}, 0, 0)
+
+
+def test_no_connection_within_the_pool_timeout_is_503(tmp_path: Path, factory: sessionmaker[Session]) -> None:
+    app = _app(
+        tmp_path,
+        factory,
+        LODGR_DB_POOL_SIZE="1",
+        LODGR_DB_POOL_TIMEOUT_SECONDS="0.1",
+        LODGR_API_THREADS="2",
+        LODGR_API_MAX_REQUESTS="1",
+        LODGR_API_MAX_REQUESTS_PER_USER="1",
+    )
+    _, ta = _partner(factory, "firm-a", "990001")
+    engine: Engine = app.state.factory.kw["bind"]
+    api = TestClient(app)
+    with engine.connect():  # the pool's one connection, taken outside the API
+        answer = api.get("/api/me", headers=_bearer(ta))
+    _assert_refused(answer, 503)
+    assert answer.json()["detail"].startswith("the database is busy")
+    assert api.get("/api/me", headers=_bearer(ta)).status_code == 200
+    assert _counts(app.state.admission) == ({}, 0, 0)
+
+
+def test_the_worker_threads_are_set_when_the_app_starts(
+    tmp_path: Path, factory: sessionmaker[Session]
+) -> None:
+    app = _app(
+        tmp_path,
+        factory,
+        LODGR_API_THREADS="7",
+        LODGR_API_MAX_REQUESTS="6",
+        LODGR_API_MAX_REQUESTS_PER_USER="4",
+    )
+    with TestClient(app) as api:
+        assert api.portal.call(lambda: anyio.to_thread.current_default_thread_limiter().total_tokens) == 7
+
+
+# -- the settings -------------------------------------------------------------------------------------
+
+
+def test_the_capacity_settings_default_to_what_check_config_documents(settings: Settings) -> None:
+    assert (
+        settings.db_pool_size,
+        settings.db_pool_timeout_seconds,
+        settings.api_threads,
+        settings.api_max_requests,
+        settings.api_max_requests_per_user,
+        settings.api_admission_wait_seconds,
+    ) == (20, 10.0, 40, 20, 8, 5.0)
+    assert check(settings) == []
+
+
+INCONSISTENT = {
+    "over_the_pool": (
+        {"LODGR_API_MAX_REQUESTS": "21"},
+        "LODGR_API_MAX_REQUESTS (21) must not exceed LODGR_DB_POOL_SIZE (20)",
+    ),
+    "not_below_the_threads": (
+        {"LODGR_API_THREADS": "20"},
+        "LODGR_API_MAX_REQUESTS (20) must be less than LODGR_API_THREADS (20)",
+    ),
+    "per_user_over_the_total": (
+        {"LODGR_API_MAX_REQUESTS_PER_USER": "21"},
+        "LODGR_API_MAX_REQUESTS_PER_USER (21) must not exceed LODGR_API_MAX_REQUESTS (20)",
+    ),
+    "no_pool": ({"LODGR_DB_POOL_SIZE": "0", "LODGR_API_MAX_REQUESTS": "0"}, "LODGR_DB_POOL_SIZE must be at least 1"),
+    "no_per_user": ({"LODGR_API_MAX_REQUESTS_PER_USER": "0"}, "LODGR_API_MAX_REQUESTS_PER_USER must be at least 1"),
+    "one_thread": ({"LODGR_API_THREADS": "1", "LODGR_API_MAX_REQUESTS": "1"}, "LODGR_API_THREADS must be at least 2"),
+    "no_pool_timeout": ({"LODGR_DB_POOL_TIMEOUT_SECONDS": "0"}, "LODGR_DB_POOL_TIMEOUT_SECONDS must be more than 0"),
+    "negative_wait": ({"LODGR_API_ADMISSION_WAIT_SECONDS": "-1"}, "LODGR_API_ADMISSION_WAIT_SECONDS must be 0 or more"),
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("case", list(INCONSISTENT))
+def test_inconsistent_capacity_settings_are_refused_at_startup(tmp_path: Path, case: str) -> None:
+    env, problem = INCONSISTENT[case]
+    settings = make_settings(tmp_path, **env)
+    assert any(p.startswith(problem) for p in check(settings)), check(settings)
+    with pytest.raises(StartupRefused, match=problem.replace("(", r"\(").replace(")", r"\)")):
+        create_app(settings)
+
+
+@pytest.mark.parametrize("name", ["LODGR_DB_POOL_SIZE", "LODGR_API_THREADS", "LODGR_API_MAX_REQUESTS"])
+def test_a_capacity_setting_that_is_not_a_number_is_a_config_error(tmp_path: Path, name: str) -> None:
+    from app.config import ConfigError
+
+    with pytest.raises(ConfigError, match=f"{name} must be a whole number"):
+        make_settings(tmp_path, **{name: "many"})
+
+
+def test_check_config_reports_the_capacity_settings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for key, value in {
+        "LODGR_MODE": "test",
+        "DATABASE_URL": f"sqlite:///{tmp_path / 'x.db'}",
+        "LODGR_DB_POOL_SIZE": "12",
+        "LODGR_DB_POOL_TIMEOUT_SECONDS": "7.5",
+        "LODGR_API_THREADS": "16",
+        "LODGR_API_MAX_REQUESTS": "12",
+        "LODGR_API_MAX_REQUESTS_PER_USER": "4",
+        "LODGR_API_ADMISSION_WAIT_SECONDS": "2",
+    }.items():
+        monkeypatch.setenv(key, value)
+    assert _check_config() == 0
+    out = capsys.readouterr().out.splitlines()
+    assert "database pool: 12 connections, checkout timeout 7.5s" in out
+    assert "api capacity: 16 worker threads, 12 requests at once, 4 per user, wait for a turn 2s" in out
+
+    monkeypatch.setenv("LODGR_API_MAX_REQUESTS", "13")
+    assert _check_config() == 1
+    assert (
+        "PROBLEM: LODGR_API_MAX_REQUESTS (13) must not exceed LODGR_DB_POOL_SIZE (12)"
+        in capsys.readouterr().err
+    )
