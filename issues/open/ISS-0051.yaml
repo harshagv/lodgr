@@ -160,7 +160,7 @@ related:
 - ISS-0049
 severity: high
 needs_human: false
-claimed_by: null
+claimed_by: fixer-43
 attempts: []
 notes: |
   Filed by Team 2 on main c55094d (2026-12-11) at the user's request: ISS-0050 resolution (g) had
