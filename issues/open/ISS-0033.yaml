@@ -10,14 +10,14 @@ expected: |
   each role needs (which fields, and whether a client user may list the firm's staff at all, is a
   human decision, then a Team 1 interface).
 actual: |
-  app/api.py:630 list_users takes any authenticated user (UserDep, no role check) and returns
+  app/api.py:654 list_users takes any authenticated user (UserDep, no role check) and returns
   _user_view for every user of the firm, which includes membership_body, membership_number and
   client_id. A client user (an outside party) therefore sees every partner's and manager's
   membership number, plus every other client user's client_id.
   Update on main d154a8d (2026-12-07): the client half is fixed by ISS-0032 (64bf93e).
-  app/api.py:632 list_users now calls _require_role(user, STAFF_ROLES, ...), so a client user gets
+  app/api.py:656 list_users now calls _require_role(user, STAFF_ROLES, ...), so a client user gets
   403 (guarded by tests/canaries/test_client_scoping.py::test_client_user_sees_themselves_but_not_the_firms_users).
-  STAFF_ROLES (app/identity.py:88) is every role but client, so a viewer (and an article or
+  STAFF_ROLES (app/identity.py:99) is every role but client, so a viewer (and an article or
   preparer) still receives every user's membership_body and membership_number. What remains is
   the per-role view for staff roles, chiefly viewer.
 suspected_root_cause: |
@@ -46,3 +46,6 @@ notes: |
   TEAM 2 (2026-12-11, main 781603b): line references in actual updated to the current code (app/api.py
   moved in db34957 and earlier; app/identity.py since the M3 changes); the behaviour described is
   unchanged. The failing_tests id is still not written.
+
+  TEAM 2 (2026-12-11, main 8da71ca): line references in actual updated again (app/api.py and
+  app/identity.py moved in 9c18c47 and 8da71ca, ISS-0049); the behaviour described is unchanged.

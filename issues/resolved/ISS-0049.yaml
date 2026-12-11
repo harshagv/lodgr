@@ -8,6 +8,7 @@ failing_tests:
 - unit/test_identity_postgres.py::test_two_changes_waiting_for_each_other_get_one_commit_and_one_409_never_500
 - unit/test_identity_postgres.py::test_two_concurrent_revocations_of_one_token_record_it_once
 - unit/test_documents.py::test_an_upload_is_authorised_again_when_it_is_recorded
+- unit/test_documents.py::test_an_upload_is_authorised_again_when_it_is_recorded_on_postgres
 expected: |
   Every write authorises with the role, client and token state held when it commits, as the return
   workflow already does for the role (ISS-0037 approve/export, ISS-0048 edit/dry run/request
@@ -234,3 +235,82 @@ notes: |
   RUNS: postgres unit 75 passed, 5 runs in a row; make test-unit 878 passed; lint, format, mypy
   strict, rules-check, issues-lint clean; acceptance 476 passed / 18 failed on both SQLite and
   PostgreSQL (acceptance-postgres PASS, same 18 as main); scripts/gate.py --base main PASS.
+
+  TEAM 2 (2026-12-11, main 8da71ca): resolved; see resolution. The upload test's postgres variant
+  (..._on_postgres, written by fixer-40) is added to failing_tests. A side effect of step 2 is filed
+  as ISS-0050 (a waiting role change or revocation is overtaken by the same user's later requests).
+resolved_on: 2026-12-11
+resolved_by_commit: 8da71ca5cc485c54b81fd31693ead7dd034b77a9
+resolution: |
+  Fixed in two steps on main, split by the user:
+  - step 1, 9c18c47 (fixer-40, claim 574660c): app/api.py _authorise_upload (token or header ->
+    401, upload role -> 403, client with the fresh user's client_scope -> 404) runs in
+    _upload_caller before the body is read and again first thing in _store_upload's transaction,
+    before the Document row, the event, the task and the blob (expected item 2);
+  - step 2, 8da71ca (fixer-41, claim 50fb1b2): app/identity.py authenticate reads ApiToken + User
+    with populate_existing and, on PostgreSQL, FOR SHARE; change_role and revoke_token first read
+    their row again FOR NO KEY UPDATE (_lock_for_change), before the audit advisory lock; a
+    deadlock (40P01) between two such changes is ConcurrentChange -> 409 on PATCH /api/users/{id}
+    and DELETE /api/tokens/{id} (expected item 1).
+
+  Why resolved_by_commit is 8da71ca: as in ISS-0032, ISS-0037, ISS-0046 and ISS-0048 it names the
+  commit that turned this issue's failing_tests from failing to passing on main. With a split fix
+  each step turned its own tests, so it names the step that completed the list: 8da71ca turned the
+  four unit/test_identity_postgres.py ids; 9c18c47 had already turned the two upload ids (step 1,
+  recorded here). Checked in clean exports (git archive) against the scratch PostgreSQL 17 on
+  localhost:55432 (lodgr_test):
+  - step 1: 9c18c47's unit/test_documents.py on b5d8aae's app and on 574660c's app: 6 failed / 2
+    passed each (token_revoked, preparer_demoted_to_viewer, client_user_moved_to_another_client on
+    SQLite and on PostgreSQL; the unchanged cases pass); on 9c18c47: 8 passed.
+  - step 2: 8da71ca's unit/test_identity_postgres.py on 50fb1b2's app: 20 failed / 20 passed, the
+    failures exactly the 13 [*-change] race cases (approve_a_return-demote-change passes, ISS-0037's
+    _user_now), both after-check cases, all 4 cycle cases and the double revocation; every
+    [*-write] case and the own-row test pass. On 8da71ca: 40 passed.
+
+  Resolve pass on main 8da71ca (2026-12-11):
+  - the six failing_tests ids pass: 43 passed (28 + 2 + 4 + 1 postgres cases, 4 SQLite + 4
+    postgres upload cases);
+  - make test-unit 878 passed / 75 deselected; postgres unit (make test-postgres, lodgr_test) 75
+    passed, 3 runs in a row;
+  - make test-acceptance 476 passed / 18 failed, failure lines identical to fce3fc0's (the 18 are
+    ISS-0013 (8), ISS-0016 (6), ISS-0038 (2), ISS-0039 (2));
+  - make acceptance-postgres (lodgr_accept): SQLite 476 / 18, PostgreSQL 476 / 18, known on both
+    18, PASS;
+  - CI run 48693484605 (push, main, 8da71ca): success; jobs gate, postgres-queue and
+    postgres-acceptance all success. CI on 9c18c47 also passed (orchestrator).
+  The expected is met: item 1, every listed write against demote | revoke is one of the two serial
+  orders (write first: write event then the change; change first: the fresh answer, nothing
+  written); item 2, the three upload cases are refused at record time with the fresh answer and
+  nothing stored, on both databases, header path unchanged.
+
+  Reviewer points recorded at resolution (none blocks it):
+  (a) Every bearer request on PostgreSQL, reads included, now share-locks its token and user rows
+      until its transaction ends, so a role change or revocation of that user waits for that user's
+      in-flight requests. The transaction spans the response write (FastAPI 0.165 runs the _session
+      dependency's exit after the response is sent), but no route streams: every body is one
+      Response handed to the transport whole, so a slow reader does not hold the lock (probe: a
+      20 MB document download left unread for 6 s; a demotion of its user sent meanwhile took
+      0.02 s). What the lock does allow is ISS-0050: later requests of the same user overtake the
+      waiting change, so enough overlapping requests postpone it.
+  (b) New answer, PostgreSQL only: PATCH /api/users/{id} and DELETE /api/tokens/{id} may answer 409
+      ("another change to these users or tokens was made at the same time; nothing was changed,
+      send the request again") when two such changes deadlock. Team 1 may pin it in
+      tests/canaries/test_auth_tokens.py, but not as a PostgreSQL-only test today: tests/ must give
+      the same results on SQLite and PostgreSQL with no skips (scripts/acceptance_postgres.py, CI
+      job postgres-acceptance), SQLite never deadlocks (BEGIN IMMEDIATE: of two partners demoting
+      each other the second gets 403), and tests/ has no harness to hold two requests in flight. A
+      database-neutral pin is possible once it has one: two partners demoting each other at once ->
+      exactly one 200, the other 409 or 403 (never 500), the firm keeps a partner.
+  (c) A deadlock outside change_role / revoke_token would still be a 500: none found. Only
+      change_role and revoke_token write users or api_tokens rows (app/identity.py :481-484, :530;
+      no other UPDATE or delete of either table in app/); FK inserts referencing a user (tokens,
+      tasks, returns, approvals, exports) take FOR KEY SHARE, which conflicts with neither FOR SHARE
+      nor FOR NO KEY UPDATE; change_role's FOR UPDATE (a membership key change) is inside
+      _deadlock_refused.
+  (d) Pre-existing, unchanged: if the upload transaction's commit fails after store.put, the blob
+      is left without a Document row (orphaned, never served; a sweep is a possible follow-up).
+  (e) ISS-0036 (last partner) is unchanged as a policy bug; its concurrent case now behaves
+      differently (noted there): two partners demoting each other at once give one success and one
+      409 on PostgreSQL (on SQLite, by reading: serialised by BEGIN IMMEDIATE, the second request's
+      token check sees its own demotion, 403), so concurrency alone no longer leaves a
+      firm with no partner; one partner demoting the other, then themselves, still does.

@@ -10,10 +10,10 @@ expected: |
   when two partners demote each other concurrently; a firm that has had a partner never re-enters
   the bootstrap state.
 actual: |
-  app/identity.py:399 change_role checks only the membership rules; app/api.py:657 update_user lets
+  app/identity.py:453 change_role checks only the membership rules; app/api.py:681 update_user lets
   any partner change any user's role, including their own and the last partner's. After that:
   - no user of the firm can manage users or tokens of others (_require_partner), and
-  - app/identity.py:481 bootstrap_partner finds no partner and will mint a new partner and token for
+  - app/identity.py:541 bootstrap_partner finds no partner and will mint a new partner and token for
     whoever runs `python -m app bootstrap-partner` on the host (tests/m3_support.py item 3 refuses
     bootstrap only "when the firm ... already has a partner").
 suspected_root_cause: |
@@ -41,3 +41,14 @@ notes: |
   TEAM 2 (2026-12-11, main 781603b): line references in actual updated to the current code (app/api.py
   moved in db34957 and earlier; app/identity.py since the M3 changes); the behaviour described is
   unchanged. The failing_tests id is still not written.
+
+  TEAM 2 (2026-12-11, main 8da71ca): line references in actual updated (app/api.py and
+  app/identity.py moved in 9c18c47 and 8da71ca, ISS-0049); the behaviour in actual is unchanged.
+  The concurrent case named in expected behaves differently since ISS-0049 step 2 (8da71ca): two
+  partners demoting each other at once no longer both commit. On PostgreSQL each request
+  share-locks its own user row and each change waits for the other's: a deadlock PostgreSQL breaks,
+  answered 200 to one and 409 to the other (unit/test_identity_postgres.py
+  ::test_two_changes_waiting_for_each_other_get_one_commit_and_one_409_never_500[demote_each_other]);
+  on SQLite they are serialised and the second's token check sees its own demotion (403). So
+  concurrency alone no longer leaves a firm without a partner; one partner demoting the other and
+  then themselves (or the last partner demoting themselves) still does, which is this issue.

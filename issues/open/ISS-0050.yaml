@@ -1,0 +1,93 @@
+id: ISS-0050
+title: On PostgreSQL a waiting role change or revocation is overtaken by the same user's later requests, so enough overlapping requests postpone it while the old rights keep working
+kind: bug
+milestone: M3
+failing_tests:
+- unit/test_identity_postgres.py::test_a_waiting_role_change_or_revocation_is_not_overtaken_by_a_later_request
+expected: |
+  A role change (identity.change_role) or token revocation (identity.revoke_token) that is waiting
+  for requests already in flight with that user or token (ISS-0049) waits for those requests only.
+  A request with that user or token whose token check starts after the change began waiting is
+  ordered after it: it waits for the change, then gets the answer a fresh request would get (401
+  for a revoked token, 403 "role <role now> may not ...") and writes nothing. So a change takes
+  effect once the requests in flight when it was sent have finished, however many requests the
+  user keeps sending. ISS-0049's guarantees stay: every race is one of the two serial orders, two
+  changes waiting for each other give one commit and one 409 (never 500), a user's change of their
+  own row still works, SQLite unchanged.
+actual: |
+  Checked on main 8da71ca by reading app/identity.py and app/api.py, and by probes on the scratch
+  PostgreSQL 17 (lodgr_test, tables dropped after; scripts not committed).
+  app/identity.py authenticate (:335) takes FOR SHARE on the ApiToken and User rows (:350) for the
+  whole request; change_role (:467) and revoke_token (:527) take FOR NO KEY UPDATE on the row
+  (_lock_for_change, :301), which waits for every share holder. A PostgreSQL row lock has no fair
+  queue against compatible lockers: a new FOR SHARE is granted at once while the FOR NO KEY UPDATE
+  waits, and the waiter gets the row only when no share holder is left.
+  - SQL probe (one scratch table): a FOR SHARE held, a FOR NO KEY UPDATE waiting, then five new
+    FOR SHARE taken one after another, each overlapping the previous: each granted in 0.001 s; the
+    waiting lock got the row only after the last ended (2.08 s).
+  - App probe (uvicorn, one process, a viewer with tokens Ta and Tb; N clients loop GET /api/users
+    with Ta; the viewer then revokes Ta with Tb, DELETE /api/tokens/{Ta}): on 8da71ca the
+    revocation took 0.07 s at N=8, 25.5 s at N=12 and 7.6 s at N=24 (runs vary). Watched at N=24
+    and N=12: the revocation's backend sat in wait_event Lock/transactionid on its FOR NO KEY UPDATE
+    the whole time, with the connection pool not exhausted at N=12 (12-13 of 15 checked out); about
+    27,000 requests with Ta were answered 200 after the revocation was sent (N=12). On 50fb1b2's app
+    (before ISS-0049 step 2), same load: 0.03 s. With GET /api/me (shorter requests) the delays at
+    N=16 / 24 / 30 were 0.19 / 1.25 / 3.01 s (0.03-0.04 s on 50fb1b2).
+  - App probe, role change: two partners; P2's token looped GET /api/me with 40 clients, P1 sent
+    PATCH /api/users/{P2} {"role": "preparer"}; 1 s later P2 sent POST /api/users/{P1}/tokens. On
+    8da71ca the demotion took 31.5 s, the mint got 201, and the minted token authenticates as P1,
+    partner, after the demotion committed. On 50fb1b2: demotion 0.06 s, mint 403. (At 40 clients
+    every anyio worker thread is busy and the server logged a QueuePool timeout, so that run does
+    not separate lock starvation from thread and pool waits; the revocation probe above does.)
+  The requests that overtake the change are ordered before it, so each answer is still one a serial
+  order gives (ISS-0049's expected holds); what is lost is that the change takes effect: the
+  partner's PATCH or DELETE hangs (no lock_timeout, no statement_timeout in app/), and for as long
+  as the user keeps enough requests overlapping, the role or token being taken away keeps working,
+  writes included. A stolen token driven by a script, or an insider expecting their demotion, gets
+  that for free. Before 8da71ca the change committed at once (the window was one request,
+  ISS-0049).
+  Not affected: SQLite (BEGIN IMMEDIATE serialises every request). Not a slow-reader problem: no
+  route streams and a Response body is handed to the transport whole, so a slow download does not
+  hold the lock (probe: a 20 MB download left unread 6 s; a demotion sent meanwhile took 0.02 s).
+suspected_root_cause: |
+  app/identity.py: authenticate's FOR SHARE (:350) and _lock_for_change's FOR NO KEY UPDATE (:301)
+  rely on row-lock waiting, which lets new share lockers overtake a waiting updater. Likely fix:
+  order requests and changes through a lock that queues fairly, e.g. a transaction-level advisory
+  lock per user and per token (pg_advisory_xact_lock_shared in authenticate, pg_advisory_xact_lock
+  in change_role / revoke_token before their row lock; PostgreSQL's lock manager makes a new shared
+  request wait behind a queued exclusive one), keyed apart from the audit chain's lock and
+  _PG_HOLDERS_LOCK_KEY, with the cycles between two changes still turned into ConcurrentChange
+  (409). A lock_timeout on the change (409 after N s) would bound the hang but not let the change
+  win, so on its own it is not enough.
+related:
+- ISS-0049
+- ISS-0048
+- ISS-0035
+severity: high
+needs_human: true
+claimed_by: null
+attempts: []
+notes: |
+  High, needs_human: a revocation (the control for a stolen token) or a partner's demotion can be
+  postponed by the holder for as long as they keep about a dozen requests overlapping, and the
+  rights being removed keep working meanwhile: a demoted partner can mint a working partner token
+  for another partner (ISS-0049's approval bypass) while their demotion waits. A human may lower it
+  to medium, as ISS-0049's PostgreSQL half allowed, if a delay bounded by the holder's own load is
+  acceptable; it is a regression of 8da71ca either way (before it, the change committed at once).
+
+  Filed by Team 2 on main 8da71ca while resolving ISS-0049 (the orchestrator asked to check what
+  the new share locks expose). Not a duplicate: ISS-0049 is the one-request window this lock
+  closed; nothing open or resolved covers lock starvation.
+
+  The failing_tests id is NOT YET WRITTEN (rename freely and update this list). Suggested shape, in
+  unit/test_identity_postgres.py with its existing harness (pause at "held", _waits_for_a_lock):
+  request A with the user's token paused at "held"; the change sent and seen waiting for a lock;
+  then request B with the same token (a read such as GET /api/me, and a write such as POST
+  /api/users/{other}/tokens or POST /api/tasks) sent; B must not finish while the change waits
+  (wait until B too is seen waiting); release A; the change commits; B gets 401 / 403 equal to a
+  fresh request's and writes nothing. Parametrise demote | revoke x read | write. Today B answers
+  2xx while the change still waits. Bite: removing the fix must make B finish first again.
+  Keep the ISS-0049 tests passing (40 in the file), in particular the 4 cycles (one 200, one 409).
+
+  ROUTE: fixer (app/identity.py; tests in unit/). No packs/, tests/ or .github/ change; the HTTP
+  interface does not change (the same 401 / 403 / 409 answers).

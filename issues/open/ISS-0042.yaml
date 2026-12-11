@@ -12,7 +12,7 @@ expected: |
   refusal, while the refused action itself still changes nothing.
 actual: |
   app/returns/workflow.py approve() and export() raise Forbidden / Conflict before their
-  audit.append; app/api.py _session (line 117) runs each request in `factory.begin()`, so the
+  audit.append; app/api.py _session (line 124) runs each request in `factory.begin()`, so the
   exception rolls back everything, and a refused four-eyes attempt (e.g. a preparer trying to sign
   their own return) is visible only in the HTTP response.
 suspected_root_cause: |
@@ -42,3 +42,6 @@ notes: |
   TEAM 2 (2026-12-11, main 781603b): line references in actual updated to the current code (app/api.py
   moved in db34957 and earlier; app/identity.py since the M3 changes); the behaviour described is
   unchanged. The failing_tests id is still not written.
+
+  TEAM 2 (2026-12-11, main 8da71ca): line references in actual updated again (app/api.py and
+  app/identity.py moved in 9c18c47 and 8da71ca, ISS-0049); the behaviour described is unchanged.
