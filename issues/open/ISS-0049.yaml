@@ -88,7 +88,7 @@ related:
 - ISS-0023
 severity: high
 needs_human: true
-claimed_by: null
+claimed_by: fixer-40
 attempts: []
 notes: |
   High, needs_human: a partner demoted while one of their requests is in flight can mint a working
