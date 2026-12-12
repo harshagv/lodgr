@@ -1,0 +1,100 @@
+id: ISS-0052
+title: The API answers a request before its transaction commits, so a 201/202 can stand for a write that is not yet visible or is never stored, and a user with 8 requests in flight gets 429s
+kind: bug
+milestone: M3
+failing_tests:
+- unit/test_commit_order_postgres.py::test_a_write_is_committed_before_it_is_answered
+- unit/test_commit_order_postgres.py::test_a_commit_that_fails_is_not_answered_as_a_success
+- unit/test_admission.py::test_a_user_with_exactly_their_share_in_flight_is_never_refused
+expected: |
+  1. A request's database transaction ends (commit, or rollback on error) before its answer is
+     sent. A client that has received 201 / 202 / 200 for a write can read that write at once, from
+     any request; a commit that fails is answered as an error (500, or 503 / 409 where ISS-0049 and
+     ISS-0051 define one), never as the success the endpoint had prepared.
+  2. ISS-0051's per-user share counts requests whose answer has not yet been sent: a client that never
+     has more than LODGR_API_MAX_REQUESTS_PER_USER (8) requests outstanding (e.g. 8 workers, each
+     sending its next request when its previous answer arrives) is never answered 429.
+  Both on SQLite and PostgreSQL; uploads unchanged (they already commit in their own session before
+  answering).
+actual: |
+  Checked on main 9a3cd19 and on 81c045d (before ISS-0051), by reading the code and with Team 2's
+  probes (scripts not committed; uvicorn in-process as app/__main__.py runs it, scratch PostgreSQL 17
+  on localhost:55432 lodgr_test and a scratch SQLite file; tables dropped after).
+
+  Code: app/api.py:161 _session is a generator dependency (`with factory.begin() as session: yield`),
+  used through SessionDep (app/api.py:167, Depends(_session), no scope). FastAPI 0.165 gives a yield
+  dependency without a scope the "request" scope (fastapi/dependencies/models.py:240
+  _get_computed_scope; dependencies/utils.py:751-753 put it on the request exit stack unless scope ==
+  "function"), and request_response exits that stack only after the response has been sent
+  (fastapi/routing.py:157-162: `response = await f(request)` inside the function stack, then
+  `await response(scope, receive, send)`, then the request stack exits). So every route's commit
+  (factory.begin().__exit__, in a thread of its own, fastapi/concurrency.py exit_limiter) runs after
+  the client has its answer. ISS-0051's AdmissionMiddleware closes the request's ticket (its per-user
+  count and its turn) in its finally (app/admission.py:288-291), after that commit.
+
+  Probe 1, answer before commit: an SQLAlchemy before_commit hook (probe only) delays the API
+  session's first commit after POST /api/tasks by 0.5 s, or raises in it:
+  - delayed, PostgreSQL: POST /api/tasks 202 in 0.01 s, GET /api/tasks/{id} sent at once: 404; 1 s
+    later 200 (81c045d and 9a3cd19 alike). On SQLite the GET waits for the writer (BEGIN IMMEDIATE)
+    and answers 200.
+  - raising, PostgreSQL and SQLite, 81c045d and 9a3cd19: POST /api/tasks 202 with the task's id;
+    GET it at once 404, 1 s later 404; tasks stored: 0. The client was told the task was accepted;
+    nothing was written (the server logs "Exception in ASGI application" and drops the connection).
+  In the hook's log the commit ran after httpx had logged the 202.
+  Probe 2, spurious 429 (9a3cd19, defaults: 8 per user): 8 clients of one user, each looping GET
+  /api/me sequentially (never more than 8 outstanding): 1,272 x 200 and 693 x 429 in about 3 s.
+  The same effect makes unit/test_capacity_postgres.py::test_one_user_gets_429_beyond_their_share_and_other_users_do_not
+  flaky: its last lines send POST /api/tasks (202) and then count the tasks table at once; 2 of 13
+  full `pytest -m postgres unit` runs here failed with `assert s.tasks() == tasks + 2` (1 == 2), the
+  202'd task not yet committed (0 of 15 runs of that file alone; CI 48799610113 passed).
+suspected_root_cause: |
+  app/api.py:167 SessionDep = Annotated[Session, Depends(_session)]: request-scoped, so _session's
+  commit (app/api.py:163 factory.begin() exit) runs after the response is sent (FastAPI 0.165
+  routing.py:157-162). Depends(_session, scope="function") makes FastAPI exit it inside the function
+  stack, after the endpoint and the response validation (which still need the session for ORM
+  attributes) and before the response is sent; a commit error then becomes the answer. Check that no
+  route relies on the session after its return value is built (none streams; the upload uses its own
+  sessions). With the commit before the answer, the admission ticket (app/admission.py:291) closes
+  right after the last body chunk is handed to the transport, before the event loop reads the
+  client's next request, so point 2 should follow; if not, close the ticket's per-user count when
+  the response's final body message is sent (wrap send in AdmissionMiddleware).
+related:
+- ISS-0051
+- ISS-0049
+- ISS-0050
+severity: medium
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  Filed by Team 2 on main 9a3cd19 (2026-12-12), found while verifying ISS-0051: the flaky capacity
+  test above, then probes. Pre-existing for point 1 (81c045d behaves the same; earlier passes noted
+  only that the transaction, and ISS-0050's locks, span the response write: ISS-0049 resolution (a),
+  ISS-0050 (f)); point 2 is new with ISS-0051 (9a3cd19).
+
+  Not a duplicate: searched issues/open and issues/resolved for commit, response is sent, after the
+  response, request_stack, scope="function", 429, read your writes; only the lock-duration remarks
+  above.
+
+  SEVERITY medium: wrong step order (team2.md "wrong workflow"). A human may raise it: a commit that
+  fails after the answer reports success for a write that never happened (a task queued, an
+  approval or export recorded, a token revoked), which is close to "connector simulating success";
+  commit failures are rare (connection loss, server restart, a constraint checked at commit), the
+  stale read and the spurious 429 are not.
+
+  The failing_tests ids are NOT YET WRITTEN (rename freely and update this list). Suggested shape:
+  real uvicorn server in-process (as unit/test_capacity_postgres.py's _serve), a before_commit hook
+  on the API's engine that waits on an event (point 1: the client must not have the 202 until the
+  hook is released; with the hook raising, the answer is not 2xx and nothing is stored), and for
+  point 2 per_user = 2 with two clients each looping a few hundred sequential requests: no 429.
+  Also unflakes the capacity test (its tasks count then follows the 202).
+
+  PROVENANCE (2026-12-12): the probe scripts behind the numbers here (Team 2's iss51.py, the
+  answer-before-commit probe, the main-compatible copy of the capacity tests) and the earlier
+  c55094d probe scripts lived in a session scratchpad that was cleared after this pass; they are
+  lost, and with them the old scratch PostgreSQL data directory. The numbers are as recorded at the
+  time; re-deriving them needs the probes rebuilt. Checked afterwards on the orchestrator's fresh
+  PostgreSQL 17 (localhost:55432): pytest -m postgres unit 89 passed on 9a3cd19.
+
+  ROUTE: fixer (app/api.py, maybe app/admission.py; tests in unit/). No packs/ or tests/ change; if
+  Team 1 pins the 429 contract (ISS-0051), point 2 is part of it.

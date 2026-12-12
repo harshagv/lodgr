@@ -1,0 +1,109 @@
+id: ISS-0053
+title: Twenty unauthenticated connections that never finish sending a request body hold every admission turn, so every firm's requests get 503 (since ISS-0051's admission)
+kind: bug
+milestone: M3
+failing_tests:
+- unit/test_admission.py::test_a_request_whose_body_is_still_arriving_holds_no_turn
+- unit/test_admission.py::test_unauthenticated_callers_cannot_take_every_turn
+expected: |
+  A client that has not authenticated cannot keep other firms from being served by holding requests
+  open. In particular:
+  1. A request does not hold one of the LODGR_API_MAX_REQUESTS admission turns while its body is
+     still arriving (the turn is taken when the request is ready to run, as the upload already does
+     for its body), or a body that does not arrive within a bounded time is refused (408 / 400) and
+     its turn given back.
+  2. Callers not yet known to be a user (a bearer token this process has not seen authenticate, the
+     X-Lodgr-Tenant header path, anonymous) cannot together take every turn: e.g. a share of the
+     global cap for all of them together, so a known user's request still gets a turn.
+  ISS-0051's guarantees stay (per-user 429, global cap below the threads, no thread/connection cycle).
+actual: |
+  Checked on main 9a3cd19 against 81c045d (before ISS-0051) with Team 2's probe (scripts not
+  committed; uvicorn in-process as app/__main__.py runs it, defaults: 20 turns, 8 per caller, 5 s
+  admission wait; scratch PostgreSQL 17 on localhost:55432 lodgr_test, tables dropped after).
+
+  Probe: 24 raw TCP connections each send `POST /api/tasks` with a random `Authorization: Bearer
+  <32 hex>` (no such token), `Content-Length: 1000` and one byte of body, then nothing. A partner
+  of firm-b (valid token) then sends GET /api/me three times.
+  - 9a3cd19: firm-b 503 after 5.01 s, three times out of three. Admission state: 20 admitted, 4
+    waiting for a turn; 0 of 40 threads busy, 0 of 20 connections checked out. The 20 slow
+    connections got no answer at all (still open after the run, about 20 s; uvicorn 0.55 has no
+    body-read timeout), the other 4 got 503. Closing them gave every turn back (admitted 0).
+  - 81c045d: firm-b 200 in 0.00-0.01 s, three times; the 24 slow connections held nothing.
+  So 20 connections that send nothing, from a caller with no account, deny the whole deployment
+  for as long as they stay open, using no thread and no database connection; before ISS-0051 they
+  cost nothing.
+
+  Why (app/admission.py, app/api.py on 9a3cd19):
+  - AdmissionMiddleware (app/admission.py:276-291) admits before routing, so before the body is
+    read; FastAPI 0.165 reads a JSON body (fastapi/routing.py:468-484, request.json()) before it
+    resolves any dependency (routing.py:528 solve_dependencies), so the token is not checked until
+    the body has arrived. Every route with a body parameter (POST /api/tasks, PATCH /api/users/{id},
+    POST /api/users, POST /api/users/{id}/tokens, PATCH /api/returns/{id}, the workflow POSTs, PUT
+    /api/clients/{id}/profile) holds its turn while its body arrives. Only the upload gives its turn
+    back while its body streams (app/api.py:957-961), and only after its token was checked.
+  - Admission.caller (app/admission.py:162-173): a bearer token not yet seen authenticate is its own
+    caller (`token:<sha256>`), with its own 8; a random token is a new caller each time. The tenant
+    header path is keyed by the header's value, also free to choose. Nothing caps unknown callers
+    together, so 3 random tokens (8 + 8 + 4) fill the 20 turns.
+  Not a problem on its own (checked, nothing filed): a fast flood of requests with random bearer
+  tokens. N=100 clients looping GET /api/me with a fresh random token each: firm-b 0.06 / 0.06 /
+  0.11 s on 9a3cd19 (20 admitted, 78 waiting for a turn, every 401 quick) against 0.09-0.11 s on
+  81c045d; a turn waits FIFO for at most 5 s and the queue drains fast. It matters with slow bodies,
+  and would with any unauthenticated request that is slow to finish.
+suspected_root_cause: |
+  app/admission.py AdmissionMiddleware takes the turn (and the per-caller count) before the request
+  body is read and before the caller is authenticated, and Admission.caller gives every unknown
+  bearer token (and every X-Lodgr-Tenant value) a share of its own with no cap on unknown callers
+  together. Candidate fixes (fixer's choice; may combine):
+  a) take the turn after the body has been received: e.g. an async dependency that runs first in
+     every admitted route (FastAPI resolves dependencies after reading the body), or buffer the body
+     in the middleware before take_turn (bounded by the route's limit), keeping the per-caller count
+     at the door;
+  b) a body-read deadline: the middleware wraps `receive` and refuses (408) a request whose body has
+     not arrived within a few seconds, giving its turn back;
+  c) one shared cap (e.g. half the turns) for all callers not yet identified as a user, so unknown
+     tokens, tenant headers and anonymous requests together cannot take every turn.
+  (a) or (b) closes the slow-body hold; (c) also bounds any other slow unauthenticated request.
+  Needs a human only if the fix adds a new answer (408) to the HTTP contract or a new setting.
+related:
+- ISS-0051
+- ISS-0052
+severity: high
+needs_human: true
+claimed_by: null
+attempts: []
+notes: |
+  Filed by Team 2 on main 9a3cd19 (2026-12-12) while verifying the ISS-0051 fix, which introduced
+  it: before 9a3cd19 a slow body held nothing. Not a reopening of ISS-0051: its contract (per-user
+  429 before a thread or connection, global cap, pool timeout 503, settings, no new dependency) is met
+  and its tests pass; this is a new way to fill the global cap, by a caller with no account.
+
+  Not a duplicate: searched issues/open and issues/resolved for slow, body, slowloris, timeout,
+  unauthenticated, random token, 503; ISS-0051's reviewer notes say one firm can fill the global
+  cap (needs valid tokens) and that tokens unknown to the process are counted apart (an extra wave
+  per real token); neither covers callers with no token at all, or requests that never finish.
+
+  SEVERITY high, needs_human: the user ranked ISS-0051 (any signed-in user can stall every firm)
+  high; this needs no sign-in and less effort (20 idle TCP connections, no threads or connections
+  used on the server). The deployment sits behind an HTTPS reverse proxy (app/config.py requires a
+  loopback LODGR_HOST in production); a proxy that buffers whole request bodies before forwarding
+  (nginx's default proxy_request_buffering on) would hide it, one that streams would not; the repo
+  documents no proxy configuration (README, docs/ searched). A human should decide whether to rely
+  on the proxy, and any new 408 answer or setting.
+
+  The failing_tests ids are NOT YET WRITTEN (rename freely and update this list). Suggested shape
+  (SQLite, no database needed for the hold): the app under a real uvicorn server in-process (as
+  unit/test_capacity_postgres.py's _serve), total 2, per_user 2, wait 0.5 s; two raw sockets send a
+  body route's headers with a random bearer token and part of the body; a known user's GET /api/me
+  must answer 200 well inside the admission wait (today 503 after it). Second test: requests with
+  distinct random tokens held open by the test cannot take every turn.
+
+  PROVENANCE (2026-12-12): the probe scripts behind the numbers here (Team 2's iss51.py, the
+  answer-before-commit probe, the main-compatible copy of the capacity tests) and the earlier
+  c55094d probe scripts lived in a session scratchpad that was cleared after this pass; they are
+  lost, and with them the old scratch PostgreSQL data directory. The numbers are as recorded at the
+  time; re-deriving them needs the probes rebuilt. Checked afterwards on the orchestrator's fresh
+  PostgreSQL 17 (localhost:55432): pytest -m postgres unit 89 passed on 9a3cd19.
+
+  ROUTE: fixer (app/admission.py, app/api.py; tests in unit/). If the answer to a slow body becomes
+  part of the HTTP contract, Team 1 may pin it in tests/.

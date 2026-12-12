@@ -162,6 +162,8 @@ suspected_root_cause: |
 related:
 - ISS-0050
 - ISS-0049
+- ISS-0052
+- ISS-0053
 severity: high
 needs_human: false
 claimed_by: fixer-43
@@ -387,3 +389,124 @@ notes: |
   new dependency that authenticates must call _counted_as too, or that token stays keyed apart until
   another route authenticates it (counting only). (5) A request may wait on the per-user lock or a
   row lock while admitted: unchanged, it only uses its own turn.
+  PROVENANCE (2026-12-12): the probe scripts behind the numbers here (Team 2's iss51.py, the
+  answer-before-commit probe, the main-compatible copy of the capacity tests) and the earlier
+  c55094d probe scripts lived in a session scratchpad that was cleared after this pass; they are
+  lost, and with them the old scratch PostgreSQL data directory. The numbers are as recorded at the
+  time; re-deriving them needs the probes rebuilt. Checked afterwards on the orchestrator's fresh
+  PostgreSQL 17 (localhost:55432): pytest -m postgres unit 89 passed on 9a3cd19.
+
+resolved_on: 2026-12-12
+resolved_by_commit: 9a3cd19a18f0923be53b8559cc7232fc6b983b34
+resolution: |
+  Fixed in 9a3cd19 (fixer-43, claim 81c045d): app/admission.py (ASGI admission middleware, before
+  routing), pool and thread settings (app/config.py, app/db.py, app/api.py lifespan), pool
+  TimeoutError -> 503. Team 2 resolve pass on main 9a3cd19 (2026-12-12).
+
+  failing_tests: all six ids exist on main and pass (the PostgreSQL file's second test is
+  parametrised x3, so 7 cases there): unit/test_capacity_postgres.py 7 passed (alone, 15 runs in a
+  row) and unit/test_admission.py 34 passed. One flake, not of this fix's making: 2 of 13 full
+  `pytest -m postgres unit` runs failed test_one_user_gets_429_beyond_their_share_and_other_users_do_not
+  on its last line (`assert s.tasks() == tasks + 2`, 1 == 2): the API sends the 202 before the
+  transaction commits (FastAPI runs the _session dependency's exit after the response), so the test's
+  count raced the commit. Filed as ISS-0052 with the product effects (stale read after a 2xx, a
+  commit failure answered 202, 429s at exactly 8 in flight); the 429 / 503 behaviour under test is
+  right.
+
+  Before / after, clean exports (git archive), scratch PostgreSQL 17 lodgr_test:
+  - 81c045d's app with 9a3cd19's unit/test_capacity_postgres.py, made main-compatible (pool shrunk by
+    monkeypatching app.api.make_engine to pool_size C, max_overflow 0, pool_timeout; the thread
+    limiter set on the server loop at lifespan startup by the test's ASGI wrapper; the admission-queue
+    count read as -1 so the tests' "or the thread limiter's counts" branch decides parking; in the
+    lock test x's requests sent until the 5 connections were checked out, since 81c045d has no
+    429): 7 failed in 87.8 s, i.e. each stalled for the 10 s pool timeout: plain burst, an upload
+    500 (others 201); lock (demote / revoke / revoke-self), firm-b 500; return lock, firm-b 500 not
+    503; the 9th request of x 202, task written, not 429; pool timeout 500. On 9a3cd19, unmodified:
+    7 passed in 7.4 s.
+  - unit/test_admission.py at 81c045d: cannot be collected (no app.admission); its pool-timeout case
+    is the same behaviour as the PostgreSQL one above (500 before).
+
+  USER DECISION contract, each point checked on 9a3cd19:
+  - per-user cap 8 before any thread or connection, 429 + Retry-After, nothing done: the middleware
+    runs on the event loop before routing (app/admission.py:276-291, app/api.py:146); the capacity
+    test holds 8 of x's requests (8 connections), x's 9th is 429 with Retry-After: 1 and the
+    connection count stays 8, no task written. Probe below: no thread or connection taken by refusals.
+  - global cap below the threads: LODGR_API_MAX_REQUESTS 20 < LODGR_API_THREADS 40, applied in the
+    lifespan to the serving loop's limiter (app/api.py:122-127); FIFO wait 5 s, then 503.
+  - pool timeout -> 503 + Retry-After, logged as a warning: app/api.py _database_busy; both tests.
+  - explicit settings, validated: LODGR_DB_POOL_SIZE 20, LODGR_DB_POOL_TIMEOUT_SECONDS 10,
+    LODGR_API_THREADS 40, LODGR_API_MAX_REQUESTS 20, LODGR_API_MAX_REQUESTS_PER_USER 8 (plus
+    LODGR_API_ADMISSION_WAIT_SECONDS 5, beyond the five named); app/config.py capacity_problems
+    refuses per-user > G, G > pool, G >= threads, threads < 2, non-positive values, at create_app
+    and in check-config; documented in README "Capacity" and .env.example. The worker process
+    builds its engine with the same pool settings (app/__main__.py:77) and runs one thread.
+  - no new dependency: pyproject.toml, requirements.txt and requirements-dev.txt unchanged between
+    81c045d and 9a3cd19 (no lockfile in the repo); admission is Lodgr's own code.
+  - root fix (one thread per request) not done, as allowed.
+
+  Runs on main 9a3cd19 (this pass): make test-unit 912 passed / 89 deselected; make test-acceptance
+  476 passed / 18 failed (the 18 known: ISS-0013 8, ISS-0016 6, ISS-0038 2, ISS-0039 2);
+  pytest -m postgres unit (lodgr_test) 89 passed in 11 of 13 runs, the flake above in 2;
+  make acceptance-postgres (lodgr_accept): SQLite 476 / 18, PostgreSQL 476 / 18, known on both 18,
+  PASS. CI run 48799610113 (push, main, 9a3cd19): gate, postgres-queue (89 passed) and
+  postgres-acceptance all success.
+
+  Probes re-run (Team 2's iss51.py, not committed; clean export of 9a3cd19, defaults T 40, C 20,
+  G 20, per-user 8; /_diag added to the exempt paths in the probe only; lodgr_test, tables dropped
+  after). Bystander = a partner of firm-b, GET /api/me. Earlier numbers (c55094d, the actual above)
+  in brackets.
+  | case | bystander 9a3cd19 [c55094d] | change | loopers |
+  | one user, N=60 | 0.13 / 0.12 / 0.13 s [0.09 / 0.06 / 0.06 s] | - | 135 x 200, 8,005 x 429 |
+  | one user, N=100 | 0.21 / 0.23 / 0.20 s [500 58.74 s, 200 90.04 s, 500 60.05 s] | - | 103 x 200, 9,627 x 429 |
+  | ten users, N=100 | 0.33 / 0.31 / 0.31 s [200 58.77 s, 90.06 s, 90.07 s] | - | 716 x 200, 7,508 x 429 |
+  | revoke, N=60 | 0.15 s [29.67 s] | 204 in 0.18 s [30.08 s] | 113 x 200, 250 x 401, 16,096 x 429 |
+  | revoke, N=100 | 0.22 s [118.22 s] | 204 in 0.26 s [118.76 s] | 79 x 200, 151 x 401, 16,464 x 429 |
+  | revoke-self, N=100 | 0.20 s [500 58.26 s] | 204 in 0.22 s [500 58.77 s] | 78 x 200, 166 x 401, 17,791 x 429 |
+  | demote, N=60 | 0.13 s [500 59.57 s] | 200 in 0.19 s [60.06 s] | 270 x 200, 17,229 x 429 |
+  | demote, N=100 | 0.20 s [500 58.24 s] | 200 in 0.32 s [500 58.74 s] | 167 x 200, 17,686 x 429 |
+  No 500 anywhere. State: one user's runs 8 admitted, 0 waiting for a turn; ten users 20 admitted,
+  60 waiting; threads at most 15/40 busy, 0 tasks waiting for a thread, pool at most 12/20; after
+  every run admitted 0, in flight 0. One user with exactly 8 sequential clients (N=8): 1,272 x 200
+  and 693 x 429 (ISS-0052).
+
+  Leak checks (9a3cd19): 10 authenticated uploads that send part of their body and hang up (2 of
+  them 429, the partner's share being 8), then 10 HEAD and 10 OPTIONS /api/me (405): admitted 0,
+  in flight 0, waiting 0 afterwards; slow-body connections closed: every turn back. An exception in
+  a dependency, cancellation and client disconnect are covered by unit/test_admission.py (34
+  passed). Demo: `python -m app serve` in demo mode (scratch SQLite, port 18765): /healthz,
+  /api/docs, /api/openapi.json 200; POST /api/tasks on the header path answered; HEAD / OPTIONS 405;
+  30 parallel header-path requests of one firm, 300 in all: 60 answered, 240 x 429 (reviewer note
+  2). The marketing site only shows curl examples (site/src/components/Run.astro), no live calls;
+  web/ is not started.
+
+  New issues found while verifying: ISS-0052 (answer before commit: stale reads, a failed commit
+  answered 202, spurious 429 at exactly the share, the flake above; the commit order predates this
+  fix) and ISS-0053 (high, needs_human: 20 unauthenticated connections that never finish their
+  request body hold every turn, every firm 503 after 5 s; before 9a3cd19 they held nothing).
+  Checked and not filed: a fast flood with random bearer tokens (N=100, a fresh token per request):
+  firm-b 0.06-0.11 s on 9a3cd19 against 0.09-0.11 s on 81c045d.
+
+  Reviewer notes recorded at resolution (none blocks it; fixer-43's (1)-(5) above stand):
+  (a) Counts are per process (one API process today: Dockerfile `python -m app serve`, no workers).
+  (b) The demo / test header path counts per firm (tenant:<X-Lodgr-Tenant>): every demo user of a
+      firm shares 8; above, 30 parallel demo requests of one firm got 240 x 429.
+  (c) Refusals happen before routing: an unknown path (404) or a wrong method (405, HEAD and OPTIONS
+      included) can itself be 429 / 503. Only the exempt paths (/healthz, /api/agents,
+      /api/task-types, /api/trust, /api/docs, /api/openapi.json, /docs/oauth2-redirect) never are.
+  (d) Tokens the process has not seen authenticate (issued by the bootstrap-partner CLI, by an
+      earlier process, i.e. every token after a restart, or evicted from the 10,000-entry map) are
+      counted on their own until their first authenticated request: one extra wave of up to 8 per
+      such token, within the global cap. A user with several such tokens can fill the 20 turns once.
+  (e) One firm (three users x 8, or the case above) can fill the global cap: other firms then wait up
+      to LODGR_API_ADMISSION_WAIT_SECONDS and get a fast 503 (bounded, never 500 or the pool timeout);
+      callers with no account can do it too with slow bodies (ISS-0053).
+  (f) An upload gives its turn back while its body streams and waits for one again before it is
+      recorded: under full load it can be refused 503 after the whole body was sent (nothing stored).
+  (g) LODGR_API_ADMISSION_WAIT_SECONDS is a sixth setting beyond the five the decision named.
+  (h) For Team 1: the 429 / 503 contract (bodies, Retry-After: 1) can be pinned in tests/ without
+      PostgreSQL. The 429 is decided at the door, before any database work: with the TestClient
+      harness, holding a user's requests (8 at once, e.g. in an endpoint or dependency override)
+      makes the 9th 429 on SQLite too, as unit/test_admission.py does; a 503 for no turn needs the
+      global cap filled the same way (LODGR_API_ADMISSION_WAIT_SECONDS 0 makes it immediate). The
+      pool-timeout 503 is reproducible on SQLite (unit/test_admission.py does it). Pin the 429 count
+      only once ISS-0052 is fixed, or a test at exactly the share may see spurious 429s.

@@ -12,7 +12,7 @@ expected: |
   refusal, while the refused action itself still changes nothing.
 actual: |
   app/returns/workflow.py approve() and export() raise Forbidden / Conflict before their
-  audit.append; app/api.py _session (line 124) runs each request in `factory.begin()`, so the
+  audit.append; app/api.py _session (line 161) runs each request in `factory.begin()`, so the
   exception rolls back everything, and a refused four-eyes attempt (e.g. a preparer trying to sign
   their own return) is visible only in the HTTP response.
 suspected_root_cause: |
@@ -45,6 +45,15 @@ notes: |
 
   TEAM 2 (2026-12-11, main 8da71ca): line references in actual updated again (app/api.py and
   app/identity.py moved in 9c18c47 and 8da71ca, ISS-0049); the behaviour described is unchanged.
+
+  TEAM 2 (2026-12-12, main 9a3cd19): _session's line reference in actual updated (app/api.py moved in
+  9a3cd19, ISS-0051); the behaviour described is unchanged. For the fixer: since ISS-0051 the API
+  admits at most LODGR_API_MAX_REQUESTS requests, no more than LODGR_DB_POOL_SIZE, on the invariant
+  that an admitted request holds at most one pooled connection at a time (app/admission.py docstring;
+  app/config.py capacity_problems). The refusal's audit transaction must therefore open after the
+  refused one has rolled back and returned its connection (e.g. from the session dependency's exit,
+  or a handler after it), not as a second session inside the endpoint while the first is still
+  open; otherwise G requests can again wait on the pool (503 after LODGR_DB_POOL_TIMEOUT_SECONDS).
 
   USER DECISION (2026-12-11, recorded by the orchestrator): yes: every refused approve and every
   refused export is audited, whatever the reason (four-eyes, role, stale version, unacknowledged

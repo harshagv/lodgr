@@ -10,7 +10,7 @@ expected: |
   when two partners demote each other concurrently; a firm that has had a partner never re-enters
   the bootstrap state.
 actual: |
-  app/identity.py:508 change_role checks only the membership rules; app/api.py:681 update_user lets
+  app/identity.py:508 change_role checks only the membership rules; app/api.py:731 update_user lets
   any partner change any user's role, including their own and the last partner's. After that:
   - no user of the firm can manage users or tokens of others (_require_partner), and
   - app/identity.py:596 bootstrap_partner finds no partner and will mint a new partner and token for
@@ -55,6 +55,9 @@ notes: |
 
   TEAM 2 (2026-12-11, main 21a0268): line references in actual updated (app/identity.py moved in
   21a0268, ISS-0050); the behaviour described is unchanged.
+
+  TEAM 2 (2026-12-12, main 9a3cd19): line reference to update_user in actual updated (app/api.py
+  moved in 9a3cd19, ISS-0051); the behaviour described is unchanged.
 
   USER DECISION (2026-12-11, recorded by the orchestrator): option (c), both: PATCH /api/users/{id}
   that would leave the firm with no partner (demoting the last partner, including a partner demoting
