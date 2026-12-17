@@ -12,7 +12,7 @@ expected: |
   refusal, while the refused action itself still changes nothing.
 actual: |
   app/returns/workflow.py approve() and export() raise Forbidden / Conflict before their
-  audit.append; app/api.py _session (line 165) runs each request in `factory.begin()`, so the
+  audit.append; app/api.py _session (line 176) runs each request in `factory.begin()`, so the
   exception rolls back everything, and a refused four-eyes attempt (e.g. a preparer trying to sign
   their own return) is visible only in the HTTP response.
 suspected_root_cause: |
@@ -78,3 +78,10 @@ notes: |
     the answer. "The refusal's HTTP answer is unchanged" then needs that failure caught and logged
     (the refusal still answered), or the event appended in an exception handler (it runs after
     _session's exit, on the event loop, so it must use run_in_threadpool and its own session).
+
+  TEAM 2 (2026-12-18, main b678fca): _session's line reference in actual updated (app/api.py moved
+  in b678fca, ISS-0053). Nothing in the design above changes: the request's admission turn is now
+  taken by admission.wait_for_turn, the first dependency of every route, once the body has been read
+  and before _session opens the transaction, and it is held until the request ends, so a refusal
+  event appended in its own transaction after the refused one rolls back still runs inside the
+  request's one turn and holds at most one connection at a time.

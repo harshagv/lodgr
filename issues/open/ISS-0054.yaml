@@ -1,0 +1,94 @@
+id: ISS-0054
+title: JSON request bodies have no size limit, so one caller with no account can make the API process hold about 3x what it sends in memory (4 x 100 MB -> 1.4 GB)
+kind: bug
+milestone: M3
+failing_tests:
+- unit/test_admission.py::test_a_json_body_over_the_limit_is_413_and_nothing_is_done
+expected: |
+  A request body on any route other than the document upload (which already has its own cap,
+  MAX_DOCUMENT_BYTES plus multipart room, 413) is refused once it exceeds a fixed limit well above
+  the largest legitimate JSON body, before the server has buffered more than that limit: 413,
+  nothing done, its admission count given back (ISS-0051 / ISS-0053 guarantees unchanged). A
+  declared Content-Length over the limit is refused without reading the body; a chunked body is
+  refused as soon as it passes the limit. Behaviour for bodies under the limit is unchanged.
+  Whether the limit is a constant or a setting, its value, and the 413's body are a human decision
+  (a new answer in the HTTP contract, like ISS-0053's 408); Team 1 may pin it afterwards.
+actual: |
+  Checked on main b678fca (2026-12-18) by reading the code and with Team 2's probe (part D of the
+  ISS-0053 resolve probe; script not committed; shape below).
+
+  Code: every JSON route (POST /api/tasks, POST/PATCH /api/users..., POST /api/users/{id}/tokens,
+  PATCH /api/returns/{id}, the workflow POSTs, PUT /api/clients/{id}/profile) has its body read
+  whole by FastAPI 0.165 (fastapi/routing.py: `body_bytes = await request.body()`, then
+  `request.json()`) before any dependency runs, so before the token is checked. Neither FastAPI nor
+  uvicorn 0.55 limits the size by default (FastAPI(max_body_size=None), the default; uvicorn has no
+  body limit); app/api.py create_app passes none. Since ISS-0053 (b678fca) the body is read holding
+  no admission turn and must arrive within LODGR_API_BODY_TIMEOUT_SECONDS (10 s, app/admission.py
+  BodyDeadline), so the time is bounded but not the size or the number of bodies read at once. Only
+  the upload is capped (app/api.py:488 _MAX_UPLOAD_BODY, 413 from the declared length or while
+  streaming).
+
+  Probe: clean export of b678fca; the app under a real uvicorn server in-process (as
+  unit/test_admission.py _serving), defaults (20 turns, 8 per caller, 10 unidentified, 10 s body
+  timeout), LODGR_MODE=test, scratch PostgreSQL 17 lodgr_test (tables dropped after). 4 raw sockets,
+  each with a random bearer token (no such user), send POST /api/tasks with Content-Type
+  application/json and a 100 MB body (`{"task_type": ..., "payload": {"x": "xxx...x"}}`) at
+  loopback speed. Each is answered 401 after 0.46 s; the server process's RSS goes from 103-121 MB
+  to a peak of 1420-1437 MB (two runs): about 3.3 bytes held per byte received (the chunks, the
+  joined body, the decoded JSON). The same probe on 0e4cf34 (before ISS-0053): 401 after 0.47 s,
+  103 -> 1419 MB. So this predates ISS-0053 (and ISS-0051): it is not caused by them.
+
+  What bounds it today: only the inbound bandwidth times the body timeout, across any number of
+  connections (ISS-0053 made the reads concurrent without limit but time-limited; before it, at
+  most 20 were read at once, each for as long as it took). Roughly 3.3 x bandwidth x 10 s: about
+  0.4 GB at 100 Mbit/s, about 4 GB at 1 Gbit/s, enough to get a small host's API process killed for
+  every firm. No account is needed; the 401 comes only after the whole body is in memory.
+suspected_root_cause: |
+  app/api.py create_app builds FastAPI(...) without max_body_size, and no route sets one, so
+  FastAPI (and uvicorn under it) buffer request bodies of any size. FastAPI 0.165 / Starlette 1.10
+  already provide the mechanism, so no new dependency is needed: FastAPI(max_body_size=N) for the
+  app (Starlette's RequestBodyLimitMiddleware: 413 "Content Too Large" from a declared
+  Content-Length or while counting a streamed body) and a larger route-level max_body_size on the
+  upload route (a more specific limit overrides the app's), or the same check in
+  app/admission.py BodyDeadline / AdmissionMiddleware (it already wraps receive). The largest
+  legitimate JSON bodies are small: health_check.requested identifiers at most 1000 x 32 characters
+  (app/task_types.py:48, about 40 KB); client profiles and user bodies are smaller. Interplay to keep:
+  the 413 must close the request's ticket and must not be answered with Connection: keep-alive while
+  the rest of the body is unread (as ISS-0053's 408 does: Connection: close); the upload's own 413
+  and per-part timing stay as they are.
+related:
+- ISS-0053
+- ISS-0051
+severity: high
+needs_human: true
+claimed_by: null
+attempts: []
+notes: |
+  Filed by Team 2 on main b678fca (2026-12-18) while resolving ISS-0053: fixer-45's reviewer note
+  (a) on ISS-0053 ("JSON bodies have no size limit ... A size cap would be a new 413 in the contract;
+  not added") measured, and given an issue of its own because the fix needs a contract decision.
+
+  Not a duplicate: searched issues/open and issues/resolved for size limit, body size, 413, too
+  large, memory, max_body; the only size limits on record are the upload's (ISS-0051 reviewer notes:
+  at most 8 bodies streaming per user, each capped). Not a reopening of ISS-0053: its contract (turn
+  after the body, 408 timeout, unidentified share) is met; this is memory, not admission turns, and
+  the probe shows the same on the commit before that fix.
+
+  SEVERITY high, needs_human: ranked like ISS-0051 and ISS-0053 (the user ranked "any caller can
+  stall every firm" high); here a caller with no account can get the API process killed for every
+  firm, bounded only by its bandwidth. A human should decide: the limit (constant or a new
+  LODGR_ setting, and its value), the 413's body, and whether to also rely on the TLS reverse proxy
+  production requires (app/config.py: loopback LODGR_HOST); its limit depends on the proxy (e.g.
+  nginx client_max_body_size defaults to 1 MB, Caddy and Traefik have none by default) and the repo
+  documents no proxy configuration.
+
+  The failing_tests id is NOT YET WRITTEN (rename freely and update this list). Suggested shape
+  (SQLite is enough): the app under a real uvicorn server in-process (unit/test_admission.py
+  _serving); a raw socket sends POST /api/tasks with a random bearer token and a Content-Length
+  above the limit, then the body in parts: answered 413 (with Connection: close, or the connection
+  closed) before the server has read much more than the limit, nothing stored, admission counts back
+  to ({}, 0, 0); the same with Transfer-Encoding: chunked; a JSON body just under the limit is still
+  served; the upload's limit unchanged (a 1 MB document still 201).
+
+  ROUTE: human decision, then fixer (app/api.py, maybe app/admission.py and app/config.py; tests in
+  unit/; README / .env.example if a setting). Team 1 may pin the 413 in tests/ afterwards.

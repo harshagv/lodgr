@@ -253,3 +253,135 @@ notes: |
   < T seconds indefinitely; it holds only its own authenticated user's per-user count and a
   connection, no turn. (d) LODGR_API_MAX_REQUESTS=1 is now refused at startup (implied by the
   contract's 1 <= U < total). (e) The header path (demo/test only) counts in the unidentified share.
+resolved_on: 2026-12-18
+resolved_by_commit: b678fca8e5465412327de4aba96ade232c419c13
+resolution: |
+  Fixed in b678fca (fixer-45, claim 0e4cf34), implementing the USER DECISION above: a request with a
+  body takes its admission turn in app/admission.py wait_for_turn, the first dependency of every
+  route (FastAPI(dependencies=[...]) in app/api.py:139), which FastAPI resolves only after it has
+  read the body; body-less requests and the per-caller 429 stay at the door (AdmissionMiddleware,
+  app/admission.py:451-503). BodyDeadline (app/admission.py:413-448) times the body: whole body
+  within LODGR_API_BODY_TIMEOUT_SECONDS for every route, per part for the upload; past it 408 +
+  Retry-After + Connection: close. Callers not yet identified as a user share
+  LODGR_API_MAX_UNIDENTIFIED_REQUESTS turns (two FIFO queues, one arrival order,
+  Admission.dispatch_locked :354-368); Ticket.identify / take_turn move the count and the turn
+  (:165-202). Settings in app/config.py (refused unless 1 <= unidentified < total and the timeout > 0),
+  check-config line, README and .env.example.
+
+  FAIL BEFORE / PASS AFTER, in clean exports (git archive): before = 0e4cf34's tree with
+  unit/test_admission.py from b678fca; after = b678fca. The 5 failing_tests ids run by name:
+  - before: 5 failed, for the reasons the issue describes: the slow-body test, the known user 503
+    "the server is at capacity" (assert 503 == 200); both stalled-body cases, socket timed out (no
+    408 ever came); the paced JSON body 202 instead of 408; "callers with no account took 4 of the 4
+    turns" (assert 4 == 2);
+  - after: 5 passed (3.2 s).
+  On main b678fca every failing_tests id passes (make test-unit, 941 passed).
+
+  Resolve pass on main b678fca (2026-12-18):
+  - make test-unit 941 passed / 93 deselected (917 + 24 new);
+  - postgres unit (pytest -m postgres unit, lodgr_test) 93 passed, 5 full runs in a row;
+  - unit/test_admission.py alone 20 runs in a row: 59 passed each time (5.9-6.3 s), no flake;
+  - make test-acceptance 476 passed / 18 failed, the same 18 ids as on f7ab1a7 (ISS-0013 8,
+    ISS-0016 6, ISS-0038 2, ISS-0039 2; each in exactly one open issue);
+  - make acceptance-postgres (lodgr_accept): SQLite 476 / 18, PostgreSQL 476 / 18, known on both
+    18, PASS;
+  - CI run 50118066968 (push, main, b678fca): success; gate (941 unit; accuracy base and head
+    476 / 18), postgres-queue (93 passed), postgres-acceptance (476 / 18 on both, PASS); pages
+    50118066797 success.
+
+  PROBE (Team 2, rebuilt this pass; not committed; script probe53.py in the session scratchpad,
+  which may be wiped). Shape: clean export of b678fca as cwd; the app from create_app under a real
+  uvicorn server in-process (as unit/test_admission.py _serving), LODGR_MODE=test (so the
+  X-Lodgr-Tenant path exists), defaults (20 turns, 8 per caller, 5 s admission wait, 10
+  unidentified, 10 s body timeout, 40 threads); scratch PostgreSQL 17 lodgr_test (drop_all first,
+  tables and lodgr_audit_append_only dropped after); firm-b partner (token used once, so known),
+  firm-a partner with 4 tokens issued directly in the database (never seen by the process).
+  A. 50 raw sockets send `POST /api/tasks` headers, Content-Length 1000 and one byte (`{`), then
+     nothing: 30 with a random bearer token, 10 with no credentials, 10 with X-Lodgr-Tenant: firm-a.
+     Admission at once: 32 caller keys, 46 counted in flight, admitted 0, waiting 0,
+     unidentified_admitted 0 (the 4 extra: 2 anonymous and 2 tenant 429 at the door, per-caller 8).
+     firm-b meanwhile: GET /api/me 200 in 0.003 / 0.003 / 0.002 s, POST /api/tasks 202 in 0.009 s
+     (on 9a3cd19, at filing: 503 after 5.01 s).
+  B. The stalled bodies: every one answered 10.01 s after it was opened: 30 random-token, 8
+     anonymous, 8 tenant: 408, Retry-After: 1, Connection: close, then EOF; the 2 + 2 over the
+     per-caller share: 429 Retry-After: 1 at once, then EOF. Counts back to ({}, 0, 0, 0).
+  C. Unidentified requests that are slow to finish: firm-a's exclusive advisory lock held from a
+     separate connection, then 20 GET /api/me with firm-a's 4 unseen valid tokens (5 each), which
+     block in identity.authenticate holding a turn and a connection: admitted 10, waiting 10,
+     unidentified_admitted 10 (the share, not more). firm-b meanwhile: GET /api/me 200 in 0.006 /
+     0.002 / 0.002 s, POST /api/tasks 202 in 0.004 s. Lock released after 4 s (inside the 5 s
+     admission wait): all 20 answered 200, all 4 tokens identified as firm-a's user afterwards,
+     counts back to ({}, 0, 0, 0), unidentified_admitted 0 (5 concurrent requests per unseen
+     token: nothing counted twice or lost when they identify).
+  D. (for reviewer note a) 4 raw sockets, random bearer tokens, POST /api/tasks with a 100 MB JSON
+     body each, sent at loopback speed: each 401 after 0.46 s; server process RSS 103-121 MB ->
+     peak 1420-1437 MB (about 3.3 x the bytes received). The same on 0e4cf34 (before the fix):
+     401 after 0.47 s, 103 -> 1419 MB. Filed separately as ISS-0054.
+
+  ISS-0051 TESTS CHANGED BY THE FIX (checked, git diff f7ab1a7 b678fca -- unit): only capacity
+  settings, no assertion: test_the_header_path_is_counted_per_firm (total 2 -> 4, so the header
+  path's share is 2 and firm-a's held turn does not fill it; still 429 for firm-a at its per-firm 1
+  and firm-b served); test_an_upload_gives_its_turn_back_while_its_body_streams[both] (total 1 -> 2,
+  the test takes both turns where it took the one, and gives back one or both as before: same
+  201 / 503 + nothing stored, counts 0); test_no_connection_within_the_pool_timeout_is_503 and
+  unit/test_capacity_postgres.py::test_no_connection_within_the_pool_timeout_is_503_not_500 (pool
+  1 -> 2, threads 2 -> 3, total 1 -> 2, both pool connections taken outside the API: still 503
+  "the database is busy" with Retry-After, then 200, counts 0). Each still tests what it did.
+
+  REVIEWER NOTES (Team 2):
+  - fixer-45's five, checked:
+    (a) no JSON body size limit: confirmed (probe D), and not new: 0e4cf34 buffers a 100 MB body
+        the same way. What changed: before, at most 20 bodies (the admitted ones) were read at
+        once but for unlimited time; now any number for at most the body timeout, so memory held
+        is bounded by about 3.3 x (inbound bandwidth x LODGR_API_BODY_TIMEOUT_SECONDS). A cap is a
+        new 413 in the HTTP contract: filed as ISS-0054 (needs_human) rather than kept here.
+    (b) no header timeout: confirmed in uvicorn 0.55 (protocols/http/httptools_impl.py
+        connection_made starts no timer; timeout_keep_alive only after a response). A connection
+        that never finishes its headers holds a socket and nothing of Lodgr's. Production binds a
+        loopback LODGR_HOST behind the TLS proxy, which receives the headers first; not filed.
+    (c) per-part upload trickle: confirmed by reading; bounded by the upload cap (_MAX_UPLOAD_BODY,
+        app/api.py:488) and the per-user 8; authenticated only; holds no turn. Not filed.
+    (d) LODGR_API_MAX_REQUESTS=1 refused at startup (with the default unidentified 0): checked in
+        app/config.py capacity_problems; a deployment that set 1 must raise it. README and
+        .env.example say "at least 1 and fewer than the total"; the check's message says
+        LODGR_API_MAX_REQUESTS must be at least 2. Not filed.
+    (e) the X-Lodgr-Tenant path counts in the unidentified share: by design (demo and test modes
+        only; production answers it 401). Not filed.
+  - Checked for what the change broke or exposed (nothing else filed):
+    - Every APIRoute has wait_for_turn at dependencies[0]; the only routes without a ticket are the
+      exempt ones (/healthz, /api/agents, /api/task-types, /api/trust, the docs), none of which
+      touch the database (read). Unknown paths (404) and 405 with a body: counted at the door,
+      never take a turn, closed. A body sent to a route that declares none (e.g. the workflow
+      POSTs, a GET with a body): the dependency takes the turn at once and the endpoint answers
+      without reading the body, so no turn waits on it.
+    - Turn leaks: the ticket closes in the middleware's finally on every path (answer, raise,
+      cancel); Admission.take_turn gives back a turn granted to a waiter that was cancelled; a
+      client gone mid-body ends the read (Starlette ClientDisconnect -> FastAPI 400) and closes
+      the ticket (the fixer's slow-body test closes 4 sockets, counts back to 0); a 422 from an
+      undecodable JSON body is raised before any dependency, so no turn is taken; a
+      RequestValidationError after the dependencies, a 401/403 from another dependency, the 408
+      (from FastAPI's handler or the middleware's safety net), the upload's second take_turn 503
+      and _store_upload errors all leave through the same finally. Probes B, C and D ended with
+      counts ({}, 0, 0, 0).
+    - Identify accounting: probe C (5 concurrent requests per unseen token, 4 tokens) ended with
+      unidentified_admitted 0 and every token identified. Moving a token's count to its user can
+      still put the user above the per-user cap for that wave: the "extra wave per real token"
+      already in ISS-0051's reviewer notes, not new.
+    - 408 / 413 / 422: an upload with a declared length over the cap is 413 before reading (no
+      timer involved, its turn already given back); a stalled body 408; a malformed JSON body 422
+      once it has arrived; a JSON body that is still arriving at the deadline is 408 whatever its
+      content. Consistent.
+    - Total deadline and slow links: the largest JSON bodies the API accepts are small
+      (health_check identifiers at most 1000 x 32 characters, about 40 KB; client profiles and
+      user bodies smaller); 10 s allows them at about 32 kbit/s. Documents go through the upload,
+      timed per part. No legitimate body is penalised at the defaults.
+    - ISS-0052 (function-scoped session) and ISS-0042 (refusal audit): wait_for_turn is async and
+      runs before _session opens a transaction, so the turn is held across the whole transaction
+      as before; a 503 from it opens no session. ISS-0042's design (a refusal event in its own
+      transaction after the refused one rolls back, within the request's one turn and one
+      connection at a time) is unchanged.
+    - Docs: README, .env.example (LODGR_API_MAX_UNIDENTIFIED_REQUESTS empty = half), app/config.py
+      and check-config ("api admission: 10 of those for callers not yet identified as a user,
+      request body within 10s") match the code. One nit, not filed: README says a token is
+      identified once "this API process has ... seen [it] succeed"; a token issued by this process
+      (POST /api/users/{id}/tokens, Admission.learn) is identified from its first use too.
