@@ -34,13 +34,13 @@ actual: |
   cost nothing.
 
   Why (app/admission.py, app/api.py on 9a3cd19):
-  - AdmissionMiddleware (app/admission.py:276-291) admits before routing, so before the body is
+  - AdmissionMiddleware (app/admission.py:279-294) admits before routing, so before the body is
     read; FastAPI 0.165 reads a JSON body (fastapi/routing.py:468-484, request.json()) before it
     resolves any dependency (routing.py:528 solve_dependencies), so the token is not checked until
     the body has arrived. Every route with a body parameter (POST /api/tasks, PATCH /api/users/{id},
     POST /api/users, POST /api/users/{id}/tokens, PATCH /api/returns/{id}, the workflow POSTs, PUT
     /api/clients/{id}/profile) holds its turn while its body arrives. Only the upload gives its turn
-    back while its body streams (app/api.py:957-961), and only after its token was checked.
+    back while its body streams (app/api.py:969-973), and only after its token was checked.
   - Admission.caller (app/admission.py:162-173): a bearer token not yet seen authenticate is its own
     caller (`token:<sha256>`), with its own 8; a random token is a new caller each time. The tenant
     header path is keyed by the header's value, also free to choose. Nothing caps unknown callers
@@ -107,3 +107,18 @@ notes: |
 
   ROUTE: fixer (app/admission.py, app/api.py; tests in unit/). If the answer to a slow body becomes
   part of the HTTP contract, Team 1 may pin it in tests/.
+
+  TEAM 2 (2026-12-17, main d5645e1): line references in actual updated (app/api.py and
+  app/admission.py moved in d5645e1, ISS-0052; Admission.caller is still :162-173). The analysis
+  is unchanged by ISS-0052's fix (the request's transaction now ends before its answer is sent):
+  the slow-body hold happens before the session is opened (FastAPI reads the body before it
+  resolves dependencies), so it holds a turn and a per-caller count but no connection, before and
+  after the fix. Only the end of a request changed: its turn and count now close right after the
+  last body message is handed to uvicorn, with no commit in between (re-checked by Team 2's probe:
+  8 sequential clients of one user, no 429). One side note, not filed: a response that has to
+  wait for a slow reader (uvicorn 0.55's send awaits drain before writing when the transport is
+  paused, protocols/http/h11_impl.py:452-453, e.g. a pipelined request behind an unread large
+  download) holds its turn and count while it waits; before d5645e1 it also held its connection
+  and locks. It needs a valid token and stays within that user's share (ISS-0051's reviewer notes:
+  one firm can fill the global cap), so it adds nothing to this issue; a fix of type (b) here
+  could bound it too.

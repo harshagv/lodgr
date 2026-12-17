@@ -12,7 +12,7 @@ expected: |
   refusal, while the refused action itself still changes nothing.
 actual: |
   app/returns/workflow.py approve() and export() raise Forbidden / Conflict before their
-  audit.append; app/api.py _session (line 161) runs each request in `factory.begin()`, so the
+  audit.append; app/api.py _session (line 165) runs each request in `factory.begin()`, so the
   exception rolls back everything, and a refused four-eyes attempt (e.g. a preparer trying to sign
   their own return) is visible only in the HTTP response.
 suspected_root_cause: |
@@ -61,3 +61,20 @@ notes: |
   refused one rolls back: actor user id, return id, version, refusal reason (masked, no token). No
   rate limit in the log for now. The refusal's HTTP answer is unchanged and the refused approval or
   export row is never written. needs_human is cleared. ROUTE: fixer (the test goes in unit/).
+
+  TEAM 2 (2026-12-17, main d5645e1): _session's line reference in actual updated (app/api.py moved
+  in d5645e1). Since d5645e1 (ISS-0052) SessionDep is function-scoped: the request's transaction
+  ends (commit, or rollback on any exception) before the answer is sent, instead of after. What
+  this means for the design here:
+  - Unchanged: a refusal is an exception raised in the endpoint, and it rolled the request's
+    transaction back before any exception handler ran under both scopes, so no handler ever could
+    write in the request's transaction. The refusal event still needs a transaction of its own,
+    opened after the refused one has rolled back and returned its connection (admission note
+    above).
+  - New: if the fixer appends the refusal event from _session's exit (after the rollback, in a new
+    factory.begin()), that write now commits before the refusal's answer is sent, so a client that
+    has the 403 / 409 can read the event at once; but an exception there (e.g. the audit commit
+    failing) now replaces the refusal's answer with a 500, where under the old scope it came after
+    the answer. "The refusal's HTTP answer is unchanged" then needs that failure caught and logged
+    (the refusal still answered), or the event appended in an exception handler (it runs after
+    _session's exit, on the event loop, so it must use run_in_threadpool and its own session).

@@ -10,7 +10,7 @@ expected: |
   when two partners demote each other concurrently; a firm that has had a partner never re-enters
   the bootstrap state.
 actual: |
-  app/identity.py:508 change_role checks only the membership rules; app/api.py:731 update_user lets
+  app/identity.py:508 change_role checks only the membership rules; app/api.py:743 update_user lets
   any partner change any user's role, including their own and the last partner's. After that:
   - no user of the firm can manage users or tokens of others (_require_partner), and
   - app/identity.py:596 bootstrap_partner finds no partner and will mint a new partner and token for
@@ -65,3 +65,6 @@ notes: |
   that has ever had a partner never re-enters the bootstrap state (bootstrap-partner refuses it even
   if it somehow has no partner now). needs_human is cleared. ROUTE: fixer (the test goes in unit/);
   if the 409 changes the HTTP interface, Team 1 may pin it in tests/canaries/test_auth_tokens.py.
+
+  TEAM 2 (2026-12-17, main d5645e1): line reference to update_user in actual updated (app/api.py
+  moved in d5645e1, ISS-0052); the behaviour described is unchanged.

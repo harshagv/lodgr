@@ -170,3 +170,108 @@ notes: |
   passed / 18 failed, the same ids); make acceptance-postgres PASS (476 / 18 on both).
   unit/test_postgres_queue.py teardown not touched: the scratch database had no tables left after
   the postgres runs here.
+
+  TEAM 2 (2026-12-17, main d5645e1): resolved; see resolution. Nothing new filed (resolution,
+  "Checked for what the change broke or exposed").
+resolved_on: 2026-12-17
+resolved_by_commit: d5645e12598a55f6dd2ed9354a2057e4ee8c488e
+resolution: |
+  Fixed in d5645e1 (fixer-44, claim e59d5f4): app/api.py SessionDep = Annotated[Session,
+  Depends(_session, scope="function")] (app/api.py:179; _session :165). FastAPI 0.165 exits a
+  function-scoped dependency in fastapi/routing.py request_response after `await f(request)`
+  (dependencies, endpoint, response validation and serialisation) and before
+  `await response(scope, receive, send)`, so each request's transaction commits (or rolls back) and
+  its connection returns to the pool before the first byte of the answer; a commit that raises
+  becomes the request's error. Docstrings only in app/admission.py. Tests: unit/test_commit_order.py
+  (new, 8 cases) and unit/test_admission.py::test_a_user_with_exactly_their_share_in_flight_is_never_refused.
+
+  FAIL BEFORE / PASS AFTER, in clean exports (git archive): x-old = d5645e1's tree with app/
+  replaced by e59d5f4's app/ (identical to e59d5f4's export, diff -r); x-new = d5645e1.
+  - SQLite (make test-unit's cases): x-old 5 failed (the 2 committed-before-answer cases: "the
+    answer started before the write was committed"; the 2 failed-commit cases: "answered 202 / 204
+    for a write that was not stored"; the share test: {200: 158, 429: 42}, then 157/43 and 169/31
+    in 3 more runs, of 200); x-new 5 passed.
+  - PostgreSQL (-m postgres, lodgr_test): x-old 4 failed (same messages); x-new 4 passed.
+  - On main d5645e1, all 9 failing_tests ids run by name (-m "postgres or not postgres"): 9 passed.
+
+  Resolve pass on main d5645e1 (2026-12-17):
+  - make test-unit 917 passed / 93 deselected;
+  - postgres unit (pytest -m postgres unit, lodgr_test) 93 passed, 5 full runs in a row; the old
+    flake unit/test_capacity_postgres.py::test_one_user_gets_429_beyond_their_share_and_other_users_do_not
+    passed in all 5 full runs and 10 more runs of that test alone (before: 2 of 13 full runs failed
+    on 9a3cd19);
+  - make test-acceptance 476 passed / 18 failed, the same 18 ids as on 9a3cd19 (ISS-0013 8,
+    ISS-0016 6, ISS-0038 2, ISS-0039 2; each in exactly one open issue);
+  - make acceptance-postgres (lodgr_accept): SQLite 476 / 18, PostgreSQL 476 / 18, known on both
+    18, PASS;
+  - CI run 50016264270 (push, main, d5645e1): success; jobs gate (917 unit; accuracy base and head
+    476 / 18), postgres-queue (93 passed) and postgres-acceptance (PASS) all success.
+  The expected is met on both databases: points 1 and 2 hold (probes below); uploads unchanged.
+
+  PROBES (Team 2's answer-before-commit probe, rebuilt this pass; not committed, kept in the session
+  scratchpad; uvicorn in-process on one event loop, as app/__main__.py runs it, defaults: 8 per
+  user; clean exports of e59d5f4 and d5645e1; a scratch SQLite file and lodgr_test, tables and
+  lodgr_audit_append_only dropped after). A commit event on the app's engine (probe only) delays
+  the API's next commit by 0.5 s, or raises in every commit while armed; each GET on a new
+  connection.
+  - delayed commit, POST /api/tasks then GET /api/tasks/{id} at once, 3 runs: e59d5f4 PostgreSQL
+    202 then 404 (x3; the hook logged "committing" 0.5 s after the GET; in one other run the
+    first GET was 200 because the armed hook caught an earlier request's post-answer commit, a probe
+    artefact of the old order); d5645e1 PostgreSQL and
+    SQLite: the 202 arrives only after the commit (log: committing 0.553, POST 202 0.554, GET 200
+    0.558), GET at once 200 (x3, two probe runs each). (e59d5f4 SQLite: 200, the GET waits for the
+    writer, as recorded at filing.)
+  - commit raising, POST /api/tasks, 3 runs: e59d5f4 PostgreSQL and SQLite: 202 with a task id,
+    GET it at once 404 and 0.3 s later 404, tasks stored 0 (on a reused keep-alive connection the
+    next request got "Server disconnected without sending a response"); d5645e1 PostgreSQL and
+    SQLite: 500 text/plain "Internal Server Error", tasks stored 0 (x3); once commits are allowed
+    again the same POST is 202 and stored 1; admission counts back to {} / 0.
+  - 8 clients of one user, each looping GET /api/me sequentially for 3 s: e59d5f4 PostgreSQL
+    {200: 2503, 429: 1343} / {200: 2524, 429: 1360}, SQLite {200: 2505, 429: 981} / {200: 3684,
+    429: 382}; d5645e1 PostgreSQL {200: 2800} / {200: 2661} / {200: 2789} / {200: 2609}, SQLite
+    {200: 3204} / {200: 3768} / {200: 3788} / {200: 3526}: no 429.
+
+  Checked for what the change broke or exposed (nothing filed):
+  - No route runs code on the session after it closes: every route builds its answer from pydantic
+    views or a Response inside the endpoint (no response_model over ORM objects, no lazy loads at
+    serialisation); no StreamingResponse, BackgroundTasks or route-level background; the upload
+    uses its own sessions (_upload_caller, _store_upload) and is unchanged; app/ and sim/ have no
+    other Depends on a session.
+  - Dependency overrides of _session (unit/test_identity_postgres.py:260,
+    unit/test_capacity_postgres.py:251) keep the original Depends' scope (fastapi
+    dependencies/utils.py:717-722 passes scope=sub_dependant.scope to the override), so they are
+    function-scoped too; their tests pass.
+  - Exception handlers: the only one is PoolTimeout -> 503 (_database_busy), which uses no session.
+    An exception from an endpoint or a dependency (HTTPException, the 409s, the WorkflowErrors)
+    rolled back the transaction before any handler ran before this change too (it propagated out
+    of the request stack as well), so no handler ever saw an open session or wrote in the request's
+    transaction; that is unchanged.
+  - Admission bookkeeping done in an endpoint before its commit: issue_token calls
+    admission.learn and revoke_token admission.forget before the commit. If that commit fails
+    (now 500) the learnt token -> user entry names a token that was never stored (never shown,
+    never sent; counting only, LRU-bounded), and a forgotten but still valid token is counted on
+    its own until it next authenticates (identify re-learns it). Harmless; unchanged by this fix.
+  - ISS-0042 (refusals audited): see the note added there; ISS-0053: unchanged, note added there.
+
+  Reviewer points recorded at resolution (none blocks it):
+  (a) A commit failure is a plain-text 500 ("Internal Server Error", Starlette's
+      ServerErrorMiddleware; uvicorn logs the traceback), not JSON and not 409 / 503. It does not
+      say "nothing was stored" and should not: a commit that fails because the connection was lost
+      during COMMIT may have committed on the server, so the client can only know the outcome by
+      reading it back. What the fix guarantees is that no 2xx is sent for a write that was not
+      committed.
+  (b) Pre-existing, unchanged: if an upload's commit fails after store.put, the encrypted blob is
+      left on disk without a Document row (orphaned, never served; ISS-0049 resolution (d)); the
+      upload answers 500 there, as before.
+  (c) test_a_user_with_exactly_their_share_in_flight_is_never_refused, and point 2 itself, rely on
+      uvicorn 0.55's send: it awaits drain only before writing and only when the transport is
+      paused (protocols/http/h11_impl.py:451-453, httptools_impl.py:462-463), so nothing suspends
+      between the final body message and AdmissionMiddleware's ticket.close() (no background task,
+      an empty request exit stack) and the event loop cannot read the client's next request in
+      between. Another ASGI server, or a middleware added outside AdmissionMiddleware that awaits
+      after the last body message, could bring the 429 at exactly the share back; the test would
+      catch it under uvicorn only.
+  (d) The [postgres] cases of unit/test_commit_order.py run only with -m postgres and
+      LODGR_TEST_DATABASE_URL (CI's postgres-queue job); make test-unit and the gate's unit step
+      run the SQLite half only (the SQLite commit failure is simulated with an engine event; the
+      PostgreSQL one is a real deferred constraint trigger refusing COMMIT).
