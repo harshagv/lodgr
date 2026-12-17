@@ -459,11 +459,12 @@ def test_writes_queued_on_one_return_leave_another_firm_answered_or_refused_at_o
 
 
 def test_no_connection_within_the_pool_timeout_is_503_not_500(serve: Callable[..., Server]) -> None:
-    """The pool's one connection is taken outside the API's admission; a request then waits the pool
-    timeout for a connection and is answered 503 with Retry-After (it was a 500 before)."""
-    s = serve(threads=2, pool=1, total=1, per_user=1, pool_timeout=0.2)
+    """The pool's connections are taken outside the API's admission; a request then waits the pool
+    timeout for a connection and is answered 503 with Retry-After (it was a 500 before). Two turns
+    and two connections: the fewest there can be (ISS-0053)."""
+    s = serve(threads=3, pool=2, total=2, per_user=1, pool_timeout=0.2)
     engine: Engine = s.app.state.factory.kw["bind"]
-    with engine.connect():
+    with engine.connect(), engine.connect():
         answer = s.request("x", "GET", "/api/me")
     _assert_refused_at_once(answer, 503)
     assert answer.json()["detail"].startswith("the database is busy")

@@ -43,7 +43,15 @@ the pre-M3 endpoints when no `Authorization` header is sent.
 `LODGR_API_ADMISSION_WAIT_SECONDS` (5) for a turn, then gets `503` with `Retry-After`, as does a
 request that finds no database connection within `LODGR_DB_POOL_TIMEOUT_SECONDS` (10). The total
 must not exceed `LODGR_DB_POOL_SIZE` (20) and must stay below `LODGR_API_THREADS` (40); startup and
-`make check-config` refuse anything else. Clients should send a refused request again after
+`make check-config` refuse anything else. A request takes its turn only once its body has arrived; a
+body not received within `LODGR_API_BODY_TIMEOUT_SECONDS` (10) gets `408` with `Retry-After` and
+`Connection: close`, and nothing is done (a document upload is timed per part instead: it is refused
+only if no part arrives for that long, so a large document on a slow link is not cut). Callers not
+yet identified as a user (a token this API process has not yet seen succeed, the `X-Lodgr-Tenant`
+header, no credentials) together hold at most `LODGR_API_MAX_UNIDENTIFIED_REQUESTS` (half the total)
+of the turns, at least 1 and fewer than the total, so a known user's request always finds a turn;
+beyond that they wait for a turn and then get `503` like any other. After a restart every token is
+unidentified until its first request succeeds. Clients should send a refused request again after
 `Retry-After` seconds. Counts are per API process.
 
 ## How it is built

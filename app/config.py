@@ -37,6 +37,12 @@ API_THREADS_DEFAULT = 40  # anyio's own default
 API_MAX_REQUESTS_DEFAULT = 20
 API_MAX_REQUESTS_PER_USER_DEFAULT = 8
 API_ADMISSION_WAIT_DEFAULT = 5.0
+# Requests that hold no turn yet must not be able to keep others from one (ISS-0053): a request's
+# body must arrive within LODGR_API_BODY_TIMEOUT_SECONDS (an upload's: each part within that of the
+# previous one), else 408; and callers not yet identified as a user (an unknown token, the tenant
+# header, no credentials) hold at most LODGR_API_MAX_UNIDENTIFIED_REQUESTS turns together, by
+# default half of LODGR_API_MAX_REQUESTS, always fewer, so a known user's request finds a turn.
+API_BODY_TIMEOUT_DEFAULT = 10.0
 
 
 class Mode(StrEnum):
@@ -71,13 +77,17 @@ class Settings:
     # Request capacity (ISS-0051, module constants above): the database connections one process may
     # hold, how long a request waits for one (then 503), the API's worker threads, how many requests
     # it serves at once, how many of them one user (or token, or caller) may have, and how long a
-    # request beyond the global number waits, holding nothing, for its turn (then 503).
+    # request beyond the global number waits, holding nothing, for its turn (then 503). ISS-0053: how
+    # many of the requests served at once may be of callers not yet identified as a user, and how
+    # long a request's body may take to arrive (then 408).
     db_pool_size: int
     db_pool_timeout_seconds: float
     api_threads: int
     api_max_requests: int
     api_max_requests_per_user: int
     api_admission_wait_seconds: float
+    api_max_unidentified_requests: int
+    api_body_timeout_seconds: float
 
     @property
     def is_production(self) -> bool:
@@ -172,6 +182,7 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         raise ConfigError("LODGR_PORT must be an integer") from exc
 
     health_check_budget = _seconds(env, "LODGR_HEALTH_CHECK_BUDGET_SECONDS", HEALTH_CHECK_BUDGET_DEFAULT)
+    api_max_requests = _int(env, "LODGR_API_MAX_REQUESTS", API_MAX_REQUESTS_DEFAULT)
 
     return Settings(
         mode=mode,
@@ -190,20 +201,23 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         db_pool_size=_int(env, "LODGR_DB_POOL_SIZE", DB_POOL_SIZE_DEFAULT),
         db_pool_timeout_seconds=_seconds(env, "LODGR_DB_POOL_TIMEOUT_SECONDS", DB_POOL_TIMEOUT_DEFAULT),
         api_threads=_int(env, "LODGR_API_THREADS", API_THREADS_DEFAULT),
-        api_max_requests=_int(env, "LODGR_API_MAX_REQUESTS", API_MAX_REQUESTS_DEFAULT),
+        api_max_requests=api_max_requests,
         api_max_requests_per_user=_int(
             env, "LODGR_API_MAX_REQUESTS_PER_USER", API_MAX_REQUESTS_PER_USER_DEFAULT
         ),
         api_admission_wait_seconds=_seconds(
             env, "LODGR_API_ADMISSION_WAIT_SECONDS", API_ADMISSION_WAIT_DEFAULT
         ),
+        api_max_unidentified_requests=_int(env, "LODGR_API_MAX_UNIDENTIFIED_REQUESTS", api_max_requests // 2),
+        api_body_timeout_seconds=_seconds(env, "LODGR_API_BODY_TIMEOUT_SECONDS", API_BODY_TIMEOUT_DEFAULT),
     )
 
 
 def capacity_problems(settings: Settings) -> list[str]:
     """What is wrong with the request-capacity settings (ISS-0051): each must be positive, and the
     caps must fit inside the pool and the worker threads, or the API could again hold every thread
-    waiting for a connection, or every connection waiting for a thread."""
+    waiting for a connection, or every connection waiting for a thread; and (ISS-0053) callers not
+    yet identified as a user must leave at least one turn to known users."""
     s = settings
     problems = [
         f"{name} must be at least {least} (got {value})"
@@ -222,6 +236,16 @@ def capacity_problems(settings: Settings) -> list[str]:
     if not (math.isfinite(s.api_admission_wait_seconds) and s.api_admission_wait_seconds >= 0):
         problems.append(
             f"LODGR_API_ADMISSION_WAIT_SECONDS must be 0 or more (got {s.api_admission_wait_seconds:g})"
+        )
+    if not (math.isfinite(s.api_body_timeout_seconds) and s.api_body_timeout_seconds > 0):
+        problems.append(
+            f"LODGR_API_BODY_TIMEOUT_SECONDS must be more than 0 (got {s.api_body_timeout_seconds:g})"
+        )
+    if not 1 <= s.api_max_unidentified_requests < s.api_max_requests:
+        problems.append(
+            f"LODGR_API_MAX_UNIDENTIFIED_REQUESTS ({s.api_max_unidentified_requests}) must be at least 1"
+            f" and less than LODGR_API_MAX_REQUESTS ({s.api_max_requests}): callers not yet identified"
+            " as a user must not take every turn (so LODGR_API_MAX_REQUESTS must be at least 2)"
         )
     if s.api_max_requests_per_user > s.api_max_requests:
         problems.append(

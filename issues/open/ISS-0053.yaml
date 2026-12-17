@@ -5,6 +5,9 @@ milestone: M3
 failing_tests:
 - unit/test_admission.py::test_a_request_whose_body_is_still_arriving_holds_no_turn
 - unit/test_admission.py::test_unauthenticated_callers_cannot_take_every_turn
+- unit/test_admission.py::test_a_body_that_stalls_past_the_timeout_is_408_the_connection_closed_and_nothing_done[json]
+- unit/test_admission.py::test_a_body_that_stalls_past_the_timeout_is_408_the_connection_closed_and_nothing_done[upload]
+- unit/test_admission.py::test_a_body_is_timed_as_a_whole_but_an_upload_part_by_part[json]
 expected: |
   A client that has not authenticated cannot keep other firms from being served by holding requests
   open. In particular:
@@ -140,3 +143,113 @@ notes: |
   - no new dependency.
   needs_human is cleared. ROUTE: fixer (app/admission.py, app/api.py, app/config.py, unit/, README /
   .env.example); Team 1 may pin the 408 afterwards.
+
+  FIXER-45 (2026-12-17, branch fix/ISS-0053-admit-after-body, from main 0e4cf34): fixed, not
+  resolved (Team 2's call); claim left as is. Implements the USER DECISION above.
+  WHERE THE TURN IS TAKEN: AdmissionMiddleware (app/admission.py) still counts the caller at the
+  door (429 at once, before the body). A request WITHOUT a body (no Transfer-Encoding, Content-Length
+  absent or 0: as uvicorn frames it; admission.has_body) takes its turn there too, exactly as before.
+  A request WITH a body takes it in admission.wait_for_turn, an async app-wide dependency
+  (FastAPI(dependencies=[Depends(wait_for_turn)]) in app/api.py), which FastAPI 0.165 inserts first
+  in every route's dependencies (routing.py _build_dependant_with_parameterless_dependencies) and
+  resolves only after it has read the body (routing.py: body read, then solve_dependencies). So a
+  JSON body is read holding no turn; the turn is taken on the event loop before any other dependency
+  takes a worker thread or a connection (ISS-0051 unchanged: 503 after LODGR_API_ADMISSION_WAIT_SECONDS
+  through FastAPI's HTTPException handler, same JSON and headers as the middleware's). No body is
+  buffered by Lodgr (FastAPI reads it into memory as before). Every route is covered: every APIRoute
+  carries the dependency and every other route is in EXEMPT_PATHS (unit test). A route that has a
+  body but does not read it (the upload) takes its turn before its body, then:
+  UPLOAD: unchanged design: turn (from the dependency), authorise from the headers, release_turn,
+  BodyDeadline.per_chunk(), stream the body holding no turn, Ticket.take_turn() again (was readmit)
+  before recording.
+  BODY TIMEOUT (LODGR_API_BODY_TIMEOUT_SECONDS, default 10): the middleware wraps receive
+  (admission.BodyDeadline). Total for every route (the whole body within T of the request's start;
+  FastAPI starts reading at once, so this is the time the body takes), per part for the upload (each
+  receive within T of the previous one, from when it starts reading). Why per part for the upload:
+  25 MB at 1 Mbit/s takes about 200 s; the upload holds no turn while it streams and has
+  authenticated first, so a slow but progressing upload only holds its own user's per-user count; a
+  stall of T is 408. Past the deadline receive raises admission.BodyTimeout (a Refusal, i.e. an
+  HTTPException: FastAPI re-raises HTTPException from the body read, routing.py "If a middleware
+  raises an HTTPException"; Starlette's multipart parser re-raises too), answered 408, JSON
+  {"detail": "the request body was not received in time (10 s); nothing was done; send the request
+  again after Retry-After seconds"}, headers Retry-After: 1 and Connection: close. uvicorn 0.55
+  (httptools_impl.py:506-510, 557-558; h11 the same) sets keep_alive False on a Connection: close
+  response header and closes the transport once the response is complete, so the rest of the body
+  is never read. If the app answers something else after a timeout the middleware adds
+  Connection: close; if BodyTimeout escapes the app it answers the 408 itself. Once the body is
+  complete receive is passed through untimed (disconnect listening). The ticket closes in the
+  middleware's finally as before: counts back, any turn given back.
+  UNIDENTIFIED SHARE (LODGR_API_MAX_UNIDENTIFIED_REQUESTS, default LODGR_API_MAX_REQUESTS // 2;
+  startup and check-config refuse unless 1 <= it < LODGR_API_MAX_REQUESTS, so LODGR_API_MAX_REQUESTS
+  must now be at least 2): a ticket whose key is not user:<id> (token:<hash> not yet seen
+  authenticating, tenant:<firm>, anonymous) takes a turn counted in Admission.unidentified_admitted.
+  Two FIFO queues (known, unidentified) with one arrival sequence; a freed turn goes to the longest
+  waiter that may take one (dispatch_locked): an unidentified waiter is passed over while the share
+  is full, so a known user's request gets the next free turn. BEYOND THE SHARE: the request waits
+  for a turn like any request beyond the global cap and gets 503 + Retry-After after the admission
+  wait. Why not 429: the caller has not exceeded anything of its own (a legitimate user right after a
+  restart is unidentified), and 503 is the existing "server busy, try again" answer; why wait rather
+  than refuse at once: the share drains quickly (an unknown token's request is a fast 401 once its
+  body is in), so a burst of legitimate unidentified requests is smoothed instead of refused, while
+  waiting holds nothing but a queue entry on the event loop.
+  ACCOUNTING MOVES: Ticket.identify (via _counted_as when the token authenticates) moves the
+  per-caller count to user:<id> as before and, if the ticket holds an unidentified turn, moves the
+  turn out of the share (unidentified_admitted -1, then dispatch: a waiting unidentified request may
+  take the freed share slot); idempotent. release_turn/close free a turn with the class it was
+  counted in, so the share never leaks or double-counts (tests check unidentified_admitted back to
+  0). Ticket.take_turn also looks the token up again first: a token that authenticated in another
+  request while this one's body arrived is counted as its user's and takes a known user's turn.
+  AFTER A RESTART every token is unidentified until its first request is served; that success
+  identifies it (Admission.owners), so its user's later requests no longer compete for the share.
+  An unidentified flood can only delay those first requests (FIFO within the share, 503 after the
+  wait, the retry is then likely identified); it cannot keep known users from turns.
+  NEW SETTINGS: LODGR_API_MAX_UNIDENTIFIED_REQUESTS (default half of LODGR_API_MAX_REQUESTS, 10),
+  LODGR_API_BODY_TIMEOUT_SECONDS (default 10, must be > 0 and finite); check-config prints
+  "api admission: 10 of those for callers not yet identified as a user, request body within 10s"
+  (a new line; the existing api capacity line is unchanged). README and .env.example updated.
+  HTTP INTERFACE (for Team 1): new 408 on any admitted route whose body is not received in time;
+  body {"detail": "the request body was not received in time (<T> s); nothing was done; send the
+  request again after Retry-After seconds"}, headers Retry-After: 1, Connection: close, connection
+  closed by the server. 503 now also for an unidentified caller beyond the share (same body and
+  headers as the global cap's 503).
+  EXISTING TESTS CHANGED (all because LODGR_API_MAX_REQUESTS=1 can no longer start, 1 <= U < 1 being
+  impossible, or because the header path now counts in the share): unit/test_admission.py
+  test_the_header_path_is_counted_per_firm (total 2 -> 4: firm-a's held tenant turn filled the share
+  of 1), test_an_upload_gives_its_turn_back_while_its_body_streams[both] (total 1 -> 2; the test takes
+  both turns instead of the one), test_no_connection_within_the_pool_timeout_is_503 (pool 1 -> 2,
+  threads 2 -> 3, total 1 -> 2, both connections taken outside the API);
+  unit/test_capacity_postgres.py::test_no_connection_within_the_pool_timeout_is_503_not_500 (the same
+  change). Their assertions are unchanged. Admission() without unidentified= keeps no separate share
+  (defaults to total), so the Admission-level ISS-0051 tests are unchanged; the app always passes
+  the setting.
+  TESTS (unit/test_admission.py, new): share and FIFO across classes; identify moves count and turn,
+  release/take again, look-up at take_turn; only a request with a body takes its turn after the door
+  (4 header cases); 408 at the middleware (raised or answered otherwise; Connection: close); every
+  route has the dependency or is exempt; uvicorn in-process + raw sockets: 4 slow-body connections
+  with random tokens (2 turns) and a known user's GET and POST served at once, nothing admitted;
+  a stalled body (JSON, upload) 408 + Retry-After + Connection: close, EOF, nothing stored, counts 0;
+  a body arriving in 15 parts 0.1 s apart against a 1 s timeout: JSON 408, upload 201; 5 held
+  unidentified requests (random tokens with and without a body, tenant header, anonymous) take 2 of 4
+  turns, 3 wait, the known user is answered 200 at once, then all end (401/200/422), an unseen valid
+  token is served and identified; settings defaults, refusals, non-numbers, check-config.
+  FAIL BEFORE / PASS AFTER (clean export of main 0e4cf34 with the new test file): the known user 503
+  "the server is at capacity" after the 0.5 s wait; "callers with no account took 4 of the 4 turns";
+  both stalled bodies never answered (socket timed out, no 408); the paced JSON body 202 instead of
+  408. All pass on the branch.
+  BITE PROOFS (scratch copies, test_admission.py): turn at the door for bodies too -> 5 fail (the
+  slow-body test, has_body cases, the middleware 408 tests); no body deadline -> 5 fail (all 408
+  tests); no unidentified share -> 3 fail (share/FIFO, identify move, unauthenticated callers);
+  per_chunk a no-op -> the upload pacing case fails (408 instead of 201).
+  RUNS: make test-unit 941 passed (917 + 24); pytest -m postgres unit 93 passed, 5 runs in a row;
+  unit/test_admission.py 30 runs, the only flake found (an elapsed >= 0.5 check, asyncio fires a timer
+  up to its clock resolution early) fixed to >= 0.49, then 20/20; make test-acceptance 476 passed /
+  18 failed, ids identical to main; make acceptance-postgres PASS; ruff, format, mypy strict,
+  rules-check clean.
+  REVIEWER NOTES: (a) JSON bodies have no size limit (none before either); they are now read holding
+  no turn, for at most the body timeout, by any number of connections (uvicorn pauses reading past
+  64 KiB until the app reads, FastAPI buffers what it reads). A size cap would be a new 413 in the
+  contract; not added. (b) Slow request headers never reach the app (uvicorn has no header timeout;
+  unchanged, holds no turn). (c) The upload's per-part deadline lets a client trickle a part every
+  < T seconds indefinitely; it holds only its own authenticated user's per-user count and a
+  connection, no turn. (d) LODGR_API_MAX_REQUESTS=1 is now refused at startup (implied by the
+  contract's 1 <= U < total). (e) The header path (demo/test only) counts in the unidentified share.

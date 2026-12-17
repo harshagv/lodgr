@@ -10,6 +10,9 @@ SQLite. tests in unit/test_capacity_postgres.py show the stalls themselves on Po
 from __future__ import annotations
 
 import asyncio
+import json
+import re
+import select as io_select
 import socket
 import threading
 import time
@@ -25,6 +28,7 @@ import httpx
 import pytest
 import uvicorn
 from conftest import make_settings
+from fastapi import Request
 from fastapi.testclient import TestClient
 from payloads import VALID_PAYLOADS
 from sqlalchemy import Engine, event, func, select
@@ -33,6 +37,7 @@ from starlette.datastructures import Headers
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app import admission, identity
+from app import api as api_module
 from app.__main__ import _check_config
 from app.admission import ANONYMOUS, Admission, AdmissionMiddleware, Refusal, Ticket, user_key
 from app.api import StartupRefused, create_app
@@ -351,7 +356,8 @@ def test_the_api_answers_429_for_a_user_beyond_their_share_and_does_nothing(
 
 
 def test_the_header_path_is_counted_per_firm(tmp_path: Path, factory: sessionmaker[Session]) -> None:
-    app = _app(tmp_path, factory, LODGR_API_MAX_REQUESTS_PER_USER="1", LODGR_API_MAX_REQUESTS="2")
+    # 4 turns: the header path is not identified as a user, so it has 2 of them in all (ISS-0053).
+    app = _app(tmp_path, factory, LODGR_API_MAX_REQUESTS_PER_USER="1", LODGR_API_MAX_REQUESTS="4")
     full = _admit(app.state.admission, "tenant:firm-a")
     api = TestClient(app)
     _assert_refused(api.get("/api/clients/a-client/documents", headers={"X-Lodgr-Tenant": "firm-a"}), 429)
@@ -404,14 +410,14 @@ def _upload(app: Any, token: str, body: _HeldBody) -> httpx.Response:
 def test_an_upload_gives_its_turn_back_while_its_body_streams(
     tmp_path: Path, factory: sessionmaker[Session], turn_comes: bool
 ) -> None:
-    """With one turn: once authorised, an upload gives it back while its body streams (another
-    request is served meanwhile) and still counts against its user; it then waits for a turn
-    before it is recorded: recorded (201) when one comes, else 503 with Retry-After and nothing
-    stored."""
+    """With two turns (the fewest there can be, ISS-0053): once authorised, an upload gives its turn
+    back while its body streams (another request is served meanwhile) and still counts against its
+    user; it then waits for a turn before it is recorded: recorded (201) when one comes, else 503
+    with Retry-After and nothing stored."""
     app = _app(
         tmp_path,
         factory,
-        LODGR_API_MAX_REQUESTS="1",
+        LODGR_API_MAX_REQUESTS="2",
         LODGR_API_MAX_REQUESTS_PER_USER="1",
         LODGR_API_ADMISSION_WAIT_SECONDS=str(TIMEOUT if turn_comes else 0),
     )
@@ -425,13 +431,13 @@ def test_an_upload_gives_its_turn_back_while_its_body_streams(
     _until(lambda: _counts(a) == ({user_key(pa): 1}, 0, 0), "the upload gave its turn back")
 
     assert TestClient(app).get("/api/me", headers=_bearer(tb)).status_code == 200
-    other = _admit(a, "user:other")  # the one turn, taken while the body streams
+    others = [_admit(a, "user:o1"), _admit(a, "user:o2")]  # both turns, taken while the body streams
     body.go.set()
     if turn_comes:
         _until(lambda: _counts(a)[2] == 1, "the upload waited for a turn again")
-        other.close()
+        others[0].close()
     uploading.join(TIMEOUT)
-    if not turn_comes:
+    for other in others[int(turn_comes) :]:
         other.close()
 
     assert len(answers) == 1
@@ -558,16 +564,16 @@ def test_no_connection_within_the_pool_timeout_is_503(tmp_path: Path, factory: s
     app = _app(
         tmp_path,
         factory,
-        LODGR_DB_POOL_SIZE="1",
+        LODGR_DB_POOL_SIZE="2",
         LODGR_DB_POOL_TIMEOUT_SECONDS="0.1",
-        LODGR_API_THREADS="2",
-        LODGR_API_MAX_REQUESTS="1",
+        LODGR_API_THREADS="3",
+        LODGR_API_MAX_REQUESTS="2",  # the fewest there can be (ISS-0053)
         LODGR_API_MAX_REQUESTS_PER_USER="1",
     )
     _, ta = _partner(factory, "firm-a", "990001")
     engine: Engine = app.state.factory.kw["bind"]
     api = TestClient(app)
-    with engine.connect():  # the pool's one connection, taken outside the API
+    with engine.connect(), engine.connect():  # the pool's connections, taken outside the API
         answer = api.get("/api/me", headers=_bearer(ta))
     _assert_refused(answer, 503)
     assert answer.json()["detail"].startswith("the database is busy")
@@ -666,4 +672,508 @@ def test_check_config_reports_the_capacity_settings(
     assert (
         "PROBLEM: LODGR_API_MAX_REQUESTS (13) must not exceed LODGR_DB_POOL_SIZE (12)"
         in capsys.readouterr().err
+    )
+
+
+# -- ISS-0053: a turn only once the body has arrived, a deadline on the body, a share for callers not
+# yet identified as a user ---------------------------------------------------------------------------
+
+
+def test_callers_not_yet_identified_hold_at_most_their_share_and_known_users_pass_them() -> None:
+    """Unknown tokens, the tenant header and anonymous requests share one cap; a known user's request
+    beyond it is admitted at once while there is a turn, and turns are still handed out first come
+    first served among the requests that may take one."""
+
+    async def run() -> list[str]:
+        a = Admission(total=3, per_caller=3, wait_seconds=TIMEOUT, unidentified=1)
+        unknown = await a.admit("token:d", "d")  # the share is full
+        order: list[str] = []
+        tickets: dict[str, Ticket] = {}
+
+        async def wait(key: str) -> None:
+            tickets[key] = await a.admit(key, None)
+            order.append(key)
+
+        waiting = [asyncio.create_task(wait(k)) for k in ("tenant:firm-a", ANONYMOUS)]
+        await _until_waiting(a, 2)
+        known = await a.admit("user:k", None)  # arrived later, admitted at once
+        other = await a.admit("user:k2", None)
+        assert _counts(a) == (
+            {"token:d": 1, "tenant:firm-a": 1, ANONYMOUS: 1, "user:k": 1, "user:k2": 1},
+            3,
+            2,
+        )
+        assert a.unidentified_admitted == 1
+        waiting.append(asyncio.create_task(wait("user:k3")))  # the total is full: waits too
+        await _until_waiting(a, 3)
+
+        async def served(n: int) -> None:
+            async with asyncio.timeout(TIMEOUT):
+                while len(order) < n:
+                    await asyncio.sleep(0)
+
+        unknown.close()  # an unidentified turn frees: the longest waiting request gets it
+        await served(1)
+        known.close()  # a turn frees while the share is full: the known user behind them gets it
+        await served(2)
+        tickets["tenant:firm-a"].close()
+        await asyncio.gather(*waiting)
+        assert order == ["tenant:firm-a", "user:k3", ANONYMOUS]
+        for t in (other, tickets["user:k3"], tickets[ANONYMOUS]):
+            t.close()
+        assert _counts(a) == ({}, 0, 0)
+        assert a.unidentified_admitted == 0
+        return order
+
+    asyncio.run(run())
+
+
+def test_an_unidentified_request_that_authenticates_moves_its_count_and_its_turn_to_its_user() -> None:
+    async def run() -> None:
+        a = Admission(total=3, per_caller=2, wait_seconds=TIMEOUT, unidentified=1)
+        ticket = await a.admit("token:d", "d")
+        waiting = asyncio.create_task(a.admit("token:e", "e"))
+        await _until_waiting(a, 1)
+        ticket.identify("u1")  # its turn leaves the share: the waiting unknown token gets one
+        other = await waiting
+        assert _counts(a) == ({"user:u1": 1, "token:e": 1}, 2, 0)
+        assert (a.unidentified_admitted, ticket.turn_unidentified, other.turn_unidentified) == (
+            1,
+            False,
+            True,
+        )
+        ticket.identify("u1")  # again: nothing moves twice
+        assert (_counts(a), a.unidentified_admitted) == (({"user:u1": 1, "token:e": 1}, 2, 0), 1)
+        ticket.release_turn()  # an upload's body: the user's turn back, the share untouched
+        assert (_counts(a)[1], a.unidentified_admitted) == (1, 1)
+        await ticket.take_turn()
+        assert (_counts(a)[1], a.unidentified_admitted, ticket.turn_unidentified) == (2, 1, False)
+
+        # A token learnt (another of its requests authenticated) after this one arrived and before it
+        # takes its turn: counted as the user's, and not against the share, which is full.
+        late = a.enter("token:f", "f")
+        with a.lock:
+            a.remember_locked("f", "u2")
+        await late.take_turn()
+        assert (late.key, late.turn_unidentified) == ("user:u2", False)
+        for t in (ticket, other, late):
+            t.close()
+        assert (_counts(a), a.unidentified_admitted) == (({}, 0, 0), 0)
+
+    asyncio.run(run())
+
+
+def _body_scope(headers: list[tuple[bytes, bytes]] | None = None) -> Scope:
+    headers = [(b"content-length", b"9")] if headers is None else headers
+    return {"type": "http", "method": "POST", "path": "/api/tasks", "headers": headers}
+
+
+@pytest.mark.parametrize(
+    ("headers", "waits"),
+    [
+        ([(b"content-length", b"9")], True),
+        ([(b"transfer-encoding", b"chunked")], True),
+        ([(b"content-length", b"0")], False),
+        ([], False),
+    ],
+)
+def test_only_a_request_with_a_body_takes_its_turn_after_the_door(
+    headers: list[tuple[bytes, bytes]], waits: bool
+) -> None:
+    a = Admission(total=1, per_caller=1, wait_seconds=0)
+    seen: list[bool] = []
+
+    async def app(scope: Scope, receive: Receive, send: Send) -> None:
+        seen.append(admission.ticket_of(scope).holds_turn)
+
+    _run(app, _body_scope(headers=headers), a)
+    assert seen == [not waits]
+    assert _counts(a) == ({}, 0, 0)
+
+
+@pytest.mark.parametrize("app_answers", [False, True])
+def test_a_body_that_does_not_arrive_in_time_is_408_and_closes_the_connection(app_answers: bool) -> None:
+    """The deadline is raised from ``receive``; the middleware answers it if the app does not, and
+    closes the connection whatever the app answers after it."""
+    a = Admission(total=1, per_caller=1, wait_seconds=0)
+    seen: list[tuple[dict[str, int], int, int]] = []
+
+    async def reading(scope: Scope, receive: Receive, send: Send) -> None:
+        seen.append(_counts(a))
+        try:
+            await receive()
+        except admission.BodyTimeout:
+            if not app_answers:
+                raise
+            await send({"type": "http.response.start", "status": 400, "headers": []})
+            await send({"type": "http.response.body", "body": b""})
+
+    async def never() -> Message:  # the body does not come (a deadline that never fires fails the test)
+        await asyncio.sleep(TIMEOUT)
+        return {"type": "http.disconnect"}
+
+    sent: list[Message] = []
+
+    async def send(message: Message) -> None:
+        sent.append(message)
+
+    asyncio.run(AdmissionMiddleware(reading, a, body_timeout=0.01)(_body_scope(), never, send))
+    key = f"token:{identity.hash_token('t')}"
+    assert seen == [({ANONYMOUS: 1}, 0, 0)] or seen == [({key: 1}, 0, 0)]  # counted, no turn
+    start = sent[0]
+    headers = dict(start["headers"])
+    if app_answers:
+        assert (start["status"], headers[b"connection"]) == (400, b"close")
+    else:
+        assert start["status"] == 408
+        assert (headers[b"retry-after"], headers[b"connection"]) == (b"1", b"close")
+        assert b"the request body was not received in time (0.01 s)" in sent[1]["body"]
+    assert _counts(a) == ({}, 0, 0)
+
+
+def test_every_route_takes_its_turn_after_its_body_or_is_exempt(tmp_path: Path) -> None:
+    from fastapi.routing import APIRoute
+
+    app = create_app(make_settings(tmp_path))
+    for route in app.routes:
+        path = getattr(route, "path", "")
+        if isinstance(route, APIRoute):
+            assert route.dependant.dependencies[0].call is admission.wait_for_turn, path
+        else:
+            assert path in admission.EXEMPT_PATHS, path
+
+
+# Through a real server (uvicorn in-process, on SQLite), with raw sockets for bodies that are slow.
+
+
+def _connect(url: str) -> socket.socket:
+    host, _, port = url.removeprefix("http://").partition(":")
+    return socket.create_connection((host, int(port)), timeout=TIMEOUT)
+
+
+def _head(method: str, path: str, headers: dict[str, str], length: int) -> bytes:
+    lines = [f"{method} {path} HTTP/1.1", "Host: lodgr.test", *(f"{k}: {v}" for k, v in headers.items())]
+    return "\r\n".join([*lines, f"Content-Length: {length}", "", ""]).encode()
+
+
+def _answer(sock: socket.socket) -> tuple[int, dict[str, str], bytes]:
+    data = b""
+    while b"\r\n\r\n" not in data:
+        chunk = sock.recv(65536)
+        assert chunk, f"the connection was closed without an answer: {data!r}"
+        data += chunk
+    head, _, body = data.partition(b"\r\n\r\n")
+    status, *lines = head.decode().split("\r\n")
+    headers = {name.lower(): value.strip() for name, _, value in (line.partition(":") for line in lines)}
+    while len(body) < int(headers.get("content-length", "0")):
+        chunk = sock.recv(65536)
+        assert chunk, "the connection was closed in the middle of the answer"
+        body += chunk
+    return int(status.split()[1]), headers, body
+
+
+def _assert_closed(sock: socket.socket) -> None:
+    """The server closed the connection (EOF), rather than waiting for the rest of the body."""
+    assert sock.recv(1) == b""
+
+
+def _json_body() -> bytes:
+    return json.dumps(TASK).encode()
+
+
+def _upload_body() -> tuple[str, bytes]:
+    request = httpx.Request(
+        "POST",
+        "http://t/",
+        files={"file": ("ledger.csv", b"date,amount\n2026-04-01,1.00\n" * 20, "text/csv")},
+    )
+    return request.headers["content-type"], request.read()
+
+
+def _stored(factory: sessionmaker[Session]) -> tuple[int, int]:
+    with factory() as s:
+        tasks = s.scalar(select(func.count()).select_from(Task))
+        documents = s.scalar(select(func.count()).select_from(Document))
+    return int(tasks or 0), int(documents or 0)
+
+
+def test_a_request_whose_body_is_still_arriving_holds_no_turn(
+    tmp_path: Path, factory: sessionmaker[Session]
+) -> None:
+    """Four connections (two more than the server's turns) send a body route's headers with an
+    unknown bearer token and one byte of a 1000-byte body, then nothing. They hold no turn: a known
+    user's requests are served at once, with or without a body. Before ISS-0053 they took both turns
+    and the known user got 503 after the admission wait."""
+    app = _app(
+        tmp_path,
+        factory,
+        LODGR_API_MAX_REQUESTS="2",
+        LODGR_API_MAX_REQUESTS_PER_USER="2",
+        LODGR_API_ADMISSION_WAIT_SECONDS="0.5",
+        LODGR_API_BODY_TIMEOUT_SECONDS=str(TIMEOUT),  # never reached here
+    )
+    a: Admission = app.state.admission
+    _, ta = _partner(factory, "firm-a", "990001")
+    slow: list[socket.socket] = []
+    with _serving(app) as url, httpx.Client(base_url=url, headers=_bearer(ta), timeout=TIMEOUT) as known:
+        assert known.get("/api/me").status_code == 200  # ta known as its user from now on
+        for _ in range(4):
+            sock = _connect(url)
+            sock.sendall(_head("POST", "/api/tasks", _bearer(identity.new_token()), 1000) + b"{")
+            slow.append(sock)
+        _until(lambda: len(_counts(a)[0]) == 4, "the slow requests reached the server")
+
+        me = known.get("/api/me")
+        assert me.status_code == 200, me.text
+        assert me.json()["tenant_id"] == "firm-a"
+        assert known.post("/api/tasks", json=TASK).status_code == 202
+        assert _counts(a)[1:] == (0, 0)  # the slow requests: counted at the door, no turn
+        for sock in slow:
+            sock.close()
+        _until(lambda: _counts(a) == ({}, 0, 0), "the slow requests were given up")
+    assert _stored(factory) == (1, 0)
+
+
+@pytest.mark.parametrize("route", ["json", "upload"])
+def test_a_body_that_stalls_past_the_timeout_is_408_the_connection_closed_and_nothing_done(
+    tmp_path: Path, factory: sessionmaker[Session], route: str
+) -> None:
+    app = _app(tmp_path, factory, LODGR_API_BODY_TIMEOUT_SECONDS="0.5")
+    a: Admission = app.state.admission
+    _, ta = _partner(factory, "firm-a", "990001")
+    if route == "json":
+        path, content_type, body = "/api/tasks", "application/json", _json_body()
+    else:
+        path, (content_type, body) = "/api/clients/a-client/documents", _upload_body()
+    with _serving(app) as url, _connect(url) as sock:
+        start = time.monotonic()
+        sock.sendall(
+            _head("POST", path, {**_bearer(ta), "Content-Type": content_type}, len(body)) + body[:20]
+        )
+        status, headers, answer = _answer(sock)
+        took = time.monotonic() - start
+        _assert_closed(sock)
+        _until(lambda: _counts(a) == ({}, 0, 0), "the request was given up")
+    assert status == 408, answer
+    assert (headers["retry-after"], headers["connection"]) == ("1", "close")
+    assert json.loads(answer)["detail"].startswith("the request body was not received in time (0.5 s)")
+    assert took >= 0.49  # asyncio may run a timer up to its clock resolution early
+    assert _stored(factory) == (0, 0)
+
+
+@pytest.mark.parametrize("route", ["json", "upload"])
+def test_a_body_is_timed_as_a_whole_but_an_upload_part_by_part(
+    tmp_path: Path, factory: sessionmaker[Session], route: str
+) -> None:
+    """A body that keeps arriving, in 15 parts 0.1 s apart (1.4 s or more in all), against a 1 s
+    timeout: a JSON body is refused (408) once 1 s has passed, an upload, which holds no turn while
+    its body streams, is not cut while each part follows the previous one within the timeout (201).
+    The pauses pace the client; nothing waits on them."""
+    app = _app(tmp_path, factory, LODGR_API_BODY_TIMEOUT_SECONDS="1")
+    a: Admission = app.state.admission
+    _, ta = _partner(factory, "firm-a", "990001")
+    if route == "json":
+        path, content_type, body = "/api/tasks", "application/json", _json_body()
+    else:
+        path, (content_type, body) = "/api/clients/a-client/documents", _upload_body()
+    parts = [body[i * len(body) // 15 : (i + 1) * len(body) // 15] for i in range(15)]
+    with _serving(app) as url, _connect(url) as sock:
+        sock.sendall(_head("POST", path, {**_bearer(ta), "Content-Type": content_type}, len(body)))
+        for part in parts:
+            if io_select.select([sock], [], [], 0.1)[0]:  # answered already: stop sending
+                break
+            sock.sendall(part)
+        status, headers, answer = _answer(sock)
+        if route == "json":
+            _assert_closed(sock)
+        _until(lambda: _counts(a) == ({}, 0, 0), "the request ended")
+    if route == "json":
+        assert status == 408, answer
+        assert headers["connection"] == "close"
+        assert _stored(factory) == (0, 0)
+    else:
+        assert status == 201, answer
+        assert _stored(factory) == (1, 1)  # the document, and its document.received task
+
+
+class _Hold:
+    """Requests marked with the X-Test-Hold header stop in the session dependency, before it opens
+    a transaction (holding their turn and a worker thread, no connection), until released."""
+
+    HEADER = "X-Test-Hold"
+
+    def __init__(self) -> None:
+        self.cond = threading.Condition()
+        self.there = 0
+        self.released = False
+
+    def session(self, request: Request) -> Iterator[Session]:  # app.api._session, held first
+        if self.HEADER in request.headers:
+            with self.cond:
+                self.there += 1
+                self.cond.notify_all()
+                assert self.cond.wait_for(lambda: self.released, TIMEOUT)
+        with request.app.state.factory.begin() as session:
+            yield session
+
+    def release(self) -> None:
+        with self.cond:
+            self.released = True
+            self.cond.notify_all()
+
+
+@contextmanager
+def _released(hold: _Hold) -> Iterator[None]:
+    try:
+        yield
+    finally:
+        hold.release()
+
+
+def test_unauthenticated_callers_cannot_take_every_turn(
+    tmp_path: Path, factory: sessionmaker[Session]
+) -> None:
+    """Four turns, so two for callers not yet identified as a user. Five such requests are held
+    inside the app (random bearer tokens, with and without a body, the tenant header and no
+    credentials): two hold a turn, three wait for one. A known user's requests are served at once
+    meanwhile, and so is a user whose token this process has not yet seen once its request has been
+    served. Before ISS-0053 the unknown callers took all four turns and the known user waited."""
+    app = _app(
+        tmp_path,
+        factory,
+        LODGR_API_MAX_REQUESTS="4",
+        LODGR_API_MAX_REQUESTS_PER_USER="4",
+        LODGR_API_ADMISSION_WAIT_SECONDS=str(TIMEOUT),
+    )
+    hold = _Hold()
+    app.dependency_overrides[api_module._session] = hold.session
+    a: Admission = app.state.admission
+    _, ta = _partner(factory, "firm-a", "990001")
+    _, tb = _partner(factory, "firm-b", "990002")
+    held = {**_bearer(tb), _Hold.HEADER: "1"}
+    unknown = [
+        ("GET", "/api/me", _bearer(identity.new_token()), None),
+        ("GET", "/api/me", _bearer(identity.new_token()), None),
+        ("POST", "/api/tasks", _bearer(identity.new_token()), TASK),
+        ("GET", "/api/clients/a-client/documents", {"X-Lodgr-Tenant": "firm-a"}, None),
+        ("GET", "/api/clients/a-client/documents", {}, None),
+    ]
+    answers: dict[int, int] = {}
+
+    def send(n: int, method: str, path: str, headers: dict[str, str], body: Any) -> None:
+        with httpx.Client(base_url=url, timeout=3 * TIMEOUT) as c:
+            answers[n] = c.request(
+                method, path, headers={**headers, _Hold.HEADER: "1"}, json=body
+            ).status_code
+
+    with (
+        _serving(app) as url,
+        httpx.Client(base_url=url, headers=_bearer(ta), timeout=TIMEOUT) as known,
+        _released(hold),
+    ):
+        assert known.get("/api/me").status_code == 200  # ta known as its user from now on
+        senders = [threading.Thread(target=send, args=(n, *r)) for n, r in enumerate(unknown)]
+        for t in senders:
+            t.start()
+        _until(lambda: sum(_counts(a)[1:]) == len(unknown), "the unknown callers' requests arrived")
+        admitted, waiting = _counts(a)[1:]
+        _until(lambda: hold.there == admitted, "the admitted ones were held")
+        assert admitted == 2, f"callers with no account took {admitted} of the 4 turns"
+        assert a.unidentified_admitted == 2
+
+        mine: list[httpx.Response] = []
+        mine_thread = threading.Thread(target=lambda: mine.append(known.get("/api/me")))
+        mine_thread.start()
+        _until(lambda: bool(mine) or _counts(a)[2] > waiting, "the known user was answered or waited")
+        assert mine, "the known user waited for a turn behind callers with no account"
+        assert mine[0].status_code == 200
+        assert known.post("/api/tasks", json=TASK).status_code == 202
+        assert (_counts(a)[1:], a.unidentified_admitted) == ((2, 3), 2)
+
+        hold.release()
+        for t in senders:
+            t.join(TIMEOUT)
+        assert answers == {0: 401, 1: 401, 2: 401, 3: 200, 4: 422}
+        # A user this process has not seen yet (as after a restart) is served once a turn of the
+        # share comes, and is counted as a user from then on.
+        unseen = httpx.get(f"{url}/api/me", headers=held, timeout=TIMEOUT)
+        assert unseen.status_code == 200
+        assert a.caller(f"Bearer {tb}", None)[0].startswith("user:")
+        _until(lambda: _counts(a) == ({}, 0, 0), "every request ended")
+    assert a.unidentified_admitted == 0
+
+
+# -- the ISS-0053 settings ----------------------------------------------------------------------------
+
+
+def test_the_admission_settings_default_to_half_the_turns_and_ten_seconds(
+    tmp_path: Path, settings: Settings
+) -> None:
+    assert (settings.api_max_unidentified_requests, settings.api_body_timeout_seconds) == (10, 10.0)
+    smaller = make_settings(tmp_path, LODGR_API_MAX_REQUESTS="9")
+    assert smaller.api_max_unidentified_requests == 4
+    assert check(smaller) == []
+    app = create_app(
+        make_settings(tmp_path, LODGR_API_MAX_UNIDENTIFIED_REQUESTS="4", LODGR_API_BODY_TIMEOUT_SECONDS="2.5")
+    )
+    assert app.state.admission.unidentified_share == 4
+
+
+ADMISSION_INCONSISTENT = {
+    "no_unidentified": ({"LODGR_API_MAX_UNIDENTIFIED_REQUESTS": "0"}, "(0) must be at least 1 and less than LODGR_API_MAX_REQUESTS (20)"),
+    "every_turn": ({"LODGR_API_MAX_UNIDENTIFIED_REQUESTS": "20"}, "(20) must be at least 1 and less than LODGR_API_MAX_REQUESTS (20)"),
+    "one_turn": ({"LODGR_API_MAX_REQUESTS": "1", "LODGR_API_MAX_REQUESTS_PER_USER": "1"}, "(0) must be at least 1 and less than LODGR_API_MAX_REQUESTS (1)"),
+    "no_body_timeout": ({"LODGR_API_BODY_TIMEOUT_SECONDS": "0"}, "LODGR_API_BODY_TIMEOUT_SECONDS must be more than 0 (got 0)"),
+    "endless_body_timeout": ({"LODGR_API_BODY_TIMEOUT_SECONDS": "inf"}, "LODGR_API_BODY_TIMEOUT_SECONDS must be more than 0 (got inf)"),
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("case", list(ADMISSION_INCONSISTENT))
+def test_inconsistent_admission_settings_are_refused_at_startup(tmp_path: Path, case: str) -> None:
+    env, problem = ADMISSION_INCONSISTENT[case]
+    if problem.startswith("("):
+        problem = f"LODGR_API_MAX_UNIDENTIFIED_REQUESTS {problem}"
+    settings = make_settings(tmp_path, **env)
+    assert any(p.startswith(problem) for p in check(settings)), check(settings)
+    with pytest.raises(StartupRefused, match=re.escape(problem)):
+        create_app(settings)
+
+
+@pytest.mark.parametrize(
+    ("name", "message"),
+    [
+        ("LODGR_API_MAX_UNIDENTIFIED_REQUESTS", "must be a whole number"),
+        ("LODGR_API_BODY_TIMEOUT_SECONDS", "must be a number of seconds"),
+    ],
+)
+def test_an_admission_setting_that_is_not_a_number_is_a_config_error(
+    tmp_path: Path, name: str, message: str
+) -> None:
+    from app.config import ConfigError
+
+    with pytest.raises(ConfigError, match=f"{name} {message}"):
+        make_settings(tmp_path, **{name: "many"})
+
+
+def test_check_config_reports_the_admission_settings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for key, value in {
+        "LODGR_MODE": "test",
+        "DATABASE_URL": f"sqlite:///{tmp_path / 'x.db'}",
+        "LODGR_API_MAX_REQUESTS": "12",
+        "LODGR_API_BODY_TIMEOUT_SECONDS": "2.5",
+    }.items():
+        monkeypatch.setenv(key, value)
+    assert _check_config() == 0
+    out = capsys.readouterr().out.splitlines()
+    assert (
+        "api admission: 6 of those for callers not yet identified as a user, request body within 2.5s" in out
+    )
+
+    monkeypatch.setenv("LODGR_API_MAX_UNIDENTIFIED_REQUESTS", "12")
+    assert _check_config() == 1
+    assert (
+        "PROBLEM: LODGR_API_MAX_UNIDENTIFIED_REQUESTS (12) must be at least 1 and less than"
+        " LODGR_API_MAX_REQUESTS (12)" in capsys.readouterr().err
     )

@@ -29,7 +29,11 @@ database connection. One user (or token, or caller) may have at most
 ``LODGR_API_MAX_REQUESTS_PER_USER`` requests in flight; one more is refused at once with 429 and
 ``Retry-After``, nothing done. Beyond ``LODGR_API_MAX_REQUESTS`` in all, a request waits for a turn
 holding nothing, then gets 503 and ``Retry-After``. A connection not had within
-``LODGR_DB_POOL_TIMEOUT_SECONDS`` is 503 and ``Retry-After`` too, never 500.
+``LODGR_DB_POOL_TIMEOUT_SECONDS`` is 503 and ``Retry-After`` too, never 500. ISS-0053: a request takes
+its turn only once its body has arrived; a body not arrived within ``LODGR_API_BODY_TIMEOUT_SECONDS``
+(an upload: a part not arrived within that of the previous one) is 408 with ``Retry-After`` and
+``Connection: close``, nothing done; callers not yet identified as a user (an unknown token, the
+tenant header, none) hold at most ``LODGR_API_MAX_UNIDENTIFIED_REQUESTS`` turns together.
 """
 
 from __future__ import annotations
@@ -131,6 +135,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         yield
 
     app = FastAPI(
+        # First, for every route: the request's turn, once FastAPI has read its body (ISS-0053).
+        dependencies=[Depends(admission.wait_for_turn)],
         title="Lodgr",
         version=__version__,
         description="Agents prepare. You sign.",
@@ -146,8 +152,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         total=settings.api_max_requests,
         per_caller=settings.api_max_requests_per_user,
         wait_seconds=settings.api_admission_wait_seconds,
+        unidentified=settings.api_max_unidentified_requests,
     )
-    app.add_middleware(admission.AdmissionMiddleware, admission=app.state.admission)
+    app.add_middleware(
+        admission.AdmissionMiddleware,
+        admission=app.state.admission,
+        body_timeout=settings.api_body_timeout_seconds,
+    )
     app.add_exception_handler(PoolTimeout, _database_busy)
     _routes(app)
     return app
@@ -961,7 +972,9 @@ def _routes(app: FastAPI) -> None:
         checked first (401 / 403 / 404 before reading anything), then all again when the document
         is recorded (ISS-0049). Nor is a turn of the API's capacity (ISS-0051): it is given back
         while the body streams and waited for again (503 if none comes in time) before recording;
-        the request still counts against its user's share throughout.
+        the request still counts against its user's share throughout. The body is timed per part
+        (ISS-0053): a large document on a slow link is not cut while it keeps arriving; a stall of
+        ``LODGR_API_BODY_TIMEOUT_SECONDS`` is 408.
         """
         factory: sessionmaker[Session] = request.app.state.factory
         ticket = admission.ticket_of(request.scope)
@@ -969,8 +982,9 @@ def _routes(app: FastAPI) -> None:
         caller = await run_in_threadpool(_upload_caller, factory, auth, client_id)
         _counted_as(request, caller.user)
         ticket.release_turn()
+        admission.body_deadline_of(request.scope).per_chunk()
         upload = await _read_upload(request, client_id)
-        await ticket.readmit()
+        await ticket.take_turn()
         store: DocumentStore = request.app.state.documents
         return await run_in_threadpool(_store_upload, factory, store, auth, caller, upload)
 

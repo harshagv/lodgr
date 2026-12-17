@@ -39,6 +39,10 @@ def _check_config() -> int:
         f" once, {settings.api_max_requests_per_user} per user, wait for a turn"
         f" {settings.api_admission_wait_seconds:g}s"
     )
+    print(
+        f"api admission: {settings.api_max_unidentified_requests} of those for callers not yet identified"
+        f" as a user, request body within {settings.api_body_timeout_seconds:g}s"
+    )
     print(f"outbound hosts: {', '.join(settings.outbound_hosts()) or '(none)'}")
     for problem in problems:
         print(f"PROBLEM: {problem}", file=sys.stderr)
