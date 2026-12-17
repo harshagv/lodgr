@@ -69,7 +69,7 @@ related:
 - ISS-0051
 - ISS-0052
 severity: high
-needs_human: true
+needs_human: false
 claimed_by: null
 attempts: []
 notes: |
@@ -122,3 +122,21 @@ notes: |
   and locks. It needs a valid token and stays within that user's share (ISS-0051's reviewer notes:
   one firm can fill the global cap), so it adds nothing to this issue; a fix of type (b) here
   could bound it too.
+
+  USER DECISION (2026-12-17, recorded by the orchestrator): admit after the body, in Lodgr's own
+  code; no reverse proxy is required. The contract, combining candidates (a), (b) and (c):
+  - a request takes its admission turn only once its body has been received (the per-caller count
+    may still be taken at the door, as today);
+  - a body that has not fully arrived within LODGR_API_BODY_TIMEOUT_SECONDS (new setting, default
+    10) is refused with 408 and Retry-After, nothing done, the connection closed and anything it
+    held given back;
+  - all callers not yet identified as a user (a bearer token this process has not seen authenticate,
+    the X-Lodgr-Tenant header path, anonymous) together hold at most
+    LODGR_API_MAX_UNIDENTIFIED_REQUESTS turns (new setting, default half of LODGR_API_MAX_REQUESTS),
+    so a known user's request always finds a turn; validated at startup (1 <= it <
+    LODGR_API_MAX_REQUESTS) and shown by check-config;
+  - ISS-0051's guarantees stay (per-user 429, global cap below the threads and pool, no
+    thread/connection cycle), as do ISS-0052's (commit before answer);
+  - no new dependency.
+  needs_human is cleared. ROUTE: fixer (app/admission.py, app/api.py, app/config.py, unit/, README /
+  .env.example); Team 1 may pin the 408 afterwards.
