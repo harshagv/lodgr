@@ -62,7 +62,7 @@ related:
 - ISS-0051
 - ISS-0049
 - ISS-0050
-severity: medium
+severity: high
 needs_human: false
 claimed_by: null
 attempts: []
@@ -98,3 +98,7 @@ notes: |
 
   ROUTE: fixer (app/api.py, maybe app/admission.py; tests in unit/). No packs/ or tests/ change; if
   Team 1 pins the 429 contract (ISS-0051), point 2 is part of it.
+
+  USER DECISION (2026-12-17, recorded by the orchestrator): severity raised from medium to high (a
+  commit that fails is answered as a success, so a client is told a write happened when nothing
+  was stored). Fix next. ROUTE: fixer.
