@@ -266,8 +266,11 @@ def ticket_of(scope: Scope) -> Ticket:
 
 class AdmissionMiddleware:
     """Admits each request (module docstring) before it reaches the router; the ticket is closed
-    when the app returns, raises or is cancelled, i.e. after the response is sent and the request's
-    transaction has ended."""
+    when the app returns, raises or is cancelled. The request's transaction has ended (its
+    connection back in the pool) before its response starts (ISS-0052, app.api._session), and
+    nothing between the response's last body message being handed to the server and this close
+    waits on the event loop, so a client that sends its next request once it has an answer never
+    finds the previous one still counted against its share."""
 
     def __init__(self, app: ASGIApp, admission: Admission) -> None:
         self.app = app

@@ -10,21 +10,27 @@ SQLite. tests in unit/test_capacity_postgres.py show the stalls themselves on Po
 from __future__ import annotations
 
 import asyncio
+import socket
 import threading
 import time
 from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import anyio.to_thread
 import httpx
 import pytest
+import uvicorn
 from conftest import make_settings
 from fastapi.testclient import TestClient
 from payloads import VALID_PAYLOADS
-from sqlalchemy import Engine, func, select
+from sqlalchemy import Engine, event, func, select
 from sqlalchemy.orm import Session, sessionmaker
-from starlette.types import Message, Receive, Scope, Send
+from starlette.datastructures import Headers
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app import admission, identity
 from app.__main__ import _check_config
@@ -438,6 +444,114 @@ def test_an_upload_gives_its_turn_back_while_its_body_streams(
         _assert_refused(answers[0], 503)
         assert stored == 0
     assert _counts(a) == ({}, 0, 0)
+
+
+@contextmanager
+def _serving(app: ASGIApp) -> Iterator[str]:
+    """``app`` under a real uvicorn server, in-process, on one event loop: its base URL. (The
+    TestClient returns an answer only once the app has returned, which hides what happens to a
+    request after its answer is sent.)"""
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    host, port = sock.getsockname()
+    server = uvicorn.Server(uvicorn.Config(app, log_level="warning", lifespan="on"))
+    thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
+    thread.start()
+    _until(lambda: server.started, "the server started")
+    try:
+        yield f"http://{host}:{port}"
+    finally:
+        server.should_exit = True
+        thread.join(TIMEOUT)
+
+
+@dataclass(eq=False)
+class _Exchange:
+    """One request of one test client, and whether its answer has been sent in full."""
+
+    client: str
+    seq: int
+    answered: bool = False
+
+
+_EXCHANGE: ContextVar[_Exchange | None] = ContextVar("exchange", default=None)
+_CLIENT = "X-Test-Client"
+
+
+def test_a_user_with_exactly_their_share_in_flight_is_never_refused(
+    tmp_path: Path, factory: sessionmaker[Session]
+) -> None:
+    """ISS-0052: 8 clients of one user (their share, LODGR_API_MAX_REQUESTS_PER_USER) each send their
+    next request as soon as they have the answer to the previous one, so the user never has more
+    than 8 requests outstanding: none is refused.
+
+    Before, a request's transaction committed after its answer was sent, and the request counted
+    against the share until then, so a client's next request could find the previous one still
+    counted (429). To make that certain rather than likely, the app's commits are held, when they
+    come after their request's answer has been sent, until every client's first request and that
+    client's next request have reached the server: the first client to send its second request then
+    finds all 8 first requests still counted. A commit that comes before the answer, as it must, is
+    never held."""
+    app = _app(tmp_path, factory)
+    _, ta = _partner(factory, "firm-a", "990001")
+    assert TestClient(app).get("/api/me", headers=_bearer(ta)).status_code == 200  # ta known as the user's
+    per_user = app.state.settings.api_max_requests_per_user
+    rounds = 25
+    arrived: dict[str, int] = {}
+    finished: set[str] = set()  # clients that have sent all their requests
+    cond = threading.Condition()
+
+    async def marking(scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await app(scope, receive, send)
+            return
+        client = Headers(scope=scope)[_CLIENT]
+        with cond:
+            arrived[client] = arrived.get(client, 0) + 1
+            exchange = _Exchange(client, arrived[client])
+            cond.notify_all()
+        _EXCHANGE.set(exchange)  # seen by the request's worker threads (anyio copies the context)
+
+        async def send_marking(message: Message) -> None:
+            await send(message)
+            if message["type"] == "http.response.body" and not message.get("more_body", False):
+                exchange.answered = True
+
+        await app(scope, receive, send_marking)
+
+    def hold_a_commit_after_its_answer(_conn: Any) -> None:
+        exchange = _EXCHANGE.get()
+        if exchange is not None and exchange.answered:
+            with cond:
+                cond.wait_for(
+                    lambda: (
+                        len(arrived) == per_user
+                        and (exchange.client in finished or arrived[exchange.client] > exchange.seq)
+                    ),
+                    TIMEOUT,
+                )
+
+    engine: Engine = app.state.factory.kw["bind"]
+    event.listen(engine, "commit", hold_a_commit_after_its_answer)
+    statuses: list[int] = []
+
+    def client(name: str) -> None:
+        with httpx.Client(base_url=url, headers={**_bearer(ta), _CLIENT: name}, timeout=TIMEOUT) as c:
+            for _ in range(rounds):
+                statuses.append(c.get("/api/me").status_code)
+        with cond:
+            finished.add(name)
+            cond.notify_all()
+
+    with _serving(marking) as url:
+        clients = [threading.Thread(target=client, args=(f"c{i}",)) for i in range(per_user)]
+        for t in clients:
+            t.start()
+        for t in clients:
+            t.join(TIMEOUT)
+    assert len(statuses) == per_user * rounds
+    assert {s: statuses.count(s) for s in set(statuses)} == {200: per_user * rounds}
+    assert _counts(app.state.admission) == ({}, 0, 0)
 
 
 def test_no_connection_within_the_pool_timeout_is_503(tmp_path: Path, factory: sessionmaker[Session]) -> None:

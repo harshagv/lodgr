@@ -20,6 +20,10 @@ is ordered before or after it, never in between. ``PATCH /api/users/{id}`` and
 time (two partners demoting each other); nothing is written, and sent again the request gets the
 answer the state then gives.
 
+Commit before answer (ISS-0052): a request's transaction ends before its answer is sent, so a client
+that has a 2xx for a write can read it at once from any request, and a commit that fails is answered
+500, nothing stored. Uploads commit in a transaction of their own before they answer.
+
 Capacity (ISS-0051, app/admission.py): a request is admitted before it takes a worker thread or a
 database connection. One user (or token, or caller) may have at most
 ``LODGR_API_MAX_REQUESTS_PER_USER`` requests in flight; one more is refused at once with 429 and
@@ -159,12 +163,20 @@ async def _database_busy(request: Request, _exc: Exception) -> JSONResponse:
 
 
 def _session(request: Request) -> Any:
+    """The request's one transaction: committed when the endpoint has returned and its answer is
+    serialised, rolled back if anything raised, and in either case ended (its connection back in the
+    pool, its locks released) before the answer is sent (ISS-0052). A commit that fails is answered
+    as the error it is (500; 503 for the pool timeout), never as the success the endpoint built."""
     factory: sessionmaker[Session] = request.app.state.factory
     with factory.begin() as session:
         yield session
 
 
-SessionDep = Annotated[Session, Depends(_session)]
+# scope="function": FastAPI exits the dependency after the endpoint and the response's validation and
+# serialisation, before the response is sent. Its default for a yield dependency ("request") exits
+# it only after the response has been sent, so the client could have a 201 / 202 for a write not yet
+# committed, or never committed (ISS-0052).
+SessionDep = Annotated[Session, Depends(_session, scope="function")]
 
 
 # -- authentication -------------------------------------------------------------------------------

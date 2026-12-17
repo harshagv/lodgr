@@ -3,8 +3,14 @@ title: The API answers a request before its transaction commits, so a 201/202 ca
 kind: bug
 milestone: M3
 failing_tests:
-- unit/test_commit_order_postgres.py::test_a_write_is_committed_before_it_is_answered
-- unit/test_commit_order_postgres.py::test_a_commit_that_fails_is_not_answered_as_a_success
+- unit/test_commit_order.py::test_a_write_is_committed_before_it_is_answered[postgres-queue_a_task]
+- unit/test_commit_order.py::test_a_write_is_committed_before_it_is_answered[postgres-revoke_a_token]
+- unit/test_commit_order.py::test_a_write_is_committed_before_it_is_answered[sqlite-queue_a_task]
+- unit/test_commit_order.py::test_a_write_is_committed_before_it_is_answered[sqlite-revoke_a_token]
+- unit/test_commit_order.py::test_a_commit_that_fails_is_not_answered_as_a_success[postgres-queue_a_task]
+- unit/test_commit_order.py::test_a_commit_that_fails_is_not_answered_as_a_success[postgres-revoke_a_token]
+- unit/test_commit_order.py::test_a_commit_that_fails_is_not_answered_as_a_success[sqlite-queue_a_task]
+- unit/test_commit_order.py::test_a_commit_that_fails_is_not_answered_as_a_success[sqlite-revoke_a_token]
 - unit/test_admission.py::test_a_user_with_exactly_their_share_in_flight_is_never_refused
 expected: |
   1. A request's database transaction ends (commit, or rollback on error) before its answer is
@@ -102,3 +108,65 @@ notes: |
   USER DECISION (2026-12-17, recorded by the orchestrator): severity raised from medium to high (a
   commit that fails is answered as a success, so a client is told a write happened when nothing
   was stored). Fix next. ROUTE: fixer.
+
+  FIXER-44 (2026-12-17, branch fix/ISS-0052-commit-before-answer, from main e59d5f4): fixed, not
+  resolved (Team 2's call); claim left as is.
+  APP FIX: app/api.py SessionDep = Depends(_session, scope="function") (FastAPI 0.165
+  fastapi/params.py Depends.scope). FastAPI then puts _session on the function exit stack
+  (dependencies/utils.py:752), which routing.py request_response exits after `await f(request)`
+  (dependencies, endpoint, response validation and serialisation) and before
+  `await response(scope, receive, send)`. So the transaction commits (or rolls back) and the
+  session closes, returning its connection and ending its locks, before the first byte of the
+  answer; a commit that raises propagates as the request's error. Nothing else in app/ changed
+  (docstrings in app/api.py and app/admission.py).
+  SESSION USERS CHECKED: _caller, _user, _audit_caller (and _return_reader via _user) are plain
+  functions (no scope of their own), so FastAPI's rule that a request-scoped yield dependency may
+  not depend on a function-scoped one does not apply; they share the one session (the dependency
+  cache key includes the scope, the same for every SessionDep). Every route builds its answer from
+  pydantic views or a Response inside the endpoint, and FastAPI serialises before the function
+  stack exits, so nothing reads an ORM attribute after the commit (expire_on_commit=False stays as
+  a second line). Dependency overrides of _session (unit/test_identity_postgres.py,
+  unit/test_capacity_postgres.py) keep the original Depends' scope, so their "held" points now
+  pause before the answer instead of after it; their tests pass unchanged. The upload opens its own
+  sessions: _upload_caller reads in a session closed before the body is read; _store_upload
+  commits in `with factory.begin()` inside its thread, before the endpoint returns. No route
+  streams, uses BackgroundTasks or opens a session after it returns.
+  COMMIT FAILURE STATUS: 500. The commit's exception propagates through the app's handlers;
+  Starlette's ServerErrorMiddleware answers 500 (text "Internal Server Error", as for any other
+  unexpected exception in this app) and uvicorn logs the traceback. The pool timeout keeps its 503
+  handler (it would also apply to a commit that first needed a connection; no route does). No
+  IntegrityError path changes: the 409s (MembershipTaken, ConcurrentChange) are raised at a flush
+  or statement inside the endpoint, as before. A constraint violated only at commit (none is
+  deferrable in app/models.py; but commit flushes pending rows, e.g. the audit event appended last)
+  is now 500 instead of a 2xx for a write that was not stored. Not mapped to 409: this app has no
+  general IntegrityError -> 409 mapping, and the same violation at an earlier flush is 500 too.
+  ADMISSION / CONNECTION ORDER: the ticket still closes in AdmissionMiddleware's finally, after the
+  app returns, so the turn (ISS-0051's G <= pool arithmetic) is given back only after the
+  connection is back in the pool, now earlier than the ticket rather than in between. Point 2 needs
+  no admission change: after the response's last body message is handed to uvicorn (its send
+  writes to the transport and awaits only if writing was paused, before the write), nothing up to
+  the finally suspends (empty request exit stack, no background task), so the event loop cannot
+  read the client's next request before the ticket is closed. Before, the commit ran there in a
+  worker thread (an await), which is when the 429s came. Rejected alternative: release the
+  per-user count when the final body message is sent (wrap send); not needed, and it would split
+  the ticket's two counts.
+  LOCKS (ISS-0049/0050/0051): the same transaction, the same statements in the same order; only its
+  end moves from after the answer to before it, so lock order is unchanged and locks are held for
+  less time. All their unit tests pass unchanged.
+  TESTS: unit/test_commit_order.py (new; the sqlite cases run in make test-unit, the postgres ones
+  with -m postgres): a send hook outside the app reads the database from the test's own connection
+  as the response starts (deterministic: before, the commit came after the whole response), for
+  POST /api/tasks (202) and DELETE /api/tokens/{id} (204); a commit refused (PostgreSQL: a deferred
+  constraint trigger raising at COMMIT; SQLite: an engine commit event raising) is 500, nothing
+  stored, counts back to zero, and the same request succeeds once commits do.
+  unit/test_admission.py::test_a_user_with_exactly_their_share_in_flight_is_never_refused: uvicorn
+  in-process on SQLite, 8 clients of one user x 25 sequential GET /api/me, no 429; a commit event
+  holds commits that come after their answer until every client's first request and that client's
+  next one have arrived, which makes the old 429 certain (29-55 of 200 on main) and never fires now.
+  FAIL BEFORE / PASS AFTER: on main all 9 ids fail (the hook saw nothing committed; 202 / 204 for
+  the refused commits; 429s); with only the scope reverted all 9 fail again; with the fix all pass.
+  pytest -m postgres unit 15 runs in a row: 93 passed each (89 + 4 new); the capacity test alone
+  25 runs: passed each. make test-unit 917 passed. Acceptance on SQLite identical to main (476
+  passed / 18 failed, the same ids); make acceptance-postgres PASS (476 / 18 on both).
+  unit/test_postgres_queue.py teardown not touched: the scratch database had no tables left after
+  the postgres runs here.
