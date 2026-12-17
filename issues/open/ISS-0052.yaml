@@ -64,7 +64,7 @@ related:
 - ISS-0050
 severity: high
 needs_human: false
-claimed_by: null
+claimed_by: fixer-44
 attempts: []
 notes: |
   Filed by Team 2 on main 9a3cd19 (2026-12-12), found while verifying ISS-0051: the flaky capacity
