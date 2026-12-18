@@ -45,7 +45,7 @@ suspected_root_cause: |
 related:
 - ISS-0012
 severity: high
-claimed_by: null
+claimed_by: fixer-47
 attempts: []
 notes: |
   Reported by the ISS-0012 fixer and reviewers (e75c819). Medium: the categories are a workflow
