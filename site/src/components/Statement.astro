@@ -1,0 +1,17 @@
+---
+// A full-screen statement whose words light up one by one as the reader scrolls (motion.js sets
+// --p on the section and --i on each word). Without motion the text is simply shown in full.
+interface Props {
+  text: string;
+  accent?: string[];
+  label: string;
+}
+const { text, accent = [], label } = Astro.props;
+const words = text.split(" ");
+const bare = (w: string) => w.replace(/[.,;:]/g, "");
+---
+<section class="statement" data-scroll="pin" aria-label={label}>
+  <div class="statement-sticky">
+    <p class="wrap statement-text" data-words>{words.map((w) => <><span class={accent.includes(bare(w)) ? "w a" : "w"}>{w}</span>{" "}</>)}</p>
+  </div>
+</section>

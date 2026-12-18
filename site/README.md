@@ -37,12 +37,14 @@ hand and labelled as illustrations where they show product screens.
 - Dark theme, one warm accent, monospace figures, ₹ with Indian grouping and A$ per the country
   toggle (India by default and without JavaScript).
 - Text plus colour for every status, never colour alone (WCAG 2.2 AA).
-- Motion is decoration only: every section reads the same without it. Load and hover effects are
-  CSS; scroll-linked ones use CSS scroll-driven animations behind `@supports`; one-shot reveals,
-  the trust-map packets and the status count-up are in `public/motion.js`. Nothing moves under
-  `prefers-reduced-motion: reduce`, hidden "before" states apply only under `html.motion` (set by
-  that script), and nothing loops for more than five seconds. `astro.config.mjs` gives the CSS
-  minifier browser targets (`cssTarget`): without them it folds `animation-timeline` into the
-  `animation` shorthand, which browsers reject.
+- Motion is decoration only: every section reads the same without it. `public/motion.js` sets a
+  0..1 scroll progress (`--p`) on `[data-scroll]` sections (pinned hero, statements, the sideways
+  "How it works", reveals) and triggers one-shot effects (`[data-animate]`); the CSS reads
+  `var(--p, 1)`, so without the script every section shows its finished state. Pinned storytelling
+  applies only on screens at least 901 x 600 (`html.pin`). Nothing moves under
+  `prefers-reduced-motion: reduce` (the script does not start), nothing loops for more than five
+  seconds, dimmed statement words keep 3:1 contrast (large text), and the h1 is never hidden.
+  `astro.config.mjs` gives the CSS minifier browser targets (`cssTarget`): without them it folds
+  `animation-timeline` into the `animation` shorthand, which browsers reject.
 
 Publishing: `docs/PUBLISHING-SITE.md`.

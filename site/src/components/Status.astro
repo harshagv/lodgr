@@ -20,10 +20,10 @@ const COUNTRY = { in: "India", au: "Australia" } as const;
     </div>
     <div class="two-col">
       <div class="table-scroll">
-        <table class="status">
+        <table class="status" data-animate>
           <caption>Capabilities by country</caption>
           <thead><tr><th scope="col">Capability</th><th scope="col">India</th><th scope="col">Australia</th></tr></thead>
-          <tbody>
+          <tbody data-stagger>
             {status.rows.map((row) => (
               <tr>
                 <th scope="row" class="small">{row.title}</th>

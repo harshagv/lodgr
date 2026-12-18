@@ -1,74 +1,154 @@
-// Motion: one-shot reveals, stagger indexes, the trust-map packets, the status count-up and the card
-// spotlight. Everything here is decoration: the page is complete without it, and nothing runs when
-// the reader asks for reduced motion. Styles are set through the CSSOM only (the CSP allows no
-// inline style attributes), and the hidden "before" states in site.css apply only under html.motion.
+// Motion engine for the Lodgr site. Decoration only: without it (no JavaScript, or the reader asks
+// for reduced motion) every section shows its finished state, because the CSS reads var(--p, 1).
+//
+// What it does:
+// - [data-scroll] elements get --p, a 0..1 progress, updated once per frame while near the screen:
+//     "pin"     progress through a tall section whose content is sticky (Apple-style scrollytelling)
+//     "view"    0 when the top enters at the bottom, 1 once it is 40% up the screen (reveals)
+//     "through" 0 entering at the bottom, 1 leaving at the top (parallax, scrubbed text)
+// - [data-track] (inside a pin) gets --shift: how far, in px, the horizontal track must travel.
+// - [data-words] gets --n (word count); [data-stagger] children get --i (0, 1, 2, ...).
+// - [data-animate] gets .in-view when it comes on screen (one-shot effects; counters; packets).
+// Styles are set through the CSSOM only: the CSP allows no inline style attributes.
 (function () {
   var root = document.documentElement;
   if (!window.matchMedia || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-  if (!("IntersectionObserver" in window)) return;
+  if (!("IntersectionObserver" in window) || !window.requestAnimationFrame) return;
   root.classList.add("motion");
 
-  // Stagger: each child of [data-stagger] gets --i (0, 1, 2, ...) for its animation delay.
-  var lists = document.querySelectorAll("[data-stagger]");
-  for (var l = 0; l < lists.length; l++) {
-    for (var i = 0; i < lists[l].children.length; i++) lists[l].children[i].style.setProperty("--i", String(i));
-  }
+  var pinQuery = matchMedia("(min-width: 901px) and (min-height: 600px)");
+  function setPin() { root.classList.toggle("pin", pinQuery.matches); }
+  setPin();
 
-  // One-shot reveal: [data-animate] gets .in-view the first time it is mostly on screen.
-  var io = new IntersectionObserver(function (entries) {
+  function each(sel, fn) { var l = document.querySelectorAll(sel); for (var i = 0; i < l.length; i++) fn(l[i], i); }
+
+  each("[data-stagger]", function (list) {
+    for (var i = 0; i < list.children.length; i++) list.children[i].style.setProperty("--i", String(i));
+  });
+  each("[data-words]", function (el) {
+    var words = el.querySelectorAll(".w");
+    el.style.setProperty("--n", String(words.length));
+    for (var i = 0; i < words.length; i++) words[i].style.setProperty("--i", String(i));
+  });
+
+  // Section headings, intros and grids reveal as they scroll in.
+  each("section:not(.hero):not(.statement) > .wrap > :is(h2, .lead, .run, .status-meta, .two-col, .trust-grid, .callout, .faq, .cal-wrap)", function (el) {
+    if (!el.hasAttribute("data-scroll")) { el.setAttribute("data-scroll", "view"); el.classList.add("rv"); }
+  });
+
+  // ---- scroll progress ---------------------------------------------------------------------
+  var scrolled = Array.prototype.slice.call(document.querySelectorAll("[data-scroll]"));
+  var active = new Set();
+  var near = new IntersectionObserver(function (entries) {
+    var vh = window.innerHeight;
+    for (var k = 0; k < entries.length; k++) {
+      var el = entries[k].target;
+      // Update at once, so a section reached by a jump (a nav link) never shows stale progress.
+      el.style.setProperty("--p", progress(el, vh).toFixed(4));
+      if (entries[k].isIntersecting) active.add(el); else active.delete(el);
+    }
+    request();
+  }, { rootMargin: "50% 0px 50% 0px" });
+  scrolled.forEach(function (el) { near.observe(el); });
+
+  function clamp(v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
+  function progress(el, vh) {
+    var r = el.getBoundingClientRect();
+    var mode = el.getAttribute("data-scroll");
+    if (mode === "pin") return r.height > vh ? clamp(-r.top / (r.height - vh)) : clamp((vh - r.top) / vh);
+    if (mode === "page") { var max = document.documentElement.scrollHeight - vh; return max > 0 ? clamp(window.scrollY / max) : 0; }
+    if (mode === "through") return clamp((vh - r.top) / (vh + r.height));
+    return clamp((vh - r.top) / (vh * 0.4));
+  }
+  function measureTracks() {
+    each("[data-track]", function (track) {
+      var shift = Math.max(0, track.scrollWidth - track.parentElement.clientWidth);
+      track.style.setProperty("--shift", String(shift));
+    });
+  }
+  var queued = false;
+  function frame() {
+    queued = false;
+    var vh = window.innerHeight;
+    active.forEach(function (el) { el.style.setProperty("--p", progress(el, vh).toFixed(4)); });
+  }
+  function request() { if (!queued) { queued = true; requestAnimationFrame(frame); } }
+  window.addEventListener("scroll", request, { passive: true });
+  window.addEventListener("resize", function () { setPin(); measureTracks(); request(); }, { passive: true });
+  measureTracks();
+  // First paint: every [data-scroll] gets a value so nothing waits for the first scroll.
+  scrolled.forEach(function (el) { el.style.setProperty("--p", progress(el, window.innerHeight).toFixed(4)); });
+
+  // ---- one-shot and repeatable reveals -------------------------------------------------------
+  var seen = new IntersectionObserver(function (entries) {
     for (var k = 0; k < entries.length; k++) {
       var e = entries[k];
-      if (!e.isIntersecting) continue;
-      e.target.classList.add("in-view");
-      e.target.dispatchEvent(new CustomEvent("lodgr:in-view"));
-      io.unobserve(e.target);
+      if (e.isIntersecting) {
+        if (!e.target.classList.contains("in-view")) {
+          e.target.classList.add("in-view");
+          e.target.dispatchEvent(new CustomEvent("lodgr:in-view"));
+        }
+      } else if (e.target.hasAttribute("data-replay") && e.boundingClientRect.top > 0) {
+        e.target.classList.remove("in-view");   // scrolled back above it: play again next time
+      }
     }
-  }, { threshold: 0.35 });
-  var watched = document.querySelectorAll("[data-animate]");
-  for (var w = 0; w < watched.length; w++) io.observe(watched[w]);
+  }, { threshold: 0.3 });
+  each("[data-animate]", function (el) { seen.observe(el); });
 
-  // Trust map: send the packets once (three runs of under two seconds, so nothing moves for more
-  // than five seconds: WCAG 2.2.2). Refused packets start a little after the allowed one.
-  var maps = document.querySelectorAll(".flowmap[data-animate]");
-  for (var m = 0; m < maps.length; m++) {
-    maps[m].addEventListener("lodgr:in-view", function () {
-      var anims = this.querySelectorAll("[data-packet] > animate, [data-packet] > animateMotion");
+  // Trust map: send the packets each time the map comes into view (three runs of under two
+  // seconds: nothing moves for more than five seconds, WCAG 2.2.2).
+  each(".flowmap[data-animate]", function (map) {
+    map.addEventListener("lodgr:in-view", function () {
+      var anims = map.querySelectorAll("[data-packet] > animate, [data-packet] > animateMotion");
       for (var a = 0; a < anims.length; a++) {
         var delay = parseFloat(anims[a].parentNode.getAttribute("data-packet")) || 0;
         if (anims[a].beginElementAt) anims[a].beginElementAt(delay);
       }
     });
-  }
+  });
 
-  // Status: count the real figures up from zero once. The HTML already holds the final value.
-  var counters = document.querySelectorAll("[data-count-up][data-animate]");
-  for (var c = 0; c < counters.length; c++) {
-    counters[c].addEventListener("lodgr:in-view", function () {
-      var nums = this.querySelectorAll("[data-count]");
-      for (var n = 0; n < nums.length; n++) countUp(nums[n]);
+  // Counters: count the real figure up from zero; the HTML already holds the final value.
+  each("[data-count-up][data-animate]", function (box) {
+    box.addEventListener("lodgr:in-view", function () {
+      var nums = box.querySelectorAll("[data-count]");
+      for (var n = 0; n < nums.length; n++) countUp(nums[n], n * 120);
     });
-  }
-  function countUp(el) {
+  });
+  function countUp(el, delay) {
     var to = Number(el.getAttribute("data-count"));
     if (!isFinite(to) || to <= 0) return;
-    var t0 = performance.now(), d = 1100;
+    var d = 1400, t0 = 0;
     el.textContent = "0";
     function tick(t) {
-      var p = Math.min(1, (t - t0) / d);
+      if (!t0) t0 = t + delay;
+      var p = Math.min(1, Math.max(0, (t - t0) / d));
       el.textContent = String(Math.round(to * (1 - Math.pow(1 - p, 4))));
       if (p < 1) requestAnimationFrame(tick);
     }
     requestAnimationFrame(tick);
   }
 
-  // Cards: a soft light that follows the pointer (mouse and trackpad only).
+  // ---- pointer effects (mouse and trackpad only) ---------------------------------------------
   if (matchMedia("(hover: hover) and (pointer: fine)").matches) {
     document.addEventListener("pointermove", function (ev) {
-      var card = ev.target && ev.target.closest ? ev.target.closest(".card") : null;
-      if (!card) return;
-      var r = card.getBoundingClientRect();
-      card.style.setProperty("--mx", (ev.clientX - r.left) + "px");
-      card.style.setProperty("--my", (ev.clientY - r.top) + "px");
+      var t = ev.target && ev.target.closest ? ev.target : null;
+      if (!t) return;
+      var card = t.closest(".card, .screen, .stat");
+      if (card) {
+        var r = card.getBoundingClientRect();
+        card.style.setProperty("--mx", (ev.clientX - r.left) + "px");
+        card.style.setProperty("--my", (ev.clientY - r.top) + "px");
+      }
+      var mag = t.closest(".btn-primary");
+      if (mag) {
+        var b = mag.getBoundingClientRect();
+        mag.style.setProperty("--tx", ((ev.clientX - b.left - b.width / 2) * 0.18).toFixed(1) + "px");
+        mag.style.setProperty("--ty", ((ev.clientY - b.top - b.height / 2) * 0.25).toFixed(1) + "px");
+      }
+    }, { passive: true });
+    document.addEventListener("pointerout", function (ev) {
+      var mag = ev.target && ev.target.closest ? ev.target.closest(".btn-primary") : null;
+      if (mag && !mag.contains(ev.relatedTarget)) { mag.style.setProperty("--tx", "0px"); mag.style.setProperty("--ty", "0px"); }
     }, { passive: true });
   }
 })();

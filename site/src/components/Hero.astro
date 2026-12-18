@@ -17,9 +17,10 @@ const rows: Record<"in" | "au", Row[]> = {
   ],
 };
 ---
-<section class="hero" aria-labelledby="hero-title">
-  <div class="wrap">
-    <div>
+<section class="hero" aria-labelledby="hero-title" data-scroll="pin">
+  <div class="hero-sticky">
+    <div class="hero-glow" aria-hidden="true"></div>
+    <div class="wrap hero-copy">
       <p class="eyebrow">Self-hosted · India &amp; Australia</p>
       <h1 id="hero-title">Agents prepare. <em>You sign.</em></h1>
       <p class="pitch">
@@ -34,28 +35,30 @@ const rows: Record<"in" | "au", Row[]> = {
       </div>
       <p class="pill-note">Runs on your server. Nothing is filed, paid or sent without a named human approving it.</p>
     </div>
-    <div class="hero-stage">
-    <figure class="panel" aria-label="Illustration of the practice dashboard">
-      <div class="panel-bar"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="title">Practice dashboard</span><span class="right mono">Dec 2026</span></div>
-      {(["in", "au"] as const).map((c) => (
-        <div class="table-scroll" data-only={c}>
-          <table>
-            <caption class="visually-hidden">Clients and the state of their work ({c === "in" ? "India" : "Australia"})</caption>
-            <thead><tr><th scope="col">Client and work</th><th scope="col">Due</th><th scope="col">State</th></tr></thead>
-            <tbody>
-              {rows[c].map((r) => (
-                <tr>
-                  <td>{r.client}<span class="sub-line">{r.work}</span></td>
-                  <td class="num small">{r.due}</td>
-                  <td><span class={`tag ${r.tag}`}>{r.label}</span></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ))}
-      <figcaption class="panel-foot">Illustration with synthetic clients from the test datasets. The dashboard screen is part of Practice Desk (not built yet).</figcaption>
-    </figure>
+    <div class="wrap hero-shot">
+      <div class="hero-stage">
+        <figure class="panel" aria-label="Illustration of the practice dashboard" data-animate>
+          <div class="panel-bar"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="title">Practice dashboard</span><span class="right mono">Dec 2026</span></div>
+          {(["in", "au"] as const).map((c) => (
+            <div class="table-scroll" data-only={c}>
+              <table>
+                <caption class="visually-hidden">Clients and the state of their work ({c === "in" ? "India" : "Australia"})</caption>
+                <thead><tr><th scope="col">Client and work</th><th scope="col">Due</th><th scope="col">State</th></tr></thead>
+                <tbody data-stagger>
+                  {rows[c].map((r) => (
+                    <tr>
+                      <td>{r.client}<span class="sub-line">{r.work}</span></td>
+                      <td class="num small">{r.due}</td>
+                      <td><span class={`tag ${r.tag}`}>{r.label}</span></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ))}
+          <figcaption class="panel-foot">Illustration with synthetic clients from the test datasets. The dashboard screen is part of Practice Desk (not built yet).</figcaption>
+        </figure>
+      </div>
     </div>
   </div>
 </section>

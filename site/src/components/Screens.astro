@@ -54,7 +54,7 @@ const by = { in: screens.in, au: screens.au } as const;
       const flagged = s.workpaper.figures.filter((f) => f.flags.length).length;
       return (
         <div class="screens" data-only={c}>
-          <article class="screen panel wide">
+          <article class="screen panel wide" data-scroll="view">
             <div class="panel-bar"><span class="title">Reconciliation · mismatches</span><span class="right">{s.reco.matched} matched</span></div>
             <div class="panel-body">
               <h3>{s.reco.title}</h3>
@@ -89,7 +89,7 @@ const by = { in: screens.in, au: screens.au } as const;
             <div class="panel-foot">Golden dataset <span class="mono">{s.reco.dataset}</span>. Each row links to the line it came from.</div>
           </article>
 
-          <article class="screen panel wide">
+          <article class="screen panel wide" data-scroll="view">
             <div class="panel-bar"><span class="title">Return workpaper</span><span class="right">{s.workpaper.form}</span></div>
             <div class="panel-body">
               <h3>{s.workpaper.form} · {period(s.workpaper.period)}</h3>
@@ -119,7 +119,7 @@ const by = { in: screens.in, au: screens.au } as const;
             <div class="panel-foot">Golden dataset <span class="mono">{s.workpaper.dataset}</span>. Every figure comes from a rule-pack computation.</div>
           </article>
 
-          <article class="screen panel">
+          <article class="screen panel" data-scroll="view">
             <div class="panel-bar"><span class="title">Notice Desk · reply draft</span><span class="right"><span class="tag preview">Design preview</span></span></div>
             <div class="panel-body">
               {c === "in" ? (
@@ -147,7 +147,7 @@ const by = { in: screens.in, au: screens.au } as const;
             <div class="panel-foot">Notice Desk is not built yet (see Status). This is a mockup of the intended screen; highlighted figures link to their sources.</div>
           </article>
 
-          <article class="screen panel">
+          <article class="screen panel" data-scroll="view">
             <div class="panel-bar"><span class="title">Approval</span><span class="right">{s.workpaper.form}</span></div>
             <div class="panel-body">
               <h3>Approve {s.workpaper.form} for {s.workpaper.client.replace(/\s*\(synthetic\)$/, "")}</h3>
@@ -166,7 +166,7 @@ const by = { in: screens.in, au: screens.au } as const;
             <div class="panel-foot">Mockup. The approval rules (dry run first, four eyes) are enforced by the API and covered by tests.</div>
           </article>
 
-          <article class="screen panel wide">
+          <article class="screen panel wide" data-scroll="view">
             <div class="panel-bar"><span class="title">Audit trail</span><span class="right">hash-chained, append-only</span></div>
             <div class="panel-body table-scroll">
               <table class="chain">

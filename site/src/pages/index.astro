@@ -12,6 +12,8 @@ import Status from "../components/Status.astro";
 import Trust from "../components/Trust.astro";
 import Faq from "../components/Faq.astro";
 import Footer from "../components/Footer.astro";
+import Statement from "../components/Statement.astro";
+import Numbers from "../components/Numbers.astro";
 ---
 <Base
   title="Lodgr: agents prepare, you sign"
@@ -20,13 +22,16 @@ import Footer from "../components/Footer.astro";
   <Header />
   <main id="main">
     <Hero />
+    <Statement label="What agents do" text="Agents do the preparation. Every step after that is checked, reviewed or done by people." accent={["people"]} />
     <How />
     <Agents />
+    <Numbers />
     <Calendar />
     <Firms />
     <Screens />
     <Run />
     <Status />
+    <Statement label="Where data stays" text="Client data stays on your server, and no AI decides a tax number." accent={["server", "no", "AI"]} />
     <Trust />
     <Faq />
   </main>

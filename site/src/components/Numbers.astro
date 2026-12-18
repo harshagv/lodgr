@@ -1,0 +1,25 @@
+---
+// Big figures, all generated: agents from the registry, countries from the rule packs, tests from
+// the acceptance run that built the page, hosts from Settings.outbound_hosts() in production.
+import { agents, calendar, status, trust } from "../util/data";
+const run = status.run;
+const stats: { n: number; of?: number; label: string }[] = [
+  { n: agents.length, label: "agents, one job each" },
+  { n: Object.keys(calendar.countries).length, label: "countries, each with its own versioned rule pack" },
+  { n: run.passed, of: run.total, label: "acceptance tests pass in the run that built this page" },
+  { n: trust.production_hosts.length, label: "outbound hosts in production by default" },
+];
+---
+<section class="numbers" aria-labelledby="numbers-title">
+  <div class="wrap">
+    <h2 id="numbers-title" class="visually-hidden">Lodgr in numbers</h2>
+    <div class="stats" data-animate data-count-up data-stagger>
+      {stats.map((s) => (
+        <div class="stat">
+          <span class="stat-n num"><span data-count={s.n}>{s.n}</span>{s.of !== undefined && <span class="of"> / {s.of}</span>}</span>
+          <span class="stat-l">{s.label}</span>
+        </div>
+      ))}
+    </div>
+  </div>
+</section>

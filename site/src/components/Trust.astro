@@ -12,7 +12,7 @@ const kinds = Object.keys(KIND).map((k) => ({ k, label: KIND[k], items: trust.co
       <figure class="panel">
         <div class="panel-bar"><span class="title">Data flow</span></div>
         <div class="panel-body">
-          <svg class="flowmap" viewBox="0 0 640 380" role="img" aria-labelledby="flow-t flow-d" data-animate>
+          <svg class="flowmap" viewBox="0 0 640 380" role="img" aria-labelledby="flow-t flow-d" data-animate data-replay>
             <title id="flow-t">Lodgr data-flow map</title>
             <desc id="flow-d">Staff browsers talk to the firm's own Lodgr deployment, which holds the database, the encrypted documents and the audit chain. Outbound calls go only to public registers, accounting software and, if switched on, one model endpoint; each connector refuses in production until verified. Tax portals are not connected: a person lodges.</desc>
             <defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#b3afa7" /></marker></defs>
@@ -98,7 +98,7 @@ const kinds = Object.keys(KIND).map((k) => ({ k, label: KIND[k], items: trust.co
       </p>
     </div>
 
-    <div class="notes">
+    <div class="notes" data-animate data-stagger>
       <article class="card">
         <h3>India: DPDP Act 2023</h3>
         <p>Client data stays in the firm's deployment, separated per firm. PAN, Aadhaar and bank numbers are masked on screen and kept out of logs, alerts and model prompts; canary tests fail the build if seeded fake numbers leak. The firm remains the data fiduciary; Lodgr is software it runs.</p>
