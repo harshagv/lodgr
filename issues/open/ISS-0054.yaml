@@ -61,7 +61,7 @@ related:
 - ISS-0051
 severity: high
 needs_human: false
-claimed_by: null
+claimed_by: fixer-46
 attempts: []
 notes: |
   Filed by Team 2 on main b678fca (2026-12-18) while resolving ISS-0053: fixer-45's reviewer note
