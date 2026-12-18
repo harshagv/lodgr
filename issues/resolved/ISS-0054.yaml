@@ -195,3 +195,107 @@ notes: |
   /healthz. (c) The limit is per request: bodies read at once are still not limited in number
   (random tokens are separate callers), only by bandwidth x the body timeout as before, but each now
   holds at most about the limit (times FastAPI's ~3x copies), not whatever its sender sends.
+resolved_on: 2026-12-19
+resolved_by_commit: 76ca325c495b28d6d37061fad037cb36f8ceca85
+resolution: |
+  Fixed in 76ca325 (fixer-46, claim 2f24b27), implementing the USER DECISION above in Lodgr's own
+  receive wrapper: AdmissionMiddleware (app/admission.py:502-577) refuses a declared Content-Length
+  over LODGR_API_MAX_BODY_BYTES at the door (declared_length :432, BodyTooLarge :139), before the
+  exempt-path check and before anything is counted, on every request but one fully matching the
+  upload route (body_limit :527, own_body_limit=[_route(app, "upload_document")], app/api.py:170,
+  _route :175); BodyDeadline (:449) counts streamed bytes and raises BodyTooLarge past the limit.
+  413 {"detail": "the request body is larger than the limit (<N> bytes); nothing was done; do not
+  send it again unchanged"}, Connection: close, no Retry-After. Setting in app/config.py
+  (API_MAX_BODY_BYTES_DEFAULT :49, refused below 1 :237), check-config line "api request body: at
+  most 1048576 bytes, except a document upload (25 MB document)", README "Request size" and
+  .env.example. The upload's own cap, 413 and per-part timing are untouched.
+
+  FAIL BEFORE / PASS AFTER, in clean exports (git archive): before = 2f24b27's tree with
+  unit/test_admission.py from 76ca325; after = 76ca325. The 8 failing_tests ids (13 cases) run by
+  name:
+  - before: 11 failed, 2 passed. The four server cases of test_a_json_body_over_the_limit_is_413...
+    (declared/chunked x h11/httptools), both streamed cases and both slow-and-too-large cases fail
+    (no 413: the server read on to the 408 or no limit parameter), the door test, the settings test
+    and the check-config test fail for the missing middleware parameter / setting / line. The two
+    guards (test_a_body_at_the_limit_is_served_and_validated_as_before,
+    test_an_upload_keeps_its_own_limit) pass before, as they should: behaviour they pin was already
+    right.
+  - after: 13 passed.
+
+  RUNS on 76ca325 (Team 2, 2026-12-19): make test-unit 954 passed (93 deselected); pytest -m
+  postgres unit 93 passed, 5 runs in a row (scratch PostgreSQL 17); unit/test_admission.py 20 runs,
+  72 passed each, no flake; make test-acceptance 476 passed / 18 failed (the same 18 ids as before,
+  each in one open issue); make acceptance-postgres PASS (476/18 on both, 18 known on both). CI run
+  50293416116 on 76ca325: gate, postgres-queue, postgres-acceptance all success.
+
+  PROBE (part D of the ISS-0053 resolve probe, rebuilt; script not committed). Shape: clean export;
+  the app in its own process under uvicorn.run (httptools, then h11), LODGR_MODE=test, defaults (1
+  MiB limit, 20 turns, 8 per caller, 10 unidentified, 10 s body timeout), scratch PostgreSQL 17
+  lodgr_test (tables dropped after), firm-a / a-client and one partner token created first; the
+  client in another process samples the server's RSS (ps) every 20 ms. Each round: 4 parallel raw
+  sockets with random bearer tokens, POST /api/tasks, Content-Type application/json, a 100 MB body
+  ({"task_type": ..., "payload": {"x": "xxx...x"}}), the client reading while it sends.
+  - before (2f24b27, httptools): 401 after 0.30-0.36 s with the whole 100 MB read; server RSS 100 ->
+    1151 MB after the first round, 1387 MB after the third (never given back).
+  - after (76ca325), declared Content-Length, sent continuously: 413 within 1 ms, 0 body bytes
+    accepted, Connection: close; RSS 97 -> 97 MB (both parsers). Declared, headers then a 0.5 s
+    pause: 413 + EOF before any body byte, RSS 97 MB. Chunked: 413 within 3-5 ms after the client
+    had pushed 1.4-4.2 MB into the socket, Connection: close; RSS peak 102 MB (httptools) / 101 MB
+    (h11). curl --data-binary with a 5 MB file: 413 with 0 bytes uploaded (Expect: 100-continue is
+    never answered with 100, receive is never called), with Expect disabled 413 after 655 KB sent.
+  - exactly 1048576 bytes (a valid health_check padded with spaces, the partner's token): 202,
+    declared and chunked, both parsers; 1048577: 413 (declared at the door, chunked once passed).
+  - upload: 5 MB document 201 (declared and chunked); 27 MB document the upload's own 413
+    {"detail": "documents are limited to 25 MB"} (declared and chunked), no Connection header, as
+    before.
+
+  REVIEWER NOTES (none filed):
+  (a) fixer-46's (a), confirmed: a client that keeps sending after the 413 sees the answer and then
+      ECONNRESET (3 of 4 declared, 4 of 4 chunked on loopback; send gets EPIPE). On a real network
+      a client that sends the whole body before reading may see only the reset. A client that waits
+      for 100-continue or the answer (curl's default above 1 MB) always sees the 413. Accepted by
+      the decision (the rest of the body is never read; no lingering close).
+  (b) fixer-46's (b), confirmed: GET /healthz and POST /api/docs with Content-Length 5 MB are 413
+      at the door, and a declared oversized body is 413 before any 429. Health probes send no body,
+      so this does not affect them.
+  (c) fixer-46's (c): the limit is per request; how many bodies are read at once is still bounded
+      only by bandwidth x LODGR_API_BODY_TIMEOUT_SECONDS, but each now costs at most about the
+      limit (x FastAPI's ~3 copies) instead of whatever its sender sends.
+  (d) fixer-46's (d): a chunked body on a route that never reads one (GET, an exempt path, a 404)
+      is not counted; it is never read past uvicorn's flow-control buffer, so it holds nothing.
+  (e) Upload exemption is exactly Route.matches FULL (path and method): POST
+      /api/clients/<any id>/documents, with a query string or a percent-encoded id, is exempt (401
+      for a random token, nothing read); PUT, GET, HEAD and OPTIONS on that path, a trailing slash,
+      a doubled leading slash and an extra segment are not (413 at the door). One behaviour change:
+      a POST to .../documents/ (trailing slash) with a body over 1 MiB was 307 to the upload route
+      and is now 413 (at or under 1 MiB still 307). No client in the repo uses the trailing slash;
+      a redirect is not the upload, so this follows the decision. _route's LookupError fires in
+      create_app, so a renamed route fails at startup and in every test, not silently.
+  (f) Content-Length edge cases (raw sockets, both parsers): +N, -1, 0x10, 1e7, a 23-digit value
+      and a non-ASCII digit (latin-1 0xB2) are 400 from uvicorn before the app, so
+      declared_length's isdigit() (true for some non-ASCII digits) is never reached with one.
+      Whitespace around the value and leading zeros reach the check: 413. httptools refuses "N, N",
+      duplicate Content-Length and Content-Length with Transfer-Encoding (400); h11 merges identical
+      duplicates and "N, N" to N (413 at the door), refuses differing ones (400), and accepts
+      Content-Length with Transfer-Encoding: chunked, keeping the header: Content-Length 2000000 ->
+      413 at the door, Content-Length 10 with a 2 MB chunked body -> 413 from the streamed count.
+      httptools accepts "Transfer-Encoding: gzip, chunked" (streamed 413), h11 refuses it. No
+      combination gets a body past the limit.
+  (g) Legitimate JSON bodies: the largest bounded ones are a health_check of 1000 x 32-character
+      identifiers (~40 KB; ~200 KB if every character were \u-escaped), PATCH /api/returns/{id} (at
+      most 100 figures, 400-character notes, ~50 KB) and a client profile's lodged list (at most
+      1000 items, ~170 KB). The profile schema in principle admits 100 keys x 1000 facts x 200
+      characters (~20 MB), which no pack compares; app/config.py's "about 25x the largest
+      legitimate JSON body" is approximate for profiles, but no realistic body comes near 1 MiB.
+  (h) 408 / 429 / unidentified share: the door 413 creates no ticket; a streamed 413 closes its
+      ticket in the middleware's finally (unit tests check counts back to ({}, 0, 0)); no turn is
+      held while a body is read (ISS-0053), so none to give back; slow-and-too-large is 413 or 408
+      for whichever comes first, both closing.
+  (i) Proxy advice is right: nginx client_max_body_size 26m = 27,262,976 bytes >= the upload's
+      25 MiB + 64 KiB = 26,279,936; nginx's default 1m equals Lodgr's default limit, so JSON passes
+      and documents over 1 MiB would not.
+  (j) Pre-existing, unchanged by the decision: the upload's own 413 keeps the connection alive
+      (no Connection: close), and the server reads and discards the rest of that body (the 27 MB
+      chunked upload was sent in full). Nothing is held, so no memory cost.
+  (k) Nit: like the other LODGR_API_ integer settings, int() also accepts "1_000_000"; " 2048 " is
+      accepted, "1.5" / "1e6" are ConfigError, "0" / "-5" refused by check-config.

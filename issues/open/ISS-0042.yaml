@@ -12,7 +12,7 @@ expected: |
   refusal, while the refused action itself still changes nothing.
 actual: |
   app/returns/workflow.py approve() and export() raise Forbidden / Conflict before their
-  audit.append; app/api.py _session (line 176) runs each request in `factory.begin()`, so the
+  audit.append; app/api.py _session (line 191) runs each request in `factory.begin()`, so the
   exception rolls back everything, and a refused four-eyes attempt (e.g. a preparer trying to sign
   their own return) is visible only in the HTTP response.
 suspected_root_cause: |
@@ -85,3 +85,7 @@ notes: |
   and before _session opens the transaction, and it is held until the request ends, so a refusal
   event appended in its own transaction after the refused one rolls back still runs inside the
   request's one turn and holds at most one connection at a time.
+
+  TEAM 2 (2026-12-19, main 76ca325): _session's line reference in actual updated (app/api.py moved
+  in 76ca325, ISS-0054). The design above is unchanged: a body over LODGR_API_MAX_BODY_BYTES is
+  refused (413) before any route or dependency runs, so no transaction or refusal audit is involved.
