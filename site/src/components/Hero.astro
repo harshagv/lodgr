@@ -34,6 +34,7 @@ const rows: Record<"in" | "au", Row[]> = {
       </div>
       <p class="pill-note">Runs on your server. Nothing is filed, paid or sent without a named human approving it.</p>
     </div>
+    <div class="hero-stage">
     <figure class="panel" aria-label="Illustration of the practice dashboard">
       <div class="panel-bar"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="title">Practice dashboard</span><span class="right mono">Dec 2026</span></div>
       {(["in", "au"] as const).map((c) => (
@@ -55,5 +56,6 @@ const rows: Record<"in" | "au", Row[]> = {
       ))}
       <figcaption class="panel-foot">Illustration with synthetic clients from the test datasets. The dashboard screen is part of Practice Desk (not built yet).</figcaption>
     </figure>
+    </div>
   </div>
 </section>

@@ -98,7 +98,7 @@ const by = { in: screens.in, au: screens.au } as const;
                 <table>
                   <caption class="visually-hidden">Draft figures with their sources</caption>
                   <thead><tr><th scope="col">Field</th><th scope="col" class="r">Amount</th><th scope="col">Source</th></tr></thead>
-                  <tbody>
+                  <tbody class="verify" data-animate data-stagger>
                     {s.workpaper.figures.map((f) => {
                       const [t, label] = fieldLabel(f.field);
                       return (
@@ -169,12 +169,12 @@ const by = { in: screens.in, au: screens.au } as const;
           <article class="screen panel wide">
             <div class="panel-bar"><span class="title">Audit trail</span><span class="right">hash-chained, append-only</span></div>
             <div class="panel-body table-scroll">
-              <table>
+              <table class="chain">
                 <caption class="visually-hidden">Audit events for this return, each hash covering the previous one</caption>
                 <thead><tr><th scope="col">When</th><th scope="col">Who</th><th scope="col">What</th><th scope="col">Hash (covers the previous)</th></tr></thead>
-                <tbody>
+                <tbody data-stagger>
                   {s.audit.map((e) => (
-                    <tr>
+                    <tr tabindex="0">
                       <td class="num small">{rel(e.at)}</td>
                       <td class="mono small">{e.actor}</td>
                       <td class="small"><span class="mono">{e.action}</span> <span class="muted">{Object.entries(e.data).map(([k, v]) => `${k}=${v}`).join(" ")}</span></td>
@@ -184,7 +184,7 @@ const by = { in: screens.in, au: screens.au } as const;
                 </tbody>
               </table>
             </div>
-            <div class="panel-foot">Hashes computed with <span class="mono">app.audit.compute_hash</span>. Editing or deleting any event breaks every hash after it; <span class="mono">GET /api/audit/verify</span> checks the chain.</div>
+            <div class="panel-foot">Hashes computed with <span class="mono">app.audit.compute_hash</span>. Editing or deleting any event breaks every hash after it; <span class="mono">GET /api/audit/verify</span> checks the chain. <span class="js-only">Point at or tab to an event to see which hashes changing it would break.</span></div>
           </article>
         </div>
       );

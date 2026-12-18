@@ -13,9 +13,9 @@ const COUNTRY = { in: "India", au: "Australia" } as const;
       test for it passes, <strong>Partial</strong> when some fail, and <strong>Not yet</strong> when nothing has been built or tested.
       Failing tests are listed against the open issue that tracks them.
     </p>
-    <div class="status-meta">
-      <div><strong>{run.passed} / {run.total}</strong>acceptance tests pass</div>
-      <div><strong>{run.failed}</strong>known failures</div>
+    <div class="status-meta" data-animate data-count-up>
+      <div><strong><span data-count={run.passed}>{run.passed}</span> / {run.total}</strong>acceptance tests pass</div>
+      <div><strong><span data-count={run.failed}>{run.failed}</span></strong>known failures</div>
       <div><strong><a href={`${REPO}/commit/${run.commit}`}>{run.commit}</a></strong>commit, run on {when}</div>
     </div>
     <div class="two-col">

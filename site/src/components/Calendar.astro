@@ -40,7 +40,7 @@ const short = (name: string) => name.replace(/\s*\(.*\)$/, "").replace(/ (Pvt Lt
           <div class="panel">
             <div class="panel-bar"><span class="title">{monthName}</span><span class="right mono">packs/{c} · {data.pack_version.slice(0, 12)}</span></div>
             <div class="panel-body table-scroll">
-              <table class="cal">
+              <table class="cal" data-animate>
                 <caption class="visually-hidden">Due dates in {monthName} for {data.clients} synthetic {c === "in" ? "Indian" : "Australian"} clients; the list beside it has the same entries.</caption>
                 <thead><tr>{weekdays.map((w) => <th scope="col">{w}</th>)}</tr></thead>
                 <tbody>

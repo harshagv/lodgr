@@ -76,12 +76,24 @@ section { padding: 4.5rem 0; border-top: 1px solid var(--border); }
 .nav a:hover { color: var(--text); }
 @media (max-width: 960px) { .nav { display: none; } .toggle { margin-left: auto; } }
 
-.toggle { display: inline-flex; border: 1px solid var(--border); border-radius: 999px; padding: 3px; background: var(--surface); }
+.toggle { display: inline-grid; grid-template-columns: 1fr 1fr; position: relative; border: 1px solid var(--border); border-radius: 999px; padding: 3px; background: var(--surface); }
+/* The pressed state is a thumb that slides between the two buttons. */
+.toggle::before {
+  content: ""; position: absolute; top: 3px; bottom: 3px; left: 3px; width: calc(50% - 3px);
+  border-radius: 999px; background: var(--accent);
+  transition: translate 420ms cubic-bezier(.3, 1.35, .5, 1);
+}
+html[data-country="au"] .toggle::before { translate: 100% 0; }
+.toggle button { position: relative; z-index: 1; transition: color 300ms ease; }
 .toggle button {
   font: inherit; border: 0; background: transparent; cursor: pointer; padding: 0.35rem 0.85rem;
   border-radius: 999px; font-size: 0.88rem; color: var(--muted); min-height: 28px;
 }
-.toggle button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.toggle button[aria-pressed="true"] { color: var(--accent-ink); font-weight: 600; }
+@media (forced-colors: active) {
+  .toggle::before { display: none; }
+  .toggle button[aria-pressed="true"] { background: Highlight; color: HighlightText; forced-color-adjust: none; }
+}
 .toggle button:focus-visible { outline: 3px solid var(--text); outline-offset: 1px; }
 
 /* Buttons */
@@ -245,3 +257,167 @@ pre .c { color: var(--muted); }
 .site-footer .wrap { display: flex; flex-wrap: wrap; gap: 1.5rem; justify-content: space-between; }
 .site-footer nav { display: flex; gap: 1.2rem; flex-wrap: wrap; }
 .notfound { min-height: 60vh; display: grid; place-content: center; text-align: center; border: 0; }
+
+/* ------------------------------------------------------------------------------------------------
+   Motion. Decoration only: every section reads the same without it. Nothing here runs when the
+   reader asks for reduced motion. Scroll-linked effects sit behind @supports, so browsers without
+   scroll-driven animations show the static page. Hidden "before" states for one-shot effects apply
+   only under html.motion, which public/motion.js sets, so the page is complete without JavaScript.
+   ------------------------------------------------------------------------------------------------ */
+@media (prefers-reduced-motion: reduce) {
+  .toggle::before, .toggle button { transition: none; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* 1. Country toggle: the swapped blocks cross-fade (site.js uses document.startViewTransition). */
+  /* Sequenced, not cross-faded: the old wording leaves before the new arrives, so the two never
+     overlap mid-switch. The hero dashboard gets its own small vertical slide. */
+  .hero .panel { view-transition-name: hero-panel; }
+  ::view-transition-old(root), ::view-transition-old(hero-panel) { animation: vt-out 150ms cubic-bezier(.4, 0, 1, 1) both; }
+  ::view-transition-new(root) { animation: vt-in 260ms cubic-bezier(0, 0, .2, 1) 110ms both; }
+  ::view-transition-new(hero-panel) { animation: vt-in-up 380ms cubic-bezier(.16, 1, .3, 1) 110ms both; }
+  @keyframes vt-out { to { opacity: 0; } }
+  @keyframes vt-in { from { opacity: 0; } }
+  @keyframes vt-in-up { from { opacity: 0; translate: 0 10px; } }
+
+  /* 2. Hero: the dashboard comes forward, its rows arrive, their states light up. Pure CSS so it
+     runs on first paint; the h1 is never hidden (it is the page's largest paint). */
+  .hero .wrap { perspective: 1400px; }
+  .hero .table-scroll { overflow-y: hidden; }   /* rows slide in without flashing a scrollbar */
+  html.switched .hero tbody :is(tr, .tag) { animation: none; }
+  .hero .panel { transform-origin: 50% 0; animation: panel-in 1s cubic-bezier(.16, 1, .3, 1) 120ms both; }
+  @keyframes panel-in { from { opacity: 0; transform: rotateX(16deg) translateY(3rem) scale(.95); } }
+  .hero tbody tr { animation: row-in 600ms cubic-bezier(.16, 1, .3, 1) both; }
+  .hero tbody .tag { animation: tag-on 520ms ease-out both; }
+  .hero tbody tr:nth-child(1) { animation-delay: 520ms; }
+  .hero tbody tr:nth-child(2) { animation-delay: 610ms; }
+  .hero tbody tr:nth-child(3) { animation-delay: 700ms; }
+  .hero tbody tr:nth-child(4) { animation-delay: 790ms; }
+  .hero tbody tr:nth-child(5) { animation-delay: 880ms; }
+  .hero tbody tr:nth-child(1) .tag { animation-delay: 1000ms; }
+  .hero tbody tr:nth-child(2) .tag { animation-delay: 1110ms; }
+  .hero tbody tr:nth-child(3) .tag { animation-delay: 1220ms; }
+  .hero tbody tr:nth-child(4) .tag { animation-delay: 1330ms; }
+  .hero tbody tr:nth-child(5) .tag { animation-delay: 1440ms; }
+  @keyframes row-in { from { opacity: 0; translate: 0 .75rem; } }
+  @keyframes tag-on { from { color: var(--notyet); scale: .88; } 60% { scale: 1.06; } }
+  .hero .eyebrow, .hero .pitch, .hero .actions, .hero .pill-note { animation: row-in 700ms cubic-bezier(.16, 1, .3, 1) both; }
+  .hero .pitch { animation-delay: 120ms; }
+  .hero .actions { animation-delay: 220ms; }
+  .hero .pill-note { animation-delay: 320ms; }
+  @supports ((background-clip: text) or (-webkit-background-clip: text)) {
+    .hero h1 em {
+      background: linear-gradient(100deg, var(--accent) 40%, #ffe2bd 50%, var(--accent) 60%) 100% 0 / 260% 100% no-repeat;
+      -webkit-background-clip: text; background-clip: text; color: transparent;
+      animation: sheen 1.9s cubic-bezier(.4, 0, .2, 1) .5s both;
+    }
+    @keyframes sheen { to { background-position: 0 0; } }
+  }
+  .btn-primary { transition: background-color 200ms, box-shadow 300ms, translate 200ms; }
+  .btn-primary:hover { box-shadow: 0 8px 28px -8px rgba(240, 160, 75, .55); translate: 0 -1px; }
+  .btn { transition: border-color 200ms, color 200ms, translate 200ms; }
+
+  /* 5. Audit trail: point at an event and every hash after it breaks. */
+  .chain tbody tr[tabindex] { cursor: help; transition: background-color 200ms; }
+  .chain tbody tr[tabindex]:focus-visible { outline-offset: -3px; }
+  .chain tbody tr[tabindex]:is(:hover, :focus-visible) { background: rgba(240, 160, 75, .07); }
+  .chain .hash { transition: color 180ms, text-decoration-color 180ms; text-decoration: line-through transparent; }
+  .chain tbody tr[tabindex]:is(:hover, :focus-visible) ~ tr .hash {
+    color: var(--overdue); text-decoration-color: rgba(255, 138, 128, .7);
+    transition-delay: calc((var(--i, 0) - 0) * 55ms);
+  }
+
+  /* 6. Workpaper: a dry-run sweep re-checks each figure; the flagged one pulses. */
+  html.motion .verify tr {
+    background-image: linear-gradient(90deg, transparent, rgba(123, 216, 143, .16), transparent);
+    background-repeat: no-repeat; background-size: 40% 100%; background-position: -60% 0;
+  }
+  html.motion .verify.in-view tr { animation: verify 800ms ease-out both; animation-delay: calc(var(--i, 0) * 120ms); }
+  @keyframes verify { to { background-position: 160% 0; } }
+  html.motion .verify.in-view .tag.partial { animation: flag 900ms ease-in-out 2; animation-delay: calc(var(--i, 0) * 120ms + 800ms); }
+  @keyframes flag { 50% { box-shadow: 0 0 0 6px rgba(242, 204, 96, .2); } }
+
+  /* 8. Calendar: today rings twice when the month comes into view. */
+  html.motion .cal.in-view td.today { animation: ping 1.4s ease-out 300ms 2; }
+  @keyframes ping { from { box-shadow: inset 0 0 0 0 rgba(240, 160, 75, .5), 0 0 0 0 rgba(240, 160, 75, .5); }
+                    to { box-shadow: inset 0 0 0 0 rgba(240, 160, 75, 0), 0 0 0 12px rgba(240, 160, 75, 0); } }
+
+  /* 10. Status figures: the tags settle in one after another. */
+  html.motion .status-meta > div { opacity: 0; translate: 0 .75rem; transition: opacity 600ms, translate 600ms cubic-bezier(.16, 1, .3, 1); }
+  html.motion .status-meta > div:nth-child(2) { transition-delay: 100ms; }
+  html.motion .status-meta > div:nth-child(3) { transition-delay: 200ms; }
+  html.motion .status-meta.in-view > div { opacity: 1; translate: 0 0; }
+}
+
+/* 9. Cards: a light that follows the pointer, and a small lift. */
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .card {
+    background: radial-gradient(420px circle at var(--mx, 50%) var(--my, -40%), rgba(240, 160, 75, .09), transparent 60%), var(--surface);
+    transition: translate 300ms cubic-bezier(.2, .8, .2, 1), border-color 300ms, box-shadow 300ms;
+  }
+  .card:hover { translate: 0 -4px; border-color: #4a4a55; box-shadow: 0 18px 40px -24px rgba(0, 0, 0, .9); }
+  .card.featured:hover { border-color: var(--accent); }
+  .panel { transition: border-color 300ms; }
+}
+
+/* Scroll-driven effects. */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    /* 7. Sections rise in as they enter; a hairline under the header tracks the reading. */
+    section:not(.hero) > .wrap > h2 { animation: rise-blur linear both; animation-timeline: view(); animation-range: entry 0% entry 70%; }
+    section:not(.hero) > .wrap > :is(.lead, .firms, .run, .status-meta, .two-col, .trust-grid, .callout, .notes, .faq),
+    .screens > .screen, .cal-wrap > .panel {
+      animation: rise linear both; animation-timeline: view(); animation-range: entry 0% entry 45%;
+    }
+    @keyframes rise { from { opacity: 0; translate: 0 2rem; } }
+    @keyframes rise-blur { from { opacity: 0; translate: 0 1.5rem; filter: blur(6px); } }
+    .site-header::after {
+      content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px;
+      background: linear-gradient(90deg, var(--accent), #ffd29a); transform-origin: 0 50%;
+      animation: progress linear both; animation-timeline: scroll(root);
+    }
+    @keyframes progress { from { scale: 0 1; } }
+
+    /* 2. As the hero leaves, the dashboard recedes. */
+    .hero-stage { animation: recede linear both; animation-timeline: view(); animation-range: exit 0% exit 100%; }
+    @keyframes recede { to { transform: scale(.93) translateY(-2rem); opacity: .35; } }
+
+    /* 8. Calendar: weeks arrive as a wave, deadline bars draw from the left. */
+    .cal tbody td { animation: cell linear both; animation-timeline: view(); animation-range: entry 5% entry 65%; }
+    @keyframes cell { from { opacity: 0; translate: 0 .6rem; } }
+    .cal .ev { transform-origin: 0 50%; animation: bar linear both; animation-timeline: view(); animation-range: entry 35% entry 95%; }
+    @keyframes bar { from { scale: 0 1; } }
+
+    /* Agent cards fan in across the row. */
+    .cards > .card { animation: rise linear both; animation-timeline: view(); animation-range: entry 0% entry 40%; }
+    .status tbody tr { animation: rise linear both; animation-timeline: view(); animation-range: entry 0% entry 60%; }
+  }
+
+  /* 3. How it works pins on wide screens while the five steps light up in turn. */
+  @media (min-width: 901px) and (min-height: 640px) and (prefers-reduced-motion: no-preference) {
+    #how { height: 230vh; view-timeline: --how block; }
+    #how > .wrap { position: sticky; top: max(5.5rem, calc(50vh - 15rem)); }
+    .flow-rail { height: 2px; margin: 2rem 0 -1rem; background: var(--border); border-radius: 2px; position: relative; overflow: hidden; }
+    .flow-rail::after {
+      content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, var(--accent), #ffd29a); transform-origin: 0 50%;
+      animation: rail linear both; animation-timeline: --how; animation-range: contain 0% contain 88%;
+    }
+    @keyframes rail { from { scale: 0 1; } }
+    .flow li { animation: step-on linear both; animation-timeline: --how; }
+    .flow li:nth-child(1) { animation-range: contain 0% contain 10%; }
+    .flow li:nth-child(2) { animation-range: contain 18% contain 28%; }
+    .flow li:nth-child(3) { animation-range: contain 36% contain 46%; }
+    .flow li:nth-child(4) { animation-range: contain 54% contain 64%; }
+    .flow li:nth-child(5) { animation-range: contain 72% contain 82%; }
+    @keyframes step-on {
+      from { translate: 0 1.25rem; border-color: var(--border); box-shadow: none; }
+      to { translate: 0 0; border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), 0 14px 40px -14px rgba(240, 160, 75, .4); }
+    }
+  }
+}
+.flow-rail { display: none; }
+@supports (animation-timeline: view()) {
+  @media (min-width: 901px) and (min-height: 640px) and (prefers-reduced-motion: no-preference) {
+    .flow-rail { display: block; }
+  }
+}
