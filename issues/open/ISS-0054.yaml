@@ -60,7 +60,7 @@ related:
 - ISS-0053
 - ISS-0051
 severity: high
-needs_human: true
+needs_human: false
 claimed_by: null
 attempts: []
 notes: |
@@ -92,3 +92,25 @@ notes: |
 
   ROUTE: human decision, then fixer (app/api.py, maybe app/admission.py and app/config.py; tests in
   unit/; README / .env.example if a setting). Team 1 may pin the 413 in tests/ afterwards.
+
+  USER DECISION (2026-12-18, recorded by the orchestrator): a size limit in Lodgr's own code,
+  answered 413; Lodgr does not rely on the reverse proxy for it. The contract:
+  - new setting LODGR_API_MAX_BODY_BYTES, default 1048576 (1 MiB, about 25x the largest legitimate
+    JSON body and nginx's default); validated at startup (a whole number of bytes > 0, refused
+    otherwise like the other LODGR_API_ settings) and shown by check-config;
+  - it applies to every request body except the document upload, which keeps its own cap
+    (MAX_DOCUMENT_BYTES plus multipart room, its 413 and its per-part timing unchanged);
+  - a declared Content-Length over the limit is refused without reading the body; a body without
+    one (chunked) is refused as soon as it passes the limit, so the server never buffers much more
+    than the limit;
+  - the answer is 413 with a JSON detail in the style of ISS-0053's 408, saying the body is larger
+    than the limit (in bytes), that nothing was done, and not to send it again unchanged; with
+    Connection: close (the rest of the body is never read); nothing done, and the request's
+    admission count and any turn given back;
+  - bodies under the limit behave exactly as today; ISS-0051/0052/0053 guarantees stay;
+  - README and .env.example document the setting, and say a reverse proxy in front must allow at
+    least this limit and the upload's;
+  - no new dependency (FastAPI 0.165 / Starlette 1.10 max_body_size, or the existing receive
+    wrapper in app/admission.py: the fixer's call).
+  needs_human is cleared. ROUTE: fixer (app/api.py, app/admission.py, app/config.py, unit/, README,
+  .env.example); Team 1 may pin the 413 afterwards.
