@@ -12,60 +12,72 @@ const kinds = Object.keys(KIND).map((k) => ({ k, label: KIND[k], items: trust.co
       <figure class="panel">
         <div class="panel-bar"><span class="title">Data flow</span></div>
         <div class="panel-body">
-          <svg class="flowmap" viewBox="0 0 640 380" role="img" aria-labelledby="flow-t flow-d" data-animate data-replay>
+          <svg class="flowmap" viewBox="0 0 720 400" role="img" aria-labelledby="flow-t flow-d" data-animate data-replay>
             <title id="flow-t">Lodgr data-flow map</title>
             <desc id="flow-d">Staff browsers talk to the firm's own Lodgr deployment, which holds the database, the encrypted documents and the audit chain. Outbound calls go only to public registers, accounting software and, if switched on, one model endpoint; each connector refuses in production until verified. Tax portals are not connected: a person lodges.</desc>
-            <defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#b3afa7" /></marker></defs>
-            <rect class="box" x="10" y="150" width="120" height="70" rx="8" />
-            <text x="70" y="180" text-anchor="middle">Staff browsers</text>
-            <text class="sub" x="70" y="198" text-anchor="middle">preparer · partner</text>
+            <defs>
+              <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path class="m-plain" d="M0 0L10 5L0 10z" /></marker>
+              <marker id="arr-blocked" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path class="m-blocked" d="M0 0L10 5L0 10z" /></marker>
+              <marker id="arr-opt" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path class="m-opt" d="M0 0L10 5L0 10z" /></marker>
+            </defs>
+            <rect class="box" x="8" y="165" width="124" height="70" rx="8" />
+            <text x="70" y="195" text-anchor="middle">Staff browsers</text>
+            <text class="sub" x="70" y="213" text-anchor="middle">preparer · partner</text>
 
-            <rect class="firm" x="180" y="70" width="210" height="230" rx="10" />
-            <text x="285" y="96" text-anchor="middle">Your firm's deployment</text>
-            <text class="sub" x="285" y="128" text-anchor="middle">API + worker</text>
-            <text class="sub" x="285" y="150" text-anchor="middle">PostgreSQL, one firm per tenant</text>
-            <text class="sub" x="285" y="172" text-anchor="middle">documents encrypted (AES-GCM)</text>
-            <text class="sub" x="285" y="194" text-anchor="middle">rule packs, versioned</text>
-            <text class="sub" x="285" y="216" text-anchor="middle">hash-chained audit log</text>
-            <text class="sub" x="285" y="270" text-anchor="middle">client data stays here</text>
+            <rect class="firm" x="182" y="60" width="230" height="280" rx="10" />
+            <text x="297" y="90" text-anchor="middle">Your firm's deployment</text>
+            <text class="sub" x="297" y="128" text-anchor="middle">API + worker</text>
+            <text class="sub" x="297" y="152" text-anchor="middle">PostgreSQL, one firm per tenant</text>
+            <text class="sub" x="297" y="176" text-anchor="middle">documents encrypted (AES-GCM)</text>
+            <text class="sub" x="297" y="200" text-anchor="middle">rule packs, versioned</text>
+            <text class="sub" x="297" y="224" text-anchor="middle">hash-chained audit log</text>
+            <text class="sub accent" x="297" y="316" text-anchor="middle">client data stays here</text>
 
-            <path id="p-staff" class="line" d="M130 185 H178" marker-end="url(#arr)" marker-start="url(#arr)" />
+            <path id="p-staff" class="line" d="M134 200 H180" marker-end="url(#arr)" marker-start="url(#arr)" />
 
-            <rect class="box" x="425" y="20" width="210" height="58" rx="8" />
-            <text x="530" y="44" text-anchor="middle">Public registers</text>
-            <text class="sub" x="530" y="62" text-anchor="middle">refuses until verified</text>
-            <rect class="box" x="425" y="100" width="210" height="58" rx="8" />
-            <text x="530" y="124" text-anchor="middle">Accounting software</text>
-            <text class="sub" x="530" y="142" text-anchor="middle">read-only, refuses until verified</text>
-            <rect class="box" x="425" y="180" width="210" height="58" rx="8" />
-            <text x="530" y="204" text-anchor="middle">Model endpoint</text>
-            <text class="sub" x="530" y="222" text-anchor="middle">off unless switched on</text>
-            <rect class="box" x="425" y="290" width="210" height="58" rx="8" />
-            <text x="530" y="314" text-anchor="middle">Tax portals</text>
-            <text class="sub" x="530" y="332" text-anchor="middle">not connected: you lodge</text>
+            <rect class="box" x="490" y="22" width="222" height="58" rx="8" />
+            <text x="601" y="46" text-anchor="middle">Public registers</text>
+            <text class="sub" x="601" y="64" text-anchor="middle">refuses until verified</text>
+            <rect class="box" x="490" y="112" width="222" height="58" rx="8" />
+            <text x="601" y="136" text-anchor="middle">Accounting software</text>
+            <text class="sub" x="601" y="154" text-anchor="middle">read-only, refuses until verified</text>
+            <rect class="box" x="490" y="202" width="222" height="58" rx="8" />
+            <text x="601" y="226" text-anchor="middle">Model endpoint</text>
+            <text class="sub" x="601" y="244" text-anchor="middle">off unless switched on</text>
+            <rect class="box off" x="490" y="292" width="222" height="58" rx="8" />
+            <text x="601" y="316" text-anchor="middle">Tax portals</text>
+            <text class="sub" x="601" y="334" text-anchor="middle">not connected: you lodge</text>
 
-            <path id="p-registers" class="line blocked" d="M390 120 C420 120 420 49 423 49" marker-end="url(#arr)" />
-            <path id="p-accounting" class="line blocked" d="M390 150 C420 150 420 129 423 129" marker-end="url(#arr)" />
-            <path class="line opt" d="M390 200 C420 200 420 209 423 209" marker-end="url(#arr)" />
+            <path id="p-registers" class="line blocked" d="M412 110 C452 110 446 51 486 51" marker-end="url(#arr-blocked)" />
+            <path id="p-accounting" class="line blocked" d="M412 150 C452 150 446 141 486 141" marker-end="url(#arr-blocked)" />
+            <path class="line opt" d="M412 200 C452 200 446 231 486 231" marker-end="url(#arr-opt)" />
+            <g class="nolink" aria-hidden="true">
+              <path class="line none" d="M412 270 C452 270 446 321 486 321" />
+              <path class="cross" d="M442 289 l12 12 M454 289 l-12 12" />
+            </g>
             <g class="packets" aria-hidden="true">
               <circle data-packet="0" r="5" fill="#f0a04b" opacity="0">
                 <animateMotion begin="indefinite" dur="1.1s" repeatCount="3" calcMode="spline" keyPoints="0;1" keyTimes="0;1" keySplines="0.4 0 0.2 1"><mpath href="#p-staff" /></animateMotion>
                 <animate attributeName="opacity" begin="indefinite" dur="1.1s" repeatCount="3" values="0;1;1;0" keyTimes="0;0.15;0.85;1" />
               </circle>
               <circle data-packet="0.5" r="5" fill="#f0a04b" opacity="0">
-                <animateMotion begin="indefinite" dur="1.6s" repeatCount="3" keyPoints="0;0.82;0" keyTimes="0;0.5;1" calcMode="linear"><mpath href="#p-registers" /></animateMotion>
+                <animateMotion begin="indefinite" dur="1.6s" repeatCount="3" keyPoints="0;0.86;0" keyTimes="0;0.5;1" calcMode="linear"><mpath href="#p-registers" /></animateMotion>
                 <animate attributeName="fill" begin="indefinite" dur="1.6s" repeatCount="3" values="#f0a04b;#f0a04b;#ff8a80;#ff8a80" keyTimes="0;0.48;0.52;1" />
                 <animate attributeName="opacity" begin="indefinite" dur="1.6s" repeatCount="3" values="0;1;1;0" keyTimes="0;0.1;0.9;1" />
                 <animate attributeName="r" begin="indefinite" dur="1.6s" repeatCount="3" values="5;5;8;5;5" keyTimes="0;0.48;0.52;0.6;1" />
               </circle>
               <circle data-packet="0.8" r="5" fill="#f0a04b" opacity="0">
-                <animateMotion begin="indefinite" dur="1.6s" repeatCount="3" keyPoints="0;0.82;0" keyTimes="0;0.5;1" calcMode="linear"><mpath href="#p-accounting" /></animateMotion>
+                <animateMotion begin="indefinite" dur="1.6s" repeatCount="3" keyPoints="0;0.86;0" keyTimes="0;0.5;1" calcMode="linear"><mpath href="#p-accounting" /></animateMotion>
                 <animate attributeName="fill" begin="indefinite" dur="1.6s" repeatCount="3" values="#f0a04b;#f0a04b;#ff8a80;#ff8a80" keyTimes="0;0.48;0.52;1" />
                 <animate attributeName="opacity" begin="indefinite" dur="1.6s" repeatCount="3" values="0;1;1;0" keyTimes="0;0.1;0.9;1" />
                 <animate attributeName="r" begin="indefinite" dur="1.6s" repeatCount="3" values="5;5;8;5;5" keyTimes="0;0.48;0.52;0.6;1" />
               </circle>
             </g>
-            <text class="sub" x="300" y="358" text-anchor="middle">dashed red: blocked in production until verified · dotted: optional</text>
+            <g class="key" aria-hidden="true">
+              <path class="line blocked" d="M150 384 H184" /><text class="sub" x="192" y="388">blocked in production until verified</text>
+              <path class="line opt" d="M430 384 H464" /><text class="sub" x="472" y="388">optional</text>
+              <path class="cross" d="M560 378 l10 10 M570 378 l-10 10" /><text class="sub" x="580" y="388">no connection</text>
+            </g>
           </svg>
         </div>
       </figure>

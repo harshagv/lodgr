@@ -40,7 +40,7 @@ const short = (name: string) => name.replace(/\s*\(.*\)$/, "").replace(/ (Pvt Lt
           <div class="panel">
             <div class="panel-bar"><span class="title">{monthName}</span><span class="right mono">packs/{c} · {data.pack_version.slice(0, 12)}</span></div>
             <div class="panel-body table-scroll">
-              <table class="cal" data-animate>
+              <table class="cal" data-animate data-replay>
                 <caption class="visually-hidden">Due dates in {monthName} for {data.clients} synthetic {c === "in" ? "Indian" : "Australian"} clients; the list beside it has the same entries.</caption>
                 <thead><tr>{weekdays.map((w) => <th scope="col">{w}</th>)}</tr></thead>
                 <tbody data-stagger>
@@ -72,6 +72,7 @@ const short = (name: string) => name.replace(/\s*\(.*\)$/, "").replace(/ (Pvt Lt
           </div>
           <div class="panel agenda">
             <div class="panel-bar"><span class="title">Due this month</span><span class="right">{data.entries.length} items</span></div>
+            <div class="agenda-scroll" tabindex="0" role="region" aria-label={`Obligations due in ${monthName}, scrollable`}>
             <table>
               <caption class="visually-hidden">Obligations due in {monthName}</caption>
               <thead><tr><th scope="col">Due</th><th scope="col">Return</th><th scope="col">Client</th><th scope="col">State</th></tr></thead>
@@ -87,6 +88,7 @@ const short = (name: string) => name.replace(/\s*\(.*\)$/, "").replace(/ (Pvt Lt
                 {data.entries.length === 0 && <tr><td colspan="4" class="muted">Nothing falls due this month for these clients.</td></tr>}
               </tbody>
             </table>
+            </div>
           </div>
         </div>
         <p class="small muted">

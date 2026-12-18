@@ -133,7 +133,7 @@ html[data-country="au"] .toggle::before { translate: 100% 0; }
 .stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1rem; }
 @media (max-width: 960px) { .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 520px) { .stats { grid-template-columns: minmax(0, 1fr); } }
-.stat { display: flex; flex-direction: column; gap: .6rem; padding: 1.7rem 1.4rem; border: 1px solid var(--border); border-radius: 16px; background: var(--surface); }
+.stat { display: flex; flex-direction: column; align-items: center; text-align: center; gap: .6rem; padding: 1.7rem 1.4rem; border: 1px solid var(--border); border-radius: 16px; background: var(--surface); }
 .stat-n { font-size: clamp(2.8rem, 5.4vw, 4.4rem); font-weight: 700; letter-spacing: -0.05em; line-height: 1; color: var(--text); }
 .stat-n .of { font-size: .42em; letter-spacing: 0; color: var(--muted); }
 .stat-l { color: var(--muted); font-size: .95rem; }
@@ -142,6 +142,16 @@ html[data-country="au"] .toggle::before { translate: 100% 0; }
   .stat-n .of { -webkit-text-fill-color: var(--muted); }
 }
 @media (forced-colors: active) { .stat-n { background: none; color: CanvasText; } }
+/* Odometer (built by motion.js): each digit is a column of 0-9 that rolls down to its value. */
+.odo { display: inline-flex; }
+.odo-d { display: inline-block; height: 1em; overflow: hidden; }
+.odo-s { display: flex; flex-direction: column; transform: translateY(0); }
+.odo-s > span { display: block; height: 1em; line-height: 1; }
+.stat-n.odo-on { background: none; }
+@supports ((-webkit-background-clip: text) or (background-clip: text)) {
+  .stat-n.odo-on .odo-s > span { background: linear-gradient(180deg, #fff8ee 10%, var(--accent) 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+}
+@media (forced-colors: active) { .stat-n.odo-on .odo-s > span { background: none; color: CanvasText; } }
 .eyebrow { font-family: var(--mono); font-size: 0.8rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); margin-bottom: 0.75rem; }
 .sub-line { display: block; font-size: 0.8rem; color: var(--muted); }
 .pill-note { font-size: 0.85rem; color: var(--muted); margin-top: 1rem; }
@@ -198,13 +208,14 @@ caption { text-align: left; color: var(--muted); font-size: 0.85rem; padding-bot
 .card.featured { border-color: var(--accent); }
 
 /* Calendar */
-.cal-wrap { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 1.25rem; margin-top: 2rem; align-items: start; }
+.cal-wrap { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 1.25rem; margin-top: 2rem; align-items: stretch; }
 @media (max-width: 960px) { .cal-wrap { grid-template-columns: minmax(0, 1fr); } }
 .cal { table-layout: fixed; }
 .cal th { text-align: center; padding: 0.4rem 0; }
 .cal td { height: 5.2rem; border: 1px solid var(--border); padding: 0.3rem; font-size: 0.72rem; }
 .cal td.empty { border-color: transparent; }
-.cal td.today { outline: 2px solid var(--accent); outline-offset: -2px; }
+.cal td.today { outline: 2px solid var(--accent); outline-offset: -2px; position: relative; background: rgba(240, 160, 75, .1); }
+.cal td.today .d { color: var(--accent); font-weight: 700; }
 .cal .d { font-family: var(--mono); color: var(--muted); display: block; margin-bottom: 0.2rem; }
 .cal .ev { display: block; border-left: 3px solid var(--notyet); padding: 0 0.25rem; margin-bottom: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cal .ev.overdue { border-color: var(--overdue); }
@@ -213,7 +224,11 @@ caption { text-align: left; color: var(--muted); font-size: 0.85rem; padding-bot
 .cal .more { color: var(--muted); }
 @media (max-width: 640px) { .cal td { height: 3.4rem; } .cal .ev { font-size: 0; border-left-width: 6px; height: 6px; } .cal .more { display: none; } }
 .legend { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.75rem; }
-.agenda { max-height: 30rem; overflow-y: auto; }
+/* The list fills the calendar's height beside it and scrolls inside; stacked, it gets its own height. */
+.agenda { display: flex; flex-direction: column; }
+.agenda-scroll { flex: 1 1 0; min-height: 0; overflow-y: auto; contain: size; }
+.agenda-scroll:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+@media (max-width: 960px) { .agenda-scroll { contain: none; flex: none; max-height: 30rem; } }
 .agenda table { font-size: 0.82rem; }
 
 /* Firms */
@@ -269,6 +284,13 @@ pre .c { color: var(--muted); }
 .flowmap .line { stroke: var(--muted); stroke-width: 1.5; fill: none; }
 .flowmap .blocked { stroke: var(--overdue); stroke-dasharray: 5 4; }
 .flowmap .opt { stroke: var(--partial); stroke-dasharray: 2 4; }
+.flowmap .none { stroke: var(--border); stroke-dasharray: 2 5; }
+.flowmap .cross { stroke: var(--overdue); stroke-width: 2.2; stroke-linecap: round; fill: none; }
+.flowmap .box.off { fill: transparent; stroke-dasharray: 4 4; }
+.flowmap .sub.accent { fill: var(--accent); }
+.flowmap .m-plain { fill: var(--muted); }
+.flowmap .m-blocked { fill: var(--overdue); }
+.flowmap .m-opt { fill: var(--partial); }
 .hosts { list-style: none; padding: 0; margin: 0; font-size: 0.88rem; }
 .hosts li { display: flex; justify-content: space-between; gap: 0.75rem; padding: 0.45rem 0; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
 .notes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; margin-top: 1.5rem; }
@@ -380,8 +402,16 @@ pre .c { color: var(--muted); }
   html.motion .cal tbody td:nth-child(7) { transition-delay: calc(var(--i, 0) * 110ms + 180ms); }
   html.motion .cal .ev { transform-origin: 0 50%; transition: transform 600ms cubic-bezier(.16, 1, .3, 1) calc(var(--i, 0) * 110ms + 450ms); }
   html.motion .cal:not(.in-view) .ev { transform: scaleX(0); }
-  html.motion .cal.in-view td.today { animation: ping 1.4s ease-out 1.1s 2; }
-  @keyframes ping { from { box-shadow: 0 0 0 0 rgba(240, 160, 75, .55); } to { box-shadow: 0 0 0 14px rgba(240, 160, 75, 0); } }
+  /* Odometer: digits roll down when the band comes into view; the rightmost spins an extra turn. */
+  html.motion .odo-s { transition: transform 2.2s cubic-bezier(.16, 1, .3, 1) var(--delay, 0ms); }
+  html.motion .odo-on.rolled .odo-s { transform: translateY(calc(var(--to, 0) * -1em)); }
+
+  /* Today: a ring pulses out of the box three times (under five seconds) each time the month comes into view. */
+  html.motion .cal td.today::after { content: ""; position: absolute; inset: 0; border: 2px solid var(--accent); border-radius: 6px; opacity: 0; pointer-events: none; }
+  html.motion .cal.in-view td.today::after { animation: today-pulse 1.5s cubic-bezier(.2, .7, .3, 1) 1s 3; }
+  html.motion .cal.in-view td.today { animation: today-glow 1.5s ease-in-out 1s 3; }
+  @keyframes today-pulse { 0% { opacity: .9; transform: scale(1); } 100% { opacity: 0; transform: scale(1.35); } }
+  @keyframes today-glow { 0%, 100% { background-color: rgba(240, 160, 75, .1); } 40% { background-color: rgba(240, 160, 75, .28); } }
 
   /* Status: figures settle in, then the capability rows slide in. */
   html.motion .status-meta > div { opacity: 0; translate: 0 .9rem; transition: opacity 600ms, translate 700ms cubic-bezier(.16, 1, .3, 1); }
@@ -397,6 +427,7 @@ pre .c { color: var(--muted); }
   html.motion .flowmap .firm, html.motion .flowmap .firm ~ text { transition-delay: 0ms; }
   html.motion .flowmap .line { transition-delay: 350ms; }
   html.motion .flowmap .box, html.motion .flowmap .box ~ text { transition-delay: 600ms; }
+  html.motion .flowmap :is(.nolink, .key) :is(path, text) { transition-delay: 900ms; }
 }
 
 /* Pointer: a light that follows the cursor across cards and screens; a magnetic main button. */

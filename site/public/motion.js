@@ -107,6 +107,48 @@
     });
   });
 
+  // Odometer: each digit becomes a column of 0-9 (three turns) that rolls down to its value.
+  // Screen readers get the figure as text; the columns are aria-hidden.
+  each("[data-odometer]", function (box) {
+    var nums = box.querySelectorAll("[data-count]");
+    for (var n = 0; n < nums.length; n++) buildOdometer(nums[n], n);
+    box.addEventListener("lodgr:in-view", function () {
+      var all = box.querySelectorAll(".odo-on");
+      for (var k = 0; k < all.length; k++) all[k].classList.add("rolled");
+    });
+  });
+  function buildOdometer(el, card) {
+    var text = String(el.getAttribute("data-count"));
+    if (!/^[0-9]+$/.test(text)) return;
+    var said = document.createElement("span");
+    said.className = "visually-hidden";
+    said.textContent = text;
+    var odo = document.createElement("span");
+    odo.className = "odo";
+    odo.setAttribute("aria-hidden", "true");
+    for (var j = 0; j < text.length; j++) {
+      var col = document.createElement("span");
+      col.className = "odo-d";
+      var strip = document.createElement("span");
+      strip.className = "odo-s";
+      for (var c = 0; c < 30; c++) {
+        var g = document.createElement("span");
+        g.textContent = String(c % 10);
+        strip.appendChild(g);
+      }
+      var spins = j === text.length - 1 ? 2 : 1;
+      strip.style.setProperty("--to", String(Number(text[j]) + 10 * spins));
+      strip.style.setProperty("--delay", (card * 150 + j * 90) + "ms");
+      col.appendChild(strip);
+      odo.appendChild(col);
+    }
+    el.textContent = "";
+    el.appendChild(said);
+    el.appendChild(odo);
+    var stat = el.closest(".stat-n");
+    if (stat) stat.classList.add("odo-on");
+  }
+
   // Counters: count the real figure up from zero; the HTML already holds the final value.
   each("[data-count-up][data-animate]", function (box) {
     box.addEventListener("lodgr:in-view", function () {
