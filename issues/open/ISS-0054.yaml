@@ -4,6 +4,13 @@ kind: bug
 milestone: M3
 failing_tests:
 - unit/test_admission.py::test_a_json_body_over_the_limit_is_413_and_nothing_is_done
+- unit/test_admission.py::test_a_declared_body_over_the_limit_is_refused_at_the_door_unread
+- unit/test_admission.py::test_a_streamed_body_over_the_limit_is_413_unread_beyond_it_and_closes_the_connection
+- unit/test_admission.py::test_a_body_both_slow_and_too_large_is_refused_for_what_happens_first
+- unit/test_admission.py::test_the_body_limit_defaults_to_1_mib_and_must_be_a_whole_number_above_0
+- unit/test_admission.py::test_check_config_reports_the_body_limit
+- unit/test_admission.py::test_a_body_at_the_limit_is_served_and_validated_as_before
+- unit/test_admission.py::test_an_upload_keeps_its_own_limit
 expected: |
   A request body on any route other than the document upload (which already has its own cap,
   MAX_DOCUMENT_BYTES plus multipart room, 413) is refused once it exceeds a fixed limit well above
@@ -114,3 +121,77 @@ notes: |
     wrapper in app/admission.py: the fixer's call).
   needs_human is cleared. ROUTE: fixer (app/api.py, app/admission.py, app/config.py, unit/, README,
   .env.example); Team 1 may pin the 413 afterwards.
+
+  FIXER-46 (2026-12-18, branch fix/ISS-0054-body-size-limit, from main 2f24b27): fixed, not resolved
+  (Team 2's call); claim left as is. Implements the USER DECISION above.
+  DESIGN: in Lodgr's own receive wrapper (app/admission.py), not FastAPI/Starlette max_body_size.
+  Why not max_body_size: its 413 is Starlette's fixed "Content Too Large" (a PlainTextResponse when it
+  escapes the router), with no Connection: close; customising it means matching Starlette's private
+  _RequestBodyTooLarge; it checks a declared length only when something reads the body, so a route that
+  reads none is served; and a route-level max_body_size on the upload would count the upload's body
+  too (raising Starlette's 413 at the same byte the upload's _capped does, so the upload's 413 detail
+  would change). The admission middleware already wraps receive and owns the 408's Connection: close.
+  HOW: AdmissionMiddleware(max_body_bytes=settings.api_max_body_bytes, own_body_limit=[the upload
+  route]) (app/api.py create_app, after _routes; the route found by name "upload_document",
+  LookupError at startup if renamed). For every HTTP request, before the exempt-path check and before
+  anything is counted: unless the request matches a route in own_body_limit (Route.matches FULL: path
+  and method), a declared Content-Length over the limit is answered 413 at once (the app never runs,
+  receive is never called, so no byte of the body is read and nothing is counted). Otherwise
+  BodyDeadline(receive, body_timeout, limit) counts the bytes of http.request messages as they are
+  read and raises admission.BodyTooLarge (an HTTPException, like BodyTimeout) once they pass the limit,
+  the message that passed it included (the most ever held: the limit plus what uvicorn delivered in
+  one message, under its 64 KiB flow-control high-water mark plus one socket read). FastAPI re-raises
+  HTTPException from its body read (routing.py "If a middleware raises an HTTPException"), so its
+  handler answers it with the exception's headers; if it escapes the app the middleware answers it
+  itself; if the app answers something else after it, the middleware adds Connection: close
+  (BodyDeadline.refused = timed_out or too_large; was timed_out only). The ticket is closed in the
+  middleware's finally as before: count back; no turn is held while a body is read (ISS-0053), so none
+  to give back. For the upload, limit is None (no count): its own _MAX_UPLOAD_BODY declared check,
+  _capped stream check, 413 detail, per-part timing and turn handling are untouched.
+  408 vs 413: a declared length over the limit is 413 before any timing starts; a chunked body is
+  refused for whichever comes first, passing the limit (413) or its deadline (408); both close.
+  Under the limit nothing changes (validation, 422, 202 as before). A body on a route that never reads
+  one (GET, a POST with no body parameter) is refused only by its declared length; a chunked one there
+  is never read, so never buffered beyond uvicorn's flow control, as before.
+  HTTP INTERFACE (for Team 1 to pin): 413 on any route but POST /api/clients/{id}/documents, body
+  exactly {"detail": "the request body is larger than the limit (<N> bytes); nothing was done; do not
+  send it again unchanged"} (N = LODGR_API_MAX_BODY_BYTES, default 1048576), headers Content-Type:
+  application/json and Connection: close, no Retry-After; the server closes the connection (EOF),
+  checked on uvicorn 0.55 h11 and httptools (httptools_impl: keep_alive False on a Connection: close
+  response header; h11: MUST_CLOSE), the rest of the body never read. The upload's 413 is unchanged:
+  {"detail": "documents are limited to 25 MB"}, no Connection header.
+  SETTING: LODGR_API_MAX_BODY_BYTES (app/config.py API_MAX_BODY_BYTES_DEFAULT = 1048576); not a whole
+  number: ConfigError "LODGR_API_MAX_BODY_BYTES must be a whole number"; below 1: check() / startup /
+  check-config "LODGR_API_MAX_BODY_BYTES must be at least 1 (got 0)". check-config prints a new line
+  "api request body: at most 1048576 bytes, except a document upload (25 MB document)". README
+  ("Request size") and .env.example document it and say a reverse proxy must allow at least this and
+  the upload's 25 MB + 64 KiB (nginx client_max_body_size 26m).
+  TESTS (unit/test_admission.py, new): uvicorn in-process + raw sockets, h11 and httptools, limit 2048:
+  a valid task one byte over with Content-Length (headers only sent) and chunked (never ended): 413,
+  exact detail, Connection: close, no Retry-After, EOF, app read 0 / exactly limit+1 bytes, nothing
+  stored, counts ({}, 0, 0); exactly the limit (declared and chunked) 202, invalid 422, malformed 422
+  json_invalid; an upload larger than the limit 201 (declared and chunked), a declared upload over
+  _MAX_UPLOAD_BODY the upload's own 413; at the middleware: declared over the limit refused at the door
+  on counted and exempt paths and a PARTIAL match of the own-limit route, receive never called, nothing
+  counted, exactly the limit and the own-limit route pass; streamed: the part that passes it refused,
+  nothing after it pulled, answered by the middleware or Connection: close added to the app's answer;
+  slow and too large: 413 first, or 408 when it stalls under the limit; settings default and refusals;
+  check-config line. Existing tests unchanged in substance: _serving gained an optional http= (default
+  auto as before), _upload_body an optional rows= (default 20 as before).
+  EVIDENCE: on main 2f24b27 (scratch export with these tests) 11 fail: the four server cases 408 != 413
+  after the 10 s body timeout (the server waited for the body), the rest for the missing setting /
+  middleware parameter / check-config line; the at-limit and upload guards pass there. On the branch
+  all pass. Bites (scratch copies): no declared-length check -> the declared server cases and the door
+  test fail; no streamed count -> the chunked server cases, both streamed tests and slow-and-too-large
+  [too_large] fail; no upload exemption -> test_an_upload_keeps_its_own_limit fails; no Connection:
+  close on the 413 -> 8 fail. unit/test_admission.py 20/20 runs green (72 passed each); postgres unit
+  tests 5/5 (93 passed); make test-unit 954 passed; acceptance 476 passed / 18 failed, same ids as
+  main; acceptance-postgres PASS.
+  REVIEWER NOTES: (a) a server closing with unread request bytes in its socket may send RST, and a
+  client still sending can then miss the 413 (no lingering close, per the decision: the rest of the
+  body is never read); the declared-length case answers before any body is sent, so a client that
+  waits for 100-continue or sends headers first always sees it. (b) The door check runs before the
+  429 and the exempt paths: a declared oversized body is 413 even from a caller at their share or on
+  /healthz. (c) The limit is per request: bodies read at once are still not limited in number
+  (random tokens are separate callers), only by bandwidth x the body timeout as before, but each now
+  holds at most about the limit (times FastAPI's ~3x copies), not whatever its sender sends.

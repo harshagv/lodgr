@@ -4,7 +4,9 @@ The counts (per caller and overall), the turn queue and every way a request can 
 the Admission and its middleware directly; the app's use of them (429 / 503 with Retry-After, what is
 exempt, which token counts as which user, an upload giving its turn back while its body streams, the
 pool timeout's 503, the worker threads set at startup, the settings checks) through the API on
-SQLite. tests in unit/test_capacity_postgres.py show the stalls themselves on PostgreSQL.
+SQLite. tests in unit/test_capacity_postgres.py show the stalls themselves on PostgreSQL. ISS-0053
+(a turn once the body has arrived, the body timeout, the unidentified callers' share) and ISS-0054
+(the request body's size limit) are checked the same way, through a real server where it matters.
 """
 
 from __future__ import annotations
@@ -34,6 +36,8 @@ from payloads import VALID_PAYLOADS
 from sqlalchemy import Engine, event, func, select
 from sqlalchemy.orm import Session, sessionmaker
 from starlette.datastructures import Headers
+from starlette.requests import Request as StarletteRequest
+from starlette.routing import Route
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app import admission, identity
@@ -41,7 +45,7 @@ from app import api as api_module
 from app.__main__ import _check_config
 from app.admission import ANONYMOUS, Admission, AdmissionMiddleware, Refusal, Ticket, user_key
 from app.api import StartupRefused, create_app
-from app.config import Settings, check
+from app.config import ConfigError, Settings, check
 from app.identity import MembershipBody, Role
 from app.models import Document, Task
 
@@ -453,14 +457,14 @@ def test_an_upload_gives_its_turn_back_while_its_body_streams(
 
 
 @contextmanager
-def _serving(app: ASGIApp) -> Iterator[str]:
+def _serving(app: ASGIApp, http: str = "auto") -> Iterator[str]:
     """``app`` under a real uvicorn server, in-process, on one event loop: its base URL. (The
     TestClient returns an answer only once the app has returned, which hides what happens to a
-    request after its answer is sent.)"""
+    request after its answer is sent.) ``http``: uvicorn's HTTP implementation (auto: httptools)."""
     sock = socket.socket()
     sock.bind(("127.0.0.1", 0))
     host, port = sock.getsockname()
-    server = uvicorn.Server(uvicorn.Config(app, log_level="warning", lifespan="on"))
+    server = uvicorn.Server(uvicorn.Config(app, log_level="warning", lifespan="on", http=http))
     thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
     thread.start()
     _until(lambda: server.started, "the server started")
@@ -881,11 +885,11 @@ def _json_body() -> bytes:
     return json.dumps(TASK).encode()
 
 
-def _upload_body() -> tuple[str, bytes]:
+def _upload_body(rows: int = 20) -> tuple[str, bytes]:
     request = httpx.Request(
         "POST",
         "http://t/",
-        files={"file": ("ledger.csv", b"date,amount\n2026-04-01,1.00\n" * 20, "text/csv")},
+        files={"file": ("ledger.csv", b"date,amount\n2026-04-01,1.00\n" * rows, "text/csv")},
     )
     return request.headers["content-type"], request.read()
 
@@ -1177,3 +1181,308 @@ def test_check_config_reports_the_admission_settings(
         "PROBLEM: LODGR_API_MAX_UNIDENTIFIED_REQUESTS (12) must be at least 1 and less than"
         " LODGR_API_MAX_REQUESTS (12)" in capsys.readouterr().err
     )
+
+
+# -- ISS-0054: a limit on the size of a request body ---------------------------------------------------
+
+LIMIT = 2048  # LODGR_API_MAX_BODY_BYTES in these tests
+TOO_LARGE = (
+    f"the request body is larger than the limit ({LIMIT} bytes); nothing was done; do not send it again"
+    " unchanged"
+)
+
+
+def _sized(size: int, task: dict[str, Any] = TASK) -> bytes:
+    """``task`` as JSON, padded with spaces to exactly ``size`` bytes (the same JSON)."""
+    body = json.dumps(task).encode()
+    assert len(body) <= size
+    return body + b" " * (size - len(body))
+
+
+def _chunked_head(method: str, path: str, headers: dict[str, str]) -> bytes:
+    lines = [f"{method} {path} HTTP/1.1", "Host: lodgr.test", *(f"{k}: {v}" for k, v in headers.items())]
+    return "\r\n".join([*lines, "Transfer-Encoding: chunked", "", ""]).encode()
+
+
+def _chunk(data: bytes) -> bytes:
+    return b"%x\r\n" % len(data) + data + b"\r\n"
+
+
+class _Reading:
+    """``app``, counting the bytes of request bodies it reads from the server."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+        self.read = 0
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        async def counted() -> Message:
+            message = await receive()
+            if message["type"] == "http.request":
+                self.read += len(message.get("body", b""))
+            return message
+
+        await self.app(scope, counted, send)
+
+
+def _assert_too_large(status: int, headers: dict[str, str], answer: bytes) -> None:
+    assert status == 413, answer
+    assert headers["connection"] == "close"
+    assert "retry-after" not in headers  # the same request would be refused again
+    assert json.loads(answer) == {"detail": TOO_LARGE}
+
+
+@pytest.mark.parametrize("http", ["h11", "httptools"])
+@pytest.mark.parametrize("framing", ["declared", "chunked"])
+def test_a_json_body_over_the_limit_is_413_and_nothing_is_done(
+    tmp_path: Path, factory: sessionmaker[Session], framing: str, http: str
+) -> None:
+    """A known user's valid task, one byte over LODGR_API_MAX_BODY_BYTES. With a Content-Length it is
+    refused from the headers alone, none of the body sent or read; chunked, as soon as the part that
+    passes the limit is read, without waiting for the rest (the body is never ended here). 413, the
+    connection closed, nothing stored, nothing left counted. Before ISS-0054 the server waited for
+    the rest of the body (408 after the body timeout), and would have served it."""
+    app = _app(tmp_path, factory, LODGR_API_MAX_BODY_BYTES=str(LIMIT))
+    a: Admission = app.state.admission
+    _, ta = _partner(factory, "firm-a", "990001")
+    reading = _Reading(app)
+    body = _sized(LIMIT + 1)
+    headers = {**_bearer(ta), "Content-Type": "application/json"}
+    with _serving(reading, http=http) as url, _connect(url) as sock:
+        if framing == "declared":
+            sock.sendall(_head("POST", "/api/tasks", headers, len(body)))
+        else:
+            sock.sendall(
+                _chunked_head("POST", "/api/tasks", headers) + _chunk(body[:LIMIT]) + _chunk(body[LIMIT:])
+            )
+        status, answer_headers, answer = _answer(sock)
+        _assert_closed(sock)
+        _until(lambda: _counts(a) == ({}, 0, 0), "the request was given up")
+    _assert_too_large(status, answer_headers, answer)
+    assert reading.read == (0 if framing == "declared" else LIMIT + 1)
+    assert _stored(factory) == (0, 0)
+
+
+def test_a_body_at_the_limit_is_served_and_validated_as_before(
+    tmp_path: Path, factory: sessionmaker[Session]
+) -> None:
+    """Exactly LODGR_API_MAX_BODY_BYTES, with a Content-Length or chunked: served (202); invalid or
+    malformed: 422, as before ISS-0054."""
+    app = _app(tmp_path, factory, LODGR_API_MAX_BODY_BYTES=str(LIMIT))
+    a: Admission = app.state.admission
+    _, ta = _partner(factory, "firm-a", "990001")
+    body = _sized(LIMIT)
+    headers = {**_bearer(ta), "Content-Type": "application/json"}
+    with _serving(app) as url, httpx.Client(base_url=url, headers=headers, timeout=TIMEOUT) as client:
+        declared = client.post("/api/tasks", content=body)
+        assert declared.status_code == 202, declared.text
+        chunked = client.post("/api/tasks", content=iter([body[:1000], body[1000:]]))
+        assert chunked.status_code == 202, chunked.text
+        assert chunked.request.headers["transfer-encoding"] == "chunked"
+        invalid = client.post(
+            "/api/tasks", content=_sized(LIMIT, {"task_type": "no.such.task", "payload": {}})
+        )
+        assert invalid.status_code == 422, invalid.text
+        malformed = client.post("/api/tasks", content=b"{" + b" " * (LIMIT - 1))
+        assert malformed.status_code == 422, malformed.text
+        assert malformed.json()["detail"][0]["type"] == "json_invalid"
+        _until(lambda: _counts(a) == ({}, 0, 0), "every request ended")
+    assert _stored(factory) == (2, 0)
+
+
+def test_an_upload_keeps_its_own_limit(tmp_path: Path, factory: sessionmaker[Session]) -> None:
+    """A document larger than LODGR_API_MAX_BODY_BYTES is still stored (201), with a Content-Length or
+    chunked; a declared body over the upload's own cap still gets the upload's own 413, after the
+    caller is checked, as before ISS-0054."""
+    app = _app(tmp_path, factory, LODGR_API_MAX_BODY_BYTES=str(LIMIT))
+    a: Admission = app.state.admission
+    _, ta = _partner(factory, "firm-a", "990001")
+    path = "/api/clients/a-client/documents"
+    content_type, body = _upload_body(rows=200)
+    assert len(body) > 2 * LIMIT
+    headers = {**_bearer(ta), "Content-Type": content_type}
+    with _serving(app) as url:
+        with httpx.Client(base_url=url, headers=headers, timeout=TIMEOUT) as client:
+            declared = client.post(path, content=body)
+            assert declared.status_code == 201, declared.text
+            chunked = client.post(path, content=iter([body[: LIMIT + 1], body[LIMIT + 1 :]]))
+            assert chunked.status_code == 201, chunked.text
+        with _connect(url) as sock:
+            sock.sendall(_head("POST", path, headers, api_module._MAX_UPLOAD_BODY + 1))
+            status, answer_headers, answer = _answer(sock)
+        _until(lambda: _counts(a) == ({}, 0, 0), "every request ended")
+    assert status == 413, answer
+    assert json.loads(answer) == {"detail": api_module._TOO_LARGE}
+    assert "connection" not in answer_headers  # the upload's own 413, as it was
+    assert _stored(factory) == (2, 2)  # the documents, and their document.received tasks
+
+
+async def _no_endpoint(request: StarletteRequest) -> None:
+    raise AssertionError("never routed here")
+
+
+def test_a_declared_body_over_the_limit_is_refused_at_the_door_unread() -> None:
+    """Before anything is counted or read, on every route (the exempt ones too), but not on a route
+    with a limit of its own (the method must match too); a body of exactly the limit passes."""
+    a = Admission(total=1, per_caller=1, wait_seconds=0)
+    own = Route("/own", _no_endpoint, methods=["POST"])
+    reached: list[str] = []
+
+    async def app(scope: Scope, receive: Receive, send: Send) -> None:
+        reached.append(scope["path"])
+
+    async def unread() -> Message:
+        raise AssertionError("the body was read")
+
+    def run(method: str, path: str, length: int) -> list[Message]:
+        scope = {
+            "type": "http",
+            "method": method,
+            "path": path,
+            "headers": [(b"content-length", b"%d" % length)],
+        }
+        sent: list[Message] = []
+
+        async def send(message: Message) -> None:
+            sent.append(message)
+
+        middleware = AdmissionMiddleware(app, a, max_body_bytes=LIMIT, own_body_limit=[own])
+        asyncio.run(middleware(scope, unread, send))
+        return sent
+
+    for method, path in [
+        ("POST", "/api/tasks"),
+        ("GET", "/own"),
+        *(("GET", p) for p in sorted(admission.EXEMPT_PATHS)),
+    ]:
+        refused = run(method, path, LIMIT + 1)
+        headers = dict(refused[0]["headers"])
+        assert (refused[0]["status"], headers[b"connection"]) == (413, b"close"), path
+        assert b"retry-after" not in headers
+        assert json.loads(refused[1]["body"]) == {"detail": TOO_LARGE}
+        assert _counts(a) == ({}, 0, 0)
+    assert reached == []
+    assert run("POST", "/api/tasks", LIMIT) == []
+    assert run("POST", "/own", 100 * LIMIT) == []
+    assert reached == ["/api/tasks", "/own"]
+    assert _counts(a) == ({}, 0, 0)
+
+
+@pytest.mark.parametrize("app_answers", [False, True])
+def test_a_streamed_body_over_the_limit_is_413_unread_beyond_it_and_closes_the_connection(
+    app_answers: bool,
+) -> None:
+    """Counted as it is read: the part that passes the limit is refused and nothing after it is read.
+    The middleware answers if the app does not, and closes the connection whatever the app answers
+    after it; the request's count is given back."""
+    a = Admission(total=1, per_caller=1, wait_seconds=0)
+    parts = [b"x" * (LIMIT - 1), b"xx", b"never read"]
+    pulled: list[bytes] = []
+    seen: list[tuple[dict[str, int], int, int]] = []
+
+    async def receive() -> Message:
+        pulled.append(parts[len(pulled)])
+        return {"type": "http.request", "body": pulled[-1], "more_body": True}
+
+    async def reading(scope: Scope, receive: Receive, send: Send) -> None:
+        seen.append(_counts(a))
+        try:
+            while True:
+                await receive()
+        except admission.BodyTooLarge:
+            if not app_answers:
+                raise
+            await send({"type": "http.response.start", "status": 400, "headers": []})
+            await send({"type": "http.response.body", "body": b""})
+
+    sent: list[Message] = []
+
+    async def send(message: Message) -> None:
+        sent.append(message)
+
+    scope = _body_scope([(b"transfer-encoding", b"chunked")])
+    asyncio.run(
+        AdmissionMiddleware(reading, a, body_timeout=TIMEOUT, max_body_bytes=LIMIT)(scope, receive, send)
+    )
+    assert seen == [({ANONYMOUS: 1}, 0, 0)]  # counted, no turn
+    assert pulled == parts[:2]
+    start = sent[0]
+    headers = dict(start["headers"])
+    assert headers[b"connection"] == b"close"
+    if app_answers:
+        assert start["status"] == 400
+    else:
+        assert start["status"] == 413
+        assert b"retry-after" not in headers
+        assert json.loads(sent[1]["body"]) == {"detail": TOO_LARGE}
+    assert _counts(a) == ({}, 0, 0)
+
+
+@pytest.mark.parametrize(("first", "status"), [("too_large", 413), ("too_slow", 408)])
+def test_a_body_both_slow_and_too_large_is_refused_for_what_happens_first(first: str, status: int) -> None:
+    """A body that passes the limit before its deadline is 413 at once; one that stalls below the
+    limit is 408 at its deadline. Both close the connection and give back what the request held."""
+    a = Admission(total=1, per_caller=1, wait_seconds=0)
+    parts = [b"x" * (LIMIT + 1)] if first == "too_large" else [b"x" * (LIMIT - 1)]
+    timeout = TIMEOUT if first == "too_large" else 0.01  # a deadline that is never reached fails it
+
+    async def receive() -> Message:
+        if parts:
+            return {"type": "http.request", "body": parts.pop(), "more_body": True}
+        await asyncio.sleep(TIMEOUT)  # the rest never comes
+        return {"type": "http.disconnect"}
+
+    async def reading(scope: Scope, receive: Receive, send: Send) -> None:
+        while True:
+            await receive()
+
+    sent: list[Message] = []
+
+    async def send(message: Message) -> None:
+        sent.append(message)
+
+    scope = _body_scope([(b"transfer-encoding", b"chunked")])
+    asyncio.run(
+        AdmissionMiddleware(reading, a, body_timeout=timeout, max_body_bytes=LIMIT)(scope, receive, send)
+    )
+    assert sent[0]["status"] == status
+    assert dict(sent[0]["headers"])[b"connection"] == b"close"
+    assert _counts(a) == ({}, 0, 0)
+
+
+def test_the_body_limit_defaults_to_1_mib_and_must_be_a_whole_number_above_0(
+    tmp_path: Path, settings: Settings
+) -> None:
+    assert settings.api_max_body_bytes == 1024 * 1024 == 1048576
+    assert check(settings) == []
+    for value in ("0", "-1"):
+        problem = f"LODGR_API_MAX_BODY_BYTES must be at least 1 (got {value})"
+        refused = make_settings(tmp_path, LODGR_API_MAX_BODY_BYTES=value)
+        assert problem in check(refused)
+        with pytest.raises(StartupRefused, match=re.escape(problem)):
+            create_app(refused)
+    for value in ("many", "1.5", "1MB"):
+        with pytest.raises(ConfigError, match="LODGR_API_MAX_BODY_BYTES must be a whole number"):
+            make_settings(tmp_path, LODGR_API_MAX_BODY_BYTES=value)
+
+
+def test_check_config_reports_the_body_limit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for key, value in {
+        "LODGR_MODE": "test",
+        "DATABASE_URL": f"sqlite:///{tmp_path / 'x.db'}",
+        "LODGR_API_MAX_BODY_BYTES": "65536",
+    }.items():
+        monkeypatch.setenv(key, value)
+    assert _check_config() == 0
+    out = capsys.readouterr().out.splitlines()
+    assert "api request body: at most 65536 bytes, except a document upload (25 MB document)" in out
+
+    monkeypatch.setenv("LODGR_API_MAX_BODY_BYTES", "0")
+    assert _check_config() == 1
+    assert "PROBLEM: LODGR_API_MAX_BODY_BYTES must be at least 1 (got 0)" in capsys.readouterr().err
+
+    monkeypatch.setenv("LODGR_API_MAX_BODY_BYTES", "1 MiB")
+    assert _check_config() == 1
+    assert "config error: LODGR_API_MAX_BODY_BYTES must be a whole number" in capsys.readouterr().err

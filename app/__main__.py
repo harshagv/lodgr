@@ -13,6 +13,7 @@ import time
 from types import FrameType
 
 from app.config import ROOT, ConfigError, Mode, check, load_settings
+from app.documents import MAX_DOCUMENT_BYTES
 from app.identity import MembershipBody
 
 log = logging.getLogger("lodgr")
@@ -42,6 +43,10 @@ def _check_config() -> int:
     print(
         f"api admission: {settings.api_max_unidentified_requests} of those for callers not yet identified"
         f" as a user, request body within {settings.api_body_timeout_seconds:g}s"
+    )
+    print(
+        f"api request body: at most {settings.api_max_body_bytes} bytes, except a document upload"
+        f" ({MAX_DOCUMENT_BYTES // (1024 * 1024)} MB document)"
     )
     print(f"outbound hosts: {', '.join(settings.outbound_hosts()) or '(none)'}")
     for problem in problems:

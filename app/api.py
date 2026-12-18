@@ -33,7 +33,10 @@ holding nothing, then gets 503 and ``Retry-After``. A connection not had within
 its turn only once its body has arrived; a body not arrived within ``LODGR_API_BODY_TIMEOUT_SECONDS``
 (an upload: a part not arrived within that of the previous one) is 408 with ``Retry-After`` and
 ``Connection: close``, nothing done; callers not yet identified as a user (an unknown token, the
-tenant header, none) hold at most ``LODGR_API_MAX_UNIDENTIFIED_REQUESTS`` turns together.
+tenant header, none) hold at most ``LODGR_API_MAX_UNIDENTIFIED_REQUESTS`` turns together. ISS-0054: a
+request body over ``LODGR_API_MAX_BODY_BYTES`` (a declared ``Content-Length``, unread, or a chunked
+body once it passes it) is 413 with ``Connection: close``, nothing done; the document upload keeps
+its own cap (``_MAX_UPLOAD_BODY``, its own 413).
 """
 
 from __future__ import annotations
@@ -48,6 +51,7 @@ from typing import Annotated, Any
 
 import anyio.to_thread
 from fastapi import Depends, FastAPI, Header, HTTPException, Path, Query, Request, Response, status
+from fastapi.routing import APIRoute
 from pydantic import ValidationError
 from sqlalchemy import ColumnElement, case, func, select
 from sqlalchemy.exc import TimeoutError as PoolTimeout
@@ -154,14 +158,25 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         wait_seconds=settings.api_admission_wait_seconds,
         unidentified=settings.api_max_unidentified_requests,
     )
+    app.add_exception_handler(PoolTimeout, _database_busy)
+    _routes(app)
     app.add_middleware(
         admission.AdmissionMiddleware,
         admission=app.state.admission,
         body_timeout=settings.api_body_timeout_seconds,
+        max_body_bytes=settings.api_max_body_bytes,
+        # The document upload caps its body itself (_MAX_UPLOAD_BODY, its own 413), not at
+        # LODGR_API_MAX_BODY_BYTES (ISS-0054).
+        own_body_limit=[_route(app, "upload_document")],
     )
-    app.add_exception_handler(PoolTimeout, _database_busy)
-    _routes(app)
     return app
+
+
+def _route(app: FastAPI, name: str) -> APIRoute:
+    for route in app.routes:
+        if isinstance(route, APIRoute) and route.name == name:
+            return route
+    raise LookupError(f"no route named {name!r}")
 
 
 async def _database_busy(request: Request, _exc: Exception) -> JSONResponse:

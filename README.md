@@ -54,6 +54,15 @@ beyond that they wait for a turn and then get `503` like any other. After a rest
 unidentified until its first request succeeds. Clients should send a refused request again after
 `Retry-After` seconds. Counts are per API process.
 
+**Request size.** A request body may have at most `LODGR_API_MAX_BODY_BYTES` (1048576, 1 MiB) bytes,
+on every route but the document upload, which keeps its own cap (a 25 MB document plus 64 KiB of
+multipart, `413` as before). A larger body gets `413` with `Connection: close` and nothing is done: a
+declared `Content-Length` over the limit is refused without reading the body, a chunked body as soon
+as it passes the limit, so the API never holds much more than the limit; do not send it again
+unchanged. Startup and `make check-config` refuse a value that is not a whole number above 0. A
+reverse proxy in front must allow at least this limit and the upload's 25 MB + 64 KiB (for nginx,
+`client_max_body_size 26m`; its default, 1m, would refuse large documents before Lodgr sees them).
+
 ## How it is built
 
 Three agent teams with one job each (see `CLAUDE.md` and `agents/`): Team 1 writes tests from

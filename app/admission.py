@@ -29,6 +29,14 @@ once its body has arrived, and before it takes a worker thread or a connection:
   back. A request whose body is still arriving holds no turn. An upload's body is timed per chunk
   instead (``BodyDeadline.per_chunk``): it holds no turn while it streams, so a large document on a
   slow link is not cut while it keeps arriving; a stall of ``body_timeout`` seconds is 408.
+- The body's size (ISS-0054): at most ``max_body_bytes`` (LODGR_API_MAX_BODY_BYTES), on every route
+  but the document upload, which has a cap of its own (app.api ``_MAX_UPLOAD_BODY``, its own 413).
+  A declared ``Content-Length`` over it is refused at the door, before anything is counted and
+  without reading the body; a body without one (chunked) is counted as it is read and refused as
+  soon as it passes it, so no more than the limit plus the part that passed it is ever held. Either
+  is 413 and ``Connection: close`` (the rest of the body is never read), nothing done, and what the
+  request held given back. A body that no route reads is never buffered (the server stops reading
+  it once its buffer is full), so it is not counted.
 - Overall: at most ``total`` requests hold a turn. A request beyond that waits for one on the event
   loop, first come first served and holding nothing, for at most ``wait_seconds``, then gets 503 and
   ``Retry-After``.
@@ -60,22 +68,25 @@ import asyncio
 import itertools
 import threading
 from collections import OrderedDict, deque
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from fastapi import HTTPException
 from starlette.datastructures import Headers
 from starlette.requests import Request
 from starlette.responses import JSONResponse
+from starlette.routing import BaseRoute, Match
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from app.config import API_BODY_TIMEOUT_DEFAULT
+from app.config import API_BODY_TIMEOUT_DEFAULT, API_MAX_BODY_BYTES_DEFAULT
 from app.identity import hash_token
 
 RETRY_AFTER_SECONDS = 1
 SCOPE_KEY = "lodgr.admission"  # the request's Ticket in its ASGI scope
 BODY_KEY = "lodgr.body"  # the request's BodyDeadline in its ASGI scope
 
-# Routes that need neither the database nor a lock: never counted, never refused.
+# Routes that need neither the database nor a lock: never counted, never refused for capacity (a
+# declared body over the size limit is refused on every route but the upload, ISS-0054).
 EXEMPT_PATHS = frozenset(
     {
         "/healthz",
@@ -123,6 +134,24 @@ class BodyTimeout(Refusal):
             " request again after Retry-After seconds",
             headers={"Connection": "close"},
         )
+
+
+class BodyTooLarge(HTTPException):
+    """413: the request's body is larger than the limit (ISS-0054). Raised at the door for a declared
+    ``Content-Length`` over it, or from the request's ``receive`` once a body without one passes it;
+    the answer closes the connection, since the rest of the body is never read. No ``Retry-After``:
+    the same request would be refused again."""
+
+    def __init__(self, limit: int) -> None:
+        super().__init__(
+            413,
+            f"the request body is larger than the limit ({limit} bytes); nothing was done; do not send"
+            " it again unchanged",
+            headers={"Connection": "close"},
+        )
+
+    def response(self) -> JSONResponse:
+        return JSONResponse({"detail": self.detail}, status_code=self.status_code, headers=self.headers)
 
 
 def bearer_digest(authorization: str | None) -> str | None:
@@ -400,6 +429,13 @@ def has_body(headers: Headers) -> bool:
     return not (length.isdigit() and int(length) == 0)
 
 
+def declared_length(headers: Headers) -> int | None:
+    """The body's length as the request declares it (``Content-Length``), None if it declares none
+    (or one the server would not have accepted)."""
+    length = headers.get("content-length", "").strip()
+    return int(length) if length.isdigit() else None
+
+
 async def wait_for_turn(request: Request) -> None:
     """The first dependency of every route (app.api). FastAPI resolves dependencies only once it has
     read the request's body, so a request with a body takes its turn then, never while the body is
@@ -413,17 +449,27 @@ async def wait_for_turn(request: Request) -> None:
 class BodyDeadline:
     """The request's ``receive`` with a deadline on its body: the whole body within ``seconds`` of
     the request's start or, once ``per_chunk`` is called, each part of it within ``seconds`` of the
-    previous one. Past the deadline it raises ``BodyTimeout``. Once the body is complete it passes
-    ``receive`` through untimed (only the client's disconnect can follow)."""
+    previous one. Past the deadline it raises ``BodyTimeout``. With ``max_bytes``, the body's parts
+    are counted as they are read: once they pass it, it raises ``BodyTooLarge`` (ISS-0054). Once the
+    body is complete it passes ``receive`` through untimed (only the client's disconnect can
+    follow)."""
 
-    def __init__(self, receive: Receive, seconds: float) -> None:
+    def __init__(self, receive: Receive, seconds: float, max_bytes: int | None = None) -> None:
         self._receive = receive
         self.seconds = seconds
+        self.max_bytes = max_bytes
         self._loop = asyncio.get_running_loop()
         self._deadline = self._loop.time() + seconds
         self._per_chunk = False
+        self.received = 0  # bytes of the body read so far
         self.complete = False
         self.timed_out = False
+        self.too_large = False
+
+    @property
+    def refused(self) -> bool:
+        """Whether the body was refused (408 or 413): its answer must close the connection."""
+        return self.timed_out or self.too_large
 
     def per_chunk(self) -> None:
         """From now on, time each part of the body from the previous one (or from now), not the
@@ -441,6 +487,11 @@ class BodyDeadline:
         except TimeoutError:
             self.timed_out = True
             raise BodyTimeout(self.seconds) from None
+        if message["type"] == "http.request" and self.max_bytes is not None:
+            self.received += len(message.get("body", b""))
+            if self.received > self.max_bytes:
+                self.too_large = True
+                raise BodyTooLarge(self.max_bytes)
         if message["type"] != "http.request" or not message.get("more_body", False):
             self.complete = True
         elif self._per_chunk:
@@ -449,27 +500,50 @@ class BodyDeadline:
 
 
 class AdmissionMiddleware:
-    """Counts each request (module docstring) before it reaches the router and times its body; its
-    turn is taken here if it has no body, else by ``wait_for_turn`` once the body has arrived. The
-    ticket is closed when the app
-    returns, raises or is cancelled. The request's transaction has ended (its connection back in
+    """Counts each request (module docstring) before it reaches the router, and times its body and
+    limits its size; its turn is taken here if it has no body, else by ``wait_for_turn`` once the
+    body has arrived. The ticket is closed when the app returns, raises or is cancelled. The request's transaction has ended (its connection back in
     the pool) before its response starts (ISS-0052, app.api._session), and nothing between the
     response's last body message being handed to the server and this close waits on the event
     loop, so a client that sends its next request once it has an answer never finds the previous
     one still counted against its share."""
 
     def __init__(
-        self, app: ASGIApp, admission: Admission, body_timeout: float = API_BODY_TIMEOUT_DEFAULT
+        self,
+        app: ASGIApp,
+        admission: Admission,
+        body_timeout: float = API_BODY_TIMEOUT_DEFAULT,
+        max_body_bytes: int = API_MAX_BODY_BYTES_DEFAULT,
+        own_body_limit: Sequence[BaseRoute] = (),
     ) -> None:
+        """``own_body_limit``: the routes that limit their body's size themselves (the document
+        upload), to which ``max_body_bytes`` does not apply."""
         self.app = app
         self.admission = admission
         self.body_timeout = body_timeout
+        self.max_body_bytes = max_body_bytes
+        self.own_body_limit = tuple(own_body_limit)
+
+    def body_limit(self, scope: Scope) -> int | None:
+        """The most bytes the request's body may have: ``max_body_bytes``, or None (not limited
+        here) for a request to a route with a limit of its own."""
+        if any(route.matches(scope)[0] is Match.FULL for route in self.own_body_limit):
+            return None
+        return self.max_body_bytes
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http" or scope["path"] in EXEMPT_PATHS:
+        if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
         headers = Headers(scope=scope)
+        limit = self.body_limit(scope)
+        declared = declared_length(headers)
+        if limit is not None and declared is not None and declared > limit:  # refused unread
+            await BodyTooLarge(limit).response()(scope, receive, send)
+            return
+        if scope["path"] in EXEMPT_PATHS:
+            await self.app(scope, receive, send)
+            return
         key, digest = self.admission.caller(headers.get("authorization"), headers.get("x-lodgr-tenant"))
         try:
             if has_body(headers):  # its turn once the body has arrived (wait_for_turn)
@@ -479,25 +553,25 @@ class AdmissionMiddleware:
         except Refusal as refusal:
             await refusal.response()(scope, receive, send)
             return
-        body = BodyDeadline(receive, self.body_timeout)
+        body = BodyDeadline(receive, self.body_timeout, limit)
         scope[SCOPE_KEY] = ticket
         scope[BODY_KEY] = body
         started = False
 
-        async def send_closing_after_a_timeout(message: Message) -> None:
+        async def send_closing_after_a_refusal(message: Message) -> None:
             nonlocal started
             if message["type"] == "http.response.start":
                 started = True
                 sent = message.get("headers", [])
-                if body.timed_out and not any(name.lower() == b"connection" for name, _ in sent):
+                if body.refused and not any(name.lower() == b"connection" for name, _ in sent):
                     message = {**message, "headers": [*sent, (b"connection", b"close")]}
             await send(message)
 
         try:
-            await self.app(scope, body.receive, send_closing_after_a_timeout)
-        except BodyTimeout as timeout:  # not answered inside the app (FastAPI answers its own)
+            await self.app(scope, body.receive, send_closing_after_a_refusal)
+        except (BodyTimeout, BodyTooLarge) as refusal:  # not answered inside the app (FastAPI does)
             if started:
                 raise
-            await timeout.response()(scope, body.receive, send_closing_after_a_timeout)
+            await refusal.response()(scope, body.receive, send_closing_after_a_refusal)
         finally:
             ticket.close()

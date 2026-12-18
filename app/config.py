@@ -43,6 +43,10 @@ API_ADMISSION_WAIT_DEFAULT = 5.0
 # header, no credentials) hold at most LODGR_API_MAX_UNIDENTIFIED_REQUESTS turns together, by
 # default half of LODGR_API_MAX_REQUESTS, always fewer, so a known user's request finds a turn.
 API_BODY_TIMEOUT_DEFAULT = 10.0
+# The most bytes a request body may have (ISS-0054), on every route but the document upload, which
+# has its own cap (app.api): about 25x the largest legitimate JSON body (a Health Check of 1,000
+# identifiers, about 40 KB), and nginx's default client_max_body_size. Over it: 413, nothing done.
+API_MAX_BODY_BYTES_DEFAULT = 1024 * 1024
 
 
 class Mode(StrEnum):
@@ -79,7 +83,8 @@ class Settings:
     # it serves at once, how many of them one user (or token, or caller) may have, and how long a
     # request beyond the global number waits, holding nothing, for its turn (then 503). ISS-0053: how
     # many of the requests served at once may be of callers not yet identified as a user, and how
-    # long a request's body may take to arrive (then 408).
+    # long a request's body may take to arrive (then 408). ISS-0054: how large a request's body may
+    # be (then 413), except a document upload's.
     db_pool_size: int
     db_pool_timeout_seconds: float
     api_threads: int
@@ -88,6 +93,7 @@ class Settings:
     api_admission_wait_seconds: float
     api_max_unidentified_requests: int
     api_body_timeout_seconds: float
+    api_max_body_bytes: int
 
     @property
     def is_production(self) -> bool:
@@ -210,6 +216,7 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         ),
         api_max_unidentified_requests=_int(env, "LODGR_API_MAX_UNIDENTIFIED_REQUESTS", api_max_requests // 2),
         api_body_timeout_seconds=_seconds(env, "LODGR_API_BODY_TIMEOUT_SECONDS", API_BODY_TIMEOUT_DEFAULT),
+        api_max_body_bytes=_int(env, "LODGR_API_MAX_BODY_BYTES", API_MAX_BODY_BYTES_DEFAULT),
     )
 
 
@@ -217,7 +224,8 @@ def capacity_problems(settings: Settings) -> list[str]:
     """What is wrong with the request-capacity settings (ISS-0051): each must be positive, and the
     caps must fit inside the pool and the worker threads, or the API could again hold every thread
     waiting for a connection, or every connection waiting for a thread; and (ISS-0053) callers not
-    yet identified as a user must leave at least one turn to known users."""
+    yet identified as a user must leave at least one turn to known users; (ISS-0054) a request body
+    may have at least one byte."""
     s = settings
     problems = [
         f"{name} must be at least {least} (got {value})"
@@ -226,6 +234,7 @@ def capacity_problems(settings: Settings) -> list[str]:
             ("LODGR_API_THREADS", s.api_threads, 2),
             ("LODGR_API_MAX_REQUESTS", s.api_max_requests, 1),
             ("LODGR_API_MAX_REQUESTS_PER_USER", s.api_max_requests_per_user, 1),
+            ("LODGR_API_MAX_BODY_BYTES", s.api_max_body_bytes, 1),
         )
         if value < least
     ]
