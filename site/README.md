@@ -38,7 +38,7 @@ hand and labelled as illustrations where they show product screens.
   toggle (India by default and without JavaScript).
 - Text plus colour for every status, never colour alone (WCAG 2.2 AA).
 - Motion is decoration only: every section reads the same without it. `public/motion.js` sets a
-  0..1 scroll progress (`--p`) on `[data-scroll]` sections (pinned hero, statements, the sideways
+  0..1 scroll progress (`--p`) on `[data-scroll]` sections (statements, the sideways
   "How it works", reveals) and triggers one-shot effects (`[data-animate]`); the CSS reads
   `var(--p, 1)`, so without the script every section shows its finished state. Pinned storytelling
   applies only on screens at least 901 x 600 (`html.pin`). Nothing moves under

@@ -463,24 +463,6 @@ html.motion .screen {
 }
 
 /* ---- Pinned storytelling (html.pin: wide and tall screens) --------------------------------- */
-/* Hero: the copy lifts away while the dashboard rises, flattens and comes forward. */
-html.pin .hero { height: 230vh; padding: 0; overflow: visible; }
-html.pin .hero-sticky { position: sticky; top: 0; height: 100vh; overflow: hidden; }
-html.pin .hero-copy {
-  position: absolute; left: 0; right: 0; top: calc(3.75rem + 6vh);
-  opacity: clamp(0, calc(1 - var(--p, 0) * 2.6), 1);
-  transform: translateY(calc(var(--p, 0) * -18vh)) scale(calc(1 - var(--p, 0) * .1));
-}
-html.pin .hero-shot {
-  position: absolute; left: 0; right: 0; top: calc(3.75rem + 5vh); margin: 0; perspective: 1600px;
-  transform: translateY(calc((1 - min(1, var(--p, 0) / .55)) * 64vh));
-}
-html.pin .hero-stage {
-  transform-origin: 50% 0;
-  transform: rotateX(calc((1 - min(1, var(--p, 0) / .55)) * 30deg)) scale(calc(.8 + .2 * min(1, var(--p, 0) / .55)));
-}
-html.pin .hero-glow { transform: scale(calc(1 + var(--p, 0) * .5)); opacity: calc(1 - var(--p, 0) * .4); }
-
 /* Statements pin while their words light up. */
 html.pin .statement { height: 200vh; padding: 0; }
 html.pin .statement-sticky { position: sticky; top: 0; height: 100vh; display: grid; align-items: center; }
