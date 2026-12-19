@@ -108,7 +108,9 @@ html[data-country="au"] .toggle::before { translate: 100% 0; }
 .actions { display: flex; flex-wrap: wrap; gap: 0.75rem; margin: 1.5rem 0 0; }
 
 /* Hero */
-.hero { padding: 5rem 0 4rem; border-top: 0; position: relative; overflow: clip; }
+/* overflow-anchor: Chrome restores a reload by anchoring to an element; anchoring inside the animated hero
+   landed a reload from the top about 150px down, under the header. Deeper reloads still restore. */
+.hero { padding: 5rem 0 4rem; border-top: 0; position: relative; overflow: clip; overflow-anchor: none; }
 .hero-copy { text-align: center; position: relative; }
 .hero h1 { font-size: clamp(2.8rem, 8.2vw, 6.2rem); line-height: 1.02; letter-spacing: -0.045em; margin: 0 auto 1.25rem; }
 .hero h1 em { font-style: normal; color: var(--accent); }
