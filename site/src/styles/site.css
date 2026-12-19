@@ -214,7 +214,7 @@ caption { text-align: left; color: var(--muted); font-size: 0.85rem; padding-bot
 .cal th { text-align: center; padding: 0.4rem 0; }
 .cal td { height: 5.2rem; border: 1px solid var(--border); padding: 0.3rem; font-size: 0.72rem; }
 .cal td.empty { border-color: transparent; }
-.cal td.today { outline: 2px solid var(--accent); outline-offset: -2px; position: relative; background: rgba(240, 160, 75, .1); }
+.cal td.today { outline: 2px solid var(--accent); outline-offset: -2px; position: relative; z-index: 1; background: rgba(240, 160, 75, .1); }
 .cal td.today .d { color: var(--accent); font-weight: 700; }
 .cal .d { font-family: var(--mono); color: var(--muted); display: block; margin-bottom: 0.2rem; }
 .cal .ev { display: block; border-left: 3px solid var(--notyet); padding: 0 0.25rem; margin-bottom: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -275,7 +275,8 @@ pre .c { color: var(--muted); }
 
 /* Trust */
 .trust-grid { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 1.5rem; margin-top: 2rem; }
-@media (max-width: 960px) { .trust-grid { grid-template-columns: minmax(0, 1fr); } }
+.trust-grid > figure { align-self: start; position: sticky; top: 5.5rem; }
+@media (max-width: 960px) { .trust-grid { grid-template-columns: minmax(0, 1fr); } .trust-grid > figure { position: static; } }
 .flowmap { width: 100%; height: auto; display: block; }
 .flowmap text { font-family: var(--sans); fill: var(--text); font-size: 15px; font-weight: 600; }
 .flowmap .sub { fill: var(--muted); font-size: 12.5px; font-weight: 400; }
