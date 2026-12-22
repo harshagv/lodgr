@@ -135,6 +135,30 @@ reverse-charge documents, of amendments to an earlier period's document, of ISD 
 imports (including the register row a bill of entry is matched with). Until then Lodgr reports
 them, with lineage, as not matched and the run as unknown.
 
+## 4. Several purchase registers for one month (ISS-0063, added 2026-12-23, awaiting CA sign-off)
+
+Built in the tests from the September register (line numbers are its own) against the unchanged
+`gstr2b_092026.json`. A document is identified by supplier GSTIN, type, number and the financial year
+of its date: the number is "unique for a financial year" (CGST Rules rule 46(b) for invoices, rule
+53(1A)(c) for credit and debit notes,
+https://taxinformation.cbic.gov.in/content/html/tax_repository/gst/rules/cgst_rules/active/chapter6/rule46_v1.00.html
+and `rule53_v1.00.html` beside it, both read 2026-12-23). Rules: `tests/scenarios/in/test_itc_match_in.py`,
+"Several purchase registers". Totals are IGST / CGST / SGST / cess / total.
+
+| Variant | Registers | Expected |
+|---|---|---|
+| 4a saved again | the register, then the same rows with CRLF line endings, in reverse order, or with a byte order mark, quoted cells and `100000` for `100000.00` | section 2 exactly (register ITC **82,822.21**, on hold **20,222.21**); lines 2-8 of the second reported as set aside |
+| 4b one more booking | the register, then the same with VL/889 added at line 9 (15 Sep, taxable 8,000.00, CGST 720.00, SGST 720.00, as in GSTR-2B `b2b/3/inv/0`) | VL/889 matched. Register 59,422.21 / 12,420.00 / 12,420.00 / 0.00 / **84,262.21** (82,822.21 + 1,440.00); eligible 46,400.00 / 8,820.00 / 8,820.00 / 0.00 / **64,040.00** (62,600.00 + 1,440.00); on hold 84,262.21 - 64,040.00 = **20,222.21**, unchanged; GSTR-2B unchanged |
+| 4c other values | the second gives KP/0915 13,245.60 and IGST 2,384.21; or dates HF-2026-118 29 Sep; or has KP/0915 twice | **unknown**, both registers named, no figure |
+| 4d a document gone | the second lacks YD/26/3344; or is the older export without VL/889; or has lines 5-8 where the first has 2-6; or books MT-7802 under 29ZZZCM2002B1ZH | **unknown**, both registers named, the missing documents' rows listed, no figure |
+| 4e separate registers | lines 2-4 and 5-8 (half-months), or lines 2, 4, 7 and 3, 5, 6, 8 (branches); alone, or followed by the whole month | section 2 exactly; the whole month's lines 2-8 reported as set aside |
+| 4f booked twice in one register | the register with line 2 (SS/26-27/0451) again at line 9; alone, or saved again | register 59,422.21 / 20,700.00 / 20,700.00 / 0.00 / **1,00,822.21** (82,822.21 + 18,000.00); eligible **62,600.00**; on hold 13,022.21 / 12,600.00 / 12,600.00 / 0.00 / **38,222.21** (20,222.21 + 18,000.00); line 9 is missing_in_gstr2b 18,000.00 |
+| 4g other months | the register plus two August invoices, then a quarterly one with one of them at another amount, September unchanged and an October invoice | section 2 exactly |
+| 4h two financial years | SS/0001 of 31 Mar 2026 (1,000.00, CGST 90.00, SGST 90.00) and SS/0001 of 1 Apr 2026 (2,000.00, CGST 180.00, SGST 180.00), one register and one GSTR-2B each, matched for March and April together | two invoices, both matched: register = eligible = 0.00 / 270.00 / 270.00 / 0.00 / **540.00** (180.00 + 360.00) |
+
+For a CA to confirm: that a document the later register no longer has must be decided by a person (4d),
+rather than taken as removed.
+
 ## Expected outputs
 
 - `expected/classification.json`: doc_type and format Intake must give each document.

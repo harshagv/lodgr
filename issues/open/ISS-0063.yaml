@@ -3,7 +3,14 @@ title: 'gstr2b_itc: the same purchase register uploaded again with other bytes i
 kind: bug
 milestone: M2
 failing_tests:
+- tests/scenarios/in/test_itc_match_in.py::test_document_booked_twice_in_one_register_stays_on_hold
+- tests/scenarios/in/test_itc_match_in.py::test_document_missing_from_a_later_register_is_unknown
+- tests/scenarios/in/test_itc_match_in.py::test_later_register_with_one_more_document
 - tests/scenarios/in/test_itc_match_in.py::test_purchase_register_uploaded_again_is_not_counted_twice
+- tests/scenarios/in/test_itc_match_in.py::test_register_rows_outside_the_period_are_not_compared
+- tests/scenarios/in/test_itc_match_in.py::test_registers_that_differ_on_a_document_are_unknown
+- tests/scenarios/in/test_itc_match_in.py::test_separate_registers_for_one_month_are_added
+- tests/scenarios/in/test_gstr3b_draft_in.py::test_registers_that_disagree_leave_table_4a5_unknown
 expected: |
   A purchase register exported or saved again does not count its invoices twice: they are counted once,
   or the run is unknown and names both documents, as it is for two different GSTR-2B files for one month
@@ -26,7 +33,7 @@ related:
 - ISS-0062
 severity: high
 needs_human: false
-claimed_by: team1
+claimed_by: null
 attempts: []
 notes: |
   Found by Team 2 (2026-12-22) while checking what a second upload does elsewhere (ISS-0062). Not a
@@ -40,5 +47,37 @@ notes: |
   so rows cannot simply be dropped. TO RULE: how a repeated row is told from a second document (supplier
   GSTIN, number, type, date and amounts all equal?), and what happens to a corrected row (same invoice,
   other amounts). For the sales register two documents with lines in the month are unknown
-  (app/returns/gstr3b.py Sources.sales_lines). The failing_tests id is NOT YET WRITTEN (rename freely, then
-  update this list). Then claimed_by null and a fixer.
+  (app/returns/gstr3b.py Sources.sales_lines). (Ruled below.)
+
+  TEAM 1 (2026-12-23, branch tests/2026-12-23-uploads): ruled. The contract is in the docstring of
+  tests/scenarios/in/test_itc_match_in.py ("Several purchase registers"), worked figures in the
+  in-reco-2026q2 README section 4 (checked_by null).
+  - A document is supplier GSTIN, type, number and financial year of its date: the number is "unique for a
+    financial year" (CGST Rules rules 46(b) and 53(1A)(c), read 2026-12-23). Compared as read: date,
+    taxable value and the four taxes. Only rows of the period are compared.
+  - No document in common: separate registers (branches, half-months), all rows count, as today.
+  - A document in common: two exports of one register. If the later upload has everything the earlier one
+    has with the same values, each document counts once, cited from the first upload, plus what the later
+    one adds. This keeps the ordinary cases working: a re-saved file, a later export with more bookings,
+    the whole month after its halves.
+  - Otherwise unknown, missing document:<id> of each register concerned, no figures. Other values: nobody
+    but a person can say which is right. A document gone from the later register: it may have been removed
+    on purpose, and adding it back claims credit on it.
+  - Rows of one register are never merged; a double booking stays on hold.
+  - data.register_findings: repeated_documents, document_differs, not_on_later_register.
+  WORSE THAN FILED: a corrected register does move eligible ITC today. Golden register plus one with
+  KP/0915 corrected to GSTR-2B's figures: ok, eligible 64,984.21; a register without YD/26/3344 after one
+  with it: its 1,400.00 stays eligible, and 4(A)(5) of the draft stays 46,400.00. Only the re-saved case
+  leaves GSTR-3B right, and test_purchase_register_saved_again_leaves_the_draft_golden pins that.
+  WHY GSTR-2B AND SALES REGISTERS DIFFER: the portal generates one GSTR-2B per GSTIN and month, so two
+  different ones are always unknown. Two sales registers with lines in the month are unknown too, even
+  re-saved or separate ones. That is safe (no wrong figure), so it is not changed here; giving sales
+  registers the rule above is proposed to the orchestrator as a separate issue.
+  Pass today and must stay so: ::test_same_number_in_two_financial_years_is_two_documents, the
+  parts-only cases of ::test_separate_registers_for_one_month_are_added, the one-register case of
+  ::test_document_booked_twice_in_one_register_stays_on_hold, and
+  test_gstr3b_draft_in.py::test_purchase_register_saved_again_leaves_the_draft_golden. No existing test
+  changed. Checked that the contract can be built: with a throwaway implementation (not committed) every
+  new test, unit/test_reconcile_gstr2b_itc.py and unit/test_gstr3b.py passed together.
+  FOR THE FIXER: MatchUnknown needs to carry the findings; the GSTR-3B draft takes its missing as it is.
+  README should say what several registers for a month do.

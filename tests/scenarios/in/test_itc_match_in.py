@@ -59,10 +59,52 @@ its README section 3):
   ``missing`` names each topic awaiting a ruling: ``ruling.gstr2b_reverse_charge``,
   ``ruling.gstr2b_amendments``, ``ruling.gstr2b_isd``, ``ruling.gstr2b_imports``. The sections'
   JSON field names are as unverified as the rest of the GSTR-2B layout (golden README).
+
+Several purchase registers (Team 1 ruling for ISS-0063, 2026-12-23; golden in-reco-2026q2 README
+section 4). A client may upload more than one register with rows in the period: the same one saved
+again, a corrected one, a later export with more bookings, or one per branch or half-month.
+
+- **What identifies a document.** Supplier GSTIN, Document Type, Document Number and the financial
+  year (April to March) of the Document Date: a supplier's number is "unique for a financial year"
+  (CGST Rules rule 46(b) for an invoice, rule 53(1A)(c) for a credit or debit note:
+  https://taxinformation.cbic.gov.in/content/html/tax_repository/gst/rules/cgst_rules/active/chapter6/rule46_v1.00.html,
+  .../chapter6/rule53_v1.00.html). Two registers give a document the **same values** when its date,
+  taxable value, IGST, CGST, SGST and cess are equal as read: line endings, row order, ``100000`` for
+  ``100000.00``, quoting and the columns the match does not read never matter. Only rows dated in the
+  period are compared.
+- **Registers with no document in common** are separate registers: every row of each counts.
+- **Registers with a document in common** are two exports of one register. When the later uploaded one
+  has every document of the earlier one, with the same values, each document counts once: the first
+  uploaded copy is matched and cited, and what the later one adds counts too. Otherwise the run is
+  ``unknown`` and a person decides: which of two values is right, or whether a document the later
+  register no longer has was removed on purpose, is not for Lodgr to say. ``missing`` is then
+  ``document:<id>`` of each register concerned (as for two different GSTR-2B files of one month), and
+  ``data`` has ``register_findings`` but no ``matched``, ``mismatches`` or ``totals``.
+- **Rows of one register are never merged**, not even equal ones: that register does book the document
+  twice. One row is matched and the other stays on hold. A document's rows on two registers are
+  compared together.
+- ``data.register_findings`` says what was found, as ``{finding, lineage, suggested_fix, ...}``
+  (``suggested_fix`` non-empty; the list is empty or absent when there is nothing to say; an unknown
+  run gives only the findings that caused it):
+
+  | finding | outcome | when; lineage |
+  |---|---|---|
+  | ``repeated_documents`` | ok | rows counted once. One finding; lineage: the copies set aside |
+  | ``document_differs`` | unknown | one finding for each document two registers give different values. Lineage: its rows on them. Extra keys: ``gstin``, ``document_type``, ``document_number`` |
+  | ``not_on_later_register`` | unknown | documents missing from a later register that has others of the same register. One finding; lineage: their rows |
+
+  The same file uploaded twice byte for byte is one document and is not mentioned.
+- A GSTR-3B draft follows the match: 4(A)(5) is what it was with one register when the documents count
+  once, and ``unknown`` with the same ``missing`` when the match is.
+- **Why GSTR-2B files and sales registers differ.** Two different GSTR-2B files of one GSTIN and month
+  are always unknown, because the portal generates one statement for them, so one of the two is not
+  it. Two sales registers with lines in the month are unknown too (app/returns/gstr3b.py): nothing
+  wrong is reported, but separate or re-saved ones are refused as well. Neither changes here.
 """
 
 from __future__ import annotations
 
+import json
 from decimal import Decimal
 from typing import Any
 
@@ -72,13 +114,16 @@ from tests.acceptance_support import Harness
 from tests.m2_support import (
     as_sorted,
     bad_money,
+    document_bytes,
     expected,
     expected_entry,
     ingest,
+    lineage_ref,
     reconcile,
     require_list,
     result_data,
     seed_reco_firm,
+    upload_ok,
 )
 from tests.m2_support import normalise as norm
 
@@ -431,3 +476,311 @@ def test_import_of_goods_itc_is_set_aside_for_a_ruling(harness: Harness, stateme
     row yet and the match is not ruled: listed in not_matched, rest exactly golden, outcome unknown
     with ``ruling.gstr2b_imports``."""
     _check_set_aside(harness, statement)
+
+
+# -- ISS-0063: several purchase registers (built from the golden register) --------------------------
+
+HEADER, *_ROWS = document_bytes(DATASET, REGISTER).decode("utf-8").splitlines()
+ROW = dict(enumerate(_ROWS, start=2))  # golden register line number -> its text
+SEPTEMBER = [ROW[n] for n in range(2, 9)]
+STEEL = "29ZZZCS1001A1ZG,ZZZ Steel Traders"
+VL_889 = "29ZZZPV5005E1Z2,ZZZ Vrishabhavathi Logistics,Invoice,VL/889,15-09-2026,29,8000.00,0.00,720.00,720.00,0.00,9440.00"
+KP_0915 = ROW[4]
+KP_CORRECTED = KP_0915.replace("12345.60,2222.21", "13245.60,2384.21").replace("14567.81", "15629.81")
+HF_118 = ROW[8]
+
+
+def _register(rows: list[str], eol: str = "\n") -> bytes:
+    return "".join(f"{row}{eol}" for row in [HEADER, *rows]).encode()
+
+
+def _reformatted(rows: list[str]) -> bytes:
+    """The rows as a spreadsheet may save them again: a byte order mark, every cell quoted, no
+    trailing zeros and another way to write the supplier's name."""
+    out = []
+    for row in rows:
+        gstin, name, *rest, taxable, igst, cgst, sgst, cess, total = row.split(",")
+        money = [f"{Decimal(v):f}".rstrip("0").rstrip(".") for v in (taxable, igst, cgst, sgst, cess, total)]
+        out.append(",".join(f'"{cell}"' for cell in [gstin, name.upper(), *rest, *money]))
+    return b"\xef\xbb\xbf" + _register(out, "\r\n")
+
+
+def _run_registers(
+    h: Harness,
+    registers: dict[str, bytes],
+    statements: dict[str, bytes] | None = None,
+    period: tuple[str, str] = ("2026-09-01", "2026-09-30"),
+) -> tuple[dict[str, Any], dict[str, str]]:
+    """Upload the registers in order, then the GSTR-2B (the golden one unless given), and match."""
+    tenant_id, client_id = seed_reco_firm(h, DATASET)
+    uploads = {**registers, **(statements or {GSTR2B: document_bytes(DATASET, GSTR2B)})}
+    files = {
+        str(upload_ok(h, tenant_id, client_id, name, content)["document_id"]): name
+        for name, content in uploads.items()
+    }
+    h.drain()
+    return reconcile(h, tenant_id, client_id, "gstr2b_itc", *period), files
+
+
+def _at(name: str, *lines: int) -> list[dict[str, str]]:
+    return [{"file": name, "locator": f"line:{n}"} for n in lines]
+
+
+def _findings(task: dict[str, Any], files: dict[str, str]) -> list[dict[str, Any]]:
+    """``data.register_findings`` with file names in the lineage; each must carry a suggested fix,
+    which is checked here and left out."""
+    found = (task["result"] or {}).get("data", {}).get("register_findings") or []
+    for f in found:
+        assert isinstance(f.get("suggested_fix"), str) and f["suggested_fix"].strip(), f
+    return as_sorted([norm(f, tuple(k for k in f if k != "suggested_fix"), files) for f in found])
+
+
+def _finding(name: str, lineage: list[dict[str, str]], **extra: str) -> dict[str, Any]:
+    return expected_entry({"finding": name, **extra, "lineage": lineage}, ("finding", *extra, "lineage"))
+
+
+def _repeated(name: str, *lines: int) -> list[dict[str, Any]]:
+    return [_finding("repeated_documents", _at(name, *lines))]
+
+
+def _golden_at(key: str, place: dict[int, dict[str, str]]) -> list[dict[str, Any]]:
+    """The golden entries under ``key`` with golden register line ``n`` cited at ``place[n]``."""
+    where = {f"line:{n}": ref for n, ref in place.items()}
+    out = []
+    for m in EXPECTED[key]:
+        refs = [where[r["locator"]] if r["file"] == REGISTER else r for r in m["lineage"]]
+        out.append(expected_entry({**m, "lineage": refs}, KEYS))
+    return as_sorted(out)
+
+
+def _assert_golden_match(
+    task: dict[str, Any], files: dict[str, str], place: dict[int, dict[str, str]] | None = None
+) -> None:
+    """Exactly the golden match, each register row cited at ``place`` (default: the first register,
+    ``first.csv``, at the golden line)."""
+    place = place or {n: _at("first.csv", n)[0] for n in ROW}
+    assert task["outcome"] == "ok", task["summary"]
+    assert totals(task) == GOLDEN_TOTALS
+    for key in ("matched", "mismatches"):
+        assert _entries(task, key, files) == _golden_at(key, place), key
+
+
+def _assert_undecided(
+    task: dict[str, Any], files: dict[str, str], names: list[str], findings: list[dict[str, Any]]
+) -> None:
+    """Unknown, naming the registers a person must decide between, with no figure at all."""
+    assert task["outcome"] == "unknown", f"decided without a person: {task['summary']}"
+    result = task["result"] or {}
+    missing = [m.removeprefix("document:") for m in result.get("missing", [])]
+    assert sorted(files.get(m, m) for m in missing) == sorted(names)
+    assert {"matched", "mismatches", "totals"} & set(result.get("data") or {}) == set()
+    assert _findings(task, files) == as_sorted(findings)
+
+
+@pytest.mark.parametrize(
+    "again",
+    [_register(SEPTEMBER, "\r\n"), _register(SEPTEMBER[::-1]), _reformatted(SEPTEMBER)],
+    ids=["line-endings", "row-order", "cell-formatting"],
+)
+def test_purchase_register_uploaded_again_is_not_counted_twice(harness: Harness, again: bytes) -> None:
+    """Golden: in-reco-2026q2 README section 4a. The September register saved again says what the
+    first one says, so its seven documents are the same seven: the golden match and totals (register
+    ITC 82,822.21, not 1,65,644.42; on hold 20,222.21, not 1,03,044.42), cited from the first upload,
+    with the second one's rows reported as set aside. Source: CGST Rules rules 46(b) and 53(1A)(c)."""
+    task, files = _run_registers(harness, {"first.csv": _register(SEPTEMBER), "again.csv": again})
+    _assert_golden_match(task, files)
+    assert _findings(task, files) == _repeated("again.csv", *range(2, 9))
+
+
+def test_later_register_with_one_more_document(harness: Harness) -> None:
+    """Golden: in-reco-2026q2 README section 4b. The register is exported again after VL/889 (15 Sep,
+    8,000.00, CGST 720.00 + SGST 720.00) was booked. The later one has everything the earlier one
+    has, so nothing is in doubt: seven documents counted once, and VL/889, now in both the books and
+    GSTR-2B, matched. Register ITC 82,822.21 + 1,440.00 = 84,262.21; eligible 62,600.00 + 1,440.00 =
+    64,040.00; on hold unchanged. Source: CGST Rules rule 36(4)(b)."""
+    registers = {"first.csv": _register(SEPTEMBER), "later.csv": _register([*SEPTEMBER, VL_889])}
+    task, files = _run_registers(harness, registers)
+    assert task["outcome"] == "ok", task["summary"]
+    assert totals(task) == {
+        "register_itc": _heads("59422.21", "12420.00", "12420.00", "84262.21"),
+        "gstr2b_itc": GOLDEN_TOTALS["gstr2b_itc"],
+        "eligible_itc": _heads("46400.00", "8820.00", "8820.00", "64040.00"),
+        "itc_on_hold": GOLDEN_TOTALS["itc_on_hold"],
+    }
+    added = [m for m in _entries(task, "matched", files) if m["document_number"] == "VL/889"]
+    assert [m["lineage"] for m in added] == [
+        sorted([*_at("later.csv", 9), {"file": GSTR2B, "locator": "/data/docdata/b2b/3/inv/0"}], key=str)
+    ]
+    assert _findings(task, files) == _repeated("later.csv", *range(2, 9))
+
+
+@pytest.mark.parametrize(
+    ("first", "again", "lines", "key"),
+    [
+        (KP_0915, [KP_CORRECTED], [2], ("33ZZZFK3003C1ZJ", "invoice", "KP/0915")),
+        (HF_118, [HF_118.replace("28-09-2026", "29-09-2026")], [2], ("29ZZZCH4004D1ZC", "invoice", "HF-2026-118")),
+        (KP_0915, [KP_0915, KP_0915], [2, 3], ("33ZZZFK3003C1ZJ", "invoice", "KP/0915")),
+    ],
+    ids=["amounts", "date", "booked-twice"],
+)  # fmt: skip
+def test_registers_that_differ_on_a_document_are_unknown(
+    harness: Harness, first: str, again: list[str], lines: list[int], key: tuple[str, str, str]
+) -> None:
+    """Golden: in-reco-2026q2 README section 4c. A second register gives one document other values:
+    KP/0915 at 13,245.60 with IGST 2,384.21 (what GSTR-2B has) instead of 12,345.60 and 2,222.21;
+    HF-2026-118 of 29 instead of 28 September; or KP/0915 twice instead of once. It is one document
+    (same supplier, type, number and financial year: CGST Rules rule 46(b)), and which register is
+    right is the firm's to say: unknown, naming both, even where one of them agrees with GSTR-2B.
+    Source: CLAUDE.md non-negotiable 5."""
+    others = [row for row in SEPTEMBER if row != first]
+    registers = {"first.csv": _register([first, *others]), "again.csv": _register([*again, *others])}
+    task, files = _run_registers(harness, registers)
+    gstin, document_type, number = key
+    differs = _finding(
+        "document_differs",
+        [*_at("first.csv", 2), *_at("again.csv", *lines)],
+        gstin=gstin,
+        document_type=document_type,
+        document_number=number,
+    )
+    _assert_undecided(task, files, ["first.csv", "again.csv"], [differs])
+
+
+@pytest.mark.parametrize(
+    ("first", "again", "left_out"),
+    [
+        (SEPTEMBER, [ROW[n] for n in (2, 3, 4, 6, 7, 8)], [5]),
+        ([*SEPTEMBER, VL_889], SEPTEMBER, [9]),
+        ([ROW[n] for n in (2, 3, 4, 5, 6)], [ROW[n] for n in (5, 6, 7, 8)], [2, 3, 4]),
+        (SEPTEMBER, [ROW[n].replace("27ZZZCM2002B1ZL", "29ZZZCM2002B1ZH") if n == 7 else ROW[n] for n in ROW], [7]),
+    ],
+    ids=["removed", "older-export-last", "partial-overlap", "supplier-gstin-corrected"],
+)  # fmt: skip
+def test_document_missing_from_a_later_register_is_unknown(
+    harness: Harness, first: list[str], again: list[str], left_out: list[int]
+) -> None:
+    """Golden: in-reco-2026q2 README section 4d. The later register has documents of the earlier one
+    but not all of them. YD/26/3344 (IGST 1,400.00, matched in GSTR-2B) may have been taken out because
+    the goods never came, and counting it would claim its credit; or the later file may be an old or
+    partial export, and leaving it out would lose the credit. Nothing in the files says which:
+    unknown, naming both registers and the rows in question. Sources: CLAUDE.md non-negotiable 5;
+    CGST Act s.16(2)(b) (no credit unless the goods or services were received),
+    https://taxinformation.cbic.gov.in/content/html/tax_repository/gst/acts/2017_CGST_act/documents/Central_Goods_and_Services_Tax_Act__2017_28-September-2022.html"""
+    task, files = _run_registers(harness, {"first.csv": _register(first), "again.csv": _register(again)})
+    want = [_finding("not_on_later_register", _at("first.csv", *left_out))]
+    _assert_undecided(task, files, ["first.csv", "again.csv"], want)
+
+
+HALVES = {"1-15.csv": [ROW[n] for n in (2, 3, 4)], "16-30.csv": [ROW[n] for n in (5, 6, 7, 8)]}
+BRANCHES = {"hosur-road.csv": [ROW[n] for n in (2, 4, 7)], "peenya.csv": [ROW[n] for n in (3, 5, 6, 8)]}
+
+
+@pytest.mark.parametrize("parts", [HALVES, BRANCHES], ids=["half-months", "branches"])
+@pytest.mark.parametrize("whole", [False, True], ids=["parts-only", "then-the-whole-month"])
+def test_separate_registers_for_one_month_are_added(
+    harness: Harness, parts: dict[str, list[str]], whole: bool
+) -> None:
+    """Golden: in-reco-2026q2 README section 4e. The month's seven documents on two registers with
+    none in common, by half-month or by branch (ZZZ Steel Traders and ZZZ Machine Tools supply both
+    branches): together they are the golden register, golden match and totals, nothing to report. A
+    register of the whole month uploaded after them has every document of both, so it adds nothing."""
+    registers = {name: _register(rows) for name, rows in parts.items()}
+    if whole:
+        registers["month.csv"] = _register(SEPTEMBER)
+    task, files = _run_registers(harness, registers)
+    line_of = {row: n for n, row in ROW.items()}
+    place = {
+        line_of[row]: _at(name, n)[0] for name, rows in parts.items() for n, row in enumerate(rows, start=2)
+    }
+    _assert_golden_match(task, files, place)
+    assert _findings(task, files) == (_repeated("month.csv", *range(2, 9)) if whole else [])
+
+
+@pytest.mark.parametrize("saved_again", [False, True], ids=["one-register", "saved-again"])
+def test_document_booked_twice_in_one_register_stays_on_hold(harness: Harness, saved_again: bool) -> None:
+    """Golden: in-reco-2026q2 README section 4f. SS/26-27/0451 (CGST 9,000.00 + SGST 9,000.00) is on
+    lines 2 and 9 of one register. The books do carry it twice, so register ITC is 82,822.21 +
+    18,000.00 = 1,00,822.21; GSTR-2B has it once, so eligible stays 62,600.00 and the second booking
+    is on hold (38,222.21) as missing_in_gstr2b. Saving that register again changes nothing. Source:
+    CGST Rules rule 36(4)(b)."""
+    rows = [*SEPTEMBER, ROW[2]]
+    registers = {"first.csv": _register(rows)}
+    if saved_again:
+        registers["again.csv"] = _register(rows, "\r\n")
+    task, files = _run_registers(harness, registers)
+    assert task["outcome"] == "ok", task["summary"]
+    assert totals(task) == {
+        "register_itc": _heads("59422.21", "20700.00", "20700.00", "100822.21"),
+        "gstr2b_itc": GOLDEN_TOTALS["gstr2b_itc"],
+        "eligible_itc": GOLDEN_TOTALS["eligible_itc"],
+        "itc_on_hold": _heads("13022.21", "12600.00", "12600.00", "38222.21"),
+    }
+    assert _entries(task, "matched", files) == _golden_at("matched", {n: _at("first.csv", n)[0] for n in ROW})
+    held = [m for m in require_list(result_data(task), "mismatches", task) if m["amount"] == "18000.00"]
+    assert [(m["category"], [lineage_ref(r, files) for r in m["lineage"]]) for m in held] == [
+        ("missing_in_gstr2b", _at("first.csv", 9))
+    ]
+    assert _findings(task, files) == (_repeated("again.csv", *range(2, 10)) if saved_again else [])
+
+
+def test_register_rows_outside_the_period_are_not_compared(harness: Harness) -> None:
+    """Golden: in-reco-2026q2 README section 4g. The second register covers the quarter: an August
+    invoice at other amounts than on the first register, an August invoice the first one has alone,
+    September as before and an October invoice. September is the same on both: golden match and
+    totals, and only September's rows are reported."""
+    august = f"{STEEL},Invoice,SS/26-27/0398,11-08-2026,29,5000.00,0.00,450.00,450.00,0.00,5900.00"
+    only_first = f"{STEEL},Invoice,SS/26-27/0402,14-08-2026,29,1000.00,0.00,90.00,90.00,0.00,1180.00"
+    october = f"{STEEL},Invoice,SS/26-27/0512,03-10-2026,29,2000.00,0.00,180.00,180.00,0.00,2360.00"
+    corrected = august.replace(
+        "5000.00,0.00,450.00,450.00,0.00,5900.00", "6000.00,0.00,540.00,540.00,0.00,7080.00"
+    )
+    registers = {
+        "first.csv": _register([*SEPTEMBER, august, only_first]),
+        "quarter.csv": _register([corrected, *SEPTEMBER, october]),
+    }
+    task, files = _run_registers(harness, registers)
+    _assert_golden_match(task, files)
+    assert _findings(task, files) == _repeated("quarter.csv", *range(3, 10))
+
+
+def _statement(rtnprd: str, date: str, taxable: str, tax: str) -> bytes:
+    """The golden GSTR-2B cut down to one invoice, SS/0001 of ZZZ Steel Traders."""
+    body = json.loads(document_bytes(DATASET, GSTR2B), parse_float=str, parse_int=str)
+    supplier = body["data"]["docdata"]["b2b"][0]
+    invoice = {**supplier["inv"][0], "inum": "SS/0001", "dt": date}
+    invoice |= {
+        "txval": "@taxable",
+        "igst": "@zero",
+        "cgst": "@tax",
+        "sgst": "@tax",
+        "cess": "@zero",
+        "val": "@zero",
+    }
+    body["data"] |= {"rtnprd": rtnprd, "docdata": {"b2b": [{**supplier, "inv": [invoice]}]}}
+    text = json.dumps(body)
+    for name, value in {"@taxable": taxable, "@tax": tax, "@zero": "0"}.items():
+        text = text.replace(f'"{name}"', value)
+    return text.encode()
+
+
+def test_same_number_in_two_financial_years_is_two_documents(harness: Harness) -> None:
+    """Golden: in-reco-2026q2 README section 4h. ZZZ Steel Traders restarts its series on 1 April, so
+    SS/0001 of 31 March 2026 (CGST 90.00 + SGST 90.00) and SS/0001 of 1 April 2026 (CGST 180.00 + SGST
+    180.00), each on its own month's register, are two invoices: both matched, eligible ITC 540.00,
+    nothing to report. Source: CGST Rules rule 46(b): the number is "unique for a financial year"."""
+    march = f"{STEEL},Invoice,SS/0001,31-03-2026,29,1000.00,0.00,90.00,90.00,0.00,1180.00"
+    april = f"{STEEL},Invoice,SS/0001,01-04-2026,29,2000.00,0.00,180.00,180.00,0.00,2360.00"
+    task, files = _run_registers(
+        harness,
+        {"march.csv": _register([march]), "april.csv": _register([april])},
+        {
+            "2b-march.json": _statement("032026", "31-03-2026", "1000", "90"),
+            "2b-april.json": _statement("042026", "01-04-2026", "2000", "180"),
+        },
+        ("2026-03-01", "2026-04-30"),
+    )
+    assert task["outcome"] == "ok", task["summary"]
+    assert [m["amount"] for m in _entries(task, "matched", files)] == ["180.00", "360.00"]
+    assert totals(task)["eligible_itc"] == _heads("0.00", "270.00", "270.00", "540.00")
+    assert totals(task)["register_itc"] == totals(task)["eligible_itc"]
+    assert _findings(task, files) == []

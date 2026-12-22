@@ -22,15 +22,18 @@ import io
 import json
 from collections.abc import Callable
 from decimal import Decimal
+from typing import Any
 
 from tests.acceptance_support import Harness, golden
 from tests.m3_support import (
     GSTR2B,
     HEX64,
     IN_DATASET,
+    PEOPLE_IN,
     PURCHASE_REGISTER,
     SALES_REGISTER,
     UTC_TS,
+    Firm,
     approve,
     canonical_bytes,
     dry_run,
@@ -41,14 +44,19 @@ from tests.m3_support import (
     flagged_fields,
     get_return,
     golden_figure,
+    in_document,
     india_draft,
+    ingest_in,
     ok,
     pack_version,
     project_figure,
     request_draft,
     request_review,
+    return_id_of,
+    seed_firm,
     sha256_hex,
     sorted_refs,
+    upload_as,
 )
 
 EXPECTED = expected(IN_DATASET, "gstr3b_draft.json")
@@ -370,3 +378,51 @@ def test_tax_head_inconsistent_with_place_of_supply_is_flagged(harness: Harness)
     }
     flagged = set(flagged_fields(ret))
     assert {"3.1(a).integrated_tax", "3.1(a).central_tax", "3.1(a).state_ut_tax"} <= flagged
+
+
+# -- ISS-0063: a second purchase register, and Table 4(A)(5) ----------------------------------------
+
+ITC_FIELDS = tuple(f"4(A)(5).{col}" for col in ("integrated_tax", "central_tax", "state_ut_tax", "cess"))
+
+
+def _draft_with_second_register(harness: Harness, second: bytes) -> tuple[Firm, dict[str, Any], str]:
+    """The golden documents plus ``second``, drafted: the firm, the return and the second's id."""
+    firm = seed_firm(harness, IN_DATASET, PEOPLE_IN)
+    ingest_in(harness, firm)
+    extra = upload_as(harness, firm.preparer, firm.client_id, "register-2.csv", second)
+    firm.files[extra] = "register-2.csv"
+    harness.drain()
+    task = request_draft(harness, firm.preparer, firm, "GSTR-3B", "2026-09-01", "2026-09-30")
+    return firm, get_return(harness, firm.preparer, return_id_of(task)), extra
+
+
+def test_purchase_register_saved_again_leaves_the_draft_golden(harness: Harness) -> None:
+    """Golden: in-gstr3b-2026-09 and in-reco-2026q2 README section 4a. The purchase register uploaded
+    again with other line endings changes no GSTR-3B figure: every figure, status and lineage is the
+    golden one, 4(A)(5) 46,400.00 / 8,100.00 / 8,100.00 / 0.00 from the first upload."""
+    second = in_document(PURCHASE_REGISTER).replace(b"\n", b"\r\n")
+    firm, ret, _ = _draft_with_second_register(harness, second)
+    assert ret["outcome"] == "ok", ret.get("missing")
+    got = {field: project_figure(f, firm.files) for field, f in figures(ret).items()}
+    assert got == {f["field"]: golden_figure(f) for f in EXPECTED["figures"]}
+    assert [got[field]["amount"] for field in ITC_FIELDS] == ["46400.00", "8100.00", "8100.00", "0.00"]
+
+
+def test_registers_that_disagree_leave_table_4a5_unknown(harness: Harness) -> None:
+    """Golden: in-gstr3b-2026-09 and in-reco-2026q2 README section 4d. A second purchase register no
+    longer has YD/26/3344 (IGST 1,400.00). Whether that credit may be taken is what the two registers
+    disagree on, so 4(A)(5) is unknown, never 46,400.00 with it or 45,000.00 without it, and missing
+    names both registers. Table 3.1 does not depend on them and stays golden. Source: CLAUDE.md
+    non-negotiable 5."""
+    lines = in_document(PURCHASE_REGISTER).splitlines(keepends=True)
+    assert b"YD/26/3344" in lines[4]
+    firm, ret, extra = _draft_with_second_register(harness, b"".join([*lines[:4], *lines[5:]]))
+    figs = figures(ret)
+    assert {field: (figs[field]["status"], figs[field]["amount"]) for field in ITC_FIELDS} == dict.fromkeys(
+        ITC_FIELDS, ("unknown", None)
+    )
+    first = next(i for i, name in firm.files.items() if name == PURCHASE_REGISTER)
+    assert ret["outcome"] == "unknown"
+    assert sorted(ret["missing"]) == sorted([f"document:{first}", f"document:{extra}"])
+    sales = {f["field"]: f["amount"] for f in EXPECTED["figures"] if f["field"].startswith("3.1")}
+    assert {field: figs[field]["amount"] for field in sales} == sales

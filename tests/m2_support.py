@@ -93,7 +93,9 @@ Interfaces (defined by Team 1 for M2; Team 3 builds them):
    ``StatementLines/<StatementLineID>``, ``BankTransactions/<BankTransactionID>`` or
    ``BankTransactions/<id>/LineItems/<index>``. Every source line in scope appears exactly once.
    (``ledger_vs_feed``: a bank statement line repeated on a later upload is cited in
-   ``data.statement_findings`` instead of a second time in a pair or mismatch; ISS-0056.)
+   ``data.statement_findings`` instead of a second time in a pair or mismatch; ISS-0056.
+   ``gstr2b_itc``: likewise a purchase register row counted once, in ``data.register_findings``;
+   ISS-0063.)
 
    **Unknown means unknown:** a required input that is absent makes the outcome ``unknown`` with
    ``missing`` naming it: ``document.<doc_type>`` (e.g. ``document.gstr2b``; for
