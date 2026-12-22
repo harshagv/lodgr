@@ -112,3 +112,27 @@ notes: |
   endings are all unknown; a statement of 29 June whose balance does not run on to July's is ok and
   not mentioned. Also, for both countries: no API withdraws a wrongly uploaded statement, so one
   of another account keeps every period it touches unknown.
+
+  FIXER-48 (2026-12-22, branch fix/ISS-0056-statement-run from 2067551): built to the contract, as is.
+  - app/reconcile/statement_run.py (new, pure) puts the lines in one run and checks it: each
+    statement's direction, overlaps between statements, order of statements within a day, balances.
+    ledger_vs_feed.py reads the statements, stops at unknown before Xero is read, and renders
+    data.statement_findings. ledger_vs_feed_sources.py, bas.py and bank.py are unchanged.
+  - The same bytes uploaded again were skipped without a word; they are now reported as repeated_lines
+    like any other re-upload. The file is still read once.
+  - NOT RULED, a day that runs on both ways: matched and summed as usual (the net is the same). If the
+    lines before or after, or a longer statement, show the order, it is used. If not, the opening or
+    closing balance it decides is null and a finding of Lodgr's own, line_order_not_settled (ok), cites
+    the lines. Same for a day with one stated balance, or split over statements that come back to the
+    same balance.
+  - A one-day statement that runs on both ways and lies whole inside another in either direction is
+    counted once (repeated_lines), although it could also go on from the end of the other.
+  - repeat_not_settled also when two statements could be laid over each other in two ways, or when an
+    overlap leaves, on both sides of it, lines of one date and amount without a balance on either.
+    No break is reported across such a line.
+  - repeat_not_settled is read literally: blank on either is unknown, even if the balances around the
+    lines would fit only one or only two of them.
+  FOR TEAM 1: name (or drop) line_order_not_settled in the contract. A summary holds 4,000 characters,
+  so over 40 breaks are named by their distinct dates, and over 250 dates by the first 250 and a count;
+  statement_findings always has all. A statement whose dates are in neither order is sorted by date, as
+  the contract says; if its balances follow the listed order instead, it is unknown.

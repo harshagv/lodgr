@@ -74,6 +74,27 @@ which replaces the whole profile):
   organisation's bank accounts, the run is `unknown` and reports `profile.xero_bank_account`. Only
   that account is reconciled, so upload only its statements. With one bank account it is optional.
 
+The bank statements are CSV files with the columns `Date,Description,Debit,Credit,Balance` (dates
+DD/MM/YYYY), oldest or newest line first, uploaded in any order. Together they must be one continuous
+record of the one account: each stated balance follows from the one before it. They may overlap (a
+quarter on top of its months, or the same export twice); shared lines are counted once. Keep the
+Balance column filled: without it Lodgr cannot check the lines, or tell a repeated line from a second
+payment. Also upload a statement that reaches past each end of the period if there is one: only then
+does a missing first or last month show. `data.statement_findings` says what was found, with the lines
+concerned and what to do:
+
+| Finding | Run | Meaning |
+|---|---|---|
+| `balances_do_not_run_on` | `unknown`; `ok` if one of the two lines is outside the period | Between these two lines a statement is missing, or one is of another account. `difference` is the net movement that is missing. |
+| `repeat_not_settled` | `unknown` | Two statements have a line of the same date and amount, and no balance tells whether it is one payment or two. |
+| `no_line_in_period` | `unknown` | No statement has a line in the period. |
+| `repeated_lines` | `ok` | These lines are also on another uploaded statement and were counted once. |
+| `balance_not_stated` | `ok` | No balance checks these lines. |
+| `line_order_not_settled` | `ok` | These lines of one day (a receipt and its reversal, say) run on in more than one order, so the opening or closing balance is left empty. |
+
+An `unknown` run reports `document.bank_statement` as missing and gives no figures. A single statement
+of the wrong account cannot be detected.
+
 Figures are in the bank account's own currency (`data.currency`), never converted. If Xero states no
 currency for the account or its transactions in the period, or states different ones, the run is
 `unknown`.

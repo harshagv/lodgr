@@ -4,7 +4,7 @@ currency, pairing, GST coding flags, totals, unknown and refused."""
 from __future__ import annotations
 
 import json
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -17,7 +17,14 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.agents.base import AgentContext
 from app.config import Settings
 from app.orchestrator import Orchestrator
-from app.reconcile.ledger_vs_feed import account_currency, reconcile, reconcile_lines
+from app.reconcile import statement_run
+from app.reconcile.ledger_vs_feed import (
+    STATEMENT_FIX,
+    _unusable,
+    account_currency,
+    reconcile,
+    reconcile_lines,
+)
 from app.reconcile.ledger_vs_feed_sources import (
     BankAccountNotSettled,
     MalformedSource,
@@ -26,6 +33,7 @@ from app.reconcile.ledger_vs_feed_sources import (
     parse_statement,
     parse_xero,
 )
+from app.reconcile.statement_run import build_run
 from app.schemas import Outcome
 from app.task_types import ReconcileRequested
 from app.tenant_data import TenantReader
@@ -394,6 +402,96 @@ def test_reconciles_through_the_simulated_xero_connector(
     assert result.data["totals"]["opening_balance_per_bank"] == "990.00"
     assert all("document_id" in m["lineage"][0] for m in result.data["matched"])
     assert "org-b" not in result.summary
+
+
+def upload(api: TestClient, factory: sessionmaker[Session], settings: Settings, *files: bytes) -> list[str]:
+    """Upload bank statements of ``b-client`` and let Intake classify them; their document ids."""
+    ids = []
+    for content in files:
+        r = api.post(
+            "/api/clients/b-client/documents", headers=B, files={"file": ("s.csv", content, "text/csv")}
+        )
+        assert r.status_code == 201, r.text
+        ids.append(r.json()["document_id"])
+    orchestrator = Orchestrator(factory, settings, worker_id="w1")
+    while orchestrator.run_once() is not None:
+        pass
+    return ids
+
+
+def test_the_same_bytes_uploaded_again_are_counted_once_and_said_to_be(
+    ctx: AgentContext,
+    api: TestClient,
+    factory: sessionmaker[Session],
+    settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    serve(monkeypatch, tmp_path, {"org-b": xero_body()})
+    once = reconcile(ctx, PAYLOAD)
+    assert once.data.pop("statement_findings") == []
+    [again] = upload(api, factory, settings, STATEMENT)
+    twice = reconcile(ctx, PAYLOAD)
+    [finding] = twice.data.pop("statement_findings")
+    assert finding["finding"] == "repeated_lines" and finding["suggested_fix"]
+    # The line of 30 June is outside the period.
+    assert finding["lineage"] == [{"document_id": again, "locator": f"line:{n}"} for n in (3, 5)]
+    assert twice.data == once.data
+
+
+def test_a_break_is_unknown_with_its_figures_and_asks_xero_nothing(
+    ctx: AgentContext,
+    api: TestClient,
+    factory: sessionmaker[Session],
+    settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def no_network(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("Xero was read although the bank side is unknown")
+
+    monkeypatch.setattr(httpx, "get", no_network)
+    header = STATEMENT.splitlines()[0]
+    upload(api, factory, settings, header + b"\n20/07/2026,X,1.10,,2000.00\n")
+    result = reconcile(ctx, PAYLOAD)
+    assert (result.outcome, result.missing) == (Outcome.UNKNOWN, ["document.bank_statement"])
+    assert set(result.data) == {"kind", "period", "currency", "statement_findings"}
+    [finding] = result.data["statement_findings"]
+    assert {k: v for k, v in finding.items() if k not in ("lineage", "suggested_fix")} == {
+        "finding": "balances_do_not_run_on",
+        "date_before": "2026-07-02",
+        "date_after": "2026-07-20",
+        "balance_before": "2084.50",
+        "balance_after": "2001.10",
+        "difference": "-83.40",
+    }
+    assert "from 2026-07-02 to 2026-07-20" in result.summary
+
+
+def test_an_order_nothing_settles_gives_no_opening_or_closing_balance() -> None:
+    lines = [line(2, 1, "5.00", "105.00"), line(3, 1, "-5.00", "100.00")]
+    got = reconcile_lines(
+        lines, parse_xero(xero_body()), *JULY, opening_settled=False, closing_settled=False
+    )["totals"]
+    assert (got["opening_balance_per_bank"], got["closing_balance_per_bank"]) == (None, None)
+    assert got["bank_net_movement"] == "0.00"
+
+
+@pytest.mark.parametrize("breaks", [1, 40, 41, 800])
+def test_a_summary_names_the_dates_of_breaks_within_its_limit(breaks: int) -> None:
+    days = [date(2024, 1, 1) + timedelta(days=n) for n in range(breaks + 1)]
+    lines = [StatementLine("doc1", n, day, Decimal(1), Decimal(0)) for n, day in enumerate(days, start=2)]
+    run = build_run([lines], days[0], days[-1])
+    result = _unusable(PAYLOAD, run)
+    assert len(result.data["statement_findings"]) == breaks and len(result.summary) <= 4000
+    named = [day for day in days if day.isoformat() in result.summary]
+    assert named == days[:250]
+    assert ("later dates" in result.summary) is (len(days) > 250)
+
+
+def test_every_statement_finding_has_advice() -> None:
+    names = {statement_run.BREAK, statement_run.UNSETTLED, statement_run.EMPTY}
+    names |= {statement_run.REPEATED, statement_run.UNCHECKED, statement_run.ORDER}
+    assert set(STATEMENT_FIX) == names and all(STATEMENT_FIX.values())
 
 
 def test_unknown_organisation_and_malformed_feed_are_unknown(

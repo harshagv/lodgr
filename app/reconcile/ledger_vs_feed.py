@@ -18,6 +18,11 @@ transaction line whose TaxType differs from its account's default TaxType is fla
 computed. ``unexplained_difference`` is bank net - missing_in_feed - uncoded + not_on_statement +
 unmatched_transaction - ledger net.
 
+The statements' lines must form one run of one account, each stated balance following from the one
+before it (ISS-0056; app/reconcile/statement_run.py). ``data.statement_findings`` says where they do
+not, which repeated lines were counted once and which lines no balance checks. A break between two
+lines of the period, a repeat that no balance settles and a period with no line are unknown.
+
 A statement does not say which bank account it is for. An organisation with several needs
 ``profile.xero_bank_account`` (the account's Xero ``Code``), and only that account is reconciled; with
 one account the setting is optional, but if set it must match. Figures are in the account's own
@@ -34,6 +39,7 @@ from __future__ import annotations
 import re
 from collections import Counter, defaultdict, deque
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 from typing import Any, Protocol
@@ -53,6 +59,17 @@ from app.reconcile.ledger_vs_feed_sources import (
     parse_xero,
 )
 from app.reconcile.shared import Lineage, connector_ref, document_ref, line_locator, money
+from app.reconcile.statement_run import (
+    BREAK,
+    EMPTY,
+    ORDER,
+    REPEATED,
+    UNCHECKED,
+    UNSETTLED,
+    Finding,
+    StatementRun,
+    build_run,
+)
 from app.schemas import AgentResult, Outcome
 from app.task_types import ReconcileRequested
 
@@ -85,6 +102,39 @@ SUGGESTED_FIX = {
         "coding could not be checked. Check it in Xero."
     ),
 }
+
+STATEMENT_FIX = {
+    BREAK: (
+        "The later balance does not follow from the earlier one. Check whether a statement between these "
+        "two lines is missing, and upload it; whether one of the two statements is of another bank "
+        "account; or whether a line that shows no balance is on two statements."
+    ),
+    UNSETTLED: (
+        "These lines are on two statements with the same date and amount, and without a balance on both "
+        "Lodgr cannot tell one payment from two. Upload a statement of these days that shows the balance "
+        "after each line, and check with the client which statements belong to this account."
+    ),
+    EMPTY: (
+        "No uploaded bank statement has a line in the period. Upload the statement for the period; if the "
+        "account had no movement, confirm that with the client."
+    ),
+    REPEATED: (
+        "These lines are also on a statement uploaded earlier, in the same order, and were counted once. "
+        "Nothing to do if the statements overlap; check them if they should not."
+    ),
+    UNCHECKED: (
+        "No stated balance checks these lines, so a missing or repeated line would not show. Compare them "
+        "with the bank's own record, or upload a statement with balances."
+    ),
+    ORDER: (
+        "These lines of one day run on in more than one order, so the balance before or after them is not "
+        "settled. Take the opening or closing balance from the bank, or upload a statement that also "
+        "covers the day before or after."
+    ),
+}
+# A task summary holds 4000 characters: past these counts it names each date once, then only the first.
+MAX_BREAKS_NAMED = 40
+MAX_DATES_NAMED = 250
 
 
 def _gst_fix(line_tax_type: str, account_tax_type: str) -> str:
@@ -139,9 +189,17 @@ def account_currency(xero: XeroBank, start: date, end: date) -> str | None:
 
 
 def reconcile_lines(
-    statement: Sequence[StatementLine], xero: XeroBank, start: date, end: date
+    statement: Sequence[StatementLine],
+    xero: XeroBank,
+    start: date,
+    end: date,
+    *,
+    opening_settled: bool = True,
+    closing_settled: bool = True,
 ) -> dict[str, Any]:
-    """The matched list, mismatches and totals for the period (pure; amounts as exact strings)."""
+    """The matched list, mismatches and totals for the period (pure; amounts as exact strings).
+    ``statement`` holds the lines of each day in the bank's order; where that is not settled for the
+    first or last line, no opening or closing balance is given."""
     bank = sorted((s for s in statement if start <= s.date <= end), key=lambda s: s.date)
     feed = [f for f in xero.feed if start <= f.date <= end]
     txns = [t for t in xero.transactions if start <= t.date <= end]
@@ -219,8 +277,11 @@ def reconcile_lines(
     bank_net = sum((s.amount for s in bank), Decimal(0))
     ledger_net = sum((t.amount for t in txns), Decimal(0))
     first, last = (bank[0], bank[-1]) if bank else (None, None)
-    opening = first.balance - first.amount if first is not None and first.balance is not None else None
-    closing = last.balance if last is not None else None
+    opening = closing = None
+    if opening_settled and first is not None and first.balance is not None:
+        opening = first.balance - first.amount
+    if closing_settled and last is not None:
+        closing = last.balance
     totals = {
         "opening_balance_per_bank": money(opening) if opening is not None else None,
         "closing_balance_per_bank": money(closing) if closing is not None else None,
@@ -255,32 +316,83 @@ def _period(payload: ReconcileRequested) -> str:
     return f"{payload.period_start.isoformat()}/{payload.period_end.isoformat()}"
 
 
-def _unknown(payload: ReconcileRequested, missing: list[str], summary: str) -> AgentResult:
+def _unknown(payload: ReconcileRequested, missing: list[str], summary: str, **data: Any) -> AgentResult:
     return AgentResult(
         outcome=Outcome.UNKNOWN,
         summary=f"{summary} Nothing was reconciled.",
-        data={"kind": KIND, "period": _period(payload), "currency": None},
+        data={"kind": KIND, "period": _period(payload), "currency": None, **data},
         missing=missing,
     )
 
 
-def _statement_lines(ctx: AgentContext, client_id: str) -> tuple[list[StatementLine], list[str]]:
-    """Lines of the client's bank statements (each distinct upload once); ids of unreadable ones."""
-    lines: list[StatementLine] = []
+def _statements(ctx: AgentContext, client_id: str) -> tuple[list[list[StatementLine]], list[str]]:
+    """The lines of each of the client's bank statements, in upload order; ids of unreadable ones.
+    A file uploaded again (same bytes) is read once and its lines cited on each upload."""
+    statements: list[list[StatementLine]] = []
     unreadable: list[str] = []
-    seen: set[str] = set()
+    read: dict[str, list[StatementLine] | None] = {}
     for doc in ctx.data.documents(client_id):
-        if doc.doc_type != "bank_statement" or doc.sha256 in seen:
+        if doc.doc_type != "bank_statement":
             continue
-        seen.add(doc.sha256)
+        if doc.sha256 in read:
+            statements.append([replace(s, document_id=doc.id) for s in read[doc.sha256] or []])
+            continue
+        read[doc.sha256] = None
         try:
             content = ctx.data.document_content(client_id, doc.id)
             if content is None:
                 raise DocumentIntegrityError("the document is no longer stored")
-            lines.extend(parse_statement(doc.id, content))
+            lines = parse_statement(doc.id, content)
         except (DocumentIntegrityError, MalformedSource):
             unreadable.append(f"document:{doc.id}")
-    return lines, unreadable
+            continue
+        read[doc.sha256] = lines
+        statements.append(lines)
+    return statements, unreadable
+
+
+def _render_finding(finding: Finding) -> dict[str, Any]:
+    out: dict[str, Any] = {"finding": finding.name}
+    if finding.balances is not None:
+        before, after = finding.lines
+        stated, implied = finding.balances
+        out |= {
+            "date_before": before.date.isoformat(),
+            "date_after": after.date.isoformat(),
+            "balance_before": money(stated),
+            "balance_after": money(implied),
+            "difference": money(implied - stated),
+        }
+    refs = [_statement_ref(line) for line in finding.lines]
+    return {**out, "lineage": refs, "suggested_fix": STATEMENT_FIX[finding.name]}
+
+
+def _breaks_named(findings: Sequence[Finding]) -> str:
+    """Where the balances do not run on, as dates, within what a summary holds; empty if nowhere."""
+    breaks = [(f.lines[0].date.isoformat(), f.lines[1].date.isoformat()) for f in findings if f.name == BREAK]
+    if not breaks:
+        return ""
+    if len(breaks) <= MAX_BREAKS_NAMED:
+        return "Statement balances do not run on " + "; ".join(f"from {a} to {b}" for a, b in breaks) + "."
+    dates = sorted({day for pair in breaks for day in pair})
+    more = len(dates) - MAX_DATES_NAMED
+    return (
+        f"Statement balances do not run on in {len(breaks)} places, at lines dated "
+        f"{', '.join(dates[:MAX_DATES_NAMED])}{f' and {more} later dates' if more > 0 else ''}."
+    )
+
+
+def _unusable(payload: ReconcileRequested, run: StatementRun) -> AgentResult:
+    """Unknown for want of a usable bank side: only the findings that say why, and no figure."""
+    names = {f.name for f in run.findings}
+    reasons = [_breaks_named(run.findings)]
+    if UNSETTLED in names:
+        reasons.append("Two statements have lines of the same date and amount that no balance tells apart.")
+    if EMPTY in names:
+        reasons.append("No bank statement has a line in the period.")
+    summary = " ".join(["The bank side is unknown.", *filter(None, reasons), "See statement_findings."])
+    findings = [_render_finding(f) for f in run.findings]
+    return _unknown(payload, ["document.bank_statement"], summary, statement_findings=findings)
 
 
 def reconcile(ctx: AgentContext, payload: ReconcileRequested) -> AgentResult:
@@ -301,9 +413,12 @@ def reconcile(ctx: AgentContext, payload: ReconcileRequested) -> AgentResult:
     if missing:
         return _unknown(payload, missing, "A required input is missing (see missing).")
 
-    statement, unreadable = _statement_lines(ctx, payload.client_id)
+    statements, unreadable = _statements(ctx, payload.client_id)
     if unreadable:
         return _unknown(payload, unreadable, "A bank statement could not be read in the Australia layout.")
+    run = build_run(statements, payload.period_start, payload.period_end)
+    if not run.usable:
+        return _unusable(payload, run)
 
     connector = Connector(XERO, ctx.settings)
     try:
@@ -333,7 +448,14 @@ def reconcile(ctx: AgentContext, payload: ReconcileRequested) -> AgentResult:
         )
         return _unknown(payload, [f"connector.{XERO}"], reason)
 
-    result = reconcile_lines(statement, xero, payload.period_start, payload.period_end)
+    result = reconcile_lines(
+        run.lines,
+        xero,
+        payload.period_start,
+        payload.period_end,
+        opening_settled=run.opening_settled,
+        closing_settled=run.closing_settled,
+    )
     counts = Counter(m["category"] for m in result["mismatches"])
     flags = ", ".join(f"{n} {category.replace('_', ' ')}" for category, n in sorted(counts.items()))
     summary = (
@@ -343,8 +465,16 @@ def reconcile(ctx: AgentContext, payload: ReconcileRequested) -> AgentResult:
         f"{result['totals']['unexplained_difference']} {currency}. GST coding is flagged for the "
         "preparer, never recoded."
     )
+    if run.findings:
+        summary = " ".join(filter(None, [summary, _breaks_named(run.findings), "See statement_findings."]))
     return AgentResult(
         outcome=Outcome.OK,
         summary=summary,
-        data={"kind": KIND, "period": _period(payload), "currency": currency, **result},
+        data={
+            "kind": KIND,
+            "period": _period(payload),
+            "currency": currency,
+            **result,
+            "statement_findings": [_render_finding(f) for f in run.findings],
+        },
     )
