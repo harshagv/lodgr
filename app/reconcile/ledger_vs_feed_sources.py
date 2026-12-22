@@ -4,7 +4,9 @@ Bank side: a bank statement CSV in Lodgr's Australia layout (``Date,Description,
 dates DD/MM/YYYY; tests/golden/au-reco-2026q1/README.md). Xero side: the body the ``xero`` connector
 returns for an organisation: ``BankAccount``, ``Accounts`` and ``BankTransactions`` in the Xero
 Accounting API shape, plus ``StatementLines``, which is Lodgr's simulator shape for the bank feed
-(Xero's BankTransactions endpoint does not expose feeds; a live feed path needs its own design).
+(Xero's BankTransactions endpoint does not expose feeds; a live feed path needs its own design). An
+organisation with several bank accounts has ``BankAccounts`` (a list) instead of ``BankAccount``, and
+each feed line names its account in ``BankAccountID`` (ISS-0016).
 
 Every amount is a ``Decimal`` held exactly to the cent. Anything that is not in the expected shape,
 not a date in the expected format or not an exact amount to the cent raises :class:`MalformedSource`,
@@ -33,6 +35,11 @@ _CSV_AMOUNT = re.compile(r"^-?(\d{1,3}(,\d{3})+|\d+)(\.\d{1,2})?$")
 
 class MalformedSource(ValueError):
     """A source is not in the shape this reconciliation reads; its figures are unknown."""
+
+
+class BankAccountNotSettled(MalformedSource):
+    """Which of the organisation's bank accounts to read is not settled: it has several and none was
+    named, or the named one is not among them."""
 
 
 def _exact(amount: Decimal) -> Decimal:
@@ -181,8 +188,12 @@ class BankTransaction:
 
 @dataclass(frozen=True)
 class XeroBank:
-    """One organisation's bank account as Xero holds it."""
+    """One organisation's bank account as Xero holds it.
 
+    ``currency`` is the account's ``CurrencyCode`` as sent, None when Xero sent none (never assumed).
+    """
+
+    currency: str | None
     account_tax_types: Mapping[str, str]  # account Code -> the account's default TaxType
     feed: tuple[FeedLine, ...]
     transactions: tuple[BankTransaction, ...]  # AUTHORISED, on this bank account only
@@ -235,25 +246,52 @@ def _unique(ids: list[str]) -> None:
         raise MalformedSource("the Xero response repeats an id")
 
 
-def parse_xero(body: Mapping[str, Any]) -> XeroBank:
+def _bank_accounts(body: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    """The organisation's bank accounts: the ``BankAccounts`` list, or the one ``BankAccount``."""
+    single = body.get("BankAccount")
+    if body.get("BankAccounts") is None:
+        if not isinstance(single, dict):
+            raise MalformedSource("the Xero response has no BankAccount")
+        return [single]
+    accounts = _records(body, "BankAccounts")
+    if single is not None or not accounts:
+        raise MalformedSource("the Xero response has no BankAccounts, or a BankAccount as well")
+    _unique([_text(a, "AccountID") for a in accounts])
+    _unique([code for a in accounts if (code := _optional_text(a, "Code")) is not None])
+    return accounts
+
+
+def _select_account(accounts: list[Mapping[str, Any]], code: str | None) -> Mapping[str, Any]:
+    """The account whose ``Code`` is ``code``; with no ``code``, the only account there is."""
+    if code is not None:
+        accounts = [a for a in accounts if a.get("Code") == code]
+    if len(accounts) != 1:
+        raise BankAccountNotSettled("the bank account to read is not named, or is not in Xero")
+    return accounts[0]
+
+
+def parse_xero(body: Mapping[str, Any], bank_account: str | None = None) -> XeroBank:
     """The bank account's feed lines, its AUTHORISED transactions and the chart's default tax types.
+
+    ``bank_account`` is the ``Code`` of the account to read. Without it the organisation's only bank
+    account is read; :class:`BankAccountNotSettled` when it has several, or none with that code.
+    Feed lines of another account are dropped. With several accounts a feed line must name its own.
 
     Transactions in any other status (DELETED, VOIDED) do not count and are not read further.
     AUTHORISED transactions on another bank account are not read either; only their dates are kept
     (``other_account_dates``), so a caller that needs the whole organisation can tell they exist.
     """
-    bank_account = body.get("BankAccount")
-    if not isinstance(bank_account, dict):
-        raise MalformedSource("the Xero response has no BankAccount")
-    account_id = _text(bank_account, "AccountID")
+    accounts = _bank_accounts(body)
+    account = _select_account(accounts, bank_account)
+    account_id = _text(account, "AccountID")
 
     tax_types: dict[str, str] = {}
-    for account in _records(body, "Accounts"):
-        code = _optional_text(account, "Code")
+    for chart_account in _records(body, "Accounts"):
+        code = _optional_text(chart_account, "Code")
         if code is not None:
             if code in tax_types:
                 raise MalformedSource("the Xero chart of accounts repeats an account code")
-            tax_types[code] = _text(account, "TaxType")
+            tax_types[code] = _text(chart_account, "TaxType")
 
     feed = tuple(
         FeedLine(
@@ -262,6 +300,7 @@ def parse_xero(body: Mapping[str, Any]) -> XeroBank:
             amount=_json_amount(line.get("Amount")),
         )
         for line in _records(body, "StatementLines")
+        if (len(accounts) == 1 and "BankAccountID" not in line) or _text(line, "BankAccountID") == account_id
     )
 
     transactions: list[BankTransaction] = []
@@ -280,6 +319,7 @@ def parse_xero(body: Mapping[str, Any]) -> XeroBank:
     _unique([f.id for f in feed])
     _unique([t.id for t in transactions])
     return XeroBank(
+        currency=_optional_text(account, "CurrencyCode"),
         account_tax_types=tax_types,
         feed=feed,
         transactions=tuple(transactions),

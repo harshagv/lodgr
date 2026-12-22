@@ -1,4 +1,5 @@
-"""Ledger vs bank feed (ISS-0012): parsing both sides, pairing, GST coding flags, unknown and refused."""
+"""Ledger vs bank feed (ISS-0012, ISS-0016): parsing both sides, choosing the bank account and its
+currency, pairing, GST coding flags, totals, unknown and refused."""
 
 from __future__ import annotations
 
@@ -16,8 +17,9 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.agents.base import AgentContext
 from app.config import Settings
 from app.orchestrator import Orchestrator
-from app.reconcile.ledger_vs_feed import reconcile, reconcile_lines
+from app.reconcile.ledger_vs_feed import account_currency, reconcile, reconcile_lines
 from app.reconcile.ledger_vs_feed_sources import (
+    BankAccountNotSettled,
     MalformedSource,
     StatementLine,
     money,
@@ -31,7 +33,8 @@ from sim.server import create_sim_app
 from unit.conftest import make_settings
 
 B = {"X-Lodgr-Tenant": "firm-b"}
-ACCOUNT = {"AccountID": "acc-bank", "Code": "090", "Name": "Cheque"}
+ACCOUNT = {"AccountID": "acc-bank", "Code": "090", "Name": "Cheque", "CurrencyCode": "AUD"}
+SAVINGS = {"AccountID": "acc-savings", "Code": "091", "Name": "Savings", "CurrencyCode": "NZD"}
 STATEMENT = (
     b"Date,Description,Debit,Credit,Balance\r\n"
     b"30/06/2026,BEFORE THE PERIOD,10.00,,990.00\r\n"
@@ -151,6 +154,100 @@ def test_parse_xero_refuses_a_malformed_body(overrides: dict[str, Any]) -> None:
         parse_xero(xero_body(**overrides))
 
 
+def two_account_body(**overrides: Any) -> dict[str, Any]:
+    """``xero_body`` with a second bank account that has a feed line and a transaction of its own."""
+    body = xero_body()
+    del body["BankAccount"]
+    body["BankAccounts"] = [ACCOUNT, SAVINGS]
+    body["StatementLines"] = [{**f, "BankAccountID": "acc-bank"} for f in body["StatementLines"]] + [
+        {"StatementLineID": "s1", "PostedDate": "2026-07-03", "Amount": 9, "BankAccountID": "acc-savings"}
+    ]
+    interest = txn("ts", "2026-07-03", "RECEIVE", 9, item("200", "OUTPUT", 0), account=SAVINGS)
+    body["BankTransactions"] = [*body["BankTransactions"], interest]
+    return {**body, **overrides}
+
+
+def ids(body: dict[str, Any], code: str | None = None) -> tuple[list[str], list[str], str | None]:
+    xero = parse_xero(body, code)
+    return [f.id for f in xero.feed], [t.id for t in xero.transactions], xero.currency
+
+
+def test_parse_xero_reads_only_the_named_bank_account() -> None:
+    assert ids(two_account_body(), "090") == (["f1", "f2"], ["t1", "t2"], "AUD")
+    assert ids(two_account_body(), "091") == (["s1"], ["ts"], "NZD")
+    # What is left out is only dated, for a caller that needs the whole organisation (the BAS).
+    assert parse_xero(two_account_body(), "090").other_account_dates == (date(2026, 7, 2), date(2026, 7, 3))
+
+
+@pytest.mark.parametrize("code", [None, "092", "Cheque", "acc-bank"])
+def test_several_bank_accounts_need_one_named_by_its_code(code: str | None) -> None:
+    with pytest.raises(BankAccountNotSettled):
+        parse_xero(two_account_body(), code)
+
+
+@pytest.mark.parametrize("shape", [{}, {"BankAccount": None, "BankAccounts": [ACCOUNT]}])
+def test_an_only_bank_account_needs_no_name_but_a_wrong_name_is_not_ignored(shape: dict[str, Any]) -> None:
+    body = xero_body(**shape)
+    assert ids(body) == ids(body, "090") == (["f1", "f2"], ["t1", "t2"], "AUD")
+    with pytest.raises(BankAccountNotSettled):
+        parse_xero(body, "091")
+
+
+def test_a_feed_line_naming_another_account_is_dropped_even_with_one_account() -> None:
+    lines = xero_body()["StatementLines"]
+    body = xero_body(StatementLines=[lines[0], {**lines[1], "BankAccountID": "acc-savings"}])
+    assert ids(body)[0] == ["f1"]
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"BankAccounts": []},
+        {"BankAccounts": "nope"},
+        {"BankAccounts": [ACCOUNT, {**SAVINGS, "AccountID": "acc-bank"}]},
+        {"BankAccounts": [ACCOUNT, {**SAVINGS, "Code": "090"}]},
+        {"BankAccount": ACCOUNT},
+        {"StatementLines": xero_body()["StatementLines"]},  # which account each is on is not stated
+    ],
+)
+def test_parse_xero_refuses_malformed_bank_accounts(overrides: dict[str, Any]) -> None:
+    with pytest.raises(MalformedSource) as caught:
+        parse_xero(two_account_body(**overrides), "090")
+    assert not isinstance(caught.value, BankAccountNotSettled)
+
+
+JULY = (date(2026, 7, 1), date(2026, 7, 31))
+
+
+@pytest.mark.parametrize(
+    ("account", "transactions", "currency"),
+    [
+        ("USD", [], "USD"),
+        ("USD", ["USD", None], "USD"),
+        (None, ["USD", "USD"], "USD"),  # the account was sent without one; its transactions state it
+        (None, [], None),
+        (None, [None], None),
+        (None, ["AUD", "USD"], None),
+        ("AUD", ["USD"], None),
+        ("US dollars", [], None),
+    ],
+)
+def test_the_currency_is_what_xero_states_never_a_default(
+    account: str | None, transactions: list[str | None], currency: str | None
+) -> None:
+    body = xero_body(
+        BankAccount={**ACCOUNT, "CurrencyCode": account},
+        BankTransactions=[
+            {**txn(f"t{i}", "2026-07-01", "SPEND", 1), "CurrencyCode": code}
+            for i, code in enumerate(transactions)
+        ]
+        # Outside the period: no figure uses it.
+        + [{**txn("later", "2026-08-01", "SPEND", 1), "CurrencyCode": "NZD"}],
+    )
+    assert parse_xero(body).currency == account
+    assert account_currency(parse_xero(body), *JULY) == currency
+
+
 # -- Pairing ---------------------------------------------------------------------------------------
 
 
@@ -201,9 +298,47 @@ def test_every_line_is_paired_once_and_the_rest_is_categorised() -> None:
         "ledger_net_movement": "1090.00",
         "missing_in_feed_total": "-5.50",
         "uncoded_total": "1091.00",
+        "not_on_statement_total": "-7.00",
+        "unmatched_transaction_total": "-3.00",
         "gst_coding_mismatch_total": "0.00",
-        "unexplained_difference": "19.00",
+        "gst_coding_unchecked_total": "0.64",
+        # 2194.50 + 5.50 - 1091.00 - 7.00 - 3.00 - 1090.00: f4 is uncoded and also not on the
+        # statement, so the contract's formula takes off -9.00 the bank side never had.
+        "unexplained_difference": "9.00",
     }
+
+
+@pytest.mark.parametrize(
+    ("feed", "transactions", "totals"),
+    [
+        # (not_on_statement, unmatched_transaction, unexplained_difference)
+        ([("f1", 5)], [("t1", 5), ("t2", 7)], ("0.00", "-7.00", "0.00")),
+        ([("f1", 5), ("f2", 8)], [("t1", 5), ("t2", 8)], ("-8.00", "0.00", "0.00")),
+        ([("f1", 5), ("f2", 8)], [("t1", 5), ("t2", 8), ("t3", 7)], ("-8.00", "-7.00", "0.00")),
+    ],
+)
+def test_the_difference_adds_back_what_only_xero_has(
+    feed: list[tuple[str, int]], transactions: list[tuple[str, int]], totals: tuple[str, str, str]
+) -> None:
+    body = xero_body(
+        StatementLines=[{"StatementLineID": f, "PostedDate": "2026-07-02", "Amount": -n} for f, n in feed],
+        BankTransactions=[txn(t, "2026-07-02", "SPEND", n) for t, n in transactions],
+    )
+    got = reconcile_lines([line(2, 2, "-5.00")], parse_xero(body), *JULY)["totals"]
+    assert (
+        got["not_on_statement_total"],
+        got["unmatched_transaction_total"],
+        got["unexplained_difference"],
+    ) == totals
+
+
+def test_each_gst_category_has_its_own_total_and_does_not_move_the_difference() -> None:
+    lines = [item("404", "INPUT", 0.5), item("999", "INPUT", 0.25), item("404", None, 0.13)]
+    body = xero_body(BankTransactions=[txn("t2", "2026-07-02", "SPEND", 5.5, *lines)])
+    body["StatementLines"] = body["StatementLines"][1:]
+    got = reconcile_lines([line(2, 2, "-5.50")], parse_xero(body), *JULY)["totals"]
+    assert (got["gst_coding_mismatch_total"], got["gst_coding_unchecked_total"]) == ("0.50", "0.38")
+    assert got["unexplained_difference"] == "0.00"
 
 
 def test_gst_override_is_flagged_with_both_tax_types_and_never_recoded() -> None:
@@ -270,6 +405,50 @@ def test_unknown_organisation_and_malformed_feed_are_unknown(
     assert "mismatches" not in malformed.data
     no_org = reconcile(ctx, PAYLOAD.model_copy(update={"client_id": "nobody"}))
     assert (no_org.outcome, no_org.missing) == (Outcome.UNKNOWN, ["client"])
+
+
+def set_profile(api: TestClient, **facts: Any) -> None:
+    profile = {"xero_organisation": "org-b", **facts}
+    r = api.put("/api/clients/b-client/profile", headers=B, json={"profile": profile})
+    assert r.status_code == 200, r.text
+
+
+def test_the_profile_names_the_bank_account(
+    ctx: AgentContext, api: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    serve(monkeypatch, tmp_path, {"org-b": two_account_body()})
+    # None, blank, not in Xero, and a number (never coerced to a code): unknown, naming the setting.
+    for facts in ({}, {"xero_bank_account": " "}, {"xero_bank_account": "092"}, {"xero_bank_account": 90}):
+        set_profile(api, **facts)
+        result = reconcile(ctx, PAYLOAD)
+        assert (result.outcome, result.missing) == (Outcome.UNKNOWN, ["profile.xero_bank_account"]), facts
+        assert result.data == {
+            "kind": "ledger_vs_feed",
+            "period": "2026-07-01/2026-07-31",
+            "currency": None,
+        }
+    set_profile(api, xero_bank_account=" 090 ")
+    result = reconcile(ctx, PAYLOAD)
+    assert (result.outcome, result.data["matched_count"]) == (Outcome.OK, 2), result.summary
+    assert "s1" not in json.dumps(result.data) and "BankTransactions/ts" not in json.dumps(result.data)
+
+
+def test_figures_are_labelled_in_the_accounts_currency_or_unknown(
+    ctx: AgentContext, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    serve(monkeypatch, tmp_path, {"org-b": xero_body(BankAccount={**ACCOUNT, "CurrencyCode": "USD"})})
+    result = reconcile(ctx, PAYLOAD)
+    assert (result.outcome, result.data["currency"]) == (Outcome.OK, "USD")
+    assert " USD." in result.summary and "AUD" not in result.summary
+
+
+def test_a_currency_nobody_states_is_unknown(
+    ctx: AgentContext, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    serve(monkeypatch, tmp_path, {"org-b": xero_body(BankAccount={"AccountID": "acc-bank", "Code": "090"})})
+    result = reconcile(ctx, PAYLOAD)
+    assert (result.outcome, result.missing) == (Outcome.UNKNOWN, ["connector.xero"])
+    assert result.data["currency"] is None and "totals" not in result.data
 
 
 def test_a_404_from_xero_is_unknown(

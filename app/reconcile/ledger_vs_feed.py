@@ -1,4 +1,4 @@
-"""Ledger vs bank feed (Australia, Xero) (ISS-0012).
+"""Ledger vs bank feed (Australia, Xero) (ISS-0012, ISS-0016).
 
 ``reconcile.requested`` with kind ``ledger_vs_feed`` reconciles three views of one bank account for
 the period (tests/m2_support.py item 5; tests/scenarios/au/test_ledger_vs_feed_au.py):
@@ -15,15 +15,23 @@ transaction is ``uncoded``; a feed line that is coded but not on the statement i
 transaction line whose TaxType differs from its account's default TaxType is flagged
 ``gst_coding_mismatch`` with the GST it claims; a line whose account or tax type is absent is
 ``gst_coding_unchecked``. Flags are for the preparer: nothing is recoded and no tax figure is
-computed. ``unexplained_difference`` is bank net - missing_in_feed - uncoded - ledger net.
+computed. ``unexplained_difference`` is bank net - missing_in_feed - uncoded + not_on_statement +
+unmatched_transaction - ledger net.
 
-Unknown means unknown: without the organisation, a bank statement, a readable statement or a
-readable answer from the connector, the outcome is ``unknown`` with ``missing`` naming the input,
-and nothing is reported as a mismatch. In production the unverified connector refuses.
+A statement does not say which bank account it is for. An organisation with several needs
+``profile.xero_bank_account`` (the account's Xero ``Code``), and only that account is reconciled; with
+one account the setting is optional, but if set it must match. Figures are in the account's own
+currency, never converted (:func:`account_currency`).
+
+Unknown means unknown: without the organisation, a bank statement, a readable statement, a readable
+answer from the connector, a settled bank account or a settled currency, the outcome is ``unknown``
+with ``missing`` naming the input, and nothing is reported as a mismatch. In production the
+unverified connector refuses.
 """
 
 from __future__ import annotations
 
+import re
 from collections import Counter, defaultdict, deque
 from collections.abc import Sequence
 from datetime import date
@@ -37,6 +45,7 @@ from app.agents.base import AgentContext
 from app.connectors import Connector, ConnectorNotVerified
 from app.documents import DocumentIntegrityError
 from app.reconcile.ledger_vs_feed_sources import (
+    BankAccountNotSettled,
     MalformedSource,
     StatementLine,
     XeroBank,
@@ -48,8 +57,10 @@ from app.schemas import AgentResult, Outcome
 from app.task_types import ReconcileRequested
 
 KIND = "ledger_vs_feed"
-CURRENCY = "AUD"
 XERO = "xero"
+ORGANISATION = "xero_organisation"
+BANK_ACCOUNT = "xero_bank_account"
+_CURRENCY_CODE = re.compile(r"[A-Z]{3}")  # ISO 4217, as Xero writes it
 
 SUGGESTED_FIX = {
     "missing_in_feed": (
@@ -113,6 +124,18 @@ def _statement_ref(line: StatementLine) -> Lineage:
 
 def _xero_ref(locator: str) -> Lineage:
     return connector_ref(XERO, locator)
+
+
+def account_currency(xero: XeroBank, start: date, end: date) -> str | None:
+    """The one currency of the figures: the bank account's ``CurrencyCode`` and that of each of its
+    transactions in the period, which must agree. An account sent without one takes its transactions'
+    currency. None (never a default) when nothing states it, two differ or it is not a currency code."""
+    stated = {t.currency for t in xero.transactions if start <= t.date <= end} | {xero.currency}
+    codes = {code for code in stated if code is not None}
+    if len(codes) != 1:
+        return None
+    code = codes.pop()
+    return code if _CURRENCY_CODE.fullmatch(code) else None
 
 
 def reconcile_lines(
@@ -206,8 +229,18 @@ def reconcile_lines(
         "ledger_net_movement": money(ledger_net),
         "missing_in_feed_total": money(sums["missing_in_feed"]),
         "uncoded_total": money(sums["uncoded"]),
+        "not_on_statement_total": money(sums["not_on_statement"]),
+        "unmatched_transaction_total": money(sums["unmatched_transaction"]),
         "gst_coding_mismatch_total": money(sums["gst_coding_mismatch"]),
-        "unexplained_difference": money(bank_net - sums["missing_in_feed"] - sums["uncoded"] - ledger_net),
+        "gst_coding_unchecked_total": money(sums["gst_coding_unchecked"]),
+        "unexplained_difference": money(
+            bank_net
+            - sums["missing_in_feed"]
+            - sums["uncoded"]
+            + sums["not_on_statement"]
+            + sums["unmatched_transaction"]
+            - ledger_net
+        ),
     }
     return {
         "statement_line_count": len(bank),
@@ -226,7 +259,7 @@ def _unknown(payload: ReconcileRequested, missing: list[str], summary: str) -> A
     return AgentResult(
         outcome=Outcome.UNKNOWN,
         summary=f"{summary} Nothing was reconciled.",
-        data={"kind": KIND, "period": _period(payload), "currency": CURRENCY},
+        data={"kind": KIND, "period": _period(payload), "currency": None},
         missing=missing,
     )
 
@@ -254,12 +287,17 @@ def reconcile(ctx: AgentContext, payload: ReconcileRequested) -> AgentResult:
     client = ctx.data.client(payload.client_id)
     if client is None:
         return _unknown(payload, ["client"], "This firm has no such client.")
-    value = (client.profile or {}).get("xero_organisation")
+    profile = client.profile or {}
+    value = profile.get(ORGANISATION)
     organisation = value.strip() if isinstance(value, str) else ""
+    named = profile.get(BANK_ACCOUNT)  # a code is text ("090"); a number cannot name one
+    bank_account = (named.strip() or None) if isinstance(named, str) else None
     has_statement = any(d.doc_type == "bank_statement" for d in ctx.data.documents(payload.client_id))
-    missing = ([] if organisation else ["profile.xero_organisation"]) + (
-        [] if has_statement else ["document.bank_statement"]
-    )
+    missing = [] if organisation else [f"profile.{ORGANISATION}"]
+    if named is not None and not isinstance(named, str):
+        missing.append(f"profile.{BANK_ACCOUNT}")
+    if not has_statement:
+        missing.append("document.bank_statement")
     if missing:
         return _unknown(payload, missing, "A required input is missing (see missing).")
 
@@ -276,10 +314,24 @@ def reconcile(ctx: AgentContext, payload: ReconcileRequested) -> AgentResult:
         )
     try:
         body = connector.get_json(f"/organisations/{quote(organisation, safe='')}/bank-transactions")
-        xero = parse_xero(body)
+        xero = parse_xero(body, bank_account)
+    except BankAccountNotSettled:
+        reason = (
+            "Which Xero bank account the statement belongs to is not settled: set the client's "
+            f"{BANK_ACCOUNT} to the code of one of the organisation's bank accounts in Xero."
+        )
+        return _unknown(payload, [f"profile.{BANK_ACCOUNT}"], reason)
     except (httpx.HTTPError, ValueError, ConnectorNotVerified) as exc:
         reason = f"Xero could not be read ({type(exc).__name__}), so the feed and its coding are unknown."
-        return _unknown(payload, ["connector.xero"], reason)
+        return _unknown(payload, [f"connector.{XERO}"], reason)
+
+    currency = account_currency(xero, payload.period_start, payload.period_end)
+    if currency is None:
+        reason = (
+            "Xero does not settle the bank account's currency: neither the account nor its transactions "
+            "in the period state one, or they state different ones."
+        )
+        return _unknown(payload, [f"connector.{XERO}"], reason)
 
     result = reconcile_lines(statement, xero, payload.period_start, payload.period_end)
     counts = Counter(m["category"] for m in result["mismatches"])
@@ -288,11 +340,11 @@ def reconcile(ctx: AgentContext, payload: ReconcileRequested) -> AgentResult:
         f"Reconciled {result.pop('statement_line_count')} bank statement lines against the Xero bank "
         f"feed and coded bank transactions for {_period(payload)}: {result['matched_count']} three-way "
         f"matches; mismatches: {flags or 'none'}. Unexplained difference "
-        f"{result['totals']['unexplained_difference']} {CURRENCY}. GST coding is flagged for the "
+        f"{result['totals']['unexplained_difference']} {currency}. GST coding is flagged for the "
         "preparer, never recoded."
     )
     return AgentResult(
         outcome=Outcome.OK,
         summary=summary,
-        data={"kind": KIND, "period": _period(payload), "currency": CURRENCY, **result},
+        data={"kind": KIND, "period": _period(payload), "currency": currency, **result},
     )

@@ -82,3 +82,30 @@ notes: |
   unexplained_difference adds back not_on_statement and unmatched_transaction; a client with more
   than one Xero bank account must name one in profile.xero_bank_account, otherwise the run is
   unknown; a non-AUD account is reported in its own currency. ROUTE: fixer, now.
+
+  FIXER-47 (2026-12-22, branch fix/ISS-0016-ledger-vs-feed-gaps, from main 7ad321d): the contract is
+  built as decided. On 7ad321d the six fail as in actual; with the fix they pass (acceptance 482
+  passed / 12 failed, the same on PostgreSQL; the 12 are ISS-0013 x8, ISS-0038 x2, ISS-0039 x2).
+  - parse_xero(body, bank_account=None) reads BankAccount or BankAccounts, picks the account by its
+    Code and drops other accounts' feed lines and transactions. profile.xero_bank_account is
+    documented in README.md. Unknown with missing [profile.xero_bank_account]: several accounts and
+    none named, a named code Xero does not have (also when there is only one account), or a value
+    that is not text (90 is never read as "090").
+  - Currency: the account's CurrencyCode and those of its transactions in the period must agree. The
+    golden BankAccount has no CurrencyCode, so an account sent without one takes the currency its
+    own transactions state (AUD there). None stated, two different ones, or not a three-letter code:
+    unknown, missing [connector.xero]. An unknown result has currency null (it said AUD before).
+  - Existing unit test changes (unit/test_reconcile_ledger_vs_feed.py): the ACCOUNT fixture now
+    states CurrencyCode AUD (nothing stated one, and AUD is no longer assumed); the exact totals of
+    test_every_line_is_paired_once_and_the_rest_is_categorised gain the three totals, and its
+    unexplained_difference is 9.00 instead of 19.00 (the add-back of -7.00 and -3.00).
+  For Team 1 / a CPA:
+  - The docstring says the difference is zero when every line is explained, whichever categories
+    occur. That is not so for a feed line that is uncoded and also not on the statement: it is
+    flagged uncoded only, the formula subtracts it from a bank net that never had it, and its
+    amount stays in unexplained_difference with the sign reversed (that unit test: -9.00 leaves
+    9.00). The formula is built as decided; no scenario covers the case.
+  - The statement CSV states neither account nor currency, so all of the client's bank statements
+    are taken as the named account's.
+  - A BAS draft for an organisation with BankAccounts of more than one stays unknown
+    (connector.xero): it covers every account, so it does not use xero_bank_account.

@@ -346,6 +346,18 @@ def test_xero_that_cannot_be_read_is_unknown(
     assert all(f.amount is None and f.status is FigureStatus.UNKNOWN for f in draft.figures)
 
 
+def test_an_organisation_with_several_bank_accounts_is_unknown_even_when_one_is_named(
+    factory: sessionmaker[Session], settings: Settings, xero: list[Any]
+) -> None:
+    # ISS-0016: xero_bank_account chooses what ledger_vs_feed reconciles; a BAS covers every account.
+    several = body(*SALES_AND_PURCHASES)
+    several["BankAccounts"] = [several.pop("BankAccount"), {"AccountID": "acc-2", "Code": "091"}]
+    xero[0] = several
+    draft = bas.compute(request(factory, settings, {**PROFILE, "xero_bank_account": "090"}))
+    assert draft.missing == ("connector.xero",)
+    assert {s for s, _, _ in figures(draft).values()} == {"unknown"}
+
+
 def test_an_unmapped_line_makes_every_label_unknown(
     factory: sessionmaker[Session], settings: Settings, xero: list[Any]
 ) -> None:

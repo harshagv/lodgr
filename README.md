@@ -63,6 +63,21 @@ unchanged. Startup and `make check-config` refuse a value that is not a whole nu
 reverse proxy in front must allow at least this limit and the upload's 25 MB + 64 KiB (for nginx,
 `client_max_body_size 26m`; its default, 1m, would refuse large documents before Lodgr sees them).
 
+**Xero bank reconciliation (Australia).** `reconcile.requested` with kind `ledger_vs_feed` reads these
+facts from the client's profile (`PUT /api/clients/{client_id}/profile`, body `{"profile": {...}}`,
+which replaces the whole profile):
+
+- `xero_organisation`: the client's Xero organisation. Required.
+- `xero_bank_account`: the Xero account code, as text (`"090"`), of the bank account the uploaded
+  statements belong to. Required when the organisation has more than one bank account, because a
+  statement does not say which account it is for; without it, or if it is not one of the
+  organisation's bank accounts, the run is `unknown` and reports `profile.xero_bank_account`. Only
+  that account is reconciled, so upload only its statements. With one bank account it is optional.
+
+Figures are in the bank account's own currency (`data.currency`), never converted. If Xero states no
+currency for the account or its transactions in the period, or states different ones, the run is
+`unknown`.
+
 ## How it is built
 
 Three agent teams with one job each (see `CLAUDE.md` and `agents/`): Team 1 writes tests from
