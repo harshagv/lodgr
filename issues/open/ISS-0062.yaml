@@ -138,3 +138,14 @@ notes: |
   4. Should there be an undo? Recommended: no, upload the file again.
   5. Must a second person confirm a withdrawal? Recommended: no, nothing is lost and it is in the log.
   Until 1 and 2 are answered the flag is shown and nothing is blocked.
+
+  USER DECISION (2026-12-23), on the five questions Team 1 brought back:
+  1. A draft or a return in review whose current version used a withdrawn document may not be sent for
+     review or approved until it is redrafted.
+  2. A return approved before the withdrawal may not be exported until it is reopened, redrafted and
+     approved again. The old approval stays in the history.
+  3. For a return already exported, the flag is enough.
+  4. No undo. Uploading the file again is the way back.
+  5. No second person confirms a withdrawal.
+  3 to 5 are what the contract already says. 1 and 2 are new refusals with no test yet: they are a second
+  step, Team 1 first, and are not part of the build of this issue's failing_tests.
