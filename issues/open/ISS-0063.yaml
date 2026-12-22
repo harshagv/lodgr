@@ -1,0 +1,44 @@
+id: ISS-0063
+title: 'gstr2b_itc: the same purchase register uploaded again with other bytes is added to the first, so register ITC and ITC on hold are doubled in an ok run'
+kind: bug
+milestone: M2
+failing_tests:
+- tests/scenarios/in/test_itc_match_in.py::test_purchase_register_uploaded_again_is_not_counted_twice
+expected: |
+  A purchase register exported or saved again does not count its invoices twice: they are counted once,
+  or the run is unknown and names both documents, as it is for two different GSTR-2B files for one month
+  (Team 1's ruling).
+actual: |
+  Reproduced on main 7c8297d through the task API with golden in-reco-2026q2, September 2026:
+  - register and GSTR-2B: ok, register ITC 82,822.21, eligible 62,600.00, on hold 20,222.21, 4 mismatches.
+  - the same register uploaded a second time, only its line endings changed: ok, register ITC 1,65,644.42,
+    eligible 62,600.00, on hold 1,03,044.42, 13 mismatches. Ten invoices are missing_in_gstr2b, including
+    second copies of matched ones, and the golden amount_mismatch and gstin_mismatch are gone (each now
+    missing_in_gstr2b and missing_in_register). Nothing says that the register is there twice.
+  Identical bytes are counted once. A corrected register has other bytes too, so it is added as well.
+suspected_root_cause: |
+  app/reconcile/gstr2b_itc.py _register_rows() (:276) joins the period's rows of every purchase register;
+  classified_documents() (:243) drops only identical bytes. match() then has two rows per invoice for one
+  GSTR-2B document, and pairs an amount or GSTIN mismatch only when there is one row on each side.
+related:
+- ISS-0011
+- ISS-0056
+- ISS-0062
+severity: high
+needs_human: false
+claimed_by: team1
+attempts: []
+notes: |
+  Found by Team 2 (2026-12-22) while checking what a second upload does elsewhere (ISS-0062). Not a
+  duplicate: no open or resolved issue mentions a second purchase register. Older than ISS-0056's fix.
+
+  SEVERITY high, by agents/team2.md: wrong tax figures (ITC per the register and ITC on hold) in an ok
+  run. For the user's priorities: eligible_itc, the figure GSTR-3B Table 4(A)(5) uses, was not affected,
+  because a GSTR-2B document is matched once; a GSTR-3B draft was not run for this case.
+
+  ROUTE: Team 1 first. Several registers for one month can be genuine (branches, or one per half-month),
+  so rows cannot simply be dropped. TO RULE: how a repeated row is told from a second document (supplier
+  GSTIN, number, type, date and amounts all equal?), and what happens to a corrected row (same invoice,
+  other amounts). For the sales register two documents with lines in the month are unknown
+  (app/returns/gstr3b.py Sources.sales_lines). The failing_tests id is NOT YET WRITTEN (rename freely, then
+  update this list). Then claimed_by null and a fixer.

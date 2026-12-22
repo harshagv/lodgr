@@ -1,0 +1,62 @@
+id: ISS-0057
+title: 'India bank reconciliation: overlapping, re-exported and newest-first statements are unknown with no detail, a repeat that nets to zero is counted twice, and a missing first month is not mentioned'
+kind: feature
+milestone: M2
+failing_tests:
+- tests/scenarios/in/test_bank_reco_in.py::test_overlapping_bank_statements
+- tests/scenarios/in/test_bank_reco_in.py::test_same_statement_exported_twice
+- tests/scenarios/in/test_bank_reco_in.py::test_newest_first_statement
+- tests/scenarios/in/test_bank_reco_in.py::test_gap_at_the_edge_of_the_period_is_flagged
+expected: |
+  Team 1 rules what India's bank reconciliation does with statements that overlap, are exported twice,
+  are listed newest first, or do not run on at the edge of the period, and golden scenarios fix it.
+  Whatever the ruling, no line is counted twice in an ok run (CLAUDE.md non-negotiable 5). The
+  Australian contract (tests/scenarios/au/test_ledger_vs_feed_au.py, "The bank statements") handles all
+  of these; India's docstring says "Not yet ruled for India".
+actual: |
+  Reproduced on main 7c8297d through the task API with golden in-reco-2026q2 (three monthly statements
+  and the Tally export: ok, bank net 84,733.95):
+  - July+August with August+September; the quarter with August on top; the quarter and the same file with
+    CRLF line endings: each unknown, missing [document.bank_statement]. The summary says "a statement for
+    part of the period is missing or two statements overlap", not where, and there is no finding.
+  - July listed newest first (two lines on 31 July): the same unknown. With one line a day it is read.
+  - A repeat that nets to zero is counted twice: a one-day statement of -500.00 (to 1,000.00) and
+    +500.00 (to 1,500.00), and its CRLF copy: ok, four bank lines, each payment in missing_in_books twice,
+    difference 0.00. The balances run on from the first copy to the second.
+  - A one-day statement whose lines run on both ways, listed newest first, after a line closing at
+    1,500.00: ok, opening and closing 1,000.00 (they are 1,500.00).
+  - Edge of the period: a line of 29 June closing at 4,00,000.00 before July's opening 5,00,000.00: ok,
+    not mentioned. July not uploaded, June closing at 5,00,000.00 and August opening at 5,19,989.50: ok,
+    difference 0.00, five entries missing_in_bank (one with July there), and nothing says a statement may be missing.
+suspected_root_cause: |
+  Spec gap (Team 1), then app/reconcile/bank.py _bank_lines() (:179): it keeps only lines of the period,
+  so the lines on either side are never compared; it sorts by date, upload and file line, so a
+  newest-first day is read backwards; and it compares each neighbouring pair (:203), which refuses every
+  overlap except one that returns to its starting balance. _distinct() (:131) drops identical bytes only.
+related:
+- ISS-0010
+- ISS-0056
+- ISS-0058
+- ISS-0062
+severity: medium
+needs_human: false
+claimed_by: team1
+attempts: []
+notes: |
+  First three points and the 29 June one reported by Team 1 in ISS-0056; the rest found by Team 2
+  (2026-12-22). Not a duplicate: ISS-0010 built this check and is resolved; no other issue mentions it.
+
+  SEVERITY medium, by agents/team2.md: a wrong workflow (a refusal that no upload can clear, see
+  ISS-0062) and wrong mismatches in rare ok runs. Not high: bank figures, not tax figures. Not low:
+  not only wording.
+
+  ROUTE: Team 1 first. The failing_tests ids are NOT YET WRITTEN (rename, merge or drop freely, then
+  update this list). Then claimed_by null and a fixer.
+
+  COULD statement_run.py SERVE BOTH COUNTRIES? Technically yes; whether it should is Team 1's and the
+  fixer's call. It is pure and reads only document id, line, date, amount and balance, all of which
+  India has. In the way: it takes the Australian StatementLine (`balance`; India's is
+  `closing_balance`); the findings' texts live in ledger_vs_feed.py; India's data has no
+  statement_findings. India's layout always states a balance (a blank one is unreadable), so
+  repeat_not_settled for a blank and balance_not_stated could not occur. ISS-0058, ISS-0059 and ISS-0061
+  concern that module and would come with it.

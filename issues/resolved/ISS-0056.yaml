@@ -136,3 +136,45 @@ notes: |
   so over 40 breaks are named by their distinct dates, and over 250 dates by the first 250 and a count;
   statement_findings always has all. A statement whose dates are in neither order is sorted by date, as
   the contract says; if its balances follow the listed order instead, it is unknown.
+resolved_on: 2026-12-22
+resolved_by_commit: 6036350c704c8e4a0f5276af07a91e35e8551a31
+resolution: |
+  Fixed in 6036350 (fixer-48, claim 2067551). Lines are those of main 7c8297d:
+  - app/reconcile/statement_run.py (new, pure): _read (:116, direction), _assemble (:243, overlaps),
+    _arrange (:375, order), _unsettled (:423), _breaks (:445), build_run (:506).
+  - app/reconcile/ledger_vs_feed.py: _statements (:337), _unusable (:394), _render_finding (:363),
+    STATEMENT_FIX (:115).
+  - README "Xero bank reconciliation (Australia)": what the statements must be, the findings.
+
+  TEAM 2 (2026-12-22, main 7c8297d): every test in failing_tests passes. Run by name with ISS-0055's
+  one: 23 cases pass on 7c8297d; on ff0aaae (clean export, before the fixes) 22 fail and the one
+  Team 1 said passes already (two payments, one statement) passes. Full runs on 7c8297d: unit 1063
+  passed (93 postgres deselected), postgres unit 93 passed, acceptance 517 passed / 12 failed
+  (ISS-0013 x8, ISS-0038 x2, ISS-0039 x2, each in exactly one open issue). CI gate run 51048200020:
+  success.
+
+  CHECKED AGAINST THE CONTRACT (own probes; scripts not committed). Through the task API with the
+  golden organisation:
+  - Holds: byte-identical re-uploads (two, three, month + quarter + month, with and without balances);
+    a header-only statement among good ones; zero-amount lines, alone, twice in a day and in an overlap;
+    periods of one day and starting mid-statement; a blank nearest line outside the period (the next
+    stated one is used); a statement of another account before or after the period (ok, flagged); an
+    unreadable statement (unknown, document:<id>); 39 to 400 breaks (all in statement_findings; the
+    summary names every date up to 250, then a count, 3,156 characters at most).
+  - line_order_not_settled: its advice works. A statement of the day before, or one that contains the
+    day, gives the opening and closing balance.
+  - As the contract accepts: another account's line whose balances happen to touch is not noticed (a
+    savings line opening at 27,898.00: bank net 7,910.50, missing_in_feed 12.50). The docstring's list
+    of undetectable cases names only a lone statement of the wrong account.
+  Through build_run: about 1.18 million random complete or gappy accounts with balances blank at random
+  or except at day end, and about 1.56 million complete ones with every balance stated whose balances
+  keep returning to the same value.
+
+  NOT RIGHT, filed separately (each needs statements the failing tests do not have):
+  - ISS-0059: one blank balance on one copy stops a whole overlap from being recognised.
+  - ISS-0060: following the advice of balance_not_stated or repeat_not_settled leaves the period unknown
+    for good.
+  - ISS-0061: three statements overlapping where the balance returns: a line counted twice, silently.
+  - ISS-0058: line_order_not_settled and the fixer's other choices, for Team 1 to confirm.
+  - ISS-0057: India's reconciliation has none of this. ISS-0062: no way to withdraw a wrong document.
+  Still for a CPA (not blocking): the README "ISS-0056 variants" (checked_by null).

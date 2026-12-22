@@ -1,0 +1,50 @@
+id: ISS-0060
+title: 'ledger_vs_feed: following the advice of balance_not_stated or repeat_not_settled (upload a statement with balances) makes the period unknown for good'
+kind: bug
+milestone: M2
+failing_tests:
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_statement_with_balances_added_to_one_without
+expected: |
+  A suggested_fix leads somewhere: after a preparer does what it says, the finding is settled or the
+  result is no worse than before.
+actual: |
+  Reproduced on main 7c8297d through the task API with golden au-reco-2026q1:
+  - The golden statement without balances: ok, golden matches and mismatches, balance_not_stated: "Compare
+    them with the bank's own record, or upload a statement with balances."
+  - Upload the same statement with balances, as advised: unknown, missing [document.bank_statement],
+    repeat_not_settled on every line, no figures. Its advice: "Upload a statement of these days that shows
+    the balance after each line, and check with the client which statements belong to this account."
+  - Do that too: still unknown. Any line with a blank copy stays unsettled whatever else is uploaded, and
+    a document cannot be withdrawn (ISS-0062).
+  - The same from Team 1's case (j): July-August and August-September without balances: unknown; add the
+    whole quarter with balances: still unknown, and now for July and September too.
+suspected_root_cause: |
+  app/reconcile/ledger_vs_feed.py STATEMENT_FIX: the texts of UNSETTLED (:121) and UNCHECKED (:134) advise
+  what app/reconcile/statement_run.py _unsettled() (:423) then refuses. The refusal is the contract's
+  ("blank on either"), read literally, as fixer-48 noted in ISS-0056.
+related:
+- ISS-0056
+- ISS-0058
+- ISS-0059
+- ISS-0062
+severity: medium
+needs_human: false
+claimed_by: team1
+attempts: []
+notes: |
+  Found by Team 2 (2026-12-22) by following each finding's advice. Not a duplicate: ISS-0059 is about the
+  lines that do state a balance.
+
+  SEVERITY medium, by agents/team2.md: a wrong workflow; the step the product recommends turns a usable
+  result into a lasting unknown. More than wording, because no wording gives the preparer a way out.
+
+  ROUTE: Team 1 first, for the ruling on a blank copy. Options, in no order of preference:
+  - as now, always unsettled: then both texts must stop advising an upload (a fixer's change), and the
+    only way out is ISS-0062;
+  - a statement with balances settles a blank copy when their lines agree in date, amount and order from
+    end to end, or up to the end of one of them, and the stated balances run on: counted once and reported
+    as repeated_lines. Two genuine sets of equal payments would then have to be told apart by the balances;
+  - settled only when counting the lines once lets every stated balance run on and counting them twice
+    does not. test_repeat_that_no_balance_settles_is_unknown[one-states] would need looking at again.
+  The failing_tests id is NOT YET WRITTEN (rename freely, then update this list). README's sentence "Keep
+  the Balance column filled" is right in every case. Then claimed_by null and a fixer.

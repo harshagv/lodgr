@@ -1,0 +1,62 @@
+id: ISS-0059
+title: 'ledger_vs_feed: one blank balance on one copy stops two overlapping statements from being recognised: false breaks, other periods unknown, or lines counted twice with no finding'
+kind: bug
+milestone: M2
+failing_tests:
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_blank_outside_the_period_does_not_undo_an_overlap
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_blank_on_one_copy_is_the_only_cause_reported
+expected: |
+  Lines that two statements state alike (date, amount, balance, sequence) are counted once, whatever
+  another line of those statements leaves blank. A blank outside the period does not change the period
+  ("Only lines of the period matter"), an unknown run gives "only the findings that caused it", and
+  balances_do_not_run_on means that a statement is missing or is of another account (contract, docstring
+  of the test module).
+actual: |
+  Reproduced on main 7c8297d through the task API with the golden organisation of au-reco-2026q1:
+  - The golden quarter uploaded twice, the second copy with one balance blank (5 September). July alone:
+    unknown, four balances_do_not_run_on, each between a line and its own copy (quarter line 2 and copy
+    line 2: 25,500.00 -> 20,000.00, "difference -5,500.00", and so on). August: the same, two breaks.
+    The quarter: eight such breaks beside the one repeat_not_settled that is the cause.
+  - Ordinary way to get there: a bank that prints a balance on the last line of each day only. An export
+    made during 12 August ends with a line that shows a balance; the later export shows that line
+    blank. July, complete and identical on both, is unknown with the same four breaks.
+  - Silent double count: 31 July -22.00 (78.00), +22.00 (100.00) on both statements, and a line of
+    5 August blank on one. July: ok, no finding, "Reconciled 4 bank statement lines"; both lines cited
+    from each statement, three missing_in_feed ("import the line") where one is right.
+  - Wrong opening and closing: statements overlapping in June with two June balances blank on one, and
+    a day of July that runs on both ways: ok, no finding, opening and closing 90.00. With those two
+    blanks filled in: 80.00 and 80.00, which is right.
+  The advice for the breaks starts with "Check whether a statement between these two lines is missing, and
+  upload it". Nothing is missing, and no upload clears it (ISS-0062).
+suspected_root_cause: |
+  app/reconcile/statement_run.py: _start_in() (:156) lays one statement over another only if all lines
+  agree up to the end of one of them, blank cells included, so one difference anywhere means no overlap.
+  Both copies then stay in the run, interleaved by date (_arrange, :416). _unsettled() (:423) looks only
+  at lines of the period and only for blanks, so the lines stated alike on both are not noticed, and
+  _breaks() (:445) compares a line with its own copy; where a day nets to zero that comparison succeeds.
+related:
+- ISS-0056
+- ISS-0058
+- ISS-0060
+- ISS-0061
+- ISS-0062
+severity: medium
+needs_human: false
+claimed_by: team1
+attempts: []
+notes: |
+  Found by Team 2 (2026-12-22) while verifying ISS-0056. Not a duplicate: ISS-0056's tests blank the same
+  lines on both copies, or all of one statement, and pass.
+
+  SEVERITY medium, as ISS-0056: bank totals and mismatches, not tax figures; mostly a refusal, rarely a
+  silent wrong result.
+
+  HOW OFTEN: in 657,802 random accounts with some balances blank, 2,680 false unknowns without a
+  repeat_not_settled and 50 silent double counts gave another result once only the blanks outside the
+  period were filled in. About 6,000 more had false breaks beside a repeat_not_settled.
+
+  ROUTE: Team 1 first, for one sentence: the contract counts a line once when "the end of one and the
+  start of the other, or the whole of one inside the other, are the same lines", which read literally is
+  what the code does, against the three sentences quoted in expected. The failing_tests ids are NOT YET
+  WRITTEN (rename freely, then update this list); the cases above can be cut from the golden CSV. What
+  happens to the blank line itself is ISS-0060. Then claimed_by null and a fixer.

@@ -1,0 +1,71 @@
+id: ISS-0062
+title: 'A wrongly uploaded or superseded document cannot be withdrawn, so it keeps every result it touches unknown'
+kind: feature
+milestone: M2
+failing_tests:
+- tests/scenarios/test_document_withdrawal.py::test_wrongly_uploaded_document_can_be_set_right
+expected: |
+  Not decided. QUESTION FOR THE USER: should a firm be able to withdraw a document that was uploaded by
+  mistake or replaced by a corrected one, so that later runs no longer read it, and if so, in which of the
+  ways below? The user has been asked and has not answered; nothing here is approved.
+actual: |
+  Checked on main 7c8297d. The document routes are upload, list, read metadata and read content;
+  DELETE, PATCH, PUT and POST on a document are 405. Agents read all of a client's documents of a type.
+  Through the API:
+  - Australia: the golden statement plus one of a savings account (15 August): August and the quarter are
+    unknown (balances_do_not_run_on) and stay so. The advice says to check whether a statement is of
+    another account; if it is, there is nothing to do about it.
+  - Australia: one statement not in the readable layout, dated 2019: every period is unknown
+    (document:<id>).
+  - India, GSTR-3B: a second sales register for the month with other bytes (what a corrected register is):
+    the redraft's 3.1 rows are unknown, naming both documents. app/returns/gstr3b.py says "a person must
+    choose", and app/reconcile/gstr2b_itc.py says the same of two GSTR-2B files for a month, but no way to
+    choose exists.
+  - India, ITC match: a second purchase register is added to the first (ISS-0063).
+suspected_root_cause: |
+  Never specified: app/api.py has no such route, app/models.py Document has no state besides doc_type, and
+  app/tenant_data.py _documents() (:87), where every agent's query starts, has nothing to filter on.
+related:
+- ISS-0056
+- ISS-0057
+- ISS-0059
+- ISS-0060
+- ISS-0063
+severity: medium
+needs_human: true
+claimed_by: null
+attempts: []
+notes: |
+  Raised by Team 1 in ISS-0056; reproduced by Team 2 (2026-12-22). Not a duplicate: no other issue asks
+  for it. SEVERITY medium, by agents/team2.md: a workflow with no way forward. Nothing wrong is reported as
+  right because of it, so not high.
+
+  OPTIONS, in no order of preference:
+  A. Leave as is. Audit log, lineage and retention: unchanged. A mistake is permanent for the periods it
+     touches; the firm works outside Lodgr for them. No new permission.
+  B. Withdraw: the document is marked as not to be used, with who, when and why; its bytes are kept.
+     Audit: one more event; document.uploaded stays. Lineage: earlier results still open the document, but
+     they rest on one that is no longer used, so it must be decided whether they, and drafts or approved
+     returns citing it, are flagged. Retention: nothing is destroyed. Needs a rule for undoing it.
+  C. Replace: as B, but only by naming the document that takes its place. Suits a corrected register; does
+     not suit a statement of another account, which has no replacement.
+  D. Choose per run or period which documents count, without changing the document. Audit: the choice is
+     recorded with each run. Lineage: unaffected. Retention: unaffected. The choice is made again each
+     time, or stored somewhere.
+  E. Delete the bytes. Audit: the log is append-only and keeps the upload event with the file's SHA-256.
+     Lineage: earlier results cite a document nobody can open (non-negotiable 4). Retention: the firm must
+     know that no duty to keep it applies. The only option that removes a file uploaded for the wrong
+     client.
+  RETENTION. CGST Act 2017 s.36: a registered person keeps the accounts and records required by s.35(1)
+  for 72 months from the due date of the annual return, longer during proceedings
+  (https://cbic-gst.gov.in/pdf/CGST-Act-Updated-31082021.pdf, p. 67, text as on 31.08.2021; later changes
+  not checked). Whether a wrongly uploaded copy is such a record is a question for a CA. The equivalent
+  Australian duties and both countries' privacy duties to erase were not verified (the official pages
+  could not be read from here), so nothing is claimed about them; a CPA should say.
+  ROLES, also open: uploads are made by partner, manager, preparer, article and client users. Who may
+  withdraw: any of them, staff only, partner or manager only; whether a second person confirms (four-eyes)
+  when a result already cites the document; and whether a client user may withdraw their own upload.
+
+  ROUTE: the user first. Then Team 1 writes the interface and tests (the failing_tests id is NOT YET
+  WRITTEN; rename freely) and a fixer builds it. If the answer is A, close this and change the advice
+  texts that point at a wrong document (app/reconcile/ledger_vs_feed.py STATEMENT_FIX).

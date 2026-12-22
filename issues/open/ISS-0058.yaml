@@ -1,0 +1,64 @@
+id: ISS-0058
+title: 'ledger_vs_feed contract: line_order_not_settled is not in it, and days that return to the same balance and the fixer''s other choices for bank statements are unruled'
+kind: feature
+milestone: M2
+failing_tests:
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_day_that_runs_on_both_ways
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_one_day_statement_that_fits_in_two_places
+expected: |
+  The contract (docstring of tests/scenarios/au/test_ledger_vs_feed_au.py) names every finding the agent
+  can report and rules on the cases below, so a preparer and a reviewer can rely on them. It now says
+  "Not ruled: a statement of a single day whose lines run on in both directions".
+actual: |
+  On main 7c8297d (6036350), through the task API; amounts are synthetic:
+  1. line_order_not_settled (ok) is reported for such a day and the opening or closing balance is null.
+     The contract's table does not have it.
+  2. A one-day statement that runs on both ways is read in the direction in which it overlaps another
+     statement, even when only the other direction lets every balance run on. A: 2 July +10.00 (100.00),
+     -10.00 (90.00). B: 1 July -10.00 (90.00). A and B: ok. Add C: 2 July +10.00 (100.00), 3 July -10.00
+     (90.00): unknown, balances_do_not_run_on 90.00 -> 100.00, although B, A, C in that order runs on
+     throughout and nothing is missing.
+  3. Lines equal in date, amount and balance are taken as one line, but after a reversal they can be two.
+     The contract says two payments of one date and amount are two lines "and their balances differ";
+     +10.00 (110.00), -10.00 (100.00), +10.00 (110.00) on one day has two lines with the same balance. A
+     statement with the first +10.00, and another with the last three lines -10.00, +10.00 and 2 July
+     -10.00: counted once, opening 110.00 and bank net -10.00, where the bank had 100.00 and 0.00. Only
+     repeated_lines shows it.
+  4. A statement whose dates are in neither order (say, credits first, then debits) is sorted by date. If
+     its balances follow the listed order it is unknown, with a break at almost every line.
+  5. The summary names every date for up to 250 dates of breaks, then the first 250 and a count. The
+     contract says it names both dates of every break. statement_findings has all of them.
+  6. A blank balance on either copy of a line is always repeat_not_settled, even when the balances around
+     it fit only one reading: ISS-0060 has the evidence and the options.
+suspected_root_cause: |
+  Spec gap (Team 1). The choices are in app/reconcile/statement_run.py _join() (:216, points 2 and 3),
+  _read() (:116, point 4), _doubt() (:468, point 1), _unsettled() (:423, point 6), and
+  app/reconcile/ledger_vs_feed.py _breaks_named() (:379, point 5).
+related:
+- ISS-0056
+- ISS-0057
+- ISS-0059
+- ISS-0060
+- ISS-0061
+severity: medium
+needs_human: false
+claimed_by: team1
+attempts: []
+notes: |
+  Fixer-48 listed its choices in ISS-0056 and asked Team 1 to confirm them; reproduced by Team 2
+  (2026-12-22). One issue because it is one passage of the contract. Not a duplicate: ISS-0056 is
+  resolved with this left open.
+
+  SEVERITY medium, by agents/team2.md: points 2 and 3 can make a complete record unknown or an ok run's
+  bank totals wrong. Not high: no tax figure. The rest alone would be low.
+
+  HOW OFTEN: only when a day returns to a balance it had (a dishonoured payment presented again) and a
+  statement begins or ends within that day. In 977,714 random complete accounts built to do this all the
+  time, point 3 gave about 64,000 ok runs with a line too few and point 2 about 2,300 false unknowns.
+
+  ROUTE: Team 1. The failing_tests ids are NOT YET WRITTEN and may pass at once where the ruling is
+  today's behaviour (rename, merge or drop freely, then update this list). FOR THE RULING: keep, rename
+  or drop line_order_not_settled; for points 2 and 3, whether two readings that both fit are decided (by
+  which rule) or reported as not settled; confirm or change 4 and 5.
+  What a preparer sees for point 1 is sound: the advice (upload a statement that also covers the day
+  before or after) settles it, checked both ways.

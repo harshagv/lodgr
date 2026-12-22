@@ -114,3 +114,19 @@ notes: |
   date and account and that the bank has the line, before coding it. Category, lineage, totals and
   formula are unchanged, and so is the unit test's 9.00. The module docstring says what a non-zero
   unexplained_difference means. README says nothing about either and is unchanged.
+resolved_on: 2026-12-22
+resolved_by_commit: 7c8297d3abd802b940019b8423126a745bad97ea
+resolution: |
+  Fixed in 7c8297d (fixer-48, claim 368ef66), as Team 1 ruled: app/reconcile/ledger_vs_feed.py
+  UNCODED_NOT_ON_STATEMENT_FIX (:108), used for a feed line with neither a transaction nor a statement
+  line (:260). Category, lineage, totals and formula are unchanged.
+
+  TEAM 2 (2026-12-22, main 7c8297d): the failing test passes (it fails on ff0aaae, the commit before the
+  fixes), and so do the three cases of ::test_unexplained_difference_is_what_only_the_feed_has. Full
+  runs: see ISS-0056. Read against the ruling sentence by sentence: uncoded once, lineage the feed line
+  alone, in uncoded_total only, difference minus its amount, advice of its own. The advice says not to
+  code the line until the bank's own record shows it, and to check first that the statements cover its
+  date and account and whether the feed repeats or misdates another line: the right order for a
+  preparer. The ordinary uncoded line keeps its advice, and unit/test_reconcile_ledger_vs_feed.py keeps
+  its 9.00 (now :317).
+  Still for a CPA (not blocking): the README "ISS-0055 variants" (checked_by null).
