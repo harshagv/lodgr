@@ -59,7 +59,7 @@ related:
 - ISS-0063
 severity: medium
 needs_human: false
-claimed_by: null
+claimed_by: fixer-50
 attempts: []
 notes: |
   Raised by Team 1 in ISS-0056; reproduced by Team 2 (2026-12-22). Not a duplicate: no other issue asks
