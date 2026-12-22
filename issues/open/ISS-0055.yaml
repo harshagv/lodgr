@@ -1,0 +1,87 @@
+id: ISS-0055
+title: 'ledger_vs_feed: a feed line that is uncoded and also not on the statement leaves its amount, sign reversed, in unexplained_difference'
+kind: bug
+milestone: M2
+failing_tests:
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_uncoded_feed_line_not_on_statement
+expected: |
+  Team 1's contract says what happens to a Xero bank feed line that has neither a transaction nor a
+  statement line: its category or categories, the totals it counts in, and the resulting
+  unexplained_difference. A golden scenario fixes the figures and the code matches it. Today the
+  contract (docstring of tests/scenarios/au/test_ledger_vs_feed_au.py) says two things that cannot
+  both hold for such a line: "a feed line with no transaction -> uncoded", with uncoded subtracted,
+  and that the difference is "zero when every line is explained, whichever categories occur".
+actual: |
+  Reproduced on main 3df87a3 through the task API: golden au-reco-2026q1 plus one feed line sl-0009 of
+  25 Sep 2026, -9.00, with no transaction and no statement line. Outcome ok, "Unexplained difference
+  9.00 AUD":
+  - mismatches: the golden ones plus uncoded -9.00, lineage [StatementLines/sl-0009] only. Nothing
+    says it is not on the statement except the missing line reference; its suggested_fix is the
+    ordinary uncoded one (find out what it is, then code it), with no advice to check the statement.
+  - totals: bank net 7,898.00; feed net 4,589.00; ledger net -4,202.00; missing_in_feed_total
+    3,300.00; uncoded_total 8,791.00; not_on_statement_total and unmatched_transaction_total 0.00;
+    unexplained_difference 7,898.00 - 3,300.00 - 8,791.00 + 0.00 + 0.00 + 4,202.00 = 9.00.
+  Variants: +1,234.56 leaves -1,234.56. A second feed copy of the golden uncoded 8,800.00 receipt
+  leaves -8,800.00. -9.00 and +9.00 together leave 0.00, so two such lines can hide each other.
+  reconcile_lines alone, with that one feed line and nothing else: bank net 0.00, uncoded_total
+  -9.00, unexplained_difference 9.00.
+  This is the only way the difference can be other than zero: it equals minus the sum of the uncoded
+  feed lines that are not on the statement (from the formula, and in 20,000 random small cases).
+suspected_root_cause: |
+  Spec gap (Team 1), then app/reconcile/ledger_vs_feed.py reconcile_lines(): the loop over feed lines
+  not on the statement flags one without a transaction "uncoded" (:193), into the same sums["uncoded"]
+  as uncoded lines that are on the statement (:182). The difference (totals, from :224) subtracts all
+  of it from the bank net, which never included the off-statement ones. The code follows the formula
+  the contract gives.
+related:
+- ISS-0012
+- ISS-0016
+- ISS-0056
+severity: medium
+needs_human: false
+claimed_by: team1
+attempts: []
+notes: |
+  Reported by fixer-47 in its note on ISS-0016 (0f57b79) and reproduced by Team 2 on main 3df87a3
+  (2026-12-22). Not a duplicate: searched issues/open and issues/resolved for uncoded,
+  not_on_statement and unexplained_difference; only ISS-0012 and ISS-0016 (both resolved) concern
+  them, and ISS-0016's decided contract is built as written. Older than 0f57b79: on 7ad321d the same
+  formula terms applied.
+
+  SEVERITY medium. Not high by agents/team2.md: no tax figure, deadline, leak, approval, tenancy or
+  connector is involved; the line is flagged, and the error usually shows as a non-zero difference.
+  Not low: a reported figure is wrong, not only its wording. For comparison, Team 1 raised ISS-0016 to
+  high for a USD account labelled AUD together with a non-zero difference when every line is explained;
+  only the second applies here.
+
+  ROUTE: Team 1 first (claimed_by team1). The failing_tests id above is NOT YET WRITTEN (rename freely,
+  then update this list): a scenario and golden variant in au-reco-2026q1 (e.g. the sl-0009 -9.00 line
+  above). Closest existing test: ::test_feed_line_not_on_statement_is_flagged. Then Team 1 sets
+  claimed_by to null and a fixer claims it.
+
+  TEAM 1 MUST RULE ON: (1) which category or categories such a line gets; (2) which totals it counts
+  in; (3) what unexplained_difference is, and the docstring's sentence about it. Options, in no order
+  of preference, with the -9.00 example:
+  - uncoded only, as now, and the formula no longer subtracts lines that are not on the statement:
+    uncoded_total 8,791.00, difference 0.00. The published totals alone then do not reproduce the
+    difference unless a total for these lines is added.
+  - both uncoded and not_on_statement: uncoded_total 8,791.00, not_on_statement_total -9.00, difference
+    0.00 with the formula unchanged. One feed line is then in two mismatches, while
+    test_ledger_vs_feed_lineage_covers_every_line_once expects each line once (golden data only), and
+    not_on_statement no longer means "coded".
+  - not_on_statement only: uncoded_total 8,800.00, not_on_statement_total -9.00. With the formula
+    unchanged the difference is -9.00 (the ledger does not have the line either), so the formula would
+    have to add back only coded lines.
+  - a category and total of its own, outside the formula: uncoded_total 8,800.00, difference 0.00 with
+    the formula unchanged; a fourth new name in the contract.
+  - leave the difference non-zero on purpose for such a line: the docstring then says so, and with
+    which sign.
+  Two facts for the ruling: once this case gives zero, the formula gives 0.00 for every input, so the
+  figure would no longer signal anything; and the user confirmed the category names and the formula as
+  written (ISS-0016 USER DECISION, 2026-12-11), so a ruling that changes either should go back to the
+  user before a fixer starts.
+
+  FOR THE FIXER: unit/test_reconcile_ledger_vs_feed.py
+  ::test_every_line_is_paired_once_and_the_rest_is_categorised pins today's 9.00 (:307) with a comment
+  saying why; it changes only as the ruling requires, citing this issue. An incomplete statement
+  produces this case too (ISS-0056, "August missing").

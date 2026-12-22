@@ -1,0 +1,74 @@
+id: ISS-0056
+title: 'ledger_vs_feed: bank statements that overlap, leave a gap or belong to another account are summed without a check, so an "ok" run reports wrong bank totals'
+kind: bug
+milestone: M2
+failing_tests:
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_overlapping_bank_statements
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_bank_statements_with_a_gap
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_statement_of_another_bank_account
+expected: |
+  When the uploaded statements do not form one continuous run of one account (opening balance + net
+  movement = closing balance, line by line), the result says so instead of presenting the sums as the
+  bank's record (CLAUDE.md non-negotiable 5). How (unknown, a flag, or removing repeated lines) is
+  Team 1's ruling. India's bank reconciliation already answers unknown, missing
+  [document.bank_statement] (app/reconcile/bank.py _bank_lines, :203).
+actual: |
+  Reproduced on main 3df87a3 through the task API with the golden organisation of au-reco-2026q1 and
+  its own statement, split or repeated (whole statement: opening 20,000.00 + net 7,898.00 = closing
+  27,898.00). Every run is outcome ok and nothing mentions the statements:
+  - Overlap (July+August and August+September): bank net 13,948.00, opening 20,000.00, closing
+    27,898.00 (they no longer add up). August's two lines are flagged missing_in_feed (8,800.00 and
+    -2,750.00) although the feed has both, with the fix "import the line (or the statement) into Xero
+    and code it": followed, that would enter them twice. "Unexplained difference 0.00".
+  - The same statement saved with other line endings (so another sha256): every line twice, bank net
+    15,796.00, nine false missing_in_feed, difference 0.00.
+  - Gap (August not uploaded): bank net 1,848.00, same opening and closing; August's lines become
+    not_on_statement and uncoded, and the difference is -8,800.00 (ISS-0055).
+  - Two bank accounts, "090" named, both accounts' statements uploaded: the savings interest 12.50 is
+    in bank net (7,910.50) and flagged missing_in_feed on account 090; difference 0.00.
+  - A statement with no line in the period: ok, "Reconciled 0 bank statement lines", every coded feed
+    line not_on_statement. India answers unknown.
+  - One statement listed newest first with two lines on one day (+10.00 to 110.00, then -5.00 to
+    105.00): opening 110.00 and closing 110.00 instead of 100.00 and 105.00.
+  Contiguous monthly statements, uploaded in any order, give the golden result.
+suspected_root_cause: |
+  app/reconcile/ledger_vs_feed.py: _statement_lines() (:267) skips only byte-identical uploads and
+  joins every other bank_statement of the client; reconcile_lines() (:145) sorts the lines by date,
+  sums them (:219) and takes the opening and closing balances from the first and last line (:222, :223)
+  without comparing them with the sum or checking that each balance follows from the one before.
+  StatementLine.balance is parsed and otherwise unused. The contract does not mention any of this.
+related:
+- ISS-0010
+- ISS-0012
+- ISS-0016
+- ISS-0055
+severity: medium
+needs_human: false
+claimed_by: team1
+attempts: []
+notes: |
+  Found by Team 2 (2026-12-22, main 3df87a3) while probing fixer-47's note on ISS-0016 that the
+  statement CSV names neither account nor currency. Not caused by 0f57b79: this code dates from
+  ISS-0012. Not a duplicate: no open or resolved issue mentions overlapping or missing statements.
+  Distinct from ISS-0055, which is about one feed line's category and the formula and happens with
+  complete statements too.
+
+  SEVERITY medium. Not high by agents/team2.md: the wrong figures are bank totals and mismatches, not
+  tax figures; the GST flags and the BAS draft read only Xero. Not low: the run says ok, and in the
+  overlap case the difference is 0.00, so nothing prompts a second look.
+
+  ROUTE: Team 1 first (claimed_by team1). The failing_tests ids above are NOT YET WRITTEN (rename, merge
+  or drop freely, then update this list); variants can be cut from
+  documents/bank_statement_2026q1.csv as above. Then Team 1 sets claimed_by to null and a fixer claims
+  it. TEAM 1 MUST RULE ON:
+  - the outcome when balances do not run on: unknown as in India, a flag on an ok result, or (overlap
+    only) counting repeated lines once. Two genuine payments of the same date and amount look like a
+    repeat unless the balance is compared too;
+  - a statement without balances (the Balance cell may be blank in the Australia layout, and such a
+    statement cannot be checked this way);
+  - line order: the layout does not say oldest first, so whether a newest-first file is read, refused
+    or covered by the first rule;
+  - a statement with no line in the period.
+  README already tells the firm to upload only the named account's statements (ISS-0016).
+  India's check is app code pinned only by a unit test (unit/test_reconcile_bank.py, case
+  "balances-break"); Team 1 may want to state it in the India contract as well.

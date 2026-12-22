@@ -109,3 +109,66 @@ notes: |
     are taken as the named account's.
   - A BAS draft for an organisation with BankAccounts of more than one stays unknown
     (connector.xero): it covers every account, so it does not use xero_bank_account.
+resolved_on: 2026-12-22
+resolved_by_commit: 0f57b7938e0110704b1af6959ebcb615153c3d9b
+resolution: |
+  Fixed in 0f57b79 (fixer-47, claim ddc67b8), implementing the USER DECISION above. Line numbers are
+  those of main 3df87a3 (3df87a3 adds documentation only):
+  - app/reconcile/ledger_vs_feed.py: the three new totals and the difference that adds back
+    not_on_statement and unmatched_transaction (reconcile_lines :141, totals from :224);
+    account_currency (:129); xero_bank_account read from the profile (:293); CURRENCY = "AUD" is gone.
+  - app/reconcile/ledger_vs_feed_sources.py: _bank_accounts (:249, BankAccount or BankAccounts),
+    _select_account (:264, by Code), parse_xero(body, bank_account=None) (:273),
+    BankAccountNotSettled (:40), XeroBank.currency.
+  - README "Xero bank reconciliation (Australia)" documents xero_organisation and xero_bank_account.
+
+  TEAM 2 (2026-12-22, main 3df87a3): the six failing_tests run by name: 6 failed on 7ad321d (clean
+  export, the commit before the fix) as in actual, 6 passed on 3df87a3. Full runs on 3df87a3: make
+  test-unit 984 passed (93 postgres tests deselected); pytest -m postgres unit 93 passed (scratch
+  PostgreSQL 17); make test-acceptance 482 passed / 12 failed; make acceptance-postgres PASS (482/12
+  on both, 12 known on both). The 12 are ISS-0013 x8 (two ids parametrised x2), ISS-0038 x2 and
+  ISS-0039 x2, each named in exactly one open issue. CI gate run 51027740545 on 3df87a3: success.
+
+  CHECKED AGAINST THE USER DECISION (Team 2's own probes, through the task API with the golden
+  organisation of au-reco-2026q1 and variants of it; scripts not committed):
+  - Several accounts: none named, blank, a code Xero does not have ("999"), a chart code that is not
+    a bank account ("200") and every non-text value the profile API accepts (90, 0, true, false, a
+    list) are unknown with missing [profile.xero_bank_account], no mismatches and currency null (an
+    object is refused by the profile API, 422). "090" gives exactly the golden result; "091"
+    reconciles only the savings account's feed line and transaction.
+  - One account: right code or blank gives the golden result; a wrong code or a number is unknown.
+  - Currency: account and transactions USD, or the account USD and the transactions silent: "USD" in
+    data and summary, figures unconverted. Account USD with AUD transactions: unknown,
+    [connector.xero]. Account without a CurrencyCode: transactions stating one currency give that one
+    (AUD, NZD); stating none or two, unknown. A DELETED transaction's currency, or that of a
+    transaction on another account, does not count (AUD 090 beside a USD 091 is AUD, and the reverse).
+  - Both response shapes at once, or a feed line without BankAccountID when there are several
+    accounts: unknown, [connector.xero].
+  - The formula: over 20,000 random small cases the difference is zero except for feed lines that are
+    uncoded and not on the statement, when it is minus their sum (fixer-47's first point): ISS-0055.
+
+  BAS DRAFT (app/returns/bas.py, unchanged; also calls parse_xero): 16 Xero bodies through
+  bas.compute on 7ad321d and 3df87a3. Same drafts for one account (with or without a CurrencyCode),
+  USD transactions (unknown), a transaction on another account (unknown) and BankAccounts of two or
+  none (unknown). Differences, none a wrong figure, all in shapes no golden organisation has:
+  - BankAccounts holding one account now drafts (was unknown);
+  - BankAccount and BankAccounts together are now unknown (BankAccounts was ignored);
+  - a feed line with BankAccountID null makes the draft unknown (was ignored), and a feed line of
+    another account is no longer read, so a malformed one no longer makes the draft unknown.
+
+  FIXER-47's OPEN POINTS:
+  - uncoded and not on the statement: reproduced, filed as ISS-0055 (Team 1 rules first).
+  - the statement CSV names no account or currency: naming one is what xero_bank_account is for, and
+    README says to upload only that account's statements, so not filed as such. But nothing notices
+    when that is not done, nor when two statements of the one account overlap or leave a gap: wrong
+    bank totals in an "ok" run. Older than this fix (ISS-0012); filed as ISS-0056.
+  - a single BankAccount with a transaction on another account: reproduced, the transaction is
+    dropped and the run is ok with the golden figures, which are right for the account Xero returned.
+    Not filed: BankAccount means "the organisation's only account" in Lodgr's own simulator shape,
+    the contract says other accounts' data is neither matched nor flagged, and the BAS, which needs
+    the whole organisation, is unknown in this case (mapping.xero:BankAccount/other). For the design
+    of the live Xero path: such a response contradicts itself, so it could ask for
+    xero_bank_account instead.
+
+  Still for a CPA (not blocking): the golden README "ISS-0016 variants" is awaiting sign-off
+  (checked_by null), including reporting a foreign-currency account in its own currency.
