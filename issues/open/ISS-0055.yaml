@@ -39,7 +39,7 @@ related:
 - ISS-0056
 severity: medium
 needs_human: false
-claimed_by: null
+claimed_by: fixer-48
 attempts: []
 notes: |
   Reported by fixer-47 in its note on ISS-0016 (0f57b79) and reproduced by Team 2 on main 3df87a3
