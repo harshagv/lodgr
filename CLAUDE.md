@@ -215,7 +215,10 @@ steps; steps 2 and 3 are reviewer agents (`agents/reviewers/`).
 2. **Code review agent:** coding standards, no dead code, reuses libraries.
 3. **Security agent:** secrets, PII masking, injection, tenancy isolation, dependency audit.
 4. **Accuracy:** full golden and scenario suite on the change and on its base; no test that passes
-   on the base may fail on the change.
+   on the base may fail on the change, or disappear from it. Team 1 may remove or replace a passing
+   test only by declaring it in the commit that does so, one line per test, with the id as the gate
+   prints it: `Removed-test: <test id> -- <reason>`. The gate accepts that on `tests/…` branches and
+   on `main`, nowhere else.
 5. **Rules check:** every pack rule is schema-valid, cites an https source and has a fixture; any
    number in output traces to a rule id and a source line.
 

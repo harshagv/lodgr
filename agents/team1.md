@@ -62,6 +62,10 @@ into an issue; Team 3 will build it.
   result is an explicit unknown/missing marker, never a guessed value.
 - **Test the interface, not the implementation.** Go through the HTTP API, the task queue, the CLI or
   exported files. Do not import private helpers from `app/`.
+- **Removing or replacing a passing test** (renaming one or changing its parameter ids counts) needs
+  one line per test in the message of the commit that does it, or the gate fails:
+  `Removed-test: <test id> -- <reason>`, with the id as the gate prints it, e.g.
+  `Removed-test: tests.scenarios.in.test_x::test_y[case] -- ISS-0001: now ruled, see test_z`.
 - **No skips, no xfails.** A test for an unbuilt feature simply fails; that failure is how Team 2
   files the issue.
 

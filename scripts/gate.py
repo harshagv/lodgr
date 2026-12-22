@@ -8,7 +8,8 @@ Steps (any failure fails the gate):
   rules      every pack rule loads, cites an https source, has its fixture
   deps       pip-audit on requirements.txt (needs network; --offline skips it and says so)
   accuracy   acceptance suite on HEAD (and on BASE when given): no test that passes on BASE may
-             fail or disappear on HEAD
+             fail on HEAD, nor disappear unless Team 1 declares it in the commit that removes it:
+             a line "Removed-test: <test id> -- <reason>"
 
 Gate steps 2 and 3 of CLAUDE.md (code-review and security agents) run outside this script; see
 agents/reviewers/.
@@ -43,6 +44,9 @@ SKIP_MARKERS = re.compile(
     r"pytest\.mark\.(skip|skipif|xfail)|pytest\.(skip|xfail|importorskip)\(|unittest\.skip|"
     r"__test__\s*=\s*False|--deselect|collect_ignore"
 )
+
+# A passing test that Team 1 removes or replaces on purpose, declared in the commit message.
+REMOVED_TEST = re.compile(r"^Removed-test: (\S.*?) -- (\S.*)$", re.MULTILINE)
 
 
 @dataclass
@@ -222,6 +226,32 @@ def run_acceptance(tree: Path, out: Path) -> dict[str, str]:
     return results
 
 
+def declared_removals(base: str) -> dict[str, str]:
+    """{test id: reason} from the messages of the commits since ``base`` that change tests/. Only
+    those: a fixer's commit cannot change tests/, so it cannot declare a removal either."""
+    messages = git("log", "--format=%B", f"{base}..HEAD", "--", "tests")
+    return {m[1]: m[2].strip() for m in REMOVED_TEST.finditer(messages)}
+
+
+def judge_regressions(
+    gate: Gate, base: str, before: dict[str, str], head: dict[str, str], branch: str, declared: dict[str, str]
+) -> list[str]:
+    """Every test that passes on ``base`` and not on HEAD; each fails the gate, except one that is gone
+    and declared, on a tests/ branch or on main (where CI sees the same commits after the merge)."""
+    may_remove = branch == "main" or role_for(branch)[0] == "tests"
+    regressions = [t for t, s in before.items() if s == "passed" and head.get(t) != "passed"]
+    for test_id in regressions:
+        if test_id in head:
+            gate.fail("accuracy", f"regression: {test_id} passed on {base}, now {head[test_id]}")
+        elif may_remove and test_id in declared:
+            gate.note("accuracy", f"passing test removed: {test_id}: {declared[test_id]}")
+        else:
+            gate.fail("accuracy", f"regression: {test_id} passed on {base}, now missing")
+            if may_remove:
+                print(f"       if on purpose, its commit must say: Removed-test: {test_id} -- <reason>")
+    return regressions
+
+
 def step_accuracy(gate: Gate, base: str | None) -> dict[str, object]:
     print("\n== accuracy: acceptance suite, regressions against base", flush=True)
     head = run_acceptance(ROOT, RESULTS / "acceptance.xml")
@@ -242,13 +272,7 @@ def step_accuracy(gate: Gate, base: str | None) -> dict[str, object]:
     finally:
         subprocess.call(["git", "worktree", "remove", "--force", str(worktree)], cwd=ROOT)  # noqa: S603, S607
         shutil.rmtree(tmp, ignore_errors=True)
-    role, _ = role_for(branch_name())
-    regressions = [t for t, s in before.items() if s == "passed" and head.get(t) != "passed"]
-    for test_id in regressions:
-        if test_id not in head and role == "tests":
-            gate.note("accuracy", f"Team 1 removed passing test {test_id}: needs a cited reason")
-            continue
-        gate.fail("accuracy", f"regression: {test_id} passed on {base}, now {head.get(test_id, 'missing')}")
+    regressions = judge_regressions(gate, base, before, head, branch_name(), declared_removals(base))
     newly = [t for t, s in head.items() if s == "passed" and before.get(t) != "passed"]
     summary["base"] = {
         s: sum(1 for v in before.values() if v == s) for s in ("passed", "failed", "error", "skipped")

@@ -8,6 +8,8 @@ wrong figure, a wrong deadline or a wrong workflow that the suite does not catch
 Return `pass` or `fail` with blocking findings. Blocking:
 
 - The regression report shows any test passing on base and failing on the change.
+- A removed test whose stated reason (`Removed-test:` in the commit, a note in the gate's report) is
+  not borne out by the ruling or source it names.
 - The change makes tests pass by a route other than correct behaviour (special-cased inputs,
   constants that match a golden file, rounding chosen to hit an expected value).
 - A figure in an output that does not carry its lineage (source document/ledger line and rule id).
