@@ -331,3 +331,35 @@ def test_production_refuses_the_unverified_tally_connector(tmp_path: Path) -> No
     profile = {"tally_bank_ledger": LEDGER, "tally_company": "co"}
     result = run(prod, profile, {"s": ("bank_statement", JULY)})
     assert result.outcome is Outcome.REFUSED
+
+
+# -- ISS-0062: what a run used though it has no line of it to cite --------------------------------
+
+
+FACTS = {"tally_bank_ledger": LEDGER}
+
+
+def test_ledger_exports_count_as_used_without_a_line_only_when_none_has_one(unit_settings: Settings) -> None:
+    august = export(voucher("20261101", "9.00"))  # nothing in the period
+    result = run(unit_settings, FACTS, {"s": ("bank_statement", JULY), "e1": ("ledger_export", august)})
+    assert (result.outcome, result.documents_used) == ("ok", ("e1",))  # "no entry" is its answer
+    docs = {"s": ("bank_statement", JULY), "e1": ("ledger_export", august), "e2": ("ledger_export", BOOKS)}
+    assert run(unit_settings, FACTS, docs).documents_used == ()  # e2 is cited, e1 was not needed
+
+
+def test_statements_that_do_not_run_on_and_books_without_the_ledger_are_the_reason_for_unknown(
+    unit_settings: Settings,
+) -> None:
+    other = statement("06/07/2026,X,R,06/07/2026,1.00,,5.00")
+    docs = {
+        "s1": ("bank_statement", JULY),
+        "s2": ("bank_statement", other),
+        "s3": ("bank_statement", statement("06/12/2026,X,R,06/12/2026,1.00,,5.00")),
+        "t": ("ledger_export", BOOKS),
+    }
+    result = run(unit_settings, FACTS, docs)
+    assert result.missing == ["document.bank_statement"] and set(result.documents_used) == {"s1", "s2"}
+    assert "can withdraw a statement" in result.summary
+    books = export(voucher("20260703", "-100.00", ledger="Another Bank"))
+    result = run(unit_settings, FACTS, {"s": ("bank_statement", JULY), "t": ("ledger_export", books)})
+    assert (result.missing, result.documents_used) == (["profile.tally_bank_ledger"], ("t",))

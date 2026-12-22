@@ -38,7 +38,7 @@ from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app import audit
+from app import audit, withdrawals
 from app.db import is_postgres
 from app.identity import PREPARING_ROLES
 from app.models import (
@@ -166,6 +166,14 @@ def pending_draft(task: Task, result: AgentResult) -> DraftReturn | None:
         outcome=result.outcome,
         missing=tuple(result.missing),
         summary=result.summary,
+        documents=tuple(
+            sorted(
+                {
+                    *(result.documents_used or ()),
+                    *withdrawals.named_documents(result.data, result.missing),
+                }
+            )
+        ),
     )
     check_draft(task, draft)
     return draft
@@ -226,6 +234,7 @@ def record_draft(session: Session, task: Task, draft: DraftReturn) -> AgentResul
         missing=draft.missing,
         created_by=preparer.id,
         task_id=task_id,
+        documents=draft.documents,
     )
     audit.append(
         session,
@@ -257,6 +266,7 @@ def record_draft(session: Session, task: Task, draft: DraftReturn) -> AgentResul
             "new_version": new_version,
         },
         missing=list(draft.missing),
+        documents_used=draft.documents,
     )
 
 
@@ -269,10 +279,13 @@ def store_version(
     missing: tuple[str, ...],
     created_by: str,
     task_id: str | None,
+    documents: Collection[str] | None,
 ) -> tuple[str, bool]:
     """Make ``content`` the return's current version, adding an immutable ``ReturnVersion`` row
     unless one with that hash exists, and add ``created_by`` to ``prepared_by``. Returns the version
-    and whether its row is new. ``task_id`` is null for a user's edit (app.returns.workflow)."""
+    and whether its row is new. ``task_id`` is null for a user's edit (app.returns.workflow).
+    ``documents`` are those it rests on beside the ones it names, recorded for app.withdrawals; None
+    when that is not known, and then nothing is recorded."""
     data = content.as_json()
     text, version = canonical_json(data), version_of(data)
     new_version = version_row(session, ret.tenant_id, ret.id, version) is None
@@ -291,6 +304,8 @@ def store_version(
         )
     ret.version = version
     add_preparer(session, ret, created_by)
+    if documents is not None:
+        withdrawals.record_version(session, ret, {*documents, *withdrawals.named_documents(data, missing)})
     session.flush()
     return version, new_version
 
@@ -380,9 +395,6 @@ def find_return(session: Session, tenant_id: str, return_id: str) -> Return | No
 
 
 def list_returns(session: Session, tenant_id: str, client_id: str | None = None) -> list[ReturnSummary]:
-    query = select(Return).where(Return.tenant_id == tenant_id)
-    if client_id is not None:
-        query = query.where(Return.client_id == client_id)
     return [
         ReturnSummary(
             return_id=r.id,
@@ -391,8 +403,9 @@ def list_returns(session: Session, tenant_id: str, client_id: str | None = None)
             period=period_text(r.period_start, r.period_end),
             state=r.state,
             version=r.version,
+            **sources.view(),
         )
-        for r in session.scalars(query.order_by(Return.created_at, Return.id))
+        for r, sources in withdrawals.check_returns(session, tenant_id, client_id)
     ]
 
 
@@ -488,7 +501,15 @@ def find_export(session: Session, ret: Return, export_id: str) -> ReturnExportRe
     )
 
 
-def export_record(row: ReturnExportRecord) -> dict[str, Any]:
+def export_records(
+    session: Session, ret: Return, rows: Collection[ReturnExportRecord]
+) -> list[dict[str, Any]]:
+    """The records of ``ret``'s exports ``rows``, each with the withdrawn documents its version used."""
+    checks = withdrawals.check_exports(session, ret, rows)
+    return [export_record(row, checks[row.id]) for row in rows]
+
+
+def export_record(row: ReturnExportRecord, sources: withdrawals.SourceCheck) -> dict[str, Any]:
     """The export record (tests/m3_support.py item 7): ids, version, format and hash; no content."""
     return {
         "export_id": row.id,
@@ -501,6 +522,7 @@ def export_record(row: ReturnExportRecord) -> dict[str, Any]:
         "filename": row.filename,
         "exported_by": row.exported_by,
         "exported_at": row.exported_at.replace(tzinfo=UTC).isoformat(),
+        **sources.view(),
     }
 
 
@@ -523,5 +545,6 @@ def return_view(session: Session, ret: Return) -> ReturnView:
         prepared_by=prepared_by(session, ret),
         dry_runs=dry_runs(session, ret),
         approvals=approvals(session, ret),
-        exports=[export_record(row) for row in export_rows(session, ret)],
+        exports=export_records(session, ret, export_rows(session, ret)),
+        **withdrawals.check_return(session, ret).view(),
     )

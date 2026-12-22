@@ -116,12 +116,15 @@ STATEMENT_FIX = {
     BREAK: (
         "The later balance does not follow from the earlier one. Check whether a statement between these "
         "two lines is missing, and upload it; whether one of the two statements is of another bank "
-        "account; or whether a line that shows no balance is on two statements."
+        "account; or whether a line that shows no balance is on two statements. A partner or manager can "
+        "withdraw a statement that does not belong here, with a reason; then run this again."
     ),
     UNSETTLED: (
         "These lines are on two statements with the same date and amount, and without a balance on both "
-        "Lodgr cannot tell one payment from two. Upload a statement of these days that shows the balance "
-        "after each line, and check with the client which statements belong to this account."
+        "Lodgr cannot tell one payment from two. There are two ways out. Upload a statement that shows the "
+        "balance after each line and goes on past these lines. Or, if one of the two statements is a "
+        "repeat or of another account (check with the client), a partner or manager can withdraw it, with "
+        "a reason; then run this again."
     ),
     EMPTY: (
         "No uploaded bank statement has a line in the period. Upload the statement for the period; if the "
@@ -331,6 +334,7 @@ def _unknown(payload: ReconcileRequested, missing: list[str], summary: str, **da
         summary=f"{summary} Nothing was reconciled.",
         data={"kind": KIND, "period": _period(payload), "currency": None, **data},
         missing=missing,
+        documents_used=(),  # it names every statement that is a reason
     )
 
 
@@ -424,7 +428,11 @@ def reconcile(ctx: AgentContext, payload: ReconcileRequested) -> AgentResult:
 
     statements, unreadable = _statements(ctx, payload.client_id)
     if unreadable:
-        return _unknown(payload, unreadable, "A bank statement could not be read in the Australia layout.")
+        reason = (
+            "A bank statement could not be read in the Australia layout; a partner or manager can withdraw "
+            "it if it is the wrong file."
+        )
+        return _unknown(payload, unreadable, reason)
     run = build_run(statements, payload.period_start, payload.period_end)
     if not run.usable:
         return _unusable(payload, run)
@@ -486,4 +494,5 @@ def reconcile(ctx: AgentContext, payload: ReconcileRequested) -> AgentResult:
             **result,
             "statement_findings": [_render_finding(f) for f in run.findings],
         },
+        documents_used=(),  # every statement line of the period is cited
     )

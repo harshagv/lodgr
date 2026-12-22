@@ -71,10 +71,11 @@ class IntakeAgent(Agent):
             return AgentResult(
                 outcome=Outcome.UNKNOWN,
                 summary=(
-                    "The named document is not a stored document of this client with these bytes, so "
-                    "nothing was classified."
+                    "The named document is not a stored document of this client with these bytes, or it "
+                    "was withdrawn, so nothing was classified."
                     if named is not None
-                    else "No stored document of this client has these bytes, so nothing was classified."
+                    else "No stored document of this client that is still in use has these bytes, so "
+                    "nothing was classified."
                 ),
                 data={"document_id": None, "doc_type": UNKNOWN, "format": None},
                 missing=[f"document:{named}" if named is not None else "document"],

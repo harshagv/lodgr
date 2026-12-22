@@ -412,6 +412,20 @@ def authenticate(session: Session, token: str) -> User | None:
     return user
 
 
+def user_now(session: Session, user: User) -> User | None:
+    """``user`` read again inside this transaction (PostgreSQL: share-locked, so a role or membership
+    change cannot commit before the caller does): the role that counts for a sign-off or a withdrawal
+    is the one held now, not when the token was checked. None if they are gone."""
+    query = (
+        select(User)
+        .where(User.id == user.id, User.tenant_id == user.tenant_id)
+        .execution_options(populate_existing=True)
+    )
+    if is_postgres(session):
+        query = query.with_for_update(read=True)
+    return session.scalar(query)
+
+
 def check_membership(
     session: Session,
     tenant_id: str,

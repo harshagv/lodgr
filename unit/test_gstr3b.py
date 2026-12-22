@@ -465,3 +465,18 @@ def test_purchase_registers_that_disagree_leave_only_table_4a5_unknown(settings:
     assert amounts(figs, "4(A)(5)") == [None] * 4
     _, alone = draft(settings, ALL)
     assert amounts(figs, "3.1(a)") == amounts(alone, "3.1(a)")
+
+
+# -- ISS-0062: what a draft used -------------------------------------------------------------------
+
+
+def test_a_draft_says_which_uploads_its_figures_rest_on(settings: Settings) -> None:
+    others = [
+        stored("aug", "sales_register", SALES.replace(b"-09-2026", b"-08-2026")),
+        stored("aug-g", "gstr2b", statement("082026")),
+        stored("bank", "bank_statement", b"never read"),
+    ]
+    result, _ = draft(settings, [*ALL, *others])
+    assert result.documents == ("g", "p", "s")
+    without, _ = draft(settings, [])
+    assert without.documents == ()

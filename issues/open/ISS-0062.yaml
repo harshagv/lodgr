@@ -149,3 +149,24 @@ notes: |
   5. No second person confirms a withdrawal.
   3 to 5 are what the contract already says. 1 and 2 are new refusals with no test yet: they are a second
   step, Team 1 first, and are not part of the build of this issue's failing_tests.
+
+  FIXER-50 (2026-12-23, branch fix/ISS-0062-withdraw-document from f9ab9c2): built to the contract, as is.
+  - app/withdrawals.py (new) holds the withdrawal and the flag. Three new append-only tables:
+    document_withdrawals, task_documents_used (per run) and return_documents_used (each time a version
+    becomes current, and per export). Startup creates them; an existing database needs no step.
+  - Withdrawn documents are left out in TenantReader._documents. A run that was already told of a document
+    can still read it.
+  - What a run used without citing it is said by the run (AgentResult.documents_used, never stored in the
+    result). An agent that does not say is taken to have used every document it read.
+  - Added to the contract: a second key beside withdrawn_documents, sources_recorded. It is false for
+    results from before this build, whose uncited documents nobody recorded, so that an empty list there
+    is not read as "used none". They are flagged by the documents they name.
+  - An edit keeps every document its version rested on, but one that was only the reason a figure was
+    unknown. If the figure that cited a document is replaced by hand the return stays flagged: a figure
+    beside it may rest on the document with no line to cite. A redraft settles it.
+  - Lock order: document, user, audit chain last, as an approval takes return, user, audit chain.
+  - The advice in REGISTER_FIX, STATEMENT_FIX and the summaries for two GSTR-2Bs, unreadable files and
+    statements that do not run on now names withdrawal. README says how, and that nothing is blocked yet.
+  - NOT BUILT, by the brief: answers 1 and 2 of the second decision. The place to ask is
+    withdrawals.check_return, from app/returns/workflow.py behind the return's lock. It takes no lock, so
+    the refusal should also share-lock the version's documents, or a withdrawal can commit in between.

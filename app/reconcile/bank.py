@@ -88,24 +88,27 @@ class Mismatch:
 
 
 class Unknown(Exception):
-    """The reconciliation cannot be prepared; ``missing`` names what is absent or unreadable."""
+    """The reconciliation cannot be prepared; ``missing`` names what is absent or unreadable, and
+    ``documents`` are the uploads that are the reason though ``missing`` does not name them."""
 
-    def __init__(self, missing: list[str], reason: str) -> None:
+    def __init__(self, missing: list[str], reason: str, documents: tuple[str, ...] = ()) -> None:
         super().__init__(reason)
         self.missing = missing
         self.reason = reason
+        self.documents = documents
 
 
 def reconcile(ctx: AgentContext, payload: ReconcileRequested) -> AgentResult:
     period = f"{payload.period_start.isoformat()}/{payload.period_end.isoformat()}"
     try:
-        lines, books = _inputs(ctx, payload)
+        lines, books, uncited = _inputs(ctx, payload)
     except Unknown as gap:
         return AgentResult(
             outcome=Outcome.UNKNOWN,
             summary=f"Bank reconciliation for {period} not prepared: {gap.reason}",
             data={"kind": "bank", "period": period},
             missing=gap.missing,
+            documents_used=gap.documents,
         )
     except ConnectorNotVerified:
         return AgentResult(
@@ -117,7 +120,7 @@ def reconcile(ctx: AgentContext, payload: ReconcileRequested) -> AgentResult:
             data={"kind": "bank", "period": period},
         )
     data = {"kind": "bank", "period": period, "currency": CURRENCY, **reconcile_entries(lines, books)}
-    return AgentResult(outcome=Outcome.OK, summary=_summary(period, data), data=data)
+    return AgentResult(outcome=Outcome.OK, summary=_summary(period, data), data=data, documents_used=uncited)
 
 
 # -- Inputs ---------------------------------------------------------------------------------------
@@ -146,7 +149,12 @@ def _content(ctx: AgentContext, doc: DocumentInfo) -> bytes:
     return raw
 
 
-def _inputs(ctx: AgentContext, payload: ReconcileRequested) -> tuple[list[BankLine], list[BookEntry]]:
+def _inputs(
+    ctx: AgentContext, payload: ReconcileRequested
+) -> tuple[list[BankLine], list[BookEntry], tuple[str, ...]]:
+    """The bank lines and book entries of the period, and the ledger exports the books rest on without a
+    line to cite: all of them when none has a voucher in the period, else none (those that have one are
+    cited, and one that only has vouchers of other periods was not used)."""
     client = ctx.data.client(payload.client_id)
     if client is None:
         raise Unknown(["client"], "the client is not one of this firm's clients.")
@@ -169,7 +177,7 @@ def _inputs(ctx: AgentContext, payload: ReconcileRequested) -> tuple[list[BankLi
 
     lines = _bank_lines(ctx, statements, payload)
     books = _book_entries(_voucher_sources(ctx, exports, company, bank_ledger), payload)
-    return lines, books
+    return lines, books, () if books else tuple(doc.id for doc in exports)
 
 
 def _in_period(when: date, payload: ReconcileRequested) -> bool:
@@ -196,7 +204,11 @@ def _bank_lines(
                     ((row.date, index, row.line), BankLine(ref, row.date, row.amount, row.closing_balance))
                 )
     if unreadable:
-        raise Unknown(unreadable, "a bank statement is not readable in the India statement layout.")
+        raise Unknown(
+            unreadable,
+            "a bank statement is not readable in the India statement layout. A partner or manager can "
+            "withdraw it if it is the wrong file.",
+        )
     if not keyed:
         raise Unknown(["document.bank_statement"], "no bank statement line falls in the period.")
     lines = [line for _, line in sorted(keyed, key=lambda pair: pair[0])]
@@ -205,7 +217,9 @@ def _bank_lines(
             raise Unknown(
                 ["document.bank_statement"],
                 "the statements' balances do not run on from line to line, so a statement for part of "
-                "the period is missing or two statements overlap.",
+                "the period is missing, two statements overlap or one is of another account. Upload what "
+                "is missing; a partner or manager can withdraw a statement that does not belong.",
+                tuple(dict.fromkeys(line.lineage["document_id"] for line in lines)),
             )
     return lines
 
@@ -222,7 +236,11 @@ def _voucher_sources(
         except UnreadableExport:
             unreadable.append(f"document:{doc.id}")
     if unreadable:
-        raise Unknown(unreadable, "a ledger export is not a readable Tally XML export.")
+        raise Unknown(
+            unreadable,
+            "a ledger export is not a readable Tally XML export. A partner or manager can withdraw it if it "
+            "is the wrong file.",
+        )
     if not exports and company is not None:
         try:
             sources.append(
@@ -239,6 +257,7 @@ def _voucher_sources(
         raise Unknown(
             ["profile.tally_bank_ledger"],
             "no voucher in the books has a line on the ledger named as the bank ledger.",
+            tuple(doc.id for doc in exports),
         )
     return sources
 

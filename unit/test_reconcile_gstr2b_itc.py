@@ -608,3 +608,39 @@ def test_an_unreadable_row_outside_the_period_still_makes_the_run_unknown(settin
     bad = register_csv(ROW_1, ROW_2.replace("06-09-2026", "06-08-2026").replace("500.00", "5OO"))
     result = run(settings, registers(register_csv(ROW_1, ROW_2), bad))
     assert (result.outcome, result.missing, result.data) == ("unknown", ["document:r2"], {})
+
+
+# -- ISS-0062: what a match used though it has no line of it to cite ------------------------------
+
+
+def test_the_periods_own_gstr2b_is_used_even_when_it_has_no_document(settings: Settings) -> None:
+    docs = [
+        stored("r", "purchase_register", REGISTER),
+        stored("aug-r", "purchase_register", REGISTER.replace(b"05-09-2026", b"05-08-2026")),
+        stored("empty", "gstr2b", statement()),
+        stored("aug", "gstr2b", statement("082026")),
+        stored("not-own", "gstr2b", statement(gstin="27ZZZFN4321K1ZL")),
+    ]
+    result = run(settings, docs)
+    assert result.outcome == "ok", result.summary
+    assert result.documents_used == ("empty", "r")  # not those of another month or registration
+
+
+def test_every_upload_of_a_disputed_register_is_a_reason_it_is_disputed(settings: Settings) -> None:
+    two = register_csv(
+        f"{A},ZZZ Steel,Invoice,I1,05-09-2026,29,1000.00,0.00,90.00,90.00,0.00,1180.00",
+        f"{A},ZZZ Steel,Invoice,I2,06-09-2026,29,1000.00,0.00,90.00,90.00,0.00,1180.00",
+    )
+    # Uploaded first again after the longer one, the short register is the later one: it lacks I2.
+    docs = [stored(n, "purchase_register", c) for n, c in (("s1", REGISTER), ("l", two), ("s2", REGISTER))]
+    result = run(settings, [*docs, stored("g", "gstr2b", GSTR2B)])
+    assert result.missing == ["document:s1", "document:l"] or result.missing == ["document:l", "document:s1"]
+    assert set(result.documents_used) == {"s1", "s2", "l"}
+    assert run(settings, [docs[0], docs[1], stored("g", "gstr2b", GSTR2B)]).outcome == "ok"  # without s2
+
+
+def test_two_gstr2bs_for_a_month_say_that_one_can_be_withdrawn(settings: Settings) -> None:
+    docs = [stored("g1", "gstr2b", GSTR2B), stored("g2", "gstr2b", statement())]
+    result = run(settings, [stored("r", "purchase_register", REGISTER), *docs])
+    assert set(result.missing) == {"document:g1", "document:g2"}
+    assert "partner or manager can withdraw" in result.summary

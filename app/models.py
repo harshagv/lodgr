@@ -77,6 +77,23 @@ class Document(Base):
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
 
 
+class DocumentWithdrawal(Base):
+    """A document no longer used, who withdrew it, when and why (append-only, at most one per document;
+    app.withdrawals). ``reason`` is the user's text, masked. The document and its bytes stay.
+
+    A separate table rather than a column on ``documents`` because ``init_db`` only creates missing
+    tables."""
+
+    __tablename__ = "document_withdrawals"
+
+    seq: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    document_id: Mapped[str] = mapped_column(ForeignKey("documents.id"), unique=True)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    reason: Mapped[str] = mapped_column(Text)
+    withdrawn_by: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    withdrawn_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
 class Task(Base):
     __tablename__ = "tasks"
     __table_args__ = (Index("ix_tasks_claim", "status", "run_after", "created_at"),)
@@ -113,6 +130,20 @@ class TaskRequester(Base):
     task_id: Mapped[str] = mapped_column(ForeignKey("tasks.id"), primary_key=True)
     tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+
+
+class TaskDocumentsUsed(Base):
+    """The documents a completed run used, cited or not (append-only; app.withdrawals). One row per
+    completion; the last counts. None for a task completed before ISS-0062."""
+
+    __tablename__ = "task_documents_used"
+
+    seq: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    # No foreign key to tenants: the row can be written with the audit chain locked, and checking the
+    # key would then wait for a transaction that holds the firm's row and waits for the chain.
+    tenant_id: Mapped[str] = mapped_column(String(64))
+    task_id: Mapped[str] = mapped_column(ForeignKey("tasks.id"), index=True)
+    document_ids: Mapped[list[str]] = mapped_column(JSON)
 
 
 class User(Base):
@@ -367,3 +398,19 @@ class ReturnExportRecord(Base):
     content: Mapped[bytes] = mapped_column(LargeBinary)
     exported_by: Mapped[str] = mapped_column(ForeignKey("users.id"))
     exported_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class ReturnDocumentsUsed(Base):
+    """The documents a version of a return rests on, cited or not (append-only; app.withdrawals): one
+    row each time a version becomes the current one (the last counts: a redraft can give the same
+    version from other documents), and one per export (``export_id``) with what its version rested on
+    then. None for what was recorded before ISS-0062."""
+
+    __tablename__ = "return_documents_used"
+
+    seq: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    return_id: Mapped[str] = mapped_column(ForeignKey("returns.id"), index=True)
+    version: Mapped[str] = mapped_column(String(64))
+    export_id: Mapped[str | None] = mapped_column(ForeignKey("return_exports.id"), unique=True)
+    document_ids: Mapped[list[str]] = mapped_column(JSON)

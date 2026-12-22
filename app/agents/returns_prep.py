@@ -93,4 +93,5 @@ class ReturnsPrepAgent(Agent):
             summary=summary,
             data={"content": draft.content.as_json()},
             missing=list(draft.missing),
+            documents_used=draft.documents,
         )

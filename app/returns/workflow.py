@@ -67,7 +67,7 @@ from typing import Any, Literal
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app import audit, identity
+from app import audit, identity, withdrawals
 from app.db import is_postgres
 from app.identity import PREPARING_ROLES, SIGNING_ROLES
 from app.masking import mask_text
@@ -206,6 +206,7 @@ def edit(session: Session, user: User, return_id: str, version: str, edits: list
         missing=missing,
         created_by=user.id,
         task_id=None,
+        documents=withdrawals.after_edit(session, ret, current.missing),
     )
     data: dict[str, Any] = {
         "from_version": version,
@@ -330,17 +331,8 @@ def request_review(session: Session, user: User, return_id: str, version: str, d
 
 
 def _user_now(session: Session, user: User) -> User:
-    """``user`` read again inside this transaction (PostgreSQL: share-locked, so a role or
-    membership change cannot commit before the approval or export does): the role that counts is
-    the one held now, not when the token was checked."""
-    query = (
-        select(User)
-        .where(User.id == user.id, User.tenant_id == user.tenant_id)
-        .execution_options(populate_existing=True)
-    )
-    if is_postgres(session):
-        query = query.with_for_update(read=True)
-    current = session.scalar(query)
+    """``identity.user_now``: the role that counts is the one held now."""
+    current = identity.user_now(session, user)
     if current is None:
         raise Forbidden("unknown approver")
     return current
@@ -541,6 +533,8 @@ def export(
         exported_by=exporter.id,
     )
     session.add(row)
+    session.flush()
+    withdrawals.record_export(session, ret, row)
     ret.state = ReturnState.EXPORTED.value
     session.flush()
     audit.append(

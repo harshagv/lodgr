@@ -83,8 +83,8 @@ SUGGESTED_FIX: dict[Category, str] = {
 RegisterFinding = Literal["repeated_documents", "document_differs", "not_on_later_register"]
 
 _DECIDE = (
-    "Until that is settled no ITC figure is given for the period; Lodgr cannot set an uploaded "
-    "register aside yet."
+    "Until that is settled no ITC figure is given for the period. A partner or manager can withdraw the "
+    "wrong register, with a reason (it is kept, but no longer read); then run the match again."
 )
 REGISTER_FIX: dict[RegisterFinding, str] = {
     "repeated_documents": (
@@ -252,15 +252,21 @@ def totals(
 
 class MatchUnknown(Exception):
     """A required input is absent, unreadable or contradicted: the match is ``unknown`` with
-    ``missing``, and with ``register_findings`` when the purchase registers disagree."""
+    ``missing``, and with ``register_findings`` when the purchase registers disagree. ``documents`` are
+    reasons for it that ``missing`` does not name."""
 
     def __init__(
-        self, summary: str, missing: list[str], register_findings: list[dict[str, Any]] | None = None
+        self,
+        summary: str,
+        missing: list[str],
+        register_findings: list[dict[str, Any]] | None = None,
+        documents: tuple[str, ...] = (),
     ) -> None:
         super().__init__(summary)
         self.summary = summary
         self.missing = missing
         self.register_findings = register_findings or []
+        self.documents = documents
 
 
 def months(start: date, end: date) -> list[tuple[int, int]]:
@@ -301,7 +307,7 @@ def _readable(doc: DocumentInfo, label: str) -> Iterator[None]:
     except UnreadableDocument as exc:
         raise MatchUnknown(
             f"The {label} document {doc.id} could not be read ({exc}), so no ITC figure was prepared. "
-            "A person needs to look at it.",
+            "A person needs to look at it; a partner or manager can withdraw it if it is the wrong file.",
             [f"document:{doc.id}"],
         ) from None
 
@@ -311,8 +317,12 @@ def _register_finding(name: RegisterFinding, rows: Iterable[TaxDocument], **extr
     return {"finding": name, **extra, "lineage": lineage, "suggested_fix": REGISTER_FIX[name]}
 
 
-def _registers_disagree(found: CombinedRegisters, documents: list[DocumentInfo]) -> MatchUnknown:
-    """Unknown, naming the registers a person must decide between and only the findings that say why."""
+def _registers_disagree(
+    found: CombinedRegisters, documents: list[DocumentInfo], uploads: list[tuple[str, int]]
+) -> MatchUnknown:
+    """Unknown, naming the registers a person must decide between and only the findings that say why.
+    ``uploads`` (document id, index into ``documents``) says which files were uploaded more than once:
+    each upload of a register concerned is a reason, as its last one decides what is later."""
     findings = [
         _register_finding(
             "document_differs",
@@ -332,9 +342,10 @@ def _registers_disagree(found: CombinedRegisters, documents: list[DocumentInfo])
     return MatchUnknown(
         f"{len(found.concerned)} of the client's purchase registers for the period disagree: "
         f"{'; '.join(reasons)}. A person must say which register is right, so no ITC figure was "
-        "prepared. See register_findings.",
+        "prepared. See register_findings for the rows and the way out.",
         [f"document:{documents[i].id}" for i in found.concerned],
         findings,
+        tuple(document_id for document_id, i in uploads if i in found.concerned),
     )
 
 
@@ -343,31 +354,33 @@ def _register_rows(data: TenantReader, client_id: str, start: date, end: date) -
     :class:`MatchUnknown` when a register is unreadable (whatever its period) or registers disagree."""
     documents: list[DocumentInfo] = []  # each different file, by first upload
     index: dict[str, int] = {}
-    uploads: list[int] = []
+    uploads: list[tuple[str, int]] = []
     for doc in data.documents(client_id):
         if doc.doc_type == "purchase_register":
             if doc.sha256 not in index:
                 index[doc.sha256] = len(documents)
                 documents.append(doc)
-            uploads.append(index[doc.sha256])
+            uploads.append((doc.id, index[doc.sha256]))
     registers: list[list[TaxDocument]] = []
     for doc in documents:
         with _readable(doc, "purchase register"):
             rows = read_purchase_register(document_bytes(data, doc), doc.id)
         registers.append([row for row in rows if start <= row.date <= end])
-    found = combine(registers, uploads)
+    found = combine(registers, [i for _, i in uploads])
     if not found.agreed:
-        raise _registers_disagree(found, documents)
+        raise _registers_disagree(found, documents, uploads)
     return found
 
 
 @dataclass(frozen=True)
 class Gstr2bRows:
-    """The documents of the client's own GSTR-2B statements for the period, the months (MM/YYYY)
-    with no such statement, and how many statements for the period's months were not used because
-    their ``data.gstin`` is not the client's (or is absent)."""
+    """The documents of the client's own GSTR-2B statements for the period, the uploads they are read
+    from (one per month; a statement can have no document at all), the months (MM/YYYY) with no such
+    statement, and how many statements for the period's months were not used because their
+    ``data.gstin`` is not the client's (or is absent)."""
 
     rows: list[TaxDocument]
+    statements: tuple[str, ...]
     absent: list[str]
     not_own: int
 
@@ -393,14 +406,16 @@ def _gstr2b_rows(data: TenantReader, client_id: str, gstin: str | None, start: d
         if len(found) > 1:
             raise MatchUnknown(
                 f"More than one different GSTR-2B for {month:02d}/{year} was uploaded; a person must "
-                "say which one applies, so no ITC figure was prepared.",
+                "say which one applies, so no ITC figure was prepared. A partner or manager can withdraw "
+                "the other, with a reason; then run the match again.",
                 [f"document:{doc.id}" for doc, _ in found],
             )
         doc, statement = found[0]
         with _readable(doc, "GSTR-2B"):
             rows += gstr2b_documents(statement, doc.id)
     absent = [f"{month:02d}/{year}" for year, month in wanted if (year, month) not in statements]
-    return Gstr2bRows(rows=rows, absent=absent, not_own=not_own)
+    taken = tuple(doc.id for found in statements.values() for doc, _ in found)
+    return Gstr2bRows(rows=rows, statements=taken, absent=absent, not_own=not_own)
 
 
 @dataclass(frozen=True)
@@ -412,6 +427,7 @@ class PeriodMatch:
     pairs: list[Pair]
     not_own_gstr2b: int = 0  # statements of another (or no) GSTIN for the period, not used
     repeated: tuple[TaxDocument, ...] = ()  # register rows set aside: a later copy of a document
+    documents: tuple[str, ...] = ()  # the uploads it rests on: registers with a row used, GSTR-2Bs
 
 
 def _not_own_note(count: int) -> str:
@@ -464,6 +480,7 @@ def match_period(data: TenantReader, client: ClientFacts, start: date, end: date
         pairs=match(register, gstr2b),
         not_own_gstr2b=found.not_own,
         repeated=registers.repeated,
+        documents=tuple(sorted({*(row.document_id for row in register), *found.statements})),
     )
 
 
@@ -497,6 +514,7 @@ def _prepare(ctx: AgentContext, payload: ReconcileRequested) -> AgentResult:
                 [_register_finding("repeated_documents", found.repeated)] if found.repeated else []
             ),
         },
+        documents_used=found.documents,
     )
 
 
@@ -510,4 +528,5 @@ def reconcile(ctx: AgentContext, payload: ReconcileRequested) -> AgentResult:
             summary=unknown.summary,
             data={"register_findings": findings} if findings else {},
             missing=unknown.missing,
+            documents_used=unknown.documents,
         )

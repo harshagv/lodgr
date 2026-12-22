@@ -145,11 +145,12 @@ class Sources:
 
     def __init__(self, request: DraftRequest) -> None:
         self._request = request
+        self.used: set[str] = set()  # the uploads the figures rest on, or why there are none
 
     @cached_property
     def sales_lines(self) -> list[SalesLine] | Gap:
-        """The lines dated in the period of the one sales register that has any; a person must
-        choose when two different registers do."""
+        """The lines dated in the period of the one sales register that has any. When two different
+        registers do, the rows are unknown until a partner or manager withdraws the wrong one."""
         r = self._request
         found: list[tuple[str, list[SalesLine]]] = []
         for doc in classified_documents(r.data, r.client.id, "sales_register"):
@@ -164,6 +165,7 @@ class Sources:
             return Gap(("document.sales_register",))
         if len(found) > 1:
             return Gap(tuple(f"document:{doc_id}" for doc_id, _ in found))
+        self.used.add(found[0][0])
         return found[0][1]
 
     @cached_property
@@ -171,9 +173,12 @@ class Sources:
         """The M2 GSTR-2B ITC match for the period (app.reconcile.gstr2b_itc), unchanged."""
         r = self._request
         try:
-            return match_period(r.data, r.client, r.period_start, r.period_end)
+            found = match_period(r.data, r.client, r.period_start, r.period_end)
         except MatchUnknown as unknown:
+            self.used.update(unknown.documents)
             return Gap(tuple(unknown.missing))
+        self.used.update(found.documents)
+        return found
 
 
 @dataclass(frozen=True)
@@ -277,4 +282,9 @@ def compute(request: DraftRequest) -> FormDraft:
             missing += result.missing
         else:
             figures += _figures(row, (ref,), result)
-    return FormDraft(figures=tuple(figures), not_prepared=NOT_PREPARED, missing=tuple(dict.fromkeys(missing)))
+    return FormDraft(
+        figures=tuple(figures),
+        not_prepared=NOT_PREPARED,
+        missing=tuple(dict.fromkeys(missing)),
+        documents=tuple(sorted(sources.used)),
+    )

@@ -434,7 +434,16 @@ def test_return_routes_need_a_token_and_hide_other_firms(
     assert queued.status_code == 202
     Orchestrator(factory, settings, worker_id="w").run_once()
     (listed,) = api.get("/api/returns", headers=auth).json()
-    assert set(listed) == {"return_id", "client_id", "form", "period", "state", "version"}
+    assert set(listed) == {
+        "return_id",
+        "client_id",
+        "form",
+        "period",
+        "state",
+        "version",
+        "withdrawn_documents",  # ISS-0062
+        "sources_recorded",
+    }
     assert api.get("/api/returns?client_id=a-client", headers=auth).json() == [listed]
     body = api.get(f"/api/returns/{listed['return_id']}", headers=auth).json()
     assert body["prepared_by"] == [preparer]  # from the token

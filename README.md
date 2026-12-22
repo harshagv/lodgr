@@ -63,6 +63,30 @@ unchanged. Startup and `make check-config` refuse a value that is not a whole nu
 reverse proxy in front must allow at least this limit and the upload's 25 MB + 64 KiB (for nginx,
 `client_max_body_size 26m`; its default, 1m, would refuse large documents before Lodgr sees them).
 
+**Withdrawing a document.** A file uploaded by mistake, or replaced by a better one, is withdrawn by a
+partner or manager with their own token; the reason (1 to 400 characters) is required:
+
+```
+POST /api/clients/{client_id}/documents/{document_id}/withdraw   {"reason": "..."}
+```
+
+- **From then on** no run reads it: every result is what it would be had it never been uploaded, also for
+  a task that was already waiting. Nothing is run again by itself: ask for the reconciliation or the draft
+  again.
+- **Kept:** the document stays in the client's list, marked `withdrawn` (when, by whom, why), and its
+  content can still be opened, because earlier results cite it. The audit log records who, when and why.
+  PAN, Aadhaar, TFN and bank numbers in the reason are masked before it is stored. A client user sees only
+  that the document was withdrawn, and when.
+- **No undo:** upload the file again. It is a new document and is read. If the same file was uploaded
+  twice, withdraw both uploads.
+- **Earlier results are flagged, never changed:** each task, return and export record lists in
+  `withdrawn_documents` the documents it used that have been withdrawn since. Redraft a flagged draft; the
+  new version is flagged only if it still uses one. **Nothing is blocked yet:** Lodgr still lets a flagged
+  return go to review, be approved and be exported, so check the flag first.
+- **Results from before this feature** have `sources_recorded: false`: Lodgr had not recorded every file
+  they used, so only the documents they name are checked. For these an empty `withdrawn_documents` does
+  not prove that no withdrawn document was used; run or redraft them again to be sure.
+
 **Xero bank reconciliation (Australia).** `reconcile.requested` with kind `ledger_vs_feed` reads these
 facts from the client's profile (`PUT /api/clients/{client_id}/profile`, body `{"profile": {...}}`,
 which replaces the whole profile):
@@ -72,7 +96,8 @@ which replaces the whole profile):
   statements belong to. Required when the organisation has more than one bank account, because a
   statement does not say which account it is for; without it, or if it is not one of the
   organisation's bank accounts, the run is `unknown` and reports `profile.xero_bank_account`. Only
-  that account is reconciled, so upload only its statements. With one bank account it is optional.
+  that account is reconciled, so upload only its statements, and withdraw one uploaded by mistake. With
+  one bank account it is optional.
 
 The bank statements are CSV files with the columns `Date,Description,Debit,Credit,Balance` (dates
 DD/MM/YYYY), oldest or newest line first, uploaded in any order. Together they must be one continuous
@@ -85,15 +110,15 @@ concerned and what to do:
 
 | Finding | Run | Meaning |
 |---|---|---|
-| `balances_do_not_run_on` | `unknown`; `ok` if one of the two lines is outside the period | Between these two lines a statement is missing, or one is of another account. `difference` is the net movement that is missing. |
-| `repeat_not_settled` | `unknown` | Two statements have a line of the same date and amount, and no balance tells whether it is one payment or two. |
+| `balances_do_not_run_on` | `unknown`; `ok` if one of the two lines is outside the period | Between these two lines a statement is missing (upload it), or one is of another account (withdraw it). `difference` is the net movement that is missing. |
+| `repeat_not_settled` | `unknown` | Two statements have a line of the same date and amount, and no balance tells whether it is one payment or two. Upload a statement that shows the balance after each line and goes on past these lines, or withdraw the statement that is a repeat or of another account. |
 | `no_line_in_period` | `unknown` | No statement has a line in the period. |
 | `repeated_lines` | `ok` | These lines are also on another uploaded statement and were counted once. |
 | `balance_not_stated` | `ok` | No balance checks these lines. |
 | `line_order_not_settled` | `ok` | These lines of one day (a receipt and its reversal, say) run on in more than one order, so the opening or closing balance is left empty. |
 
 An `unknown` run reports `document.bank_statement` as missing and gives no figures. A single statement
-of the wrong account cannot be detected.
+of the wrong account cannot be detected; once you notice it, withdraw it and run again.
 
 Figures are in the bank account's own currency (`data.currency`), never converted. If Xero states no
 currency for the account or its transactions in the period, or states different ones, the run is
@@ -112,8 +137,10 @@ way (upper or lower case, leading zeros, inner spaces) is another document.
 | share documents, but the later one lacks some of the earlier one's | `unknown` | `not_on_later_register` |
 
 With more than two registers, every two of them must fit. An `unknown` run names the registers concerned
-in `missing` and gives no ITC figure: a person has to say which is right. Lodgr cannot set an uploaded
-register aside yet, so before uploading an export check that it is complete.
+in `missing` and gives no ITC figure: a person has to say which is right. A partner or manager then
+withdraws the wrong one (see "Withdrawing a document"), and the match or the draft is run again. The same
+goes for two different GSTR-2B files for one month, and for two different sales registers with rows in the
+period.
 
 ## How it is built
 

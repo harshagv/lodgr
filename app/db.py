@@ -63,7 +63,8 @@ def is_postgres(session_or_engine: Session | Engine) -> bool:
 # approval names an exact version, so its content must stay what was approved), dry runs (review
 # and export name the dry run of that exact version), approvals and what ended them (a signed
 # record is never rewritten; a reopen adds an invalidation), exports (what was handed to a human
-# to upload, and on what approval and dry run) and the membership history the four-eyes rule reads.
+# to upload, and on what approval and dry run), the membership history the four-eyes rule reads, and
+# document withdrawals with the record of what each result used (app.withdrawals).
 _APPEND_ONLY = (
     "audit_events",
     "return_versions",
@@ -73,6 +74,9 @@ _APPEND_ONLY = (
     "return_approval_invalidations",
     "return_exports",
     "user_memberships",
+    "document_withdrawals",
+    "task_documents_used",
+    "return_documents_used",
 )
 
 _APPEND_ONLY_SQLITE = [

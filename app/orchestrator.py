@@ -22,7 +22,7 @@ from app.config import Settings
 from app.documents import DocumentStore
 from app.models import Document, Task
 from app.returns import service as returns
-from app.schemas import AgentResult, ClassifyDocument, DraftReturn, ProposedWrite
+from app.schemas import AgentResult, ClassifyDocument, DraftReturn, Outcome, ProposedWrite
 from app.task_types import DocumentClassified, spec_for
 from app.tenant_data import TenantReader
 
@@ -263,9 +263,20 @@ class Orchestrator:
         raw = agent.handle(ctx, payload)
         try:
             # Re-validate even typed results: an agent may have built one with model_construct.
-            return AgentResult.model_validate(raw.model_dump() if isinstance(raw, AgentResult) else raw)
+            result = AgentResult.model_validate(raw.model_dump() if isinstance(raw, AgentResult) else raw)
         except ValidationError as exc:
             raise AgentContractError(f"agent {spec.agent} returned an invalid result: {exc}") from exc
+        return result.model_copy(update={"documents_used": self._documents_used(ctx, raw, result)})
+
+    @staticmethod
+    def _documents_used(ctx: AgentContext, raw: object, result: AgentResult) -> tuple[str, ...]:
+        """The documents the result rests on beside those it names (app.withdrawals): what the agent says,
+        else every document it read, so an agent that does not say flags too much, never too little.
+        A refusal rests on none."""
+        if result.outcome in (Outcome.REFUSED, Outcome.NOT_IMPLEMENTED):
+            return ()
+        stated = raw.documents_used if isinstance(raw, AgentResult) else None
+        return tuple(sorted(ctx.data.documents_read)) if stated is None else stated
 
     def _check_emits(self, task: Task, result: AgentResult) -> None:
         declared = self.agents[task.agent].info.emits

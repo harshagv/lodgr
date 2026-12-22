@@ -6,7 +6,8 @@ forgetting a filter: no method takes a tenant id. Results are plain frozen value
 objects, so nothing an agent holds can lazy-load further rows or be written back.
 
 Documents are read the same way: ``_documents`` filters by this firm, and content is decrypted with
-the firm and client of the metadata row, so another firm's document id never yields bytes.
+the firm and client of the metadata row, so another firm's document id never yields bytes. A withdrawn
+document (ISS-0062) is left out there too, so to an agent it is as if it had never been uploaded.
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ from sqlalchemy import Select, and_, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.documents import DocumentStore
-from app.models import Client, ClientProfile, Document
+from app.models import Client, ClientProfile, Document, DocumentWithdrawal
 
 
 @dataclass(frozen=True)
@@ -47,12 +48,17 @@ class DocumentInfo:
 
 
 class TenantReader:
+    """One run's view of the firm. ``documents_read`` is the ids whose content it handed out: what the
+    run used unless its agent says better (app.orchestrator)."""
+
     def __init__(
         self, factory: sessionmaker[Session], tenant_id: str, documents: DocumentStore | None = None
     ) -> None:
         self._factory = factory
         self.tenant_id = tenant_id
         self._store = documents
+        self._listed: dict[str, DocumentInfo] = {}  # every document this run has been told of, by id
+        self.documents_read: set[str] = set()
 
     def _clients(self) -> Select[Client, ClientProfile]:
         """Every query on clients and profiles starts here: both tables filtered to this firm."""
@@ -85,16 +91,18 @@ class TenantReader:
         return self._read(self._clients().order_by(Client.id))
 
     def _documents(self, client_id: str) -> Select[Document]:
-        """Every query on documents starts here: filtered to this firm and one of its clients."""
+        """Every query on documents starts here: filtered to this firm and one of its clients, without
+        those withdrawn."""
+        withdrawn = select(DocumentWithdrawal.seq).where(DocumentWithdrawal.document_id == Document.id)
         return (
             select(Document)
-            .where(Document.tenant_id == self.tenant_id, Document.client_id == client_id)
+            .where(Document.tenant_id == self.tenant_id, Document.client_id == client_id, ~withdrawn.exists())
             .order_by(Document.seq)
         )
 
     def _read_documents(self, query: Select[Document]) -> list[DocumentInfo]:
         with self._factory() as session:
-            return [
+            found = [
                 DocumentInfo(
                     id=d.id,
                     client_id=d.client_id,
@@ -107,6 +115,8 @@ class TenantReader:
                 )
                 for d in session.scalars(query)
             ]
+        self._listed |= {d.id: d for d in found}
+        return found
 
     def documents(self, client_id: str, *, sha256: str | None = None) -> list[DocumentInfo]:
         """This firm's documents for ``client_id`` in upload order (only those with ``sha256`` if given)."""
@@ -121,13 +131,17 @@ class TenantReader:
         return found[0] if found else None
 
     def document_content(self, client_id: str, document_id: str) -> bytes | None:
-        """The decrypted bytes of this firm's document, or None if there is no such document.
+        """The decrypted bytes of this firm's document, or None if there is no such document. One this
+        run was already told of is read even if it has been withdrawn since: the run finishes with what
+        it started from, and its result is flagged (app.withdrawals).
 
         Raises app.documents.DocumentIntegrityError if the stored file is missing or was tampered with.
         """
         if self._store is None:
             raise RuntimeError("this TenantReader was built without a document store")
-        doc = self.document(client_id, document_id)
-        if doc is None:
+        doc = self._listed.get(document_id) or self.document(client_id, document_id)
+        if doc is None or doc.client_id != client_id:
             return None
-        return self._store.get(self.tenant_id, doc.client_id, doc.id)
+        content = self._store.get(self.tenant_id, doc.client_id, doc.id)
+        self.documents_read.add(doc.id)
+        return content

@@ -61,7 +61,7 @@ from starlette.datastructures import UploadFile
 from starlette.formparsers import MultiPartException, MultiPartParser
 from starlette.responses import JSONResponse
 
-from app import __version__, admission, audit, identity, queue
+from app import __version__, admission, audit, identity, queue, withdrawals
 from app.agents import AGENTS
 from app.config import Mode, Settings, check, load_settings
 from app.connectors import CONNECTORS
@@ -69,7 +69,18 @@ from app.db import init_db, is_postgres, make_engine, make_session_factory
 from app.documents import MAX_DOCUMENT_BYTES, DocumentIntegrityError, DocumentKeyError, DocumentStore
 from app.identity import PREPARING_ROLES, STAFF_ROLES, Role
 from app.masking import install_log_masking, mask_text
-from app.models import ApiToken, Client, ClientProfile, Document, Task, Tenant, User, new_id
+from app.models import (
+    ApiToken,
+    Client,
+    ClientProfile,
+    Document,
+    DocumentWithdrawal,
+    Return,
+    Task,
+    Tenant,
+    User,
+    new_id,
+)
 from app.returns import service as returns
 from app.returns import workflow
 from app.rules_engine import load_pack, mistyped_facts
@@ -97,6 +108,8 @@ from app.schemas import (
     UserCreate,
     UserUpdate,
     UserView,
+    WithdrawalRequest,
+    WithdrawalView,
 )
 from app.seed import seed_demo
 from app.task_types import TASK_TYPES, DocumentReceived, UnknownTaskType
@@ -405,6 +418,18 @@ def _workflow_error(exc: workflow.WorkflowError) -> HTTPException:
     return HTTPException(_WORKFLOW_STATUS[type(exc)], str(exc))
 
 
+_WITHDRAWAL_STATUS: dict[type[withdrawals.WithdrawalRefused], int] = {
+    withdrawals.Forbidden: status.HTTP_403_FORBIDDEN,
+    withdrawals.UnknownDocument: status.HTTP_404_NOT_FOUND,
+    withdrawals.AlreadyWithdrawn: status.HTTP_409_CONFLICT,
+}
+
+
+def _withdrawal_error(exc: withdrawals.WithdrawalRefused) -> HTTPException:
+    """The HTTP answer to a refused withdrawal (the transaction is rolled back)."""
+    return HTTPException(_WITHDRAWAL_STATUS[type(exc)], str(exc))
+
+
 ClientIdPath = Annotated[str, Path(min_length=1, max_length=64)]
 IdPath = Annotated[str, Path(min_length=1, max_length=64)]
 
@@ -485,7 +510,38 @@ def _task_or_404(session: Session, caller: Caller, task_id: str) -> Task:
     return task
 
 
-def _document_view(doc: Document) -> DocumentView:
+def _task_view(session: Session, task: Task) -> TaskView:
+    return TaskView(
+        id=task.id,
+        tenant_id=task.tenant_id,
+        task_type=task.task_type,
+        agent=task.agent,
+        status=task.status,
+        outcome=task.outcome,
+        summary=task.summary,
+        result=task.result,
+        error=task.error,
+        attempts=task.attempts,
+        parent_id=task.parent_id,
+        created_at=task.created_at,
+        updated_at=task.updated_at,
+        **withdrawals.check_task(session, task).view(),
+    )
+
+
+def _withdrawal_view(row: DocumentWithdrawal | None, caller: Caller) -> WithdrawalView | None:
+    """A client user learns that and when, not why or by whom: the reason is the firm's own note."""
+    if row is None:
+        return None
+    to_client = caller.user is not None and caller.user.role == Role.CLIENT
+    return WithdrawalView(
+        withdrawn_at=withdrawals.utc_text(row.withdrawn_at),
+        withdrawn_by=None if to_client else row.withdrawn_by,
+        reason=None if to_client else row.reason,
+    )
+
+
+def _document_view(doc: Document, withdrawal: DocumentWithdrawal | None, caller: Caller) -> DocumentView:
     return DocumentView(
         document_id=doc.id,
         client_id=doc.client_id,
@@ -494,6 +550,7 @@ def _document_view(doc: Document) -> DocumentView:
         size=doc.size,
         sha256=doc.sha256,
         doc_type=doc.doc_type,
+        withdrawn=_withdrawal_view(withdrawal, caller),
     )
 
 
@@ -647,6 +704,19 @@ def _return_reader(user: UserDep) -> User:
 ReturnReaderDep = Annotated[User, Depends(_return_reader)]
 
 
+def _withdrawer(user: UserDep) -> User:
+    """A named partner or manager, before anything of the request is looked at; ``withdrawals.withdraw``
+    reads the role again when it writes."""
+    try:
+        withdrawals.require_role(user)
+    except withdrawals.Forbidden as exc:
+        raise _withdrawal_error(exc) from exc
+    return user
+
+
+WithdrawerDep = Annotated[User, Depends(_withdrawer)]
+
+
 @dataclass(frozen=True)
 class _UploadAuth:
     """What an upload is authorised with: the same inputs every time it is checked."""
@@ -726,11 +796,11 @@ def _routes(app: FastAPI) -> None:
             ) from exc
         session.flush()
         session.refresh(task)
-        return TaskView.model_validate(task)
+        return _task_view(session, task)
 
     @app.get("/api/tasks/{task_id}")
     def get_task(task_id: str, session: SessionDep, caller: CallerDep) -> TaskView:
-        return TaskView.model_validate(_task_or_404(session, caller, task_id))
+        return _task_view(session, _task_or_404(session, caller, task_id))
 
     # -- users and API tokens (M3: bearer token only) ---------------------------------------
 
@@ -917,7 +987,8 @@ def _routes(app: FastAPI) -> None:
             row = workflow.export(session, user, return_id, body.version, body.dry_run_id, body.format)
         except workflow.WorkflowError as exc:
             raise _workflow_error(exc) from exc
-        return ExportView.model_validate(returns.export_record(row))
+        ret = session.get_one(Return, row.return_id)
+        return ExportView.model_validate(returns.export_records(session, ret, [row])[0])
 
     @app.get("/api/returns/{return_id}/exports/{export_id}/content")
     def get_export_content(
@@ -1007,18 +1078,36 @@ def _routes(app: FastAPI) -> None:
     def list_documents(client_id: ClientIdPath, session: SessionDep, caller: CallerDep) -> list[DocumentView]:
         tenant_id = caller.tenant_id
         client = _client_or_404(session, caller, client_id)
-        docs = session.scalars(
-            select(Document)
+        docs = session.execute(
+            select(Document, DocumentWithdrawal)
+            .outerjoin(DocumentWithdrawal, DocumentWithdrawal.document_id == Document.id)
             .where(Document.tenant_id == tenant_id, Document.client_id == client.id)
             .order_by(Document.seq)
         )
-        return [_document_view(d) for d in docs]
+        return [_document_view(doc, withdrawal, caller) for doc, withdrawal in docs]
 
     @app.get("/api/clients/{client_id}/documents/{document_id}")
     def get_document(
         client_id: ClientIdPath, document_id: ClientIdPath, session: SessionDep, caller: CallerDep
     ) -> DocumentView:
-        return _document_view(_document_or_404(session, caller, client_id, document_id))
+        doc = _document_or_404(session, caller, client_id, document_id)
+        return _document_view(doc, withdrawals.withdrawal_of(session, doc), caller)
+
+    @app.post("/api/clients/{client_id}/documents/{document_id}/withdraw")
+    def withdraw_document(
+        client_id: ClientIdPath,
+        document_id: ClientIdPath,
+        body: WithdrawalRequest,
+        session: SessionDep,
+        user: WithdrawerDep,
+    ) -> DocumentView:
+        """Stop using a wrongly uploaded or replaced document (ISS-0062). Nothing is deleted: it stays in
+        the list and its content can still be read. A bearer token only: the log names a person."""
+        try:
+            doc, withdrawal = withdrawals.withdraw(session, user, client_id, document_id, body.reason)
+        except withdrawals.WithdrawalRefused as exc:
+            raise _withdrawal_error(exc) from exc
+        return _document_view(doc, withdrawal, Caller.of(user))
 
     @app.get("/api/clients/{client_id}/documents/{document_id}/content")
     def get_document_content(

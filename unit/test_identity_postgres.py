@@ -41,6 +41,8 @@ from app.models import (
     AuditEvent,
     Client,
     ClientProfile,
+    Document,
+    DocumentWithdrawal,
     MembershipHolder,
     Return,
     ReturnApproval,
@@ -226,6 +228,7 @@ class Firm:
                 "profiles": sorted((p.client_id, repr(p.facts)) for p in s.scalars(select(ClientProfile))),
                 "approvals": rows(select(ReturnApproval.return_id, ReturnApproval.approved_by)),
                 "returns": rows(select(Return.id, Return.state)),
+                "withdrawals": rows(select(DocumentWithdrawal.document_id, DocumentWithdrawal.withdrawn_by)),
                 "events": [
                     (e.action, e.actor, e.subject)
                     for e in s.scalars(select(AuditEvent).order_by(AuditEvent.seq))
@@ -243,6 +246,19 @@ def firm(pg_url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterat
         s.add(Tenant(id="firm-a", name="Firm A"))
         s.flush()
         s.add(Client(id="a-client", tenant_id="firm-a", name="A Client", jurisdiction="in"))
+        s.flush()
+        s.add(
+            Document(
+                id="doc-1",
+                tenant_id="firm-a",
+                client_id="a-client",
+                filename="s.csv",
+                content_type="text/csv",
+                size=1,
+                sha256="0" * 64,
+                source="portal",
+            )
+        )
     gates = _Gates()
     monkeypatch.setitem(drafting.COMPUTATIONS, ("in", "GSTR-3B"), FormWithPause(gates))
     pg = PG(engine, factory, make_settings(tmp_path, DATABASE_URL=pg_url), gates, FormWithPause(gates))
@@ -329,6 +345,10 @@ WRITES = {
         "manager", "POST", "/api/returns/{return}/approve", {"version": "{version}", "acknowledged_flags": [OTHER]},
         201, "return.approved", frozenset({"approvals", "returns"}), Role.PREPARER,
         "approve returns; a partner or manager signs",
+    ),
+    "withdraw_a_document": Write(
+        "manager", "POST", "/api/clients/a-client/documents/doc-1/withdraw", {"reason": "wrong client"},
+        200, "document.withdrawn", frozenset({"withdrawals"}), Role.PREPARER, "withdraw documents",
     ),
 }  # fmt: skip
 

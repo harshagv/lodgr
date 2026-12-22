@@ -46,6 +46,10 @@ class AgentResult(BaseModel):
     data: dict[str, Any] = Field(default_factory=dict)
     missing: list[str] = Field(default_factory=list)
     emits: list[EmittedTask] = Field(default_factory=list)
+    # The documents a figure rests on though the result has no line of them to name (ISS-0062). None:
+    # the agent does not say, so every document it read counts. Never part of the stored result: it is
+    # recorded beside it (app.withdrawals).
+    documents_used: tuple[str, ...] | None = Field(default=None, exclude=True)
 
 
 # -- Proposed writes (ISS-0041) --------------------------------------------------------------------
@@ -80,6 +84,7 @@ class DraftReturn(ProposedWrite):
     outcome: Outcome
     missing: tuple[str, ...]
     summary: str
+    documents: tuple[str, ...] = ()  # what it rests on (app.withdrawals); not part of ``content``
 
 
 class TaskCreate(BaseModel):
@@ -89,9 +94,23 @@ class TaskCreate(BaseModel):
     payload: dict[str, Any]
 
 
-class TaskView(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
+class WithdrawnDocument(BaseModel):
+    document_id: str
+    withdrawn_at: str  # ISO 8601 UTC
 
+
+class ResultSources(BaseModel):
+    """What every task, return and export record says of the documents it used (app.withdrawals).
+
+    ``withdrawn_documents``: those withdrawn since, in upload order. ``sources_recorded`` is false for
+    a result from before Lodgr recorded what a result uses: only the documents it names were checked,
+    so one it used without naming it may be missing from the list."""
+
+    withdrawn_documents: list[WithdrawnDocument]
+    sources_recorded: bool
+
+
+class TaskView(ResultSources):
     id: str
     tenant_id: str
     task_type: str
@@ -172,11 +191,23 @@ class ClientProfileView(BaseModel):
     profile: dict[str, Any]
 
 
-# -- Documents (tests/m2_support.py items 1-2) ----------------------------------------------------
+# -- Documents (tests/m2_support.py items 1-2; withdrawing: ISS-0062) -------------------------------
+
+# Why someone withdraws a document or reopens a return.
+Reason = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=400)]
+
+
+class WithdrawalView(BaseModel):
+    """When a document was withdrawn, by whom and why; a client user sees only when."""
+
+    withdrawn_at: str  # ISO 8601 UTC
+    withdrawn_by: str | None
+    reason: str | None
 
 
 class DocumentView(BaseModel):
-    """A stored document's metadata; ``doc_type`` is null until Intake has classified it."""
+    """A stored document's metadata; ``doc_type`` is null until Intake has classified it, and
+    ``withdrawn`` unless a partner or manager withdrew it."""
 
     document_id: str
     client_id: str
@@ -185,6 +216,22 @@ class DocumentView(BaseModel):
     size: int
     sha256: str
     doc_type: str | None
+    withdrawn: WithdrawalView | None
+
+
+class WithdrawalRequest(BaseModel):
+    """Body of ``POST /api/clients/{client_id}/documents/{document_id}/withdraw``."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    reason: Reason
+
+    @field_validator("reason")
+    @classmethod
+    def _storable(cls, reason: str) -> str:
+        if "\x00" in reason:
+            raise ValueError("reason must not contain a NUL character")
+        return reason
 
 
 class DocumentUploaded(BaseModel):
@@ -269,7 +316,7 @@ class TokenView(BaseModel):
 # -- Returns (tests/m3_support.py item 6) ---------------------------------------------------------
 
 
-class ReturnSummary(BaseModel):
+class ReturnSummary(ResultSources):
     """A return as listed by ``GET /api/returns``."""
 
     return_id: str
@@ -365,7 +412,7 @@ class ReopenRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid", strict=True)
 
-    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=400)]
+    reason: Reason
 
 
 class ExportCreate(BaseModel):
@@ -379,7 +426,7 @@ class ExportCreate(BaseModel):
     format: Literal["json", "csv"]
 
 
-class ExportView(BaseModel):
+class ExportView(ResultSources):
     """An export record (tests/m3_support.py item 7). Never a submission to any portal."""
 
     export_id: str

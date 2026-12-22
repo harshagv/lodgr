@@ -44,11 +44,13 @@ class DraftRequest:
 @dataclass(frozen=True)
 class FormDraft:
     """A computation's output. ``missing`` names every source or rule version the unknown figures
-    lack (``document.<doc_type>``, ``rule.<id>``, ``profile.<fact>``, ...)."""
+    lack (``document.<doc_type>``, ``rule.<id>``, ``profile.<fact>``, ...). ``documents`` are the uploads
+    the figures rest on, cited in a lineage or not; None (not said) counts every document that was read."""
 
     figures: tuple[Figure, ...]
     not_prepared: tuple[str, ...]
     missing: tuple[str, ...] = ()
+    documents: tuple[str, ...] | None = None
 
 
 Compute = Callable[[DraftRequest], FormDraft]
