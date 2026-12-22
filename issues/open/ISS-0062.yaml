@@ -222,7 +222,7 @@ notes: |
     unit/test_withdrawals_postgres.py::test_a_withdrawal_and_a_step_on_a_return_that_used_the_document_both_commit
     (approve and export with the withdrawal first). The new issue should say so (CLAUDE.md, two test trees).
   - README "Nothing is blocked yet" and the docstrings of workflow.py and check_return need the new rule.
-  - Leave exporting an exported return as it is until question 6 is answered.
+  - Exporting an exported return once more: refused too, by the decision on question 6 (see the last note).
   TESTS (tests/scenarios/test_flagged_return_refusals.py): test_flagged_return_goes_no_further,
   test_refusal_tells_nobody_more_than_before, test_redraft_is_the_way_out,
   test_same_file_uploaded_again_and_redrafted, test_redraft_without_the_document_is_an_ordinary_draft,
@@ -239,3 +239,54 @@ notes: |
      figures by hand lifts the refusal, as the flag does today. Each such figure stays red-flagged and has
      to be acknowledged by the approver. When the document gave any figure, only a redraft lifts it.
   Team 1 adds both to the contract (tests/scenarios/test_document_withdrawal.py item 6) with tests.
+
+  TEAM 1 (2026-12-23, branch tests/2026-12-23-flagged-returns-2): answers 6 and 7 are in the contract
+  (tests/scenarios/test_document_withdrawal.py item 6) and in tests/scenarios/test_flagged_return_refusals.py,
+  now 44 cases: 37 fail because nothing is refused yet, 7 pass. A throwaway build passes them all on SQLite
+  and PostgreSQL. This replaces the counts and the list of tests in the note before the decision.
+  RULED, each from the decision or an existing convention:
+  - Exporting a flagged exported return once more is refused exactly as exporting an approved one: same
+    place in the order, same words to go by, every role, both formats, nothing changed, nothing audited.
+  - The flag of the current version decides, not that of an earlier export: after reopening, redrafting and a
+    new approval the return is exported, and again, although its first export stays flagged.
+  - While one figure the document made unknown is still unknown, the document is the reason for it: the
+    answer is this refusal, naming the document, not the list of unknown figures.
+  - Each withdrawn document counts for itself. With one that gave figures and one that only made some
+    unknown, entering those takes the second out of the flag and the answer; the first still refuses.
+  - A document that gave some figures and is why others are unknown (a register with a credit note, until
+    ISS-0038) gave figures: only a redraft lifts it. The flag does so today.
+  - Figures entered by hand before the withdrawal: the version does not use the document, nothing is refused.
+  BROUGHT BACK, not tested. Answer 7 says hand entry lifts the refusal "as the flag does today". In three
+  cases today's flag does not go although the document gave the version no figure (seen on a build of this
+  contract; withdrawals.after_edit drops only what the version's missing names):
+  a. One of the disagreeing purchase registers was uploaded twice and both uploads are withdrawn: missing
+     names one, the other stays flagged after 4(A)(5) is entered.
+  b. The return was first drafted with no sales register, and again once two disagreed. All figures of the
+     table are unknown both times, so the version is the same and keeps its first missing, which names no
+     document. The withdrawn one stays flagged after the table is entered.
+  c. Figures are also unknown for another reason (no GSTR-2B, say): the document stays flagged until those are
+     entered too. The return could not go on anyway; only the answer is about the wrong thing.
+  All three refuse too long, never too little, and clearing the entries and redrafting is the way out.
+  QUESTION 8 FOR THE USER: should the flag go in these cases as well? Recommended: yes, that is what answer 7
+  says, but as an issue of its own; the refusal can be built first on the flag as it is.
+  ALSO SEEN, not part of this and with no test: in case b GET /api/returns/{id} goes on saying missing
+  document.sales_register after the redraft that found two; and a redraft after both were withdrawn still
+  names them. The draft task's own missing is right. For Team 2.
+  FOR THE FIXER, beside the earlier advice:
+  - export needs the check in both states, approved and exported, with no condition on the state or format.
+  - Ask only check_return. Do not look at the flags of export records, or at earlier versions.
+  - Nothing to build for answer 7: the flag already does it. Leave after_edit alone until question 8 is
+    answered, and never let the refusal use another rule than the flag shows.
+  - The PostgreSQL unit tests for the lock should have a second export as a fourth step.
+  - No further existing unit test has to change: the same three as before.
+  FAILING NOW, for Team 2's issue (tests/scenarios/test_flagged_return_refusals.py):
+  test_flagged_return_goes_no_further, test_refusal_tells_nobody_more_than_before,
+  test_redraft_is_the_way_out, test_same_file_uploaded_again_and_redrafted,
+  test_redraft_without_the_document_is_an_ordinary_draft, test_hand_edit_is_not_a_redraft,
+  test_redraft_that_had_read_the_document_does_not_lift_it,
+  test_draft_unknown_because_of_the_document_is_sent_to_redraft,
+  test_figures_the_document_only_made_unknown_can_be_entered_by_hand,
+  test_hand_entry_does_not_lift_it_when_a_document_gave_a_figure,
+  test_withdrawal_at_the_same_moment_leaves_one_outcome. PASSING already, to stay so:
+  test_figures_entered_before_the_withdrawal_block_nothing,
+  test_document_the_return_did_not_use_blocks_nothing, test_new_results_say_what_they_used_is_on_record.

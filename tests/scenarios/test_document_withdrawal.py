@@ -4,9 +4,10 @@ Decided by the user on 2026-12-23 (issues/open/ISS-0062.yaml, USER DECISION): a 
 withdraw a document, giving a reason; the audit log records who, when and why; later runs do not read
 it; its bytes are kept and nothing is deleted; past results that used it are flagged. The second decision of
 that day: a return that used it is not reviewed, approved or exported until it is redrafted (item 6); no
-undo; no second person confirms a withdrawal. The rest follows from CLAUDE.md: "Sign-off gates" (an
-approval names the exact version approved), "Audit trail" (append-only), "Data protection" (per-client
-tenancy, identifiers masked) and non-negotiables 4 and 5.
+undo; no second person confirms a withdrawal. The third: nor is it exported again; and figures the document
+had only made unknown may be entered by hand instead (item 6). The rest follows from CLAUDE.md: "Sign-off
+gates" (an approval names the exact version approved), "Audit trail" (append-only), "Data protection"
+(per-client tenancy, identifiers masked) and non-negotiables 4 and 5.
 Golden: in-reco-2026q2, in-gstr3b-2026-09, au-reco-2026q1, au-bas-2026q1. Security cases:
 tests/canaries/test_document_withdrawal_safety.py.
 
@@ -67,7 +68,7 @@ Interface (Team 1, 2026-12-23)
    withdrawn. False: a result from before this was recorded; only the documents it names were checked, and
    ``[]`` does not say that it used no other (non-negotiable 5). Every new result has true.
 
-6. **A flagged return goes no further** (second USER DECISION, 2026-12-23; tests:
+6. **A flagged return goes no further** (second and third USER DECISION, 2026-12-23; tests:
    tests/scenarios/test_flagged_return_refusals.py). The question is the flag's own: these are refused
    while ``withdrawn_documents`` of the return, that is of its current version, is not empty.
 
@@ -76,13 +77,14 @@ Interface (Team 1, 2026-12-23)
    | ``draft`` | ``request-review`` | redraft |
    | ``in_review`` | ``approve`` | reopen, redraft, send for review again |
    | ``approved`` | ``exports`` (any format) | reopen, redraft, have it approved again |
+   | ``exported`` | ``exports`` once more (the same or the other format) | reopen, redraft, have it approved again |
 
    - **For everyone.** No role is exempt and nothing in the request overrides it.
    - **``detail``** is a string, as for the other refusals of the workflow. It has the id of every withdrawn
      document the version used, and of no other document, and names the steps on: "redraft", in review also
-     "reopen", approved also "approve" (the workflow's own names for them, in any form; the rest of the
-     wording is the build's). It has no file name, no reason, and nobody's name or id: the reason and who
-     withdrew it are on the document.
+     "reopen", approved and exported also "approve" (the workflow's own names for them, in any form; the
+     rest of the wording is the build's). It has no file name, no reason, and nobody's name or id: the
+     reason and who withdrew it are on the document.
    - **Order.** After the checks of who asks, which return, its state, its version and its approval; a
      request that fails one of those gets the answer it always got, which says nothing of a withdrawal.
      Before the checks of the dry run, of unknown figures and of the acknowledged flags: nobody is
@@ -94,24 +96,36 @@ Interface (Team 1, 2026-12-23)
      the document (of another figure, or of all that cited it) or clearing one, a redraft that was
      refused, or one that had read the document before it was withdrawn. An edited figure still has the
      document's lines in its lineage and its amount in ``computed_amount``, so the version still uses it.
-     (One other kind of edit is not ruled; see below.) A redraft that lacks the document is an ordinary
-     draft: figures that are unknown for want of it are entered by hand or drafted from another upload.
+     A redraft that lacks the document is an ordinary draft: figures that are unknown for want of it are
+     entered by hand or drafted from another upload.
+   - **Figures the document had only made unknown.** When it gave the current version no figure and was only
+     the reason some are unknown (one of two different registers for the month, a file that cannot be
+     read), entering those by hand lifts the flag and the refusal with it. Each is ``preparer_entered``
+     with the red flag ``untraced``, and the approver acknowledges it like any other. While one of them is
+     still unknown, the document is the reason for it and the answer is this refusal, not the one that lists
+     unknown figures. When the document gave any figure of the version, only a redraft lifts it, also when it
+     was the reason for others. Each withdrawn document counts for itself: the answer names those left.
    - **The old approval** stays in ``approvals``: ``valid`` while the return is not reopened, though nothing can
-     be exported on it, then ``invalidated``. It never counts again, not even for the same version.
+     be exported on it (again), then ``invalidated``. It never counts again, not even for the same version.
    - **Still allowed** on a flagged return: reading, dry runs, edits, reopening, redrafting, and downloading
-     an export made before. A return whose current version did not use the document is not affected.
+     an export made before, whose record stays as it was, with its flag. A return whose current version did not
+     use the document is not affected: an exported one is exported again as always, also when an earlier
+     export of it is flagged.
    - **At the same moment** as the withdrawal, the step either succeeds, and is in the audit log before
      ``document.withdrawn``, or is refused.
    - A return with ``sources_recorded`` false is refused for the withdrawn documents it names, no others.
 
-**Not ruled, and not tested** (questions to the user, ISS-0062):
+**Not tested: today's flag stays where the third decision lifts the refusal** (brought back in ISS-0062). The
+decision says hand entry lifts it "as the flag does today". Today the flag goes only if the version's
+``missing`` names the document, and only once no figure at all is unknown. So it stays, and a redraft is
+the only way on, although the document gave no figure:
 
-- Whether a flagged return that is already ``exported`` may be exported once more, in the same or the other
-  format. Decision 2 (nothing approved before the withdrawal is exported) and decision 3 (exported already:
-  the flag is enough) can both be read to cover it.
-- Whether entering figures by hand lifts the refusal when the document gave no figure and was only the
-  reason they were unknown (two different registers for the month, say). The version then no longer uses
-  the document, and today's flag goes; but it was not redrafted, and decision 1 says "until".
+- when one of the registers that disagree was uploaded twice: ``missing`` names one of the two uploads;
+- when the return was first drafted before there was any register, and drafted again once two disagreed:
+  the version is the same, and so is its first ``missing``, which names neither.
+
+And when figures are unknown for another reason as well, the answer names the document until those are
+entered too. In all three the return is refused too long, never too little.
 """
 
 from __future__ import annotations
