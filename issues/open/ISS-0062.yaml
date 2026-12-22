@@ -230,3 +230,12 @@ notes: |
   test_draft_unknown_because_of_the_document_is_sent_to_redraft,
   test_withdrawal_at_the_same_moment_leaves_one_outcome; passing already:
   test_document_the_return_did_not_use_blocks_nothing, test_new_results_say_what_they_used_is_on_record.
+
+  USER DECISION (2026-12-23), questions 6 and 7: both recommendations accepted.
+  6. A flagged return that is already exported may not be exported once more, in the same or the other
+     format, until it is reopened, redrafted and approved again: 409, as for an approved one. The file
+     already made can still be downloaded, and the earlier export record stays with its flag.
+  7. When the withdrawn document gave no figure and was only the reason some were unknown, entering those
+     figures by hand lifts the refusal, as the flag does today. Each such figure stays red-flagged and has
+     to be acknowledged by the approver. When the document gave any figure, only a redraft lifts it.
+  Team 1 adds both to the contract (tests/scenarios/test_document_withdrawal.py item 6) with tests.
