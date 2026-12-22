@@ -33,7 +33,7 @@ related:
 - ISS-0062
 severity: high
 needs_human: false
-claimed_by: null
+claimed_by: fixer-49
 attempts: []
 notes: |
   Found by Team 2 (2026-12-22) while checking what a second upload does elsewhere (ISS-0062). Not a
