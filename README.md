@@ -91,6 +91,7 @@ one issue at a time. A change reaches `main` only through the merge gate.
 | M2 | Intake + Reconcile | built; open issues await CA rulings |
 | M3 | Returns Prep with lineage and approvals | in progress |
 | M4 | Notice Desk, Audit Assist, Practice Desk | not yet |
-| M5 | Marketing site, docs, generated status page | not yet |
+| M5 | Marketing site, docs, generated status page | site live at lodgr.harshagv.me; docs not yet |
+| M6 | Tax Desk (India), final phase: law library, cited research, both Income-tax Acts, notice replies, GST return reconciliation, invoices, dashboard ([plan](docs/M6-PLAN.md)) | planned |
 
 No connector has been verified against a live account; in production every connector refuses.

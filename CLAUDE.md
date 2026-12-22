@@ -50,6 +50,10 @@ Eight product agents. Each has one job, a declared access level, and a pricing h
 | Audit Assist | Builds working papers, ledger scrutiny, sampling, tax-audit (Form 3CD) clause mapping, CARO checklists, SMSF audit checklists; links every tick to evidence | Read-only books | Per engagement |
 | Practice Desk | Timesheets, WIP, engagement letters, KYC/AML checklists, fee invoices, client-wise profitability | Firm's own data | Included |
 
+A ninth agent, **Tax Research** (searches the law library; answers GST and Income Tax questions with
+the exact provision cited; access: public law plus any document attached to the question), joins in
+M6. It is not in the registry until then.
+
 Agents talk to each other only through a typed task queue (e.g. Intake emits `document.classified`,
 Reconcile consumes it). Each agent writes a structured result plus a human-readable summary; no
 agent calls another agent's internals. The task types and their payload schemas live in
@@ -270,6 +274,14 @@ Each phase ends only when its gate passes.
    source.
 6. **M5 — Site + docs + status page.** Gate: status table generated from the test results, not
    written by hand.
+
+7. **M6 — Tax Desk (India), final phase:** law library, cited research, income tax under the
+   1961 and 2025 Acts, GST and Income Tax notice replies, GST return reconciliation, client
+   invoices, practice dashboard. Built in seven slices (M6.1–M6.7), each with its own gate, after
+   M2's high-severity issues close and M3's and M4's gates pass. Scope, slices, gates and open
+   decisions: `docs/M6-PLAN.md`; read it for any M6 task. Gate: every legal claim cites a library
+   passage that resolves and matches its quote, checked by code; every figure traces to a rule;
+   anything else is unknown.
 
 **Done means:** all scenario and golden tests green on mainline; no open high-severity issues;
 every rule in production has `verified_on` set; Trust page matches actual outbound hosts (checked by
