@@ -73,10 +73,33 @@ each stated Balance is the stated balance before it plus the lines between them.
   they are all one day, the direction in which its balances run on. Nothing else is reordered.
 - **A line on two statements is counted once** when the statements agree on it: the end of one and
   the start of the other, or the whole of one inside the other, are the same lines in the same
-  order (date, signed amount and Balance cell, at least one Balance stated). So are two statements
-  whose lines are all the same in the same order, with or without balances (a re-upload). The
-  first uploaded copy is the one matched and cited. Lines of a single statement are never merged:
-  two payments of one date and amount are two lines, and their balances differ.
+  order (date, signed amount and Balance, as far as both state it), and at least one of them states
+  the same Balance on both. So are two statements whose lines are all the same in the same order and
+  Balance cell, with or without balances (a re-upload). The first uploaded copy is the one matched
+  and cited. Lines of a single statement are never merged: two payments of one date and amount are
+  two lines, and their balances differ.
+- **A blank Balance on one copy** (ruling for ISS-0059 and ISS-0060, 2026-12-23; README "ISS-0059 and
+  ISS-0060 variants"). A blank says nothing: it neither agrees with a stated Balance nor contradicts
+  it. So a blank anywhere in two statements that share a line both state does not undo the overlap,
+  and the line counted once has the Balance that either copy states. When no shared line is stated on
+  both, the other stated balances of the two statements decide. A statement has every line of the
+  account from its first line to its last, so if the shared lines were two sets, one statement would
+  end before the other begins. That leaves:
+
+  | the stated balances of the two statements run on | then |
+  |---|---|
+  | when the shared lines are counted once, and not when one statement follows the other | one set: counted once, ``repeated_lines`` |
+  | when one statement follows the other, and not when they are counted once | two sets: both counted, no finding |
+  | either way, or neither | ``repeat_not_settled`` |
+
+  Lines shared over more than one day cannot be two sets. That is only relied on when a balance is
+  stated on one copy of a shared line, or on lines before and after them; with none the balances
+  settle nothing. Where the statements can be laid over each other in more than one way (also
+  because nothing shows in which direction one of them runs) and the balances leave more than one,
+  leaving different lines, it is ``repeat_not_settled``.
+  Which statements are uploaded decides, not their order: a statement that settles a repeat settles it
+  for every other copy of those lines, so uploading one that states the balances, and goes on past
+  the lines in doubt, always leads out. The other way out is withdrawing a copy (ISS-0062).
 - **A blank Balance is allowed.** The lines are then checked together, up to the next stated
   balance. ``opening_balance_per_bank`` (``closing_...``) is null when the first (last) line of the
   period states no balance; it is never worked out from other lines.
@@ -86,7 +109,7 @@ each stated Balance is the stated balance before it plus the lines between them.
   | finding | outcome | when; lineage |
   |---|---|---|
   | ``balances_do_not_run_on`` | unknown between two lines of the period; ok when either is outside it | a stated balance does not follow from the stated balance before it: a statement is missing, or one is of another account. Lineage: those two lines. Extra keys: ``date_before``, ``date_after`` (their dates), ``balance_before`` (the earlier one's Balance), ``balance_after`` (the later one's Balance less every line after the earlier one, up to and including the later one), ``difference`` (after - before: the net movement that is missing) |
-  | ``repeat_not_settled`` | unknown | two statements have a line of the same date and amount and no balance settles whether it is one line or two (blank on either). Lineage: those lines on both statements |
+  | ``repeat_not_settled`` | unknown | two statements have a line of the same date and amount, blank on either, and no balance settles whether it is one line or two (above). Lineage: those lines on both statements |
   | ``no_line_in_period`` | unknown | no statement has a line in the period. Lineage: empty |
   | ``repeated_lines`` | ok | lines counted once. Lineage: the copies set aside |
   | ``balance_not_stated`` | ok | lines nothing checks: no Balance of their own, and none stated before them or none after them. Lineage: those lines |
@@ -911,22 +934,38 @@ def test_blank_balances_between_stated_ones_are_checked_together(run_statements:
     assert _findings(task, files) == []
 
 
-@pytest.mark.parametrize("one_states", [False, True], ids=["neither-states", "one-states"])
-def test_repeat_that_no_balance_settles_is_unknown(run_statements: Runner, one_states: bool) -> None:
-    """Golden: au-reco-2026q1 README "ISS-0056 variants" (j). August is on two statements, without
-    balances on both or on one. The lines may be the same two or two more like them; the balance
-    that would tell is not there. Source: CLAUDE.md non-negotiable 5: unknown, never counted once or
-    twice on a guess."""
-    first = JULY + AUGUST
-    statements = {
-        "jul-aug.csv": first if one_states else [_blank(r) for r in first],
-        "aug-sep.csv": [_blank(r) for r in AUGUST + SEPTEMBER],
-    }
+@pytest.mark.parametrize(
+    ("statements", "in_doubt"),
+    [
+        (
+            {
+                "jul-aug.csv": [_blank(r) for r in JULY + AUGUST],
+                "aug-sep.csv": [_blank(r) for r in AUGUST + SEPTEMBER],
+            },
+            [*_at("jul-aug.csv", 6, 7), *_at("aug-sep.csv", 2, 3)],
+        ),
+        (
+            {"july.csv": JULY, "from-31-july.csv": [_blank(r) for r in (LINE[5], *AUGUST, *SEPTEMBER)]},
+            [*_at("july.csv", 5), *_at("from-31-july.csv", 2)],
+        ),
+        (
+            {"blank.csv": [_blank(LINE[5])], "stated.csv": [LINE[5]]},
+            [*_at("blank.csv", 2), *_at("stated.csv", 2)],
+        ),
+    ],
+    ids=["neither-states", "nothing-stated-after", "one-day-each"],
+)
+def test_repeat_that_no_balance_settles_is_unknown(
+    run_statements: Runner, statements: dict[str, list[str]], in_doubt: list[dict[str, str]]
+) -> None:
+    """Golden: au-reco-2026q1 README "ISS-0056 variants" (j) and "ISS-0059 and ISS-0060 variants" (r). August
+    is on two statements and neither states a balance; or the 31 July fee ends one statement (at
+    23,938.00) and starts another that states nothing; or it is the only line of both. The lines may
+    be the same, or as many more like them; the balance that would tell is not there. Source:
+    CLAUDE.md non-negotiable 5: unknown, never counted once or twice on a guess."""
     task, files = run_statements(statements)
     _assert_unknown(task)
-    assert _findings(task, files) == [
-        _finding("repeat_not_settled", [*_at("jul-aug.csv", 6, 7), *_at("aug-sep.csv", 2, 3)])
-    ]
+    assert _findings(task, files) == [_finding("repeat_not_settled", in_doubt)]
 
 
 @pytest.mark.parametrize("rows", [[BEFORE], []], ids=["earlier-lines-only", "no-lines"])
@@ -1021,6 +1060,250 @@ def test_gap_at_the_edge_of_the_period_is_flagged(
     assert {k: got.get(k) for k in totals} == totals
     assert _findings(task, files) == [_finding("balances_do_not_run_on", lineage, **finding)]
     assert all(finding[k] in task["summary"] for k in ("date_before", "date_after")), task["summary"]
+
+
+# -- ISS-0059 and ISS-0060 variants: a balance left blank on one copy ------------------------------
+
+SEPT_5_BLANK = [_blank(row) if n == 8 else row for n, row in LINE.items()]
+NO_BALANCES = [_blank(row) for row in QUARTER]
+REFUND = "31/07/2026,ACCOUNT KEEPING FEE REFUND,,22.00,23938.00"
+# The bank's August and September when the 22.00 fee was charged twice on 31 July (README (q)).
+AFTER_TWO_FEES = [
+    "12/08/2026,PAYMENT FROM JARRAH BUILDERS,,8800.00,32716.00",
+    "20/08/2026,HARDWARE WHOLESALE,2750.00,,29966.00",
+    "05/09/2026,ELECTRICITY RETAILER,990.00,,28976.00",
+    "18/09/2026,PAYMENT FROM TUART KITCHENS,,3300.00,32276.00",
+    "30/09/2026,ATO BPAY,4400.00,,27876.00",
+]
+
+
+def _upload_orders(statements: dict[str, list[str]]) -> list[dict[str, list[str]]]:
+    return [statements, dict(reversed(statements.items()))]
+
+
+def _assert_totals(task: dict[str, Any], want: dict[str, str]) -> None:
+    assert task["outcome"] == "ok", task["summary"]
+    totals = result_data(task).get("totals") or {}
+    assert {k: totals.get(k) for k in want} == want
+
+
+@pytest.mark.parametrize("order", [0, 1], ids=["blank-copy-last", "blank-copy-first"])
+@pytest.mark.parametrize("blank", [2, 8, 10], ids=["first-line", "5-september", "last-line"])
+def test_blank_on_one_copy_takes_the_balance_of_the_other(
+    run_statements: Runner, blank: int, order: int
+) -> None:
+    """Golden: au-reco-2026q1 README "ISS-0059 and ISS-0060 variants" (n). The quarter uploaded twice, one
+    copy with one Balance blank. The other eight lines are the same on both with their balances, so
+    they are the same statement: the golden result, opening 20,000.00 and closing 27,898.00 included
+    even when it is the first or last line that is blank on the copy cited, and only
+    ``repeated_lines``."""
+    copy = [_blank(row) if n == blank else row for n, row in LINE.items()]
+    statements = _upload_orders({"quarter.csv": QUARTER, "copy.csv": copy})[order]
+    task, files = run_statements(statements)
+    _assert_golden(task, files, statements)
+    assert _findings(task, files) == [_finding("repeated_lines", _at(list(statements)[1], *range(2, 11)))]
+
+
+@pytest.mark.parametrize(
+    ("period", "totals", "aside"),
+    [
+        (JULY_PERIOD, ("20000.00", "23938.00", "3938.00"), (2, 3, 4, 5)),
+        (("2026-08-01", "2026-08-31"), ("23938.00", "29988.00", "6050.00"), (6, 7)),
+    ],
+    ids=["july", "august"],
+)
+def test_blank_outside_the_period_does_not_undo_an_overlap(
+    run_statements: Runner, period: tuple[str, str], totals: tuple[str, str, str], aside: tuple[int, ...]
+) -> None:
+    """Golden: au-reco-2026q1 README "ISS-0059 and ISS-0060 variants" (n). The same two files, for July and
+    for August alone. What is blank is a September line, and only lines of the period matter: the
+    month's own opening, closing and net, each line once, no break between a line and its copy."""
+    task, files = run_statements({"quarter.csv": QUARTER, "copy.csv": SEPT_5_BLANK}, period=period)
+    opening, closing, net = totals
+    _assert_totals(
+        task,
+        {
+            "opening_balance_per_bank": opening,
+            "closing_balance_per_bank": closing,
+            "bank_net_movement": net,
+            "unexplained_difference": "0.00",
+        },
+    )
+    assert _findings(task, files) == [_finding("repeated_lines", _at("copy.csv", *aside))]
+
+
+def test_reversal_on_two_statements_is_counted_once(run_statements: Runner) -> None:
+    """Golden: au-reco-2026q1 README "ISS-0059 and ISS-0060 variants" (o), July. On 31 July the bank charged
+    the fee again (23,916.00) and refunded it (23,938.00). Two later statements both have both lines
+    with their balances; the line of 12 August is blank on one. Counted twice the two lines still net to nil, so
+    no balance shows it: they must be recognised, not checked afterwards. One -22.00 and one 22.00
+    ``missing_in_feed``, never two of each."""
+    both = [SECOND_FEE, REFUND]
+    statements = {"july.csv": JULY, "first.csv": [*both, LINE[6]], "second.csv": [*both, _blank(LINE[6])]}
+    task, files = run_statements(statements, period=JULY_PERIOD)
+    want = {
+        "opening_balance_per_bank": "20000.00",
+        "closing_balance_per_bank": "23938.00",
+        "bank_net_movement": "3938.00",
+        "missing_in_feed_total": "0.00",
+        "unexplained_difference": "0.00",
+    }
+    _assert_totals(task, want)
+    missing = [
+        m for m in require_list(result_data(task), "mismatches", task) if m["category"] == "missing_in_feed"
+    ]
+    assert sorted(m["amount"] for m in missing) == ["-22.00", "22.00"]
+    assert _findings(task, files) == [_finding("repeated_lines", _at("second.csv", 2, 3))]
+
+
+@pytest.mark.parametrize("order", [0, 1], ids=["earlier-export-first", "later-export-first"])
+@pytest.mark.parametrize("since", [0, 3], ids=["from-1-july", "from-31-july"])
+def test_export_made_during_a_day_and_a_later_one(run_statements: Runner, since: int, order: int) -> None:
+    """Golden: au-reco-2026q1 README "ISS-0059 and ISS-0060 variants" (p), July. A bank that prints a balance
+    on the last line of each day only. The first export was made during 31 July, after one fee, so
+    that line shows 23,938.00; the later one has the day's second fee, so it shows 23,916.00 there and
+    leaves the first fee blank. The two may share all of July or that one line only. It is one fee:
+    23,938.00 - 22.00 = 23,916.00, where counting it again would give 23,894.00. Bank net 3,916.00,
+    one ``missing_in_feed`` of -22.00, as in "ISS-0056 variants" (d)."""
+    later = [*JULY[:3], _blank(LINE[5]), SECOND_FEE, *AFTER_TWO_FEES[:2]][since:]
+    statements = _upload_orders({"earlier.csv": JULY, "later.csv": later})[order]
+    task, files = run_statements(statements, period=JULY_PERIOD)
+    want = {
+        "opening_balance_per_bank": "20000.00",
+        "closing_balance_per_bank": "23916.00",
+        "bank_net_movement": "3916.00",
+        "missing_in_feed_total": "-22.00",
+        "unexplained_difference": "0.00",
+    }
+    _assert_totals(task, want)
+    shared = (
+        _at("later.csv", *range(2, 6 - since)) if order == 0 else _at("earlier.csv", *range(2 + since, 6))
+    )
+    assert _findings(task, files) == [_finding("repeated_lines", shared)]
+
+
+@pytest.mark.parametrize("order", [0, 1], ids=["july-first", "july-last"])
+@pytest.mark.parametrize("fees", [1, 2])
+def test_balances_tell_one_payment_from_two(run_statements: Runner, fees: int, order: int) -> None:
+    """Golden: au-reco-2026q1 README "ISS-0059 and ISS-0060 variants" (q). July ends with the 22.00 fee at
+    23,938.00; the next statement starts with a 22.00 fee of the same day without a balance. If its
+    next line shows 32,738.00 (23,938.00 + 8,800.00) it is the same fee, counted once: the golden
+    result. If it shows 32,716.00, 22.00 less, the bank charged two: both counted, bank net 7,876.00,
+    closing 27,876.00, and nothing to report. Neither is a guess: each balance fits one count only."""
+    after = AUGUST + SEPTEMBER if fees == 1 else AFTER_TWO_FEES
+    statements = _upload_orders({"july.csv": JULY, "later.csv": [_blank(LINE[5]), *after]})[order]
+    task, files = run_statements(statements)
+    if fees == 1:
+        _assert_golden(task, files, statements)
+        aside = _at("later.csv", 2) if order == 0 else _at("july.csv", 5)
+        assert _findings(task, files) == [_finding("repeated_lines", aside)]
+        return
+    want = {
+        "opening_balance_per_bank": "20000.00",
+        "closing_balance_per_bank": "27876.00",
+        "bank_net_movement": "7876.00",
+        "missing_in_feed_total": "3278.00",
+        "unexplained_difference": "0.00",
+    }
+    _assert_totals(task, want)
+    assert _findings(task, files) == []
+
+
+def test_repeat_settled_by_the_balances_of_one_statement(run_statements: Runner) -> None:
+    """Golden: au-reco-2026q1 README "ISS-0059 and ISS-0060 variants" (s); until 2026-12-23 this was "ISS-0056
+    variants" (j) with balances on one, and unknown. July-August states its balances, August-September
+    none. From 23,938.00 to 32,738.00 and 29,988.00 there is room for one 8,800.00 and one -2,750.00,
+    so August is there once. September is on the second statement only and nothing checks it:
+    closing null, ``balance_not_stated``."""
+    statements = {"jul-aug.csv": JULY + AUGUST, "aug-sep.csv": [_blank(r) for r in AUGUST + SEPTEMBER]}
+    task, files = run_statements(statements)
+    _assert_golden(task, files, statements, {"closing_balance_per_bank": None})
+    assert _findings(task, files) == as_sorted(
+        [
+            _finding("repeated_lines", _at("aug-sep.csv", 2, 3)),
+            _finding("balance_not_stated", _at("aug-sep.csv", 4, 5, 6)),
+        ]
+    )
+
+
+_HALVES = {"jul-aug.csv": NO_BALANCES[:6], "aug-sep.csv": NO_BALANCES[4:]}
+_STATED = {"stated.csv": QUARTER}
+_MONTHS = {"jul.csv": JULY, "aug.csv": AUGUST, "sep.csv": SEPTEMBER}
+
+
+@pytest.mark.parametrize(
+    ("statements", "aside"),
+    [
+        ({"blank.csv": NO_BALANCES, **_STATED}, _at("stated.csv", *range(2, 11))),
+        ({**_STATED, "blank.csv": NO_BALANCES}, _at("blank.csv", *range(2, 11))),
+        (
+            {"blank.csv": NO_BALANCES, **_MONTHS},
+            [*_at("jul.csv", 2, 3, 4, 5), *_at("aug.csv", 2, 3), *_at("sep.csv", 2, 3, 4)],
+        ),
+        ({**_HALVES, **_STATED}, [*_at("aug-sep.csv", 2, 3), *_at("stated.csv", *range(2, 11))]),
+        ({**_STATED, **_HALVES}, [*_at("jul-aug.csv", *range(2, 8)), *_at("aug-sep.csv", *range(2, 7))]),
+    ],
+    ids=[
+        "advised-upload",
+        "with-balances-first",
+        "advised-upload-monthly",
+        "after-unknown",
+        "before-unknown",
+    ],
+)
+def test_statement_with_balances_added_to_one_without(
+    run_statements: Runner, statements: dict[str, list[str]], aside: list[dict[str, str]]
+) -> None:
+    """Golden: au-reco-2026q1 README "ISS-0059 and ISS-0060 variants" (t). What ``balance_not_stated`` and
+    ``repeat_not_settled`` advise: upload a statement with balances. Added to the quarter without
+    balances, or to the two unsettled halves, in any order, it settles them: the golden result with
+    opening 20,000.00 and closing 27,898.00, and only ``repeated_lines``. Source: CLAUDE.md
+    non-negotiable 5; ISS-0060 (a suggested_fix leads somewhere)."""
+    task, files = run_statements(statements)
+    _assert_golden(task, files, statements)
+    assert _findings(task, files) == [_finding("repeated_lines", aside)]
+
+
+def test_balances_for_part_of_the_period_leave_the_rest_unchecked(run_statements: Runner) -> None:
+    """Golden: au-reco-2026q1 README "ISS-0059 and ISS-0060 variants" (u). Only August's statement with
+    balances is added to the quarter without: no worse than before. August is settled; July and
+    September are still reported as unchecked, opening and closing still null."""
+    statements = {"blank.csv": NO_BALANCES, "aug.csv": AUGUST}
+    task, files = run_statements(statements)
+    nulls = {"opening_balance_per_bank": None, "closing_balance_per_bank": None}
+    _assert_golden(task, files, statements, nulls)
+    assert _findings(task, files) == as_sorted(
+        [
+            _finding("repeated_lines", _at("aug.csv", 2, 3)),
+            _finding("balance_not_stated", _at("blank.csv", 2, 3, 4, 5, 8, 9, 10)),
+        ]
+    )
+
+
+@pytest.mark.parametrize("fees", [1, 2])
+def test_advised_statement_settles_a_repeat_either_way(run_statements: Runner, fees: int) -> None:
+    """Golden: au-reco-2026q1 README "ISS-0059 and ISS-0060 variants" (r), after its advice was followed. The
+    unknown case with nothing stated after 31 July, plus a statement from 31 July on that shows every
+    balance. It settles all three: one fee gives the golden bank net 7,898.00, two give 7,876.00."""
+    after = AUGUST + SEPTEMBER if fees == 1 else AFTER_TWO_FEES
+    first = LINE[5] if fees == 1 else SECOND_FEE
+    statements = {
+        "july.csv": JULY,
+        "from-31-july.csv": [_blank(r) for r in (LINE[5], *AUGUST, *SEPTEMBER)],
+        "advised.csv": [first, *after],
+    }
+    task, files = run_statements(statements)
+    net, closing = ("7898.00", "27898.00") if fees == 1 else ("7876.00", "27876.00")
+    want = {
+        "opening_balance_per_bank": "20000.00",
+        "closing_balance_per_bank": closing,
+        "bank_net_movement": net,
+        "unexplained_difference": "0.00",
+    }
+    _assert_totals(task, want)
+    later = [*_at("advised.csv", *range(2, 8))]
+    aside = [*_at("from-31-july.csv", 2), *later] if fees == 1 else later
+    assert _findings(task, files) == [_finding("repeated_lines", aside)]
 
 
 # -- ISS-0055 variants -----------------------------------------------------------------------------

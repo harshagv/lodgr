@@ -113,7 +113,7 @@ Net per month, from the lines: July 5,500.00 - 1,320.00 - 220.00 - 22.00 = **3,9
 | (g) another account | lines 2-10 and the savings line; two bank accounts, "090" named (ISS-0016 variant (d)) | **unknown**. The savings line implies 5,000.00 before it; the cheque account stands at 32,298.00 or 27,898.00 |
 | (h) no balances | the quarter, or the three months, all blank | the golden matches, mismatches and movements; opening and closing null; `balance_not_stated`: all nine lines |
 | (i) some balances | the quarter with lines 3, 4 and 6 blank | the golden result: 25,500.00 - 1,320.00 - 220.00 - 22.00 = 23,938.00 (line 5) and 23,938.00 + 8,800.00 - 2,750.00 = 29,988.00 (line 7); no finding |
-| (j) unsettled repeat | July-August (all blank, or with balances) and August-September (all blank) | **unknown**. `repeat_not_settled`: August's two lines on both statements |
+| (j) unsettled repeat | July-August (all blank) and August-September (all blank). With balances on July-August: variant (s) below, since 2026-12-23 | **unknown**. `repeat_not_settled`: August's two lines on both statements |
 | (k) nothing in the period | only the "before" line; or a statement with no line | **unknown**. `no_line_in_period` |
 | (l) longer statements | "before" + the quarter + "after", as one statement or three; "older" with "before" + the quarter | the golden result; no finding. 7,000.00 does not run on to 19,000.00, but that gap is not in or beside the period |
 | (m) first or last month missing | "before" with August-September; July-August with "after" | **ok**, flagged. July missing: 20,000.00, then 32,738.00 - 8,800.00 = 23,938.00, difference **3,938.00** = July's net; bank net 6,050.00 - 2,090.00 = **3,960.00**, opening 23,938.00; July's four coded feed lines `not_on_statement` 3,938.00; unexplained 3,960.00 - 3,300.00 - 8,800.00 + 3,938.00 + 4,202.00 = **0.00**. September missing: 29,988.00, then 27,398.00 + 500.00 = 27,898.00, difference **-2,090.00** = September's net; bank net 3,938.00 + 6,050.00 = **9,988.00**, closing 29,988.00; `not_on_statement` -990.00 - 4,400.00 = -5,390.00; unexplained 9,988.00 - 0.00 - 8,800.00 - 5,390.00 + 4,202.00 = **0.00** |
@@ -132,6 +132,37 @@ Rulings and reasons (the full contract is in the test module's docstring):
 - **A break at the edge of the period is flagged, not refused**: the missing movement may be outside
   the period (a firm that last uploaded a statement a year ago), or it may be the quarter's first
   month. A CPA should confirm flagged rather than unknown.
+
+## ISS-0059 and ISS-0060 variants (added 2026-12-23, awaiting CPA sign-off)
+
+`checked_by` stays null for these too. What a blank Balance on one copy of a line means. "Line n",
+"second fee" and "Blank" are as in the section above; the Xero organisation is unchanged. Synthetic data.
+
+| Extra line | Date | Amount | Balance | So the balance before it was |
+|---|---|---|---|---|
+| refund | 31 Jul | +22.00 | 23,938.00 | 23,916.00 (the second fee's balance) |
+| lines 6 to 10 after two fees | as lines 6 to 10 | as lines 6 to 10 | 32,716.00; 29,966.00; 28,976.00; 32,276.00; 27,876.00 | each 22.00 less than in the golden file: 23,916.00 + 8,800.00; - 2,750.00; - 990.00; + 3,300.00; - 4,400.00 |
+
+| Variant | Statements | Expected |
+|---|---|---|
+| (n) one blank | the quarter, and the quarter with line 2, 8 or 10 blank; either upload order | the golden result, opening 20,000.00 and closing 27,898.00; `repeated_lines`: the later upload's nine lines. With line 8 blank, July alone: 20,000.00 to 23,938.00, net 3,938.00; August alone: 23,938.00 to 29,988.00, net 6,050.00 |
+| (o) reversal | July (2-5); second fee, refund, line 6; the same with line 6 blank | July: net 3,938.00 - 22.00 + 22.00 = **3,938.00**, closing 23,938.00; `missing_in_feed` -22.00 and +22.00, total 0.00; unexplained 3,938.00 - 0.00 - 3,938.00 = **0.00**; `repeated_lines`: the third file's two July lines. Counted twice the net is 3,938.00 as well, so the balances cannot show it |
+| (p) balance on a day's last line | July (2-5, exported during 31 July); lines 2-4, line 5 blank, second fee, lines 6 and 7 after two fees; or the same from line 5 on | July: closing **23,916.00**, net **3,916.00**, one `missing_in_feed` -22.00, unexplained 3,916.00 + 22.00 - 3,938.00 = **0.00**. Line 5 is one fee: 23,938.00 - 22.00 = 23,916.00; twice, 23,938.00 - 22.00 - 22.00 = 23,894.00 |
+| (q) one or two | July; line 5 blank and lines 6-10 as in the golden file, or as after two fees | One fee: 23,938.00 + 8,800.00 = 32,738.00, the golden result. Two: 23,938.00 - 22.00 + 8,800.00 = 32,716.00; closing 27,876.00, bank net 7,898.00 - 22.00 = **7,876.00**, `missing_in_feed` total 3,300.00 - 22.00 = **3,278.00**, unexplained 7,876.00 - 3,278.00 - 8,800.00 + 4,202.00 = **0.00**; no finding |
+| (r) nothing settles it | July; lines 5-10 all blank. Or line 5 alone, blank and stated | **unknown**, `repeat_not_settled`: line 5 on both. After 23,938.00 nothing is stated, so one fee and two fit alike. Adding a statement from 31 July on with every balance settles it: one fee, net 7,898.00; two, net 7,876.00 |
+| (s) one statement states | July-August with balances, August-September all blank | the golden result, closing null. From 23,938.00 to 29,988.00 is 6,050.00: August once (twice would be 12,100.00). `repeated_lines`: August on the second; `balance_not_stated`: lines 8-10 |
+| (t) balances added | the quarter all blank, and the quarter or the three months with balances; July-August and August-September all blank, and the quarter with balances; either order | the golden result, opening 20,000.00, closing 27,898.00; `repeated_lines` only |
+| (u) balances for one month | the quarter all blank, and August with balances | the golden result, opening and closing null; `repeated_lines`: August; `balance_not_stated`: lines 2-5 and 8-10 |
+
+Rulings and reasons (the full contract is in the test module's docstring):
+
+- **A blank says nothing**, so it cannot make two copies of a line different. One stated line in common
+  fixes how two statements lie; the rest follows, because a statement leaves no line out.
+- **With no stated line in common the balances decide, both ways.** Exactly one count may fit. This
+  changes (j) with balances on one statement from unknown to settled: the refusal guarded against
+  guessing, and here nothing is guessed. What the balances cannot tell stays unknown.
+- **The advice has to work.** "Upload a statement with balances" used to turn a usable result into an
+  unknown for good.
 
 ## ISS-0055 variants (added 2026-12-22, awaiting CPA sign-off)
 
