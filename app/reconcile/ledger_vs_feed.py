@@ -16,7 +16,9 @@ transaction line whose TaxType differs from its account's default TaxType is fla
 ``gst_coding_mismatch`` with the GST it claims; a line whose account or tax type is absent is
 ``gst_coding_unchecked``. Flags are for the preparer: nothing is recoded and no tax figure is
 computed. ``unexplained_difference`` is bank net - missing_in_feed - uncoded + not_on_statement +
-unmatched_transaction - ledger net.
+unmatched_transaction - ledger net. Only an uncoded feed line that is not on the statement either
+leaves it non-zero, by minus its amount (ISS-0055); two can cancel, so the mismatch list, where such a
+line has its own ``suggested_fix``, is the proof that there are none, not a zero.
 
 The statements' lines must form one run of one account, each stated balance following from the one
 before it (ISS-0056; app/reconcile/statement_run.py). ``data.statement_findings`` says where they do
@@ -102,6 +104,13 @@ SUGGESTED_FIX = {
         "coding could not be checked. Check it in Xero."
     ),
 }
+# An uncoded line that only the feed has: coding it would record a movement the bank does not show.
+UNCODED_NOT_ON_STATEMENT_FIX = (
+    "This feed line has no authorised bank transaction in Xero and is not on the uploaded bank "
+    "statements either. Do not code it yet: first check whether the uploaded statements cover its date "
+    "and this account, and whether the bank really has the line or the feed repeats or misdates "
+    "another. Code it in Xero only once the bank's own record shows it."
+)
 
 STATEMENT_FIX = {
     BREAK: (
@@ -248,7 +257,7 @@ def reconcile_lines(
         refs = [_xero_ref(f"StatementLines/{feed_line.id}")]
         t = txn_of_feed[i]
         if t is None:
-            flag("uncoded", feed_line.date, feed_line.amount, refs)
+            flag("uncoded", feed_line.date, feed_line.amount, refs, UNCODED_NOT_ON_STATEMENT_FIX)
         else:
             refs.append(_xero_ref(f"BankTransactions/{txns[t].id}"))
             flag("not_on_statement", feed_line.date, feed_line.amount, refs)

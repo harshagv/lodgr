@@ -20,6 +20,8 @@ from app.orchestrator import Orchestrator
 from app.reconcile import statement_run
 from app.reconcile.ledger_vs_feed import (
     STATEMENT_FIX,
+    SUGGESTED_FIX,
+    UNCODED_NOT_ON_STATEMENT_FIX,
     _unusable,
     account_currency,
     reconcile,
@@ -338,6 +340,25 @@ def test_the_difference_adds_back_what_only_xero_has(
         got["unmatched_transaction_total"],
         got["unexplained_difference"],
     ) == totals
+
+
+def test_an_uncoded_line_the_statement_lacks_gets_its_own_advice() -> None:
+    # f1 is on the statement; f2, the same line fed twice, and f3 are not (ISS-0055).
+    feed = [("f1", 1, 8), ("f2", 1, 8), ("f3", 2, -9)]
+    body = xero_body(
+        StatementLines=[
+            {"StatementLineID": f, "PostedDate": f"2026-07-0{day}", "Amount": n} for f, day, n in feed
+        ],
+        BankTransactions=[],
+    )
+    got = reconcile_lines([line(2, 1, "8.00")], parse_xero(body), *JULY)
+    assert [(m["category"], m["lineage"][-1]["locator"], m["suggested_fix"]) for m in got["mismatches"]] == [
+        ("uncoded", "StatementLines/f1", SUGGESTED_FIX["uncoded"]),
+        ("uncoded", "StatementLines/f2", UNCODED_NOT_ON_STATEMENT_FIX),
+        ("uncoded", "StatementLines/f3", UNCODED_NOT_ON_STATEMENT_FIX),
+    ]
+    assert SUGGESTED_FIX["uncoded"] != UNCODED_NOT_ON_STATEMENT_FIX
+    assert (got["totals"]["uncoded_total"], got["totals"]["unexplained_difference"]) == ("7.00", "1.00")
 
 
 def test_each_gst_category_has_its_own_total_and_does_not_move_the_difference() -> None:

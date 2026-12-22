@@ -107,3 +107,10 @@ notes: |
     month, or no balances.
   unit/test_reconcile_ledger_vs_feed.py's 9.00 (:307) is right and stays. "expected" and "actual"
   above predate this ruling. Worked figures: au-reco-2026q1 README "ISS-0055 variants".
+
+  FIXER-48 (2026-12-22, branch fix/ISS-0055-feed-only-advice, stacked on fix/ISS-0056-statement-run):
+  built as ruled. app/reconcile/ledger_vs_feed.py gives an uncoded feed line that is not on the
+  statement its own suggested_fix (UNCODED_NOT_ON_STATEMENT_FIX): check that the statements cover its
+  date and account and that the bank has the line, before coding it. Category, lineage, totals and
+  formula are unchanged, and so is the unit test's 9.00. The module docstring says what a non-zero
+  unexplained_difference means. README says nothing about either and is unchanged.
