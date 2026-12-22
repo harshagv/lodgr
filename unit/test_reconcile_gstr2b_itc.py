@@ -525,3 +525,86 @@ def test_without_a_gstin_on_record_every_gap_is_named(settings: Settings) -> Non
 def test_without_a_gstin_on_record_an_unreadable_statement_is_still_named(settings: Settings) -> None:
     docs = [stored("r", "purchase_register", REGISTER), stored("bad", "gstr2b", b"[]")]
     assert run(settings, docs, registration_id=None).missing == ["document:bad"]
+
+
+# -- ISS-0063: several purchase registers ----------------------------------------------------------
+
+ROW_1 = f"{A},ZZZ Steel,Invoice,I1,05-09-2026,29,1000.00,0.00,90.00,90.00,0.00,1180.00"
+ROW_2 = f"{B},ZZZ Tools,Invoice,I2,06-09-2026,29,500.00,90.00,0.00,0.00,0.00,590.00"
+BOTH_2B = statement(
+    b2b=[
+        {"ctin": A, "inv": [inv("I1")]},
+        {"ctin": B, "inv": [inv("I2", dt="06-09-2026", txval=500, igst=90, cgst=0, sgst=0)]},
+    ]
+)
+
+
+def registers(*contents: bytes) -> list[tuple[DocumentInfo, bytes | None]]:
+    """The contents uploaded in order as r1, r2, ..., then the GSTR-2B with I1 and I2."""
+    uploads = [stored(f"r{n}", "purchase_register", raw) for n, raw in enumerate(contents, start=1)]
+    return [*uploads, stored("g", "gstr2b", BOTH_2B)]
+
+
+def refs(*rows: str) -> list[dict[str, str]]:
+    return [{"document_id": doc_id, "locator": f"line:{n}"} for doc_id, n in (r.split(":") for r in rows)]
+
+
+def test_a_repeated_register_is_counted_once_and_said_so(settings: Settings) -> None:
+    result = run(settings, registers(register_csv(ROW_1), register_csv(ROW_2, ROW_1)))
+    assert (result.outcome, result.missing) == ("ok", [])
+    assert result.data["totals"]["register_itc"]["total"] == "270.00"
+    assert result.data["totals"]["eligible_itc"]["total"] == "270.00"
+    assert [m["lineage"][0] for m in result.data["matched"]] == refs("r1:2", "r2:2")
+    (finding,) = result.data["register_findings"]
+    assert (finding["finding"], finding["lineage"]) == ("repeated_documents", refs("r2:3"))
+    assert "A purchase register was repeated: 1 row(s)" in result.summary
+
+
+def test_one_register_or_separate_ones_leave_nothing_to_say(settings: Settings) -> None:
+    for contents in ([register_csv(ROW_1, ROW_2)], [register_csv(ROW_1), register_csv(ROW_2)]):
+        result = run(settings, registers(*contents))
+        assert (result.outcome, result.data["register_findings"]) == ("ok", [])
+        assert result.data["totals"]["register_itc"]["total"] == "270.00"
+        assert "repeated" not in result.summary
+
+
+def test_registers_that_disagree_are_unknown_with_the_findings_only(settings: Settings) -> None:
+    corrected = ROW_1.replace("1000.00", "1100.00")
+    contents = [register_csv(ROW_1, ROW_2), register_csv(ROW_2, ROW_1), register_csv(corrected)]
+    result = run(settings, registers(*contents))
+    assert (result.outcome, result.missing) == ("unknown", ["document:r1", "document:r2", "document:r3"])
+    assert list(result.data) == ["register_findings"]
+    differs, gone = result.data["register_findings"]
+    assert {k: v for k, v in differs.items() if k != "suggested_fix"} == {
+        "finding": "document_differs",
+        "gstin": A,
+        "document_type": "invoice",
+        "document_number": "I1",
+        "lineage": refs("r1:2", "r2:3", "r3:2"),
+    }
+    assert (gone["finding"], gone["lineage"]) == ("not_on_later_register", refs("r1:3", "r2:2"))
+    assert differs["suggested_fix"] and gone["suggested_fix"]
+    assert "3 of the client's purchase registers for the period disagree" in result.summary
+    assert A not in result.summary and "I1" not in result.summary
+
+
+def test_the_first_file_uploaded_again_after_an_extension_is_unknown(settings: Settings) -> None:
+    """The last register uploaded lacks I2, whether or not its bytes were seen before."""
+    first, extended = register_csv(ROW_1), register_csv(ROW_1, ROW_2)
+    assert run(settings, registers(first, first, extended)).outcome == "ok"
+    result = run(settings, registers(first, extended, first))
+    assert (result.outcome, result.missing) == ("unknown", ["document:r1", "document:r2"])
+    assert [f["lineage"] for f in result.data["register_findings"]] == [refs("r2:3")]
+
+
+def test_a_row_moved_out_of_the_period_is_gone_from_the_later_register(settings: Settings) -> None:
+    moved = register_csv(ROW_1, ROW_2.replace("06-09-2026", "01-10-2026"))
+    result = run(settings, registers(register_csv(ROW_1, ROW_2), moved))
+    assert result.outcome == "unknown"
+    assert [f["finding"] for f in result.data["register_findings"]] == ["not_on_later_register"]
+
+
+def test_an_unreadable_row_outside_the_period_still_makes_the_run_unknown(settings: Settings) -> None:
+    bad = register_csv(ROW_1, ROW_2.replace("06-09-2026", "06-08-2026").replace("500.00", "5OO"))
+    result = run(settings, registers(register_csv(ROW_1, ROW_2), bad))
+    assert (result.outcome, result.missing, result.data) == ("unknown", ["document:r2"], {})

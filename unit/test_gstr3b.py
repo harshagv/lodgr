@@ -448,3 +448,20 @@ def test_each_source_is_read_once(settings: Settings) -> None:
     )
     gstr3b.compute(request)
     assert sorted(reads) == ["g", "p", "s"]
+
+
+# -- ISS-0063: several purchase registers ----------------------------------------------------------
+
+
+def test_a_repeated_purchase_register_changes_nothing_in_the_draft(settings: Settings) -> None:
+    again = stored("p2", "purchase_register", PURCHASES.replace(b"\n", b"\r\n"))
+    assert draft(settings, [*ALL, again]) == draft(settings, ALL)
+
+
+def test_purchase_registers_that_disagree_leave_only_table_4a5_unknown(settings: Settings) -> None:
+    shorter = stored("p2", "purchase_register", b"".join(PURCHASES.splitlines(keepends=True)[:-1]))
+    result, figs = draft(settings, [*ALL, shorter])
+    assert result.missing == ("document:p", "document:p2")
+    assert amounts(figs, "4(A)(5)") == [None] * 4
+    _, alone = draft(settings, ALL)
+    assert amounts(figs, "3.1(a)") == amounts(alone, "3.1(a)")

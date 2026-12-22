@@ -9,6 +9,10 @@ tests/scenarios/in/test_itc_match_in.py, tests/canaries/test_document_tenancy.py
 tests/m2_support.py item 5; arithmetic: tests/golden/in-reco-2026q2/README.md). Documents are read only through the firm-scoped
 ``ctx.data``; nothing here calls a model, and no figure comes from anywhere but the two documents.
 
+Several purchase registers with rows in the period (ISS-0063; app/reconcile/purchase_registers.py):
+documents that a later register repeats are counted once, registers with none in common are added, and
+registers that disagree make the run unknown. ``data.register_findings`` says which rows and why.
+
 Matching, in this order, each document used at most once:
 
 1. Same key (supplier GSTIN, document number, document type): identical taxable value and taxes
@@ -45,6 +49,7 @@ from app.reconcile.gstr2b_documents import (
     read_gstr2b,
     read_purchase_register,
 )
+from app.reconcile.purchase_registers import CombinedRegisters, combine
 from app.reconcile.shared import money
 from app.schemas import AgentResult, Outcome
 from app.task_types import ReconcileRequested
@@ -72,6 +77,30 @@ SUGGESTED_FIX: dict[Category, str] = {
         "This GSTR-2B document is not in the purchase register for the period. Check whether the "
         "purchase was received and should be booked, or was booked in another period; no ITC is "
         "taken on it until the register and GSTR-2B agree."
+    ),
+}
+
+RegisterFinding = Literal["repeated_documents", "document_differs", "not_on_later_register"]
+
+_DECIDE = (
+    "Until that is settled no ITC figure is given for the period; Lodgr cannot set an uploaded "
+    "register aside yet."
+)
+REGISTER_FIX: dict[RegisterFinding, str] = {
+    "repeated_documents": (
+        "These rows repeat documents of a purchase register uploaded earlier, with the same values, and "
+        "were counted once. Nothing to do if the register was saved or exported again."
+    ),
+    "document_differs": (
+        "The uploaded purchase registers give this document different dates or amounts, or book it a "
+        "different number of times. Check the supplier's document and confirm which register is right. "
+        + _DECIDE
+    ),
+    "not_on_later_register": (
+        "These documents are not on a purchase register that was uploaded, or uploaded again, later and "
+        "repeats others of the same register. Confirm whether they were taken out on purpose or corrected "
+        "(supplier GSTIN, number, type or date), or whether the later file is an older or partial export. "
+        + _DECIDE
     ),
 }
 
@@ -222,12 +251,16 @@ def totals(
 
 
 class MatchUnknown(Exception):
-    """A required input is absent or unreadable: the match is ``unknown`` with ``missing``."""
+    """A required input is absent, unreadable or contradicted: the match is ``unknown`` with
+    ``missing``, and with ``register_findings`` when the purchase registers disagree."""
 
-    def __init__(self, summary: str, missing: list[str]) -> None:
+    def __init__(
+        self, summary: str, missing: list[str], register_findings: list[dict[str, Any]] | None = None
+    ) -> None:
         super().__init__(summary)
         self.summary = summary
         self.missing = missing
+        self.register_findings = register_findings or []
 
 
 def months(start: date, end: date) -> list[tuple[int, int]]:
@@ -273,13 +306,59 @@ def _readable(doc: DocumentInfo, label: str) -> Iterator[None]:
         ) from None
 
 
-def _register_rows(data: TenantReader, client_id: str, start: date, end: date) -> list[TaxDocument]:
-    """Rows dated in the period, from every purchase register document."""
-    rows: list[TaxDocument] = []
-    for doc in classified_documents(data, client_id, "purchase_register"):
+def _register_finding(name: RegisterFinding, rows: Iterable[TaxDocument], **extra: str) -> dict[str, Any]:
+    lineage = [row.lineage() for row in rows]
+    return {"finding": name, **extra, "lineage": lineage, "suggested_fix": REGISTER_FIX[name]}
+
+
+def _registers_disagree(found: CombinedRegisters, documents: list[DocumentInfo]) -> MatchUnknown:
+    """Unknown, naming the registers a person must decide between and only the findings that say why."""
+    findings = [
+        _register_finding(
+            "document_differs",
+            rows,
+            gstin=rows[0].gstin,
+            document_type=rows[0].document_type,
+            document_number=rows[0].number,
+        )
+        for rows in found.differing
+    ]
+    reasons = []
+    if found.differing:
+        reasons.append(f"{len(found.differing)} document(s) have different values or numbers of entries")
+    if found.gone:
+        findings.append(_register_finding("not_on_later_register", found.gone))
+        reasons.append(f"{len(found.gone)} row(s) are of documents that a later register no longer has")
+    return MatchUnknown(
+        f"{len(found.concerned)} of the client's purchase registers for the period disagree: "
+        f"{'; '.join(reasons)}. A person must say which register is right, so no ITC figure was "
+        "prepared. See register_findings.",
+        [f"document:{documents[i].id}" for i in found.concerned],
+        findings,
+    )
+
+
+def _register_rows(data: TenantReader, client_id: str, start: date, end: date) -> CombinedRegisters:
+    """Rows dated in the period from every purchase register, each document once. Raises
+    :class:`MatchUnknown` when a register is unreadable (whatever its period) or registers disagree."""
+    documents: list[DocumentInfo] = []  # each different file, by first upload
+    index: dict[str, int] = {}
+    uploads: list[int] = []
+    for doc in data.documents(client_id):
+        if doc.doc_type == "purchase_register":
+            if doc.sha256 not in index:
+                index[doc.sha256] = len(documents)
+                documents.append(doc)
+            uploads.append(index[doc.sha256])
+    registers: list[list[TaxDocument]] = []
+    for doc in documents:
         with _readable(doc, "purchase register"):
-            rows += read_purchase_register(document_bytes(data, doc), doc.id)
-    return [row for row in rows if start <= row.date <= end]
+            rows = read_purchase_register(document_bytes(data, doc), doc.id)
+        registers.append([row for row in rows if start <= row.date <= end])
+    found = combine(registers, uploads)
+    if not found.agreed:
+        raise _registers_disagree(found, documents)
+    return found
 
 
 @dataclass(frozen=True)
@@ -332,6 +411,7 @@ class PeriodMatch:
     gstr2b: list[TaxDocument]
     pairs: list[Pair]
     not_own_gstr2b: int = 0  # statements of another (or no) GSTIN for the period, not used
+    repeated: tuple[TaxDocument, ...] = ()  # register rows set aside: a later copy of a document
 
 
 def _not_own_note(count: int) -> str:
@@ -343,12 +423,22 @@ def _not_own_note(count: int) -> str:
     )
 
 
+def _repeated_note(count: int) -> str:
+    if not count:
+        return ""
+    return (
+        f" A purchase register was repeated: {count} row(s) of documents already on one uploaded earlier "
+        "were counted once. See register_findings."
+    )
+
+
 def match_period(data: TenantReader, client: ClientFacts, start: date, end: date) -> PeriodMatch:
     """Read the client's purchase register rows and its own GSTR-2B documents for ``start``..``end``
     through the firm-scoped ``data`` and match them. Raises :class:`MatchUnknown` when a side is
-    absent or unreadable, or the client has no GSTIN on record. Shared by the Reconcile kind below
-    and the GSTR-3B draft (Table 4(A)(5))."""
-    register = _register_rows(data, client.id, start, end)
+    absent or unreadable, the purchase registers disagree, or the client has no GSTIN on record. Shared
+    by the Reconcile kind below and the GSTR-3B draft (Table 4(A)(5))."""
+    registers = _register_rows(data, client.id, start, end)
+    register = list(registers.rows)
     gstin = own_gstin(client.registration_id)
     # Read the statements even without a GSTIN, so an unreadable one is still reported.
     found = _gstr2b_rows(data, client.id, gstin, start, end)
@@ -369,7 +459,11 @@ def match_period(data: TenantReader, client: ClientFacts, start: date, end: date
         )
     gstr2b = found.rows
     return PeriodMatch(
-        register=register, gstr2b=gstr2b, pairs=match(register, gstr2b), not_own_gstr2b=found.not_own
+        register=register,
+        gstr2b=gstr2b,
+        pairs=match(register, gstr2b),
+        not_own_gstr2b=found.not_own,
+        repeated=registers.repeated,
     )
 
 
@@ -388,6 +482,7 @@ def _prepare(ctx: AgentContext, payload: ReconcileRequested) -> AgentResult:
             f"Matched {len(matched)} documents; {len(mismatches)} mismatches held for the preparer. "
             f"Eligible ITC INR {total['eligible_itc']['total']} of INR {total['register_itc']['total']} "
             f"in the register; INR {total['itc_on_hold']['total']} on hold. Prepared for review, not filed."
+            + _repeated_note(len(found.repeated))
             + _not_own_note(found.not_own_gstr2b)
         ),
         data={
@@ -398,6 +493,9 @@ def _prepare(ctx: AgentContext, payload: ReconcileRequested) -> AgentResult:
             "matched_count": len(matched),
             "mismatches": mismatches,
             "totals": total,
+            "register_findings": (
+                [_register_finding("repeated_documents", found.repeated)] if found.repeated else []
+            ),
         },
     )
 
@@ -406,4 +504,10 @@ def reconcile(ctx: AgentContext, payload: ReconcileRequested) -> AgentResult:
     try:
         return _prepare(ctx, payload)
     except MatchUnknown as unknown:
-        return AgentResult(outcome=Outcome.UNKNOWN, summary=unknown.summary, missing=unknown.missing)
+        findings = unknown.register_findings
+        return AgentResult(
+            outcome=Outcome.UNKNOWN,
+            summary=unknown.summary,
+            data={"register_findings": findings} if findings else {},
+            missing=unknown.missing,
+        )

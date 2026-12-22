@@ -81,3 +81,21 @@ notes: |
   new test, unit/test_reconcile_gstr2b_itc.py and unit/test_gstr3b.py passed together.
   FOR THE FIXER: MatchUnknown needs to carry the findings; the GSTR-3B draft takes its missing as it is.
   README should say what several registers for a month do.
+
+  FIXER-49 (2026-12-23, branch fix/ISS-0063-purchase-register-again): built to the contract.
+  - app/reconcile/purchase_registers.py (new, pure): combine() gives each document once from the first
+    register that has it, or says which registers disagree and on what. gstr2b_itc._register_rows() uses
+    it, so the match and the GSTR-3B 4(A)(5) row (both through match_period) see the same rows. No other
+    code reads purchase registers.
+  CHOICES where the contract, worded for two registers, left room:
+  - More than two: every two of them must fit; one pair that does not makes the run unknown. A document
+    taken out and back in a third register, or a correction saved again (two against one), stays unknown.
+  - missing names the registers of the pairs that do not fit, not separate or fitting ones.
+    document_differs cites the document's rows on every register that has it.
+  - Same bytes again: one register, cited from its first upload, never reported as repeated. Its last
+    upload does count for "later": A, then A with one more booking, then A's file again is unknown, like
+    the same rows with other line endings (4d, older export last). FOR TEAM 1 to confirm.
+  - Document numbers compare as in the GSTR-2B match (trimmed only). A number written in another case or
+    without leading zeros is another document: unknown when the registers share any other document, but
+    if every number was rewritten they share none and are added. FOR TEAM 1: the contract asks for this.
+  An unknown run has no way out in Lodgr until ISS-0062 is built; the suggested fixes and README say so.

@@ -99,6 +99,22 @@ Figures are in the bank account's own currency (`data.currency`), never converte
 currency for the account or its transactions in the period, or states different ones, the run is
 `unknown`.
 
+**Several purchase registers for a month (India).** The `gstr2b_itc` match, and Table 4(A)(5) of the
+GSTR-3B draft with it, reads every purchase register the client uploaded and compares their rows dated in
+the period. A document is one supplier GSTIN, type, number and financial year; a number written another
+way (upper or lower case, leading zeros, inner spaces) is another document.
+
+| The registers | Run | `data.register_findings` |
+|---|---|---|
+| have no document in common (branches, half-months) | `ok`; every row counts | none |
+| repeat each other: the later one has everything the earlier one has, with the same dates and amounts | `ok`; each document counts once, plus what the later one adds | `repeated_documents` |
+| give a document different dates or amounts, or book it a different number of times | `unknown` | `document_differs` |
+| share documents, but the later one lacks some of the earlier one's | `unknown` | `not_on_later_register` |
+
+With more than two registers, every two of them must fit. An `unknown` run names the registers concerned
+in `missing` and gives no ITC figure: a person has to say which is right. Lodgr cannot set an uploaded
+register aside yet, so before uploading an export check that it is complete.
+
 ## How it is built
 
 Three agent teams with one job each (see `CLAUDE.md` and `agents/`): Team 1 writes tests from
