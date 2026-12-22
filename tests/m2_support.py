@@ -29,6 +29,9 @@ Interfaces (defined by Team 1 for M2; Team 3 builds them):
    - ``GET /api/clients/{client_id}/documents/{document_id}/content`` -> 200, the original bytes
      (this is where a reviewer's click-through lineage lands).
 
+   A document also has ``withdrawn``, null unless a partner or manager withdrew it; no agent reads a
+   withdrawn document (ISS-0062: tests/scenarios/test_document_withdrawal.py).
+
 3. Encryption at rest: document bytes are stored encrypted under the directory named by the setting
    ``LODGR_DOCUMENTS_DIR`` (tests point it inside their tmp_path; see acceptance_support). Neither
    that directory nor the database may hold the plaintext.

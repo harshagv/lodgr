@@ -3,11 +3,37 @@ title: 'A wrongly uploaded or superseded document cannot be withdrawn, so it kee
 kind: feature
 milestone: M2
 failing_tests:
+- tests/canaries/test_document_withdrawal_safety.py::test_another_clients_or_firms_document_looks_like_an_unknown_one
+- tests/canaries/test_document_withdrawal_safety.py::test_client_user_sees_that_but_not_why
+- tests/canaries/test_document_withdrawal_safety.py::test_identifiers_in_the_reason_are_masked_everywhere
+- tests/canaries/test_document_withdrawal_safety.py::test_instructions_in_the_reason_are_only_text
+- tests/canaries/test_document_withdrawal_safety.py::test_only_partners_and_managers_withdraw
+- tests/canaries/test_document_withdrawal_safety.py::test_role_held_now_is_what_counts
+- tests/canaries/test_document_withdrawal_safety.py::test_two_withdrawals_at_once_leave_one
+- tests/canaries/test_document_withdrawal_safety.py::test_withdrawal_needs_a_named_person
+- tests/scenarios/test_document_withdrawal.py::test_document_of_another_period_does_not_flag_a_result
+- tests/scenarios/test_document_withdrawal.py::test_document_with_nothing_to_cite_still_flags_the_result
+- tests/scenarios/test_document_withdrawal.py::test_document_withdrawn_before_intake_ran_is_not_classified
+- tests/scenarios/test_document_withdrawal.py::test_draft_is_golden_after_the_wrong_document_is_withdrawn
+- tests/scenarios/test_document_withdrawal.py::test_edited_or_repeated_draft_keeps_what_it_rests_on
+- tests/scenarios/test_document_withdrawal.py::test_flag_follows_the_version_that_used_the_document
+- tests/scenarios/test_document_withdrawal.py::test_no_agent_or_return_reads_a_withdrawn_document
+- tests/scenarios/test_document_withdrawal.py::test_past_reconciliation_is_flagged_and_unchanged
+- tests/scenarios/test_document_withdrawal.py::test_result_that_was_unknown_because_of_it_is_flagged
+- tests/scenarios/test_document_withdrawal.py::test_return_is_flagged_in_every_state_and_never_changed
+- tests/scenarios/test_document_withdrawal.py::test_the_same_bytes_as_another_upload_are_read
+- tests/scenarios/test_document_withdrawal.py::test_unreadable_document_can_be_withdrawn
+- tests/scenarios/test_document_withdrawal.py::test_withdrawal_needs_a_reason
+- tests/scenarios/test_document_withdrawal.py::test_withdrawal_while_the_task_runs_flags_its_result
+- tests/scenarios/test_document_withdrawal.py::test_withdrawing_twice_is_refused_and_keeps_the_first_reason
+- tests/scenarios/test_document_withdrawal.py::test_withdrawn_document_is_kept_listed_and_readable
+- tests/scenarios/test_document_withdrawal.py::test_work_queued_before_the_withdrawal_does_not_read_the_document
 - tests/scenarios/test_document_withdrawal.py::test_wrongly_uploaded_document_can_be_set_right
 expected: |
-  Not decided. QUESTION FOR THE USER: should a firm be able to withdraw a document that was uploaded by
-  mistake or replaced by a corrected one, so that later runs no longer read it, and if so, in which of the
-  ways below? The user has been asked and has not answered; nothing here is approved.
+  A partner or manager can withdraw a document, giving a reason. The audit log records who, when and why;
+  later runs do not read the document; its bytes are kept and nothing is deleted; past results that used
+  it are flagged and otherwise unchanged. Interface: docstring of
+  tests/scenarios/test_document_withdrawal.py.
 actual: |
   Checked on main 7c8297d. The document routes are upload, list, read metadata and read content;
   DELETE, PATCH, PUT and POST on a document are 405. Agents read all of a client's documents of a type.
@@ -33,7 +59,7 @@ related:
 - ISS-0063
 severity: medium
 needs_human: false
-claimed_by: team1
+claimed_by: null
 attempts: []
 notes: |
   Raised by Team 1 in ISS-0056; reproduced by Team 2 (2026-12-22). Not a duplicate: no other issue asks
@@ -77,3 +103,38 @@ notes: |
   Not put to the user, so for Team 1 to rule on or to bring back as a question: undoing a withdrawal,
   what being flagged means for a draft, a return in review and an approved or exported return, and
   whether a second person confirms. ROUTE: Team 1.
+
+  TEAM 1 (2026-12-23, branch tests/2026-12-23-uploads): interface and tests written. All of them fail today
+  because the route and the two keys do not exist. A throwaway build passes them on SQLite and PostgreSQL.
+  RULED, each from the decision or an existing convention:
+  - Token only, partner or manager as they are now (403), another client's or firm's document 404 like an
+    unknown id, reason as for reopening a return (1 to 400 characters, masked), as in the M3 workflow.
+  - Withdrawn twice: 409, the first record stands, because the log is append-only.
+  - The reason is in the audit log (masked). A reopen reason is not; the user asked for this one.
+  - A client user sees that a document was withdrawn and when, not why or by whom: the reason may name
+    another client.
+  - "Later runs do not read it" means as if never uploaded, for every reader, also for a task already
+    queued. A run under way may finish; its result is flagged.
+  - Withdrawal is of one upload, not of its content: the same bytes uploaded again are read. So a mistaken
+    withdrawal is put right by uploading the file again.
+  - "Flagged" is a list beside the result (withdrawn_documents), worked out on reading. It changes no
+    version, state, approval or export, so no approved return changes silently.
+  - A result is flagged when it names the document, or took it as the period's GSTR-2B or ledger export
+    though no line can be cited (an empty GSTR-2B makes eligible ITC 0.00 and leaves no lineage).
+    A document with lines of other periods only does not flag it.
+  FOR THE FIXER: init_db only creates missing tables, so a new append-only table, not a column. The filter
+  belongs in app/tenant_data.py _documents(), which every agent query goes through; app/api.py reads
+  Document directly for list, metadata and content, which must still show it. What a run relied on
+  without citing has to be recorded when it runs, outside result.data and the return content (a version
+  hashes that), and must follow a return through an edit, and through a redraft that gives the same
+  version again. Results recorded before this is built can only be flagged by the documents they name.
+  unit/test_returns.py pins the exact keys of a listed return and needs the new one.
+  QUESTIONS FOR THE USER, not tested and not needed to build the above:
+  1. May a flagged draft be sent for review, and a flagged return in review be approved? Recommended: no,
+     409 until it is redrafted (after reopening, if in review).
+  2. May a return approved before the withdrawal still be exported? Recommended: no, 409 until it is
+     reopened, redrafted and approved again; the approval stays in the history.
+  3. Is a flag enough for a return already exported? Recommended: yes, the file may already be lodged.
+  4. Should there be an undo? Recommended: no, upload the file again.
+  5. Must a second person confirm a withdrawal? Recommended: no, nothing is lost and it is in the log.
+  Until 1 and 2 are answered the flag is shown and nothing is blocked.

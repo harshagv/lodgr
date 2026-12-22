@@ -243,6 +243,10 @@ Interfaces (defined by Team 1 for M3; Team 3 builds them)
    ``return.drafted``, ``return.edited``, ``return.dry_run``, ``return.review_requested``,
    ``return.approved``, ``return.reopened``, ``return.exported``; ``actor`` is the user id;
    approval and export events carry the ``version``.
+
+10. Withdrawn documents (ISS-0062): ``POST /api/clients/{id}/documents/{id}/withdraw``, the ``withdrawn``
+    key of a document, and the ``withdrawn_documents`` key of tasks, returns and export records are
+    defined in tests/scenarios/test_document_withdrawal.py.
 """
 
 from __future__ import annotations
@@ -487,6 +491,18 @@ def task_as(h: Harness, actor: Actor, task_id: str) -> dict[str, Any]:
     assert r.status_code == 200, r.text[:300]
     body: dict[str, Any] = r.json()
     return body
+
+
+def withdraw(h: Harness, actor: Actor, client_id: str, document_id: str, reason: str) -> httpx.Response:
+    """``POST /api/clients/{client_id}/documents/{document_id}/withdraw`` (interface:
+    tests/scenarios/test_document_withdrawal.py)."""
+    url = f"/api/clients/{client_id}/documents/{document_id}/withdraw"
+    return h.api.post(url, headers=actor.auth, json={"reason": reason})
+
+
+def withdraw_ok(h: Harness, actor: Actor, client_id: str, document_id: str, reason: str) -> dict[str, Any]:
+    r = withdraw(h, actor, client_id, document_id, reason)
+    return ok(r, 200, "withdraw a document (interface: tests/scenarios/test_document_withdrawal.py)")
 
 
 def draft_payload(firm: Firm, form: str, start: str, end: str) -> dict[str, Any]:
