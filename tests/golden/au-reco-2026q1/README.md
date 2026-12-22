@@ -82,3 +82,70 @@ has no account number), never guessed; a non-AUD account is reported in its own 
 `BankAccounts` and `StatementLines[].BankAccountID` are Lodgr's simulator shape (the Xero API
 exposes no feed). A CPA should confirm the currency choice (report in the account's currency
 rather than unknown).
+
+## ISS-0056 variants (added 2026-12-22, awaiting CPA sign-off)
+
+`checked_by` stays null for these too. Each variant is cut in the test from the nine lines of
+`documents/bank_statement_2026q1.csv` ("line n" is that file's line n) plus the lines below. "Blank"
+means the Balance cell is emptied. The Xero organisation is unchanged except in (g). Synthetic data.
+
+| Extra line | Date | Amount | Balance | So the balance before it was |
+|---|---|---|---|---|
+| older | 15 May | +500.00 | 7,000.00 | 6,500.00 |
+| before | 29 Jun | +1,000.00 | 20,000.00 | 19,000.00 |
+| second fee | 31 Jul | -22.00 | 23,916.00 | 23,938.00 (line 5's balance) |
+| card fee | 31 Jul | -5.00 | 23,933.00 | 23,938.00 (line 5's balance) |
+| after | 2 Oct | -500.00 | 27,398.00 | 27,898.00 (line 10's balance) |
+| savings | 30 Sep | +12.50 | 5,012.50 | 5,000.00 (another account) |
+
+Net per month, from the lines: July 5,500.00 - 1,320.00 - 220.00 - 22.00 = **3,938.00** (20,000.00 to
+23,938.00); August 8,800.00 - 2,750.00 = **6,050.00** (to 29,988.00); September -990.00 + 3,300.00 -
+4,400.00 = **-2,090.00** (to 27,898.00). Together 7,898.00.
+
+| Variant | Statements | Expected |
+|---|---|---|
+| (a) monthly | July (2-5), August (6-7), September (8-10); any upload order; August newest first | the golden result; no finding |
+| (b) overlap | July-August and August-September, or the quarter and August; either upload order; also with line 6 blank on both | the golden result: August counted once, bank net 7,898.00 (twice would be 7,898.00 + 6,050.00 = 13,948.00); `repeated_lines`: August's two lines on the later upload |
+| (c) exported twice | lines 2-10, and the same with CRLF line endings; with balances, and all blank | the golden result (twice would be 15,796.00); `repeated_lines`: the second file's nine lines. All blank: opening and closing null, and `balance_not_stated` for the first file's nine lines |
+| (d) two equal payments, July only | July + second fee; alone, or with a second statement of 31 July (both fees) | bank net 3,938.00 - 22.00 = **3,916.00**, opening 20,000.00, closing 23,916.00; feed and ledger 3,938.00; one `missing_in_feed` -22.00; unexplained 3,916.00 + 22.00 - 3,938.00 = **0.00**; with the second statement `repeated_lines`: its two lines |
+| (e) newest first | card fee, then July from line 5 back to line 2 (July); card fee, line 5 (31 July only) | July: opening 20,000.00, closing **23,933.00**, bank net 3,938.00 - 5.00 = **3,933.00**. 31 July: opening 23,938.00 + 22.00 = **23,960.00**, closing 23,933.00, bank net **-27.00**. Both: card fee `missing_in_feed` -5.00, unexplained 0.00; no finding |
+| (f) gap | July and September; also with line 8 blank | **unknown**. `balances_do_not_run_on`: 31 Jul 23,938.00; the next stated balance implies 28,998.00 + 990.00 = 29,988.00 (line 8), or 32,298.00 - 3,300.00 + 990.00 = 29,988.00 (line 9, line 8 blank); difference **6,050.00** = August's net |
+| (g) another account | lines 2-10 and the savings line; two bank accounts, "090" named (ISS-0016 variant (d)) | **unknown**. The savings line implies 5,000.00 before it; the cheque account stands at 32,298.00 or 27,898.00 |
+| (h) no balances | the quarter, or the three months, all blank | the golden matches, mismatches and movements; opening and closing null; `balance_not_stated`: all nine lines |
+| (i) some balances | the quarter with lines 3, 4 and 6 blank | the golden result: 25,500.00 - 1,320.00 - 220.00 - 22.00 = 23,938.00 (line 5) and 23,938.00 + 8,800.00 - 2,750.00 = 29,988.00 (line 7); no finding |
+| (j) unsettled repeat | July-August (all blank, or with balances) and August-September (all blank) | **unknown**. `repeat_not_settled`: August's two lines on both statements |
+| (k) nothing in the period | only the "before" line; or a statement with no line | **unknown**. `no_line_in_period` |
+| (l) longer statements | "before" + the quarter + "after", as one statement or three; "older" with "before" + the quarter | the golden result; no finding. 7,000.00 does not run on to 19,000.00, but that gap is not in or beside the period |
+| (m) first or last month missing | "before" with August-September; July-August with "after" | **ok**, flagged. July missing: 20,000.00, then 32,738.00 - 8,800.00 = 23,938.00, difference **3,938.00** = July's net; bank net 6,050.00 - 2,090.00 = **3,960.00**, opening 23,938.00; July's four coded feed lines `not_on_statement` 3,938.00; unexplained 3,960.00 - 3,300.00 - 8,800.00 + 3,938.00 + 4,202.00 = **0.00**. September missing: 29,988.00, then 27,398.00 + 500.00 = 27,898.00, difference **-2,090.00** = September's net; bank net 3,938.00 + 6,050.00 = **9,988.00**, closing 29,988.00; `not_on_statement` -990.00 - 4,400.00 = -5,390.00; unexplained 9,988.00 - 0.00 - 8,800.00 - 5,390.00 + 4,202.00 = **0.00** |
+
+Rulings and reasons (the full contract is in the test module's docstring):
+
+- **A break inside the period is unknown**, as in India's bank reconciliation: money moved that no
+  statement shows, so every bank total would be wrong (CLAUDE.md non-negotiable 5). The finding gives
+  the two lines, both balances and the amount missing.
+- **A repeat that the balances prove is counted once.** India answers unknown here. Lodgr departs from
+  that because nothing is guessed (the bank printed the same balance after the same payment, in the
+  same sequence), because a quarterly statement on top of monthly ones is ordinary practice, and
+  because an uploaded document cannot be withdrawn, so a refusal would be permanent.
+- **Without balances** a statement is reconciled and flagged: nothing contradicts it, and the layout
+  has always allowed the cell to be blank. A possible repeat that no balance settles is unknown.
+- **A break at the edge of the period is flagged, not refused**: the missing movement may be outside
+  the period (a firm that last uploaded a statement a year ago), or it may be the quarter's first
+  month. A CPA should confirm flagged rather than unknown.
+
+## ISS-0055 variants (added 2026-12-22, awaiting CPA sign-off)
+
+Feed lines of 25 September with no transaction and no statement line, added to `sim/xero.json` in the
+test. The statement is the golden one.
+
+| Feed-only lines | Feed net | `uncoded_total` | `unexplained_difference` |
+|---|---|---|---|
+| `sl-0009` -9.00 | 4,598.00 - 9.00 = 4,589.00 | 8,800.00 - 9.00 = 8,791.00 | 7,898.00 - 3,300.00 - 8,791.00 + 0.00 + 0.00 + 4,202.00 = **9.00** |
+| `sl-0009` +1,234.56 | 5,832.56 | 10,034.56 | 7,898.00 - 3,300.00 - 10,034.56 + 4,202.00 = **-1,234.56** |
+| `sl-0009` -9.00 and `sl-0010` +9.00 | 4,598.00 | 8,800.00 | **0.00**; both are listed |
+
+Ruling: names, meanings and formula stay as the user confirmed them for ISS-0016. The line is
+`uncoded` once. "Zero when every line is explained" holds, because a feed line that neither the
+statement nor the ledger has is not explained. It is the only thing that moves the figure, so a
+non-zero difference has one meaning: minus the sum of those lines. If they were taken out, the
+figure would be 0.00 for every input. Such a line gets its own `suggested_fix`.

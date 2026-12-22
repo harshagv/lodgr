@@ -34,6 +34,12 @@ rules, lineage and money format in tests/m2_support.py item 5):
 - Books via the Tally connector (no uploaded export, ``profile.tally_company`` set): the simulator
   serves ``GET /tally/companies/{company}/ledgers`` -> ``{"export_xml": "<the Tally XML>"}``;
   book-side lineage is then ``{"connector": "tally", "locator": "voucher:<n>"}``.
+- The statements must form one run of one account (stated here for ISS-0056, 2026-12-22; built with
+  ISS-0010): each Closing Balance is the one before it plus the line's signed amount. A month missing
+  between two others, or no statement line in the period -> outcome ``unknown``, ``missing:
+  ["document.bank_statement"]``, no mismatch reported. The Australian contract
+  (tests/scenarios/au/test_ledger_vs_feed_au.py) goes further: it says where the run breaks, counts
+  overlapping statements once and reads newest-first files. Not yet ruled for India.
 """
 
 from __future__ import annotations
@@ -197,3 +203,26 @@ def test_bank_ledger_name_missing_from_profile_is_unknown(harness: Harness) -> N
     task = reconcile(harness, tenant_id, client_id, "bank", EXPECTED["period_start"], EXPECTED["period_end"])
     assert task["outcome"] == "unknown", task["summary"]
     assert "profile.tally_bank_ledger" in (task["result"] or {}).get("missing", [])
+
+
+def test_bank_statements_with_a_missing_month_are_unknown(harness: Harness) -> None:
+    """Golden: in-reco-2026q2 (July and September statements, no August). Source: CLAUDE.md
+    non-negotiable 5. July closes at 5,19,989.50 and September starts from 7,67,224.07 (6,17,224.07
+    + 1,50,000.00), so the bank record is incomplete: unknown, no mismatch, no total."""
+    task, _ = run_bank_reco(harness, [BANK[0], BANK[2], TALLY])
+    assert task["outcome"] == "unknown", task["summary"]
+    result = task["result"] or {}
+    assert result.get("missing") == ["document.bank_statement"]
+    assert {"matched", "mismatches", "totals"} & set(result.get("data") or {}) == set()
+
+
+def test_no_bank_statement_line_in_the_period_is_unknown(harness: Harness) -> None:
+    """Golden: in-reco-2026q2 (July statement, period August 2026). Source: CLAUDE.md non-negotiable
+    5: a quiet month and a missing statement look the same, so nothing is reported as unmatched."""
+    tenant_id, client_id = seed_reco_firm(harness, DATASET)
+    ingest(harness, tenant_id, client_id, DATASET, [BANK[0], TALLY])
+    task = reconcile(harness, tenant_id, client_id, "bank", "2026-08-01", "2026-08-31")
+    assert task["outcome"] == "unknown", task["summary"]
+    result = task["result"] or {}
+    assert result.get("missing") == ["document.bank_statement"]
+    assert not (result.get("data") or {}).get("mismatches")

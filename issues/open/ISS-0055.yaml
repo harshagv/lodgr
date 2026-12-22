@@ -39,7 +39,7 @@ related:
 - ISS-0056
 severity: medium
 needs_human: false
-claimed_by: team1
+claimed_by: null
 attempts: []
 notes: |
   Reported by fixer-47 in its note on ISS-0016 (0f57b79) and reproduced by Team 2 on main 3df87a3
@@ -85,3 +85,25 @@ notes: |
   ::test_every_line_is_paired_once_and_the_rest_is_categorised pins today's 9.00 (:307) with a comment
   saying why; it changes only as the ruling requires, citing this issue. An incomplete statement
   produces this case too (ISS-0056, "August missing").
+
+  TEAM 1 (2026-12-22, branch tests/2026-12-22-au-statements): ruled, keeping the names, their
+  meanings and the formula as the user confirmed them (ISS-0016). This is the last of Team 2's
+  options: the difference stays non-zero for such a line, on purpose.
+  - (1) uncoded, once, lineage the feed line alone; (2) uncoded_total only; (3) the formula as is: 9.00
+    for -9.00. The docstring's sentence stands, now with what "explained" means: the statement or the
+    ledger has the line too. Neither has this one, so it is not explained.
+  - Why not the others: subtracting only on-statement lines changes the formula; not_on_statement
+    (alone or as well) changes what that category means ("paired with an AUTHORISED transaction"); a
+    category of its own changes what uncoded means ("a feed line with no transaction"). Except for
+    not_on_statement alone (-9.00 with this formula), they also make the difference 0.00 for every
+    input, so it would signal nothing. As ruled it has one meaning: minus the sum of the feed lines that neither side has. Two can cancel, so the mismatch
+    list is the proof, not the zero (docstring).
+  - What changes in the code: such a line needs its own suggested_fix, different from that of an
+    uncoded line on the statement (is the line genuine, does the statement cover it), because
+    coding it would record a payment the bank does not show. The failing test is that; the figures
+    are pinned by ::test_unexplained_difference_is_what_only_the_feed_has (3 cases, pass today).
+  - ISS-0056 covers part of the case: a month missing between two others is now unknown, so no
+    difference is reported. It still arises with a complete statement, a missing first or last
+    month, or no balances.
+  unit/test_reconcile_ledger_vs_feed.py's 9.00 (:307) is right and stays. "expected" and "actual"
+  above predate this ruling. Worked figures: au-reco-2026q1 README "ISS-0055 variants".

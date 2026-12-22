@@ -3,9 +3,16 @@ title: 'ledger_vs_feed: bank statements that overlap, leave a gap or belong to a
 kind: bug
 milestone: M2
 failing_tests:
-- tests/scenarios/au/test_ledger_vs_feed_au.py::test_overlapping_bank_statements
 - tests/scenarios/au/test_ledger_vs_feed_au.py::test_bank_statements_with_a_gap
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_gap_at_the_edge_of_the_period_is_flagged
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_newest_first_statement
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_no_statement_line_in_the_period_is_unknown
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_overlapping_bank_statements
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_repeat_that_no_balance_settles_is_unknown
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_same_statement_exported_twice
 - tests/scenarios/au/test_ledger_vs_feed_au.py::test_statement_of_another_bank_account
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_statement_without_balances_is_reconciled_and_flagged
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_two_payments_of_one_date_and_amount_are_two_lines
 expected: |
   When the uploaded statements do not form one continuous run of one account (opening balance + net
   movement = closing balance, line by line), the result says so instead of presenting the sums as the
@@ -44,7 +51,7 @@ related:
 - ISS-0055
 severity: medium
 needs_human: false
-claimed_by: team1
+claimed_by: null
 attempts: []
 notes: |
   Found by Team 2 (2026-12-22, main 3df87a3) while probing fixer-47's note on ISS-0016 that the
@@ -72,3 +79,36 @@ notes: |
   README already tells the firm to upload only the named account's statements (ISS-0016).
   India's check is app code pinned only by a unit test (unit/test_reconcile_bank.py, case
   "balances-break"); Team 1 may want to state it in the India contract as well.
+
+  TEAM 1 (2026-12-22, branch tests/2026-12-22-au-statements): ruled. The contract is in the docstring
+  of tests/scenarios/au/test_ledger_vs_feed_au.py ("The bank statements"), worked figures in the
+  au-reco-2026q1 README "ISS-0056 variants" (checked_by null).
+  - Outcome: unknown with missing [document.bank_statement], and no matched, mismatches or totals,
+    when balances break between two lines of the period, when a possible repeat cannot be settled
+    because a balance is blank, or when no line is in the period. As in India.
+  - Departure from India: a line on two statements that agree on date, amount, balance and sequence
+    is counted once (first upload cited). It is proven, not guessed; quarterly on top of monthly is
+    ordinary; and the API has no way to withdraw a document, so a refusal would be permanent.
+    Lines within one statement are never merged.
+  - Blank balances: reconciled and flagged; opening/closing null, never derived.
+  - Newest first is read, by dates, or by balances when the statement is a single day.
+  - A break at the edge of the period (nearest line outside it) is ok but flagged: the missing
+    movement may lie outside the period.
+  - data.statement_findings names what is wrong, with lineage and suggested_fix; a break also gives
+    both dates, both balances and the difference, and the summary names both dates.
+  - A lone statement of the wrong account cannot be detected and no test asks for it.
+  failing_tests lists the functions with a case that fails today. Cases that pass today and must stay
+  so: ::test_monthly_statements_give_the_golden_result (3),
+  ::test_two_payments_of_one_date_and_amount_are_two_lines[one-statement],
+  ::test_blank_balances_between_stated_ones_are_checked_together,
+  ::test_statement_lines_outside_the_period_do_not_count (3). No existing scenario is contradicted.
+  Checked that the contract can be built: with a throwaway implementation (not committed) every test
+  of the module and unit/test_reconcile_ledger_vs_feed.py passed together.
+  FOR THE FIXER: README.md "Xero bank reconciliation (Australia)" should say what the statements must
+  be and what the findings mean. India's half of the contract (gap and empty period are unknown) is
+  now stated in tests/scenarios/in/test_bank_reco_in.py and passes today; do not change bank.py here.
+  FOR TEAM 2 (India, probed on 6bcfd46 with golden in-reco-2026q2, not ruled and not filed): July
+  newest first (two lines on 31 July), overlapping statements and the same statement with CRLF line
+  endings are all unknown; a statement of 29 June whose balance does not run on to July's is ok and
+  not mentioned. Also, for both countries: no API withdraws a wrongly uploaded statement, so one
+  of another account keeps every period it touches unknown.

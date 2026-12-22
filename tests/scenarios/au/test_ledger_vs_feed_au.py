@@ -51,7 +51,8 @@ golden au-reco-2026q1 README "ISS-0016 variants"):
 - ``data.totals`` also has ``not_on_statement_total``, ``unmatched_transaction_total`` and
   ``gst_coding_unchecked_total``, and ``unexplained_difference`` = bank net - missing_in_feed -
   uncoded + not_on_statement + unmatched_transaction - ledger net (zero when every line is
-  explained, whichever categories occur).
+  explained, whichever categories occur). A feed line is explained when the statement or the ledger
+  has it too; see "A feed line that only the feed has" below.
 - **Several bank accounts.** The simulator may serve ``BankAccounts`` (a list of ``{AccountID,
   Code, Name, CurrencyCode}``) instead of ``BankAccount``, with each feed line carrying
   ``BankAccountID`` (Lodgr's simulator shape). The bank statement CSV does not say which account
@@ -62,6 +63,55 @@ golden au-reco-2026q1 README "ISS-0016 variants"):
 - **Currency.** ``data.currency`` is the reconciled bank account's ``CurrencyCode`` (Xero Accounts:
   bank accounts carry one); amounts are as the statement, feed and Xero record them, never
   converted and never labelled AUD when the account is not in AUD.
+
+The bank statements (Team 1 rulings for ISS-0056, 2026-12-22; golden au-reco-2026q1 README
+"ISS-0056 variants"). The lines of all the client's statements must form **one run** of one account:
+each stated Balance is the stated balance before it plus the lines between them.
+
+- **Order.** Upload order never matters. Lines run in date order and, within a day, in the
+  statement's own order, which may be oldest first or newest first: its dates show which, and when
+  they are all one day, the direction in which its balances run on. Nothing else is reordered.
+- **A line on two statements is counted once** when the statements agree on it: the end of one and
+  the start of the other, or the whole of one inside the other, are the same lines in the same
+  order (date, signed amount and Balance cell, at least one Balance stated). So are two statements
+  whose lines are all the same in the same order, with or without balances (a re-upload). The
+  first uploaded copy is the one matched and cited. Lines of a single statement are never merged:
+  two payments of one date and amount are two lines, and their balances differ.
+- **A blank Balance is allowed.** The lines are then checked together, up to the next stated
+  balance. ``opening_balance_per_bank`` (``closing_...``) is null when the first (last) line of the
+  period states no balance; it is never worked out from other lines.
+- **``data.statement_findings``** says what was found, as ``{finding, lineage, suggested_fix, ...}``
+  (``suggested_fix`` non-empty; the list is empty or absent when there is nothing to say):
+
+  | finding | outcome | when; lineage |
+  |---|---|---|
+  | ``balances_do_not_run_on`` | unknown between two lines of the period; ok when either is outside it | a stated balance does not follow from the stated balance before it: a statement is missing, or one is of another account. Lineage: those two lines. Extra keys: ``date_before``, ``date_after`` (their dates), ``balance_before`` (the earlier one's Balance), ``balance_after`` (the later one's Balance less every line after the earlier one, up to and including the later one), ``difference`` (after - before: the net movement that is missing) |
+  | ``repeat_not_settled`` | unknown | two statements have a line of the same date and amount and no balance settles whether it is one line or two (blank on either). Lineage: those lines on both statements |
+  | ``no_line_in_period`` | unknown | no statement has a line in the period. Lineage: empty |
+  | ``repeated_lines`` | ok | lines counted once. Lineage: the copies set aside |
+  | ``balance_not_stated`` | ok | lines nothing checks: no Balance of their own, and none stated before them or none after them. Lineage: those lines |
+
+  Only lines of the period matter, plus the nearest line on either side of it: that is how a
+  missing first or last month shows. Such a break is reported but does not stop the run, because
+  the missing movement may lie outside the period; a break with no line of the period in it or
+  beside it is not mentioned.
+- **Unknown** here means ``missing: ["document.bank_statement"]``, only the findings that caused it,
+  and no ``matched``, ``mismatches`` or ``totals``. The task summary names both dates (ISO) of every
+  ``balances_do_not_run_on``, whatever the outcome.
+- **Not detectable, so not promised:** a statement that is the only one and of the wrong account (its
+  own balances run on); a missing first or last month when no statement outside the period is
+  uploaded; any gap when no balance is stated. The feed lines without a statement line show there.
+- **Not ruled:** a statement of a single day whose lines run on in both directions (a receipt and
+  its reversal, nothing else).
+
+A feed line that only the feed has (Team 1 ruling for ISS-0055, 2026-12-22; README "ISS-0055
+variants"). A feed line with no transaction and no statement line is ``uncoded``, as every feed line
+with no transaction is: one mismatch, lineage the feed line alone, counted in ``uncoded_total`` only.
+The names, their meanings and the formula are those the user confirmed (ISS-0016). Neither the bank
+nor the ledger has the line, so nothing explains it, and it is what ``unexplained_difference``
+shows: minus the sum of such lines. Two of them can cancel, so the mismatch list, not a zero, is the
+proof that there are none. Its ``suggested_fix`` is not the one of an uncoded line that is on the
+statement: whether the bank has the line at all comes before how to code it.
 """
 
 from __future__ import annotations
@@ -88,6 +138,7 @@ from tests.m2_support import (
     require_list,
     result_data,
     seed_reco_firm,
+    upload_ok,
 )
 
 DATASET = "au-reco-2026q1"
@@ -275,7 +326,10 @@ def _run_variant(
     start_simulator: Callable[..., str],
     org: dict[str, Any],
     profile_extra: dict[str, Any] | None = None,
+    statements: dict[str, bytes] | None = None,
+    period: tuple[str, str] = ("2026-07-01", "2026-09-30"),
 ) -> tuple[dict[str, Any], dict[str, str]]:
+    """Reconcile ``org`` with the golden statement, or with ``statements`` (uploaded in order)."""
     sim = tmp_path / "sim"
     sim.mkdir()
     (sim / "xero.json").write_text(json.dumps({"karri-joinery": org}), encoding="utf-8")
@@ -284,8 +338,15 @@ def _run_variant(
     if profile_extra:
         profile = {**load_json(golden(DATASET) / "clients.json")["clients"][0]["profile"], **profile_extra}
         assert h.put_profile(tenant_id, client_id, profile).status_code == 200
-    files = ingest(h, tenant_id, client_id, DATASET, [STATEMENT])
-    task = reconcile(h, tenant_id, client_id, "ledger_vs_feed", "2026-07-01", "2026-09-30")
+    if statements is None:
+        files = ingest(h, tenant_id, client_id, DATASET, [STATEMENT])
+    else:
+        files = {
+            str(upload_ok(h, tenant_id, client_id, name, content)["document_id"]): name
+            for name, content in statements.items()
+        }
+        h.drain()
+    task = reconcile(h, tenant_id, client_id, "ledger_vs_feed", *period)
     return task, files
 
 
@@ -539,3 +600,496 @@ def test_non_aud_bank_account_is_reported_in_its_currency(
     got = require_list(data, "mismatches", task)
     assert as_sorted([normalise(m, keys_for(m), files) for m in got]) == as_sorted(_golden_mismatches())
     assert {k: (data.get("totals") or {}).get(k) for k in EXPECTED["totals"]} == EXPECTED["totals"]
+
+
+# -- ISS-0056 variants (statements cut from the golden CSV) ----------------------------------------
+
+HEADER, *_ROWS = (golden(DATASET) / "documents" / STATEMENT).read_text(encoding="utf-8").splitlines()
+LINE = dict(enumerate(_ROWS, start=2))  # golden CSV line number -> its text
+JULY = [LINE[n] for n in (2, 3, 4, 5)]
+AUGUST = [LINE[n] for n in (6, 7)]
+SEPTEMBER = [LINE[n] for n in (8, 9, 10)]
+QUARTER = [*JULY, *AUGUST, *SEPTEMBER]
+BEFORE = "29/06/2026,TRANSFER IN,,1000.00,20000.00"
+AFTER = "02/10/2026,TRANSFER OUT,500.00,,27398.00"
+SECOND_FEE = "31/07/2026,ACCOUNT KEEPING FEE,22.00,,23916.00"
+CARD_FEE = "31/07/2026,CARD FEE,5.00,,23933.00"
+JULY_PERIOD = ("2026-07-01", "2026-07-31")
+Runner = Callable[..., tuple[dict[str, Any], dict[str, str]]]
+
+
+def _blank(row: str) -> str:
+    """The row with an empty Balance cell."""
+    return row.rsplit(",", 1)[0] + ","
+
+
+def _csv(rows: list[str], eol: str) -> bytes:
+    return "".join(f"{row}{eol}" for row in [HEADER, *rows]).encode()
+
+
+@pytest.fixture
+def run_statements(
+    tmp_path: Path, harness_factory: Callable[..., Harness], start_simulator: Callable[..., str]
+) -> Runner:
+    """Reconcile the golden organisation with these statements (name -> rows), uploaded in order;
+    ``crlf`` names those saved with CRLF line endings."""
+
+    def go(statements: dict[str, list[str]], **kw: Any) -> tuple[dict[str, Any], dict[str, str]]:
+        org = kw.pop("org", None) or _golden_org()
+        crlf = kw.pop("crlf", ())
+        uploads = {name: _csv(rows, "\r\n" if name in crlf else "\n") for name, rows in statements.items()}
+        return _run_variant(tmp_path, harness_factory, start_simulator, org, statements=uploads, **kw)
+
+    return go
+
+
+def _at(name: str, *lines: int) -> list[dict[str, str]]:
+    return [{"file": name, "locator": f"line:{n}"} for n in lines]
+
+
+def _findings(task: dict[str, Any], files: dict[str, str]) -> list[dict[str, Any]]:
+    """``data.statement_findings`` with file names in the lineage; each must carry a suggested fix,
+    which is checked here and left out."""
+    found = (task["result"] or {}).get("data", {}).get("statement_findings") or []
+    out = []
+    for f in found:
+        assert isinstance(f.get("suggested_fix"), str) and f["suggested_fix"].strip(), f
+        keys = tuple(k for k in f if k != "suggested_fix")
+        out.append(normalise(f, keys, files))
+    return as_sorted(out)
+
+
+def _finding(name: str, lineage: list[dict[str, str]], **extra: str) -> dict[str, Any]:
+    return expected_entry({"finding": name, **extra, "lineage": lineage}, ("finding", *extra, "lineage"))
+
+
+def _assert_golden(
+    task: dict[str, Any],
+    files: dict[str, str],
+    statements: dict[str, list[str]],
+    totals: dict[str, Any] | None = None,
+) -> None:
+    """Matched pairs, mismatches and totals are the golden ones, each statement line cited where the
+    first uploaded statement that has it has it."""
+    place: dict[str, dict[str, str]] = {}
+    for name, rows in statements.items():
+        for n, row in enumerate(rows, start=2):
+            place.setdefault(_blank(row), _at(name, n)[0])
+    where = {f"line:{n}": place[_blank(row)] for n, row in LINE.items()}
+
+    def moved(entry: dict[str, Any], keys: tuple[str, ...]) -> dict[str, Any]:
+        refs = [where[r["locator"]] if "file" in r else r for r in entry["lineage"]]
+        return expected_entry({**entry, "lineage": refs}, keys)
+
+    assert task["outcome"] == "ok", task["summary"]
+    data = result_data(task)
+    want = {**EXPECTED["totals"], **(totals or {})}
+    assert {k: (data.get("totals") or {}).get(k, "<absent>") for k in want} == want
+    for key, keys_of in (("mismatches", keys_for), ("matched", lambda _m: ("date", "amount", "lineage"))):
+        got = [normalise(m, keys_of(m), files) for m in require_list(data, key, task)]
+        assert as_sorted(got) == as_sorted([moved(m, keys_of(m)) for m in EXPECTED[key]])
+    assert bad_money(data) == []
+
+
+def _assert_unknown(task: dict[str, Any]) -> None:
+    """Unknown for want of a usable bank statement, with no reconciliation figure at all."""
+    assert task["outcome"] == "unknown", task["summary"]
+    result = task["result"] or {}
+    assert result.get("missing") == ["document.bank_statement"]
+    assert {"matched", "mismatches", "totals"} & set(result.get("data") or {}) == set()
+
+
+@pytest.mark.parametrize(
+    "statements",
+    [
+        {"jul.csv": JULY, "aug.csv": AUGUST, "sep.csv": SEPTEMBER},
+        {"sep.csv": SEPTEMBER, "jul.csv": JULY, "aug.csv": AUGUST},
+        {"jul.csv": JULY, "aug.csv": AUGUST[::-1], "sep.csv": SEPTEMBER},
+    ],
+    ids=["in-order", "september-first", "august-newest-first"],
+)
+def test_monthly_statements_give_the_golden_result(
+    run_statements: Runner, statements: dict[str, list[str]]
+) -> None:
+    """Golden: au-reco-2026q1 README "ISS-0056 variants" (a). The golden statement as three monthly
+    ones, in any upload order and either line order, is the same bank record: golden figures, no
+    finding."""
+    task, files = run_statements(statements)
+    _assert_golden(task, files, statements)
+    assert _findings(task, files) == []
+
+
+_AUGUST_DAY_END = [_blank(LINE[6]), LINE[7]]
+
+
+@pytest.mark.parametrize(
+    ("statements", "set_aside"),
+    [
+        ({"jul-aug.csv": JULY + AUGUST, "aug-sep.csv": AUGUST + SEPTEMBER}, _at("aug-sep.csv", 2, 3)),
+        ({"aug-sep.csv": AUGUST + SEPTEMBER, "jul-aug.csv": JULY + AUGUST}, _at("jul-aug.csv", 6, 7)),
+        ({"quarter.csv": QUARTER, "aug.csv": AUGUST}, _at("aug.csv", 2, 3)),
+        ({"aug.csv": AUGUST, "quarter.csv": QUARTER}, _at("quarter.csv", 6, 7)),
+        (
+            {"jul-aug.csv": JULY + _AUGUST_DAY_END, "aug-sep.csv": _AUGUST_DAY_END + SEPTEMBER},
+            _at("aug-sep.csv", 2, 3),
+        ),
+    ],
+    ids=["overlap", "overlap-later-first", "quarter-and-month", "month-and-quarter", "one-balance-blank"],
+)
+def test_overlapping_bank_statements(
+    run_statements: Runner, statements: dict[str, list[str]], set_aside: list[dict[str, str]]
+) -> None:
+    """Golden: au-reco-2026q1 README "ISS-0056 variants" (b). August is on both statements with the
+    same dates, amounts and balances, so its two lines are the same lines: counted once (bank net
+    7,898.00, not 13,948.00), cited from the first upload, and the copies set aside are reported.
+    Source: CLAUDE.md non-negotiable 4 (every source line is accounted for)."""
+    task, files = run_statements(statements)
+    _assert_golden(task, files, statements)
+    assert _findings(task, files) == [_finding("repeated_lines", set_aside)]
+
+
+@pytest.mark.parametrize("balances", [True, False], ids=["with-balances", "without-balances"])
+def test_same_statement_exported_twice(run_statements: Runner, balances: bool) -> None:
+    """Golden: au-reco-2026q1 README "ISS-0056 variants" (c). The same nine lines saved with other
+    line endings are a re-upload, not nine more payments: golden figures (bank net 7,898.00, not
+    15,796.00). Without balances the opening and closing balances are null and the lines are
+    reported as unchecked."""
+    rows = QUARTER if balances else [_blank(r) for r in QUARTER]
+    statements = {"export.csv": rows, "export-again.csv": rows}
+    task, files = run_statements(statements, crlf=("export-again.csv",))
+    nulls = {"opening_balance_per_bank": None, "closing_balance_per_bank": None}
+    _assert_golden(task, files, statements, None if balances else nulls)
+    want = [_finding("repeated_lines", _at("export-again.csv", *range(2, 11)))]
+    if not balances:
+        want.append(_finding("balance_not_stated", _at("export.csv", *range(2, 11))))
+    assert _findings(task, files) == as_sorted(want)
+
+
+@pytest.mark.parametrize("overlapping", [False, True], ids=["one-statement", "two-statements"])
+def test_two_payments_of_one_date_and_amount_are_two_lines(run_statements: Runner, overlapping: bool) -> None:
+    """Golden: au-reco-2026q1 README "ISS-0056 variants" (d), July 2026. The bank charged the 22.00
+    fee twice on 31 July (balances 23,938.00 and 23,916.00); the feed has it once. Whether or not a
+    second statement repeats that day, the bank has two fees: bank net 3,916.00, one
+    ``missing_in_feed`` of -22.00, difference 3,916.00 + 22.00 - 3,938.00 = 0.00. That feeds do lose
+    genuine repeats is reported by Xero users:
+    https://productideas.xero.com/forums/967136-banking-chart-of-accounts/suggestions/46965058-bank-feed-don-t-remove-duplicate-statement-lines"""
+    statements = {"july.csv": [*JULY, SECOND_FEE]}
+    if overlapping:
+        statements["31-july.csv"] = [LINE[5], SECOND_FEE]
+    task, files = run_statements(statements, period=JULY_PERIOD)
+    assert task["outcome"] == "ok", task["summary"]
+    data = result_data(task)
+    totals = {
+        "opening_balance_per_bank": "20000.00",
+        "closing_balance_per_bank": "23916.00",
+        "bank_net_movement": "3916.00",
+        "feed_net_movement": "3938.00",
+        "ledger_net_movement": "3938.00",
+        "missing_in_feed_total": "-22.00",
+        "unexplained_difference": "0.00",
+    }
+    assert {k: (data.get("totals") or {}).get(k) for k in totals} == totals
+    missing = [m for m in require_list(data, "mismatches", task) if m["category"] == "missing_in_feed"]
+    assert [(m["date"], m["amount"]) for m in missing] == [("2026-07-31", "-22.00")]
+    assert _findings(task, files) == (
+        [_finding("repeated_lines", _at("31-july.csv", 2, 3))] if overlapping else []
+    )
+
+
+@pytest.mark.parametrize(
+    ("rows", "period", "totals"),
+    [
+        (
+            [CARD_FEE, *JULY[::-1]],
+            JULY_PERIOD,
+            {
+                "opening_balance_per_bank": "20000.00",
+                "closing_balance_per_bank": "23933.00",
+                "bank_net_movement": "3933.00",
+            },
+        ),
+        (
+            [CARD_FEE, LINE[5]],
+            ("2026-07-31", "2026-07-31"),
+            {
+                "opening_balance_per_bank": "23960.00",
+                "closing_balance_per_bank": "23933.00",
+                "bank_net_movement": "-27.00",
+            },
+        ),
+    ],
+    ids=["month", "one-day"],
+)
+def test_newest_first_statement(
+    run_statements: Runner, rows: list[str], period: tuple[str, str], totals: dict[str, str]
+) -> None:
+    """Golden: au-reco-2026q1 README "ISS-0056 variants" (e). A statement listed newest first, with
+    two lines on 31 July (the 22.00 fee, then a 5.00 card fee the feed lacks). The dates give the
+    direction; for a single day the balances do: 23,960.00 - 22.00 - 5.00 = 23,933.00. Opening and
+    closing are the bank's own, nothing is refused and there is no finding."""
+    task, files = run_statements({"newest-first.csv": rows}, period=period)
+    assert task["outcome"] == "ok", task["summary"]
+    data = result_data(task)
+    want = {**totals, "missing_in_feed_total": "-5.00", "unexplained_difference": "0.00"}
+    assert {k: (data.get("totals") or {}).get(k) for k in want} == want
+    missing = [
+        normalise(m, BASE_KEYS, files)
+        for m in require_list(data, "mismatches", task)
+        if m["category"] == "missing_in_feed"
+    ]
+    assert [(m["amount"], m["lineage"]) for m in missing] == [("-5.00", _at("newest-first.csv", 2))]
+    assert _findings(task, files) == []
+
+
+@pytest.mark.parametrize(
+    ("september", "line_after", "date_after"),
+    [(SEPTEMBER, 2, "2026-09-05"), ([_blank(LINE[8]), *SEPTEMBER[1:]], 3, "2026-09-18")],
+    ids=["balances-stated", "next-balance-blank"],
+)
+def test_bank_statements_with_a_gap(
+    run_statements: Runner, september: list[str], line_after: int, date_after: str
+) -> None:
+    """Golden: au-reco-2026q1 README "ISS-0056 variants" (f). August was not uploaded. July ends at
+    23,938.00 and September starts from 29,988.00, so 6,050.00 (8,800.00 - 2,750.00) is missing
+    inside the period. Source: CLAUDE.md non-negotiable 5: unknown, and the finding tells the
+    preparer between which two lines and by how much. If September's first Balance is blank the
+    next stated one shows the same: 32,298.00 - 3,300.00 + 990.00 = 29,988.00."""
+    task, files = run_statements({"jul.csv": JULY, "sep.csv": september})
+    _assert_unknown(task)
+    assert _findings(task, files) == [
+        _finding(
+            "balances_do_not_run_on",
+            [*_at("jul.csv", 5), *_at("sep.csv", line_after)],
+            date_before="2026-07-31",
+            date_after=date_after,
+            balance_before="23938.00",
+            balance_after="29988.00",
+            difference="6050.00",
+        )
+    ]
+    assert "2026-07-31" in task["summary"] and date_after in task["summary"], task["summary"]
+
+
+def test_statement_of_another_bank_account(run_statements: Runner) -> None:
+    """Golden: au-reco-2026q1 README "ISS-0056 variants" (g). Two bank accounts, "090" named, and
+    the savings account's statement (30 Sep interest 12.50, balance 5,012.50) uploaded as well.
+    Nothing says whose statement it is, but 5,000.00 before the interest does not follow from the
+    cheque account's 32,298.00 or 27,898.00. Source: CLAUDE.md non-negotiable 5: unknown, and the
+    finding points at the savings line."""
+    statements = {"cheque.csv": QUARTER, "savings.csv": ["30/09/2026,INTEREST,,12.50,5012.50"]}
+    task, files = run_statements(
+        statements, org=_two_account_org(), profile_extra={"xero_bank_account": "090"}
+    )
+    _assert_unknown(task)
+    found = _findings(task, files)
+    assert found and {f["finding"] for f in found} == {"balances_do_not_run_on"}
+    assert any(_at("savings.csv", 2)[0] in f["lineage"] for f in found), found
+
+
+@pytest.mark.parametrize("monthly", [False, True], ids=["one-statement", "monthly"])
+def test_statement_without_balances_is_reconciled_and_flagged(run_statements: Runner, monthly: bool) -> None:
+    """Golden: au-reco-2026q1 README "ISS-0056 variants" (h). No line states a balance, so nothing can
+    be checked, but nothing contradicts the lines either: golden matches, mismatches and movements,
+    opening and closing null (never worked out), and all nine lines reported as unchecked. Source:
+    CLAUDE.md non-negotiable 5."""
+    months = {"jul.csv": JULY, "aug.csv": AUGUST, "sep.csv": SEPTEMBER} if monthly else {"q.csv": QUARTER}
+    statements = {name: [_blank(r) for r in rows] for name, rows in months.items()}
+    task, files = run_statements(statements)
+    nulls = {"opening_balance_per_bank": None, "closing_balance_per_bank": None}
+    _assert_golden(task, files, statements, nulls)
+    lines = [ref for name, rows in statements.items() for ref in _at(name, *range(2, len(rows) + 2))]
+    assert _findings(task, files) == [_finding("balance_not_stated", lines)]
+
+
+def test_blank_balances_between_stated_ones_are_checked_together(run_statements: Runner) -> None:
+    """Golden: au-reco-2026q1 README "ISS-0056 variants" (i). Lines 3, 4 and 6 state no balance; the
+    stated ones around them do run on (25,500.00 - 1,320.00 - 220.00 - 22.00 = 23,938.00;
+    23,938.00 + 8,800.00 - 2,750.00 = 29,988.00): golden result, no finding."""
+    statements = {"q.csv": [_blank(row) if n in (3, 4, 6) else row for n, row in LINE.items()]}
+    task, files = run_statements(statements)
+    _assert_golden(task, files, statements)
+    assert _findings(task, files) == []
+
+
+@pytest.mark.parametrize("one_states", [False, True], ids=["neither-states", "one-states"])
+def test_repeat_that_no_balance_settles_is_unknown(run_statements: Runner, one_states: bool) -> None:
+    """Golden: au-reco-2026q1 README "ISS-0056 variants" (j). August is on two statements, without
+    balances on both or on one. The lines may be the same two or two more like them; the balance
+    that would tell is not there. Source: CLAUDE.md non-negotiable 5: unknown, never counted once or
+    twice on a guess."""
+    first = JULY + AUGUST
+    statements = {
+        "jul-aug.csv": first if one_states else [_blank(r) for r in first],
+        "aug-sep.csv": [_blank(r) for r in AUGUST + SEPTEMBER],
+    }
+    task, files = run_statements(statements)
+    _assert_unknown(task)
+    assert _findings(task, files) == [
+        _finding("repeat_not_settled", [*_at("jul-aug.csv", 6, 7), *_at("aug-sep.csv", 2, 3)])
+    ]
+
+
+@pytest.mark.parametrize("rows", [[BEFORE], []], ids=["earlier-lines-only", "no-lines"])
+def test_no_statement_line_in_the_period_is_unknown(run_statements: Runner, rows: list[str]) -> None:
+    """Golden: au-reco-2026q1 README "ISS-0056 variants" (k). The only statement has no line in July
+    to September. A quiet quarter and a missing statement look the same, so the bank side is
+    unknown, as in India's bank reconciliation. Source: CLAUDE.md non-negotiable 5."""
+    task, files = run_statements({"statement.csv": rows})
+    _assert_unknown(task)
+    assert _findings(task, files) == [_finding("no_line_in_period", [])]
+
+
+@pytest.mark.parametrize(
+    "statements",
+    [
+        {"long.csv": [BEFORE, *QUARTER, AFTER]},
+        {"june.csv": [BEFORE], "quarter.csv": QUARTER, "october.csv": [AFTER]},
+        {"may.csv": ["15/05/2026,TRANSFER IN,,500.00,7000.00"], "long.csv": [BEFORE, *QUARTER]},
+    ],
+    ids=["one-statement", "three-statements", "older-gap"],
+)
+def test_statement_lines_outside_the_period_do_not_count(
+    run_statements: Runner, statements: dict[str, list[str]]
+) -> None:
+    """Golden: au-reco-2026q1 README "ISS-0056 variants" (l). Lines of 29 June and 2 October run on
+    from and to the quarter's: golden figures (opening 20,000.00, closing 27,898.00), no finding. A
+    gap between May and June (7,000.00, then 19,000.00) is not this period's and is not
+    mentioned."""
+    task, files = run_statements(statements)
+    _assert_golden(task, files, statements)
+    assert _findings(task, files) == []
+
+
+@pytest.mark.parametrize(
+    ("statements", "lineage", "finding", "totals"),
+    [
+        (
+            {"june.csv": [BEFORE], "aug-sep.csv": AUGUST + SEPTEMBER},
+            [*_at("june.csv", 2), *_at("aug-sep.csv", 2)],
+            {
+                "date_before": "2026-06-29",
+                "date_after": "2026-08-12",
+                "balance_before": "20000.00",
+                "balance_after": "23938.00",
+                "difference": "3938.00",
+            },
+            {
+                "opening_balance_per_bank": "23938.00",
+                "closing_balance_per_bank": "27898.00",
+                "bank_net_movement": "3960.00",
+                "missing_in_feed_total": "3300.00",
+                "not_on_statement_total": "3938.00",
+                "unexplained_difference": "0.00",
+            },
+        ),
+        (
+            {"jul-aug.csv": JULY + AUGUST, "october.csv": [AFTER]},
+            [*_at("jul-aug.csv", 7), *_at("october.csv", 2)],
+            {
+                "date_before": "2026-08-20",
+                "date_after": "2026-10-02",
+                "balance_before": "29988.00",
+                "balance_after": "27898.00",
+                "difference": "-2090.00",
+            },
+            {
+                "opening_balance_per_bank": "20000.00",
+                "closing_balance_per_bank": "29988.00",
+                "bank_net_movement": "9988.00",
+                "missing_in_feed_total": "0.00",
+                "not_on_statement_total": "-5390.00",
+                "unexplained_difference": "0.00",
+            },
+        ),
+    ],
+    ids=["july-missing", "september-missing"],
+)
+def test_gap_at_the_edge_of_the_period_is_flagged(
+    run_statements: Runner,
+    statements: dict[str, list[str]],
+    lineage: list[dict[str, str]],
+    finding: dict[str, str],
+    totals: dict[str, str],
+) -> None:
+    """Golden: au-reco-2026q1 README "ISS-0056 variants" (m). The first or last month was not uploaded
+    but a statement beyond it was, and its balance does not run on to the quarter's. The missing
+    movement may lie outside the period, so the run is not refused; it is never silent either
+    (CLAUDE.md non-negotiable 5): the finding and the summary say where."""
+    task, files = run_statements(statements)
+    assert task["outcome"] == "ok", task["summary"]
+    got = result_data(task).get("totals") or {}
+    assert {k: got.get(k) for k in totals} == totals
+    assert _findings(task, files) == [_finding("balances_do_not_run_on", lineage, **finding)]
+    assert all(finding[k] in task["summary"] for k in ("date_before", "date_after")), task["summary"]
+
+
+# -- ISS-0055 variants -----------------------------------------------------------------------------
+
+
+def _with_feed_only_lines(*amounts: str) -> dict[str, Any]:
+    """The golden organisation plus feed lines sl-0009, sl-0010 of 25 Sep 2026 with no transaction
+    and no statement line."""
+    org = _golden_org()
+    for n, amount in enumerate(amounts, start=9):
+        line = {"StatementLineID": f"sl-{n:04d}", "PostedDate": "2026-09-25", "Amount": json.loads(amount)}
+        org["StatementLines"].append({**line, "Payee": "", "Description": "", "Reference": ""})
+    return org
+
+
+@pytest.mark.parametrize(
+    ("amounts", "feed_net", "uncoded", "difference"),
+    [
+        (["-9.00"], "4589.00", "8791.00", "9.00"),
+        (["1234.56"], "5832.56", "10034.56", "-1234.56"),
+        (["-9.00", "9.00"], "4598.00", "8800.00", "0.00"),
+    ],
+    ids=["payment", "receipt", "two-that-cancel"],
+)
+def test_unexplained_difference_is_what_only_the_feed_has(
+    run_statements: Runner, amounts: list[str], feed_net: str, uncoded: str, difference: str
+) -> None:
+    """Golden: au-reco-2026q1 README "ISS-0055 variants". Categories and formula as the user confirmed
+    them (issues/resolved/ISS-0016.yaml, USER DECISION). Each line only the feed has is ``uncoded``
+    once, lineage the feed line alone, and moves the difference by minus its amount: for -9.00,
+    7,898.00 - 3,300.00 - 8,791.00 + 0.00 + 0.00 + 4,202.00 = 9.00. Two that cancel leave 0.00 and
+    are still both listed."""
+    statements = {STATEMENT: QUARTER}
+    task, files = run_statements(statements, org=_with_feed_only_lines(*amounts))
+    assert task["outcome"] == "ok", task["summary"]
+    data = result_data(task)
+    extra = [
+        {
+            "category": "uncoded",
+            "date": "2026-09-25",
+            "amount": amount,
+            "lineage": [_xero(f"StatementLines/sl-{n:04d}")],
+        }
+        for n, amount in enumerate(amounts, start=9)
+    ]
+    got = require_list(data, "mismatches", task)
+    assert as_sorted([normalise(m, keys_for(m), files) for m in got]) == as_sorted(
+        [*_golden_mismatches(), *extra]
+    )
+    totals = {
+        "bank_net_movement": "7898.00",
+        "feed_net_movement": feed_net,
+        "ledger_net_movement": "-4202.00",
+        "missing_in_feed_total": "3300.00",
+        "uncoded_total": uncoded,
+        "not_on_statement_total": "0.00",
+        "unmatched_transaction_total": "0.00",
+        "unexplained_difference": difference,
+    }
+    assert {k: (data.get("totals") or {}).get(k) for k in totals} == totals
+
+
+def test_uncoded_feed_line_not_on_statement(run_statements: Runner) -> None:
+    """Golden: au-reco-2026q1 README "ISS-0055 variants" (-9.00). Source: CLAUDE.md non-negotiable 5.
+    The golden uncoded 8,800.00 is on the statement and only needs coding; the -9.00 is not, so the
+    advice for it cannot be the same text: coding it would record a payment the bank does not
+    show."""
+    task, _ = run_statements({STATEMENT: QUARTER}, org=_with_feed_only_lines("-9.00"))
+    uncoded = [m for m in require_list(result_data(task), "mismatches", task) if m["category"] == "uncoded"]
+    fixes = {m["amount"]: m["suggested_fix"] for m in uncoded}
+    assert set(fixes) == {"8800.00", "-9.00"} and all(f.strip() for f in fixes.values())
+    assert fixes["-9.00"] != fixes["8800.00"], "the line the bank does not show gets the ordinary advice"
