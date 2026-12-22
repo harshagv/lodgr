@@ -32,8 +32,8 @@ related:
 - ISS-0060
 - ISS-0063
 severity: medium
-needs_human: true
-claimed_by: null
+needs_human: false
+claimed_by: team1
 attempts: []
 notes: |
   Raised by Team 1 in ISS-0056; reproduced by Team 2 (2026-12-22). Not a duplicate: no other issue asks
@@ -69,3 +69,11 @@ notes: |
   ROUTE: the user first. Then Team 1 writes the interface and tests (the failing_tests id is NOT YET
   WRITTEN; rename freely) and a fixer builds it. If the answer is A, close this and change the advice
   texts that point at a wrong document (app/reconcile/ledger_vs_feed.py STATEMENT_FIX).
+
+  USER DECISION (2026-12-23): yes, option B, withdraw and keep the file. A partner or manager may
+  withdraw a document, giving a reason. The audit log records who, when and why. Later runs do not read
+  a withdrawn document; its bytes are kept and nothing is deleted. Past results that used it are
+  flagged. This settles "Not decided" in expected, the choice between A and E, and who may withdraw.
+  Not put to the user, so for Team 1 to rule on or to bring back as a question: undoing a withdrawal,
+  what being flagged means for a draft, a return in review and an approved or exported return, and
+  whether a second person confirms. ROUTE: Team 1.
