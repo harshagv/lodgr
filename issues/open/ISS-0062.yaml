@@ -170,3 +170,63 @@ notes: |
   - NOT BUILT, by the brief: answers 1 and 2 of the second decision. The place to ask is
     withdrawals.check_return, from app/returns/workflow.py behind the return's lock. It takes no lock, so
     the refusal should also share-lock the version's documents, or a withdrawal can commit in between.
+
+  TEAM 1 (2026-12-23, branch tests/2026-12-23-flagged-returns): interface and tests for answers 1 and 2 of
+  the second decision. Interface: tests/scenarios/test_document_withdrawal.py item 6. Tests:
+  tests/scenarios/test_flagged_return_refusals.py, 30 cases: 27 fail because nothing is refused yet, 3 pass
+  (what stays allowed, and sources_recorded). A throwaway build passes them all on SQLite and PostgreSQL.
+  They are not in failing_tests above: Team 2 files a new issue for them.
+  RULED, each from the decision or an existing convention:
+  - request-review, approve and exports are 409 while withdrawn_documents of the return is not empty. For
+    every role; there is no override. 409 and a text detail, like every other refusal for a return's state.
+  - The text has the id of every withdrawn document the version used and names the steps on: redraft; reopen
+    and redraft; reopen, redraft and approve again (the present workflow requires each: a return in review
+    or approved cannot be redrafted). No file name, reason or person. The rest of the wording is free.
+  - Order: after role, return, four-eyes, state, version and approval, whose answers do not change; before
+    dry run, unknown figures and acknowledged flags. Whoever gets that far can already read the flag on
+    the return, so nobody learns anything new. Before unknown figures, because entering one by hand
+    blocks the redraft.
+  - A refusal changes nothing and is not audited, as today for a refused approval or export.
+  - A redraft lifts it, also one that gives the same version again. A reopening, a dry run, an upload, a
+    refused redraft and an edit of figures that came from the document do not: an edited figure keeps the
+    document's lines and its computed amount, so the version still uses it.
+  - The old approval stays in the history and never counts again, not even for the same version.
+  - Reading, editing, dry run, reopening, redrafting and downloading an earlier export stay allowed.
+  - sources_recorded is confirmed as part of the interface (item 5): without it an empty list for an old
+    result would say "none used" when nobody knows. A return with false is refused on what it names.
+  - A BAS reads no uploaded document (its figures come from Xero), so none can block one.
+  QUESTIONS FOR THE USER, not tested, and nothing above waits for them:
+  6. May a flagged return that is already exported be exported once more (the same or the other format)?
+     Decisions 2 and 3 can both be read to cover it. Today it may. Recommended: no, 409 as for an approved
+     one. A new export hands out a file resting on a document known to be wrong; the file already made
+     can still be downloaded. It costs one condition less in the build.
+  7. Two different registers for a month leave its figures unknown; the wrong one is withdrawn, and the
+     preparer enters the figures by hand instead of redrafting. Is the refusal lifted? The new version no
+     longer uses the document, and today's flag goes; but decision 1 says "until it is redrafted".
+     Recommended: yes, leave it so: nothing in the version comes from the document, every such figure is
+     red-flagged as untraced, and the approver has to acknowledge each. If no, the flag has to stay
+     (withdrawals.after_edit), so that flag and refusal never disagree.
+  FOR THE FIXER:
+  - withdrawals.check_return is the right question; ask it in request_review, approve and export only.
+  - Lock the rows of all documents the version is recorded to use (or names), in a fixed order, after return
+    and user, with FOR SHARE, before asking. FOR KEY SHARE is not enough: it does not conflict with the
+    withdrawal's FOR NO KEY UPDATE.
+  - The race test here never forces an order. Without the lock, on PostgreSQL, it still passed in 287 of 300
+    runs. Prove the lock with unit tests in unit/test_withdrawals_postgres.py, both orders for each of
+    the three steps: the withdrawal first, the step waits and is refused; the step first, the
+    withdrawal waits and its event comes second in the log.
+  - No API can make a return with sources_recorded false: test it in unit/ (before_iss_0062 there makes one).
+  - Existing unit tests take a flagged return through review or export and have to change with this decision:
+    unit/test_withdrawals.py::test_the_flag_follows_the_current_version_through_edits_redrafts_and_exports,
+    ::test_an_installation_with_documents_tasks_and_returns_upgrades_by_starting and
+    unit/test_withdrawals_postgres.py::test_a_withdrawal_and_a_step_on_a_return_that_used_the_document_both_commit
+    (approve and export with the withdrawal first). The new issue should say so (CLAUDE.md, two test trees).
+  - README "Nothing is blocked yet" and the docstrings of workflow.py and check_return need the new rule.
+  - Leave exporting an exported return as it is until question 6 is answered.
+  TESTS (tests/scenarios/test_flagged_return_refusals.py): test_flagged_return_goes_no_further,
+  test_refusal_tells_nobody_more_than_before, test_redraft_is_the_way_out,
+  test_same_file_uploaded_again_and_redrafted, test_redraft_without_the_document_is_an_ordinary_draft,
+  test_hand_edit_is_not_a_redraft, test_redraft_that_had_read_the_document_does_not_lift_it,
+  test_draft_unknown_because_of_the_document_is_sent_to_redraft,
+  test_withdrawal_at_the_same_moment_leaves_one_outcome; passing already:
+  test_document_the_return_did_not_use_blocks_nothing, test_new_results_say_what_they_used_is_on_record.

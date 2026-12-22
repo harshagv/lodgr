@@ -2,9 +2,11 @@
 
 Decided by the user on 2026-12-23 (issues/open/ISS-0062.yaml, USER DECISION): a partner or manager may
 withdraw a document, giving a reason; the audit log records who, when and why; later runs do not read
-it; its bytes are kept and nothing is deleted; past results that used it are flagged. The rest follows
-from CLAUDE.md: "Sign-off gates" (an approval names the exact version approved), "Audit trail"
-(append-only), "Data protection" (per-client tenancy, identifiers masked) and non-negotiables 4 and 5.
+it; its bytes are kept and nothing is deleted; past results that used it are flagged. The second decision of
+that day: a return that used it is not reviewed, approved or exported until it is redrafted (item 6); no
+undo; no second person confirms a withdrawal. The rest follows from CLAUDE.md: "Sign-off gates" (an
+approval names the exact version approved), "Audit trail" (append-only), "Data protection" (per-client
+tenancy, identifiers masked) and non-negotiables 4 and 5.
 Golden: in-reco-2026q2, in-gstr3b-2026-09, au-reco-2026q1, au-bas-2026q1. Security cases:
 tests/canaries/test_document_withdrawal_safety.py.
 
@@ -60,9 +62,56 @@ Interface (Team 1, 2026-12-23)
    A redraft of a draft (item 5 of tests/m3_support.py, with its refusals) reads the documents that are
    left, and its new version is flagged only if it still uses a withdrawn one.
 
-**Not ruled, and not tested** (questions to the user, ISS-0062): whether a flagged draft may be sent for
-review, a flagged return in review approved, or a flagged approved return exported; an "undo" other than
-uploading the file again; a second person's confirmation.
+   **``sources_recorded``** (added by the build, confirmed by Team 1 on 2026-12-23) stands beside every
+   ``withdrawn_documents``. True: everything the result used is on record, so ``[]`` means none of it is
+   withdrawn. False: a result from before this was recorded; only the documents it names were checked, and
+   ``[]`` does not say that it used no other (non-negotiable 5). Every new result has true.
+
+6. **A flagged return goes no further** (second USER DECISION, 2026-12-23; tests:
+   tests/scenarios/test_flagged_return_refusals.py). The question is the flag's own: these are refused
+   while ``withdrawn_documents`` of the return, that is of its current version, is not empty.
+
+   | state | refused, 409 | the way on |
+   |---|---|---|
+   | ``draft`` | ``request-review`` | redraft |
+   | ``in_review`` | ``approve`` | reopen, redraft, send for review again |
+   | ``approved`` | ``exports`` (any format) | reopen, redraft, have it approved again |
+
+   - **For everyone.** No role is exempt and nothing in the request overrides it.
+   - **``detail``** is a string, as for the other refusals of the workflow. It has the id of every withdrawn
+     document the version used, and of no other document, and names the steps on: "redraft", in review also
+     "reopen", approved also "approve" (the workflow's own names for them, in any form; the rest of the
+     wording is the build's). It has no file name, no reason, and nobody's name or id: the reason and who
+     withdrew it are on the document.
+   - **Order.** After the checks of who asks, which return, its state, its version and its approval; a
+     request that fails one of those gets the answer it always got, which says nothing of a withdrawal.
+     Before the checks of the dry run, of unknown figures and of the acknowledged flags: nobody is
+     sent to run a dry run of, or acknowledge, a version that goes nowhere, or to enter by hand a figure
+     that would then stand in the way of the redraft (CLAUDE.md "Redrafting over hand edits").
+   - **Nothing changes and nothing is audited,** as for every other refused step.
+   - **A redraft lifts it:** one that was recorded and used no withdrawn document, also when it gives the same
+     version again. Not reopening, a new dry run, a new upload, an edit of a version whose figures came from
+     the document (of another figure, or of all that cited it) or clearing one, a redraft that was
+     refused, or one that had read the document before it was withdrawn. An edited figure still has the
+     document's lines in its lineage and its amount in ``computed_amount``, so the version still uses it.
+     (One other kind of edit is not ruled; see below.) A redraft that lacks the document is an ordinary
+     draft: figures that are unknown for want of it are entered by hand or drafted from another upload.
+   - **The old approval** stays in ``approvals``: ``valid`` while the return is not reopened, though nothing can
+     be exported on it, then ``invalidated``. It never counts again, not even for the same version.
+   - **Still allowed** on a flagged return: reading, dry runs, edits, reopening, redrafting, and downloading
+     an export made before. A return whose current version did not use the document is not affected.
+   - **At the same moment** as the withdrawal, the step either succeeds, and is in the audit log before
+     ``document.withdrawn``, or is refused.
+   - A return with ``sources_recorded`` false is refused for the withdrawn documents it names, no others.
+
+**Not ruled, and not tested** (questions to the user, ISS-0062):
+
+- Whether a flagged return that is already ``exported`` may be exported once more, in the same or the other
+  format. Decision 2 (nothing approved before the withdrawal is exported) and decision 3 (exported already:
+  the flag is enough) can both be read to cover it.
+- Whether entering figures by hand lifts the refusal when the document gave no figure and was only the
+  reason they were unknown (two different registers for the month, say). The version then no longer uses
+  the document, and today's flag goes; but it was not redrafted, and decision 1 says "until".
 """
 
 from __future__ import annotations
@@ -74,7 +123,6 @@ from typing import Any
 
 import pytest
 
-from app.agents import AGENTS
 from app.orchestrator import Orchestrator
 from tests.acceptance_support import Harness, golden, load_json
 from tests.m2_support import (
@@ -84,6 +132,7 @@ from tests.m2_support import (
     normalise,
 )
 from tests.m3_support import (
+    GSTR2B,
     HEX64,
     IN_DATASET,
     IN_DOCS,
@@ -98,6 +147,7 @@ from tests.m3_support import (
     bootstrap_partner,
     draft_payload,
     dry_run,
+    during,
     edit,
     export,
     export_content,
@@ -107,8 +157,10 @@ from tests.m3_support import (
     in_document,
     india_draft,
     new_actor,
+    nil_gstr2b,
     ok,
     project_figure,
+    put_documents,
     reopen,
     request_draft,
     return_id_of,
@@ -120,25 +172,15 @@ from tests.m3_support import (
     upload_as,
     withdraw,
     withdraw_ok,
+    withdrawn_ids,
 )
 
 IN_RECO, AU_RECO = "in-reco-2026q2", "au-reco-2026q1"
-GSTR2B = "gstr2b_092026.json"
 TALLY = "tally_daybook_2026q2.xml"
 AU_STATEMENT = "bank_statement_2026q1.csv"
 SEPTEMBER, QUARTER = ("2026-09-01", "2026-09-30"), ("2026-07-01", "2026-09-30")
 BANK_DOCS = ["bank_2026-07.csv", "bank_2026-08.csv", "bank_2026-09.csv", TALLY]
 AU_HEADER = "Date,Description,Debit,Credit,Balance"
-
-
-def _put(h: Harness, firm: Firm, files: dict[str, bytes]) -> dict[str, str]:
-    """Upload ``files`` as the preparer, run Intake, and return their ids by name."""
-    ids = {}
-    for name, content in files.items():
-        ids[name] = upload_as(h, firm.preparer, firm.client_id, name, content)
-        firm.files[ids[name]] = name
-    h.drain()
-    return ids
 
 
 def _reconcile(h: Harness, firm: Firm, kind: str, period: tuple[str, str]) -> dict[str, Any]:
@@ -170,15 +212,6 @@ def _content(h: Harness, firm: Firm, document_id: str) -> bytes:
     return r.content
 
 
-def _flags(body: dict[str, Any]) -> list[str]:
-    """The ids in ``withdrawn_documents``, each entry checked to be exactly an id and a time."""
-    found = body.get("withdrawn_documents")
-    assert isinstance(found, list), f"withdrawn_documents must be a list; got {found!r}"
-    for entry in found:
-        assert set(entry) == {"document_id", "withdrawn_at"} and UTC_TS.match(entry["withdrawn_at"]), entry
-    return [entry["document_id"] for entry in found]
-
-
 def _unflagged(body: dict[str, Any]) -> dict[str, Any]:
     """The task or return without its flags, to compare what must not change."""
     out = {k: v for k, v in body.items() if k != "withdrawn_documents"}
@@ -197,7 +230,7 @@ def test_withdrawn_document_is_kept_listed_and_readable(harness: Harness) -> Non
     other documents, its content and the files on disk are what they were; the log has one more
     event, nothing before it changed, and the chain verifies."""
     firm = seed_firm(harness, IN_DATASET, PEOPLE_IN)
-    ids = _put(harness, firm, {name: in_document(name) for name in IN_DOCS})
+    ids = put_documents(harness, firm, {name: in_document(name) for name in IN_DOCS})
     target = ids[PURCHASE_REGISTER]
     url = f"/api/clients/{firm.client_id}/documents"
     listed = harness.api.get(url, headers=firm.preparer.auth).json()
@@ -233,7 +266,7 @@ def test_withdrawing_twice_is_refused_and_keeps_the_first_reason(harness: Harnes
     and why cannot be written over. The second request is 409, as reopening a draft is, and leaves
     the document and the log as the first one left them."""
     firm = seed_firm(harness, IN_DATASET, PEOPLE_IN)
-    target = _put(harness, firm, {SALES_REGISTER: in_document(SALES_REGISTER)})[SALES_REGISTER]
+    target = put_documents(harness, firm, {SALES_REGISTER: in_document(SALES_REGISTER)})[SALES_REGISTER]
     first = withdraw_ok(harness, firm.partner, firm.client_id, target, "Wrong month")
     log = audit_rows(harness)
     for actor in (firm.partner, firm.manager):
@@ -252,7 +285,7 @@ def test_withdrawal_needs_a_reason(harness: Harness, body: dict[str, Any]) -> No
     """Golden: in-gstr3b-2026-09. Source: ISS-0062 USER DECISION ("with a reason"); limits as for
     reopening a return. 422, and the document is still in use. 400 characters are enough and allowed."""
     firm = seed_firm(harness, IN_DATASET, PEOPLE_IN)
-    target = _put(harness, firm, {SALES_REGISTER: in_document(SALES_REGISTER)})[SALES_REGISTER]
+    target = put_documents(harness, firm, {SALES_REGISTER: in_document(SALES_REGISTER)})[SALES_REGISTER]
     log = audit_rows(harness)
     url = f"/api/clients/{firm.client_id}/documents/{target}/withdraw"
     assert harness.api.post(url, headers=firm.manager.auth, json=body).status_code == 422
@@ -276,13 +309,6 @@ def _older_gstr2b() -> bytes:
     """The golden GSTR-2B as generated before one supplier had filed (no SS/26-27/0451)."""
     body = json.loads(document_bytes(IN_RECO, GSTR2B))
     del body["data"]["docdata"]["b2b"][0]
-    return json.dumps(body).encode()
-
-
-def _nil_gstr2b() -> bytes:
-    """The golden GSTR-2B with no document in it."""
-    body = json.loads(document_bytes(IN_RECO, GSTR2B))
-    body["data"]["docdata"] = {"b2b": [], "cdnr": []}
     return json.dumps(body).encode()
 
 
@@ -348,8 +374,8 @@ def test_wrongly_uploaded_document_can_be_set_right(
     exactly the golden matches, mismatches and totals, with nothing taken from it."""
     dataset, kind, period, names, expected_name, keys, wrong = WRONG[case]
     h, firm = _firm_for(dataset, harness_factory, start_simulator)
-    bad = _put(h, firm, {"wrong" + (".xml" if b"ENVELOPE" in wrong else ".csv"): wrong})
-    _put(h, firm, {name: document_bytes(dataset, name) for name in names})
+    bad = put_documents(h, firm, {"wrong" + (".xml" if b"ENVELOPE" in wrong else ".csv"): wrong})
+    put_documents(h, firm, {name: document_bytes(dataset, name) for name in names})
     [wrong_id] = bad.values()
     before = _reconcile(h, firm, kind, period)
     assert not _is_golden(before, firm.files, dataset, expected_name, keys), "the case shows nothing"
@@ -357,7 +383,7 @@ def test_wrongly_uploaded_document_can_be_set_right(
     after = _reconcile(h, firm, kind, period)
     assert _is_golden(after, firm.files, dataset, expected_name, keys), after["summary"]
     assert wrong_id not in json.dumps(after["result"])
-    assert _flags(after) == []
+    assert withdrawn_ids(after) == []
 
 
 @pytest.mark.parametrize("name", list(IN_DOCS), ids=["sales-register", "purchase-register", "gstr2b"])
@@ -371,8 +397,8 @@ def test_draft_is_golden_after_the_wrong_document_is_withdrawn(harness: Harness,
         SALES_REGISTER: in_document(SALES_REGISTER).replace(b"240000.00", b"204000.00"),
         PURCHASE_REGISTER: "".join(_IN_ROWS[:-1]).encode().replace(b"7777.77,1400.00", b"7777.77,1300.00"),
     }.get(name) or _older_gstr2b()
-    [wrong_id] = _put(harness, firm, {f"wrong-{name}": wrong}).values()
-    _put(harness, firm, {n: in_document(n) for n in IN_DOCS})
+    [wrong_id] = put_documents(harness, firm, {f"wrong-{name}": wrong}).values()
+    put_documents(harness, firm, {n: in_document(n) for n in IN_DOCS})
     want = {f["field"]: golden_figure(f) for f in load_json(golden(IN_DATASET) / "expected" / "gstr3b_draft.json")["figures"]}  # fmt: skip
     return_id = return_id_of(request_draft(harness, firm.preparer, firm, "GSTR-3B", *SEPTEMBER))
     withdraw_ok(harness, firm.manager, firm.client_id, wrong_id, "Superseded")
@@ -380,7 +406,7 @@ def test_draft_is_golden_after_the_wrong_document_is_withdrawn(harness: Harness,
     assert (return_id_of(task), task["outcome"]) == (return_id, "ok")
     ret = get_return(harness, firm.preparer, return_id)
     assert {field: project_figure(f, firm.files) for field, f in figures(ret).items()} == want
-    assert _flags(ret) == []
+    assert withdrawn_ids(ret) == []
 
 
 def test_unreadable_document_can_be_withdrawn(harness: Harness) -> None:
@@ -388,7 +414,7 @@ def test_unreadable_document_can_be_withdrawn(harness: Harness) -> None:
     unknown), and a purchase register whose stored file was damaged, so nothing can read it: both can
     be withdrawn, and the damaged one no longer stands in the way of the golden result."""
     firm = seed_firm(harness, IN_RECO, PEOPLE_IN)
-    ids = _put(
+    ids = put_documents(
         harness, firm, {"scan.bin": b"\x00\x01 not a document", "damaged.csv": "".join(_IN_ROWS[:3]).encode()}
     )
     assert _document(harness, firm.manager, firm, ids["scan.bin"])["doc_type"] == "unknown"
@@ -396,7 +422,9 @@ def test_unreadable_document_can_be_withdrawn(harness: Harness) -> None:
     stored.write_bytes(b"damaged")
     for document_id in ids.values():
         withdraw_ok(harness, firm.partner, firm.client_id, document_id, "Cannot be read")
-    _put(harness, firm, {name: document_bytes(IN_RECO, name) for name in (PURCHASE_REGISTER, GSTR2B)})
+    put_documents(
+        harness, firm, {name: document_bytes(IN_RECO, name) for name in (PURCHASE_REGISTER, GSTR2B)}
+    )
     task = _reconcile(harness, firm, "gstr2b_itc", SEPTEMBER)
     assert _is_golden(task, firm.files, IN_RECO, "gstr2b_itc.json", ITC_KEYS), task["summary"]
 
@@ -409,9 +437,9 @@ def test_the_same_bytes_as_another_upload_are_read(harness: Harness, copy: str) 
     document, is not withdrawn, and gives the golden result; the withdrawn one stays withdrawn."""
     firm = seed_firm(harness, IN_RECO, PEOPLE_IN)
     register = document_bytes(IN_RECO, PURCHASE_REGISTER)
-    ids = _put(harness, firm, {"first.csv": register, GSTR2B: document_bytes(IN_RECO, GSTR2B)})
+    ids = put_documents(harness, firm, {"first.csv": register, GSTR2B: document_bytes(IN_RECO, GSTR2B)})
     if copy == "uploaded-twice-before":
-        ids |= _put(harness, firm, {PURCHASE_REGISTER: register})
+        ids |= put_documents(harness, firm, {PURCHASE_REGISTER: register})
     gone = withdraw_ok(harness, firm.manager, firm.client_id, ids["first.csv"], "Wrong file")
     if copy == "uploaded-again-after":
         unknown = _reconcile(harness, firm, "gstr2b_itc", SEPTEMBER)
@@ -419,7 +447,7 @@ def test_the_same_bytes_as_another_upload_are_read(harness: Harness, copy: str) 
             "unknown",
             ["document.purchase_register"],
         )
-        ids |= _put(harness, firm, {PURCHASE_REGISTER: register})
+        ids |= put_documents(harness, firm, {PURCHASE_REGISTER: register})
     again = _document(harness, firm.manager, firm, ids[PURCHASE_REGISTER])
     assert (again["withdrawn"], again["doc_type"]) == (None, "purchase_register")
     assert ids[PURCHASE_REGISTER] != ids["first.csv"]
@@ -525,7 +553,7 @@ def test_no_agent_or_return_reads_a_withdrawn_document(
     files = {name: document_bytes(dataset, name) for name in names} | {"scan.bin": b"\x00\x01"}
     if jurisdiction == "in":
         files[SALES_REGISTER] = in_document(SALES_REGISTER)
-    ids = _put(h, firm, files)
+    ids = put_documents(h, firm, files)
     docs = [_document(h, firm.manager, firm, i) for i in ids.values()]
     requests = _requests(h, client, docs)
 
@@ -568,7 +596,7 @@ def test_work_queued_before_the_withdrawal_does_not_read_the_document(harness: H
     a draft are waiting when the purchase register is withdrawn. They run afterwards, so both lack a
     purchase register and neither has a figure from it."""
     firm = seed_firm(harness, IN_DATASET, PEOPLE_IN)
-    ids = _put(harness, firm, {name: in_document(name) for name in IN_DOCS})
+    ids = put_documents(harness, firm, {name: in_document(name) for name in IN_DOCS})
     match = {"client_id": firm.client_id, "kind": "gstr2b_itc", "period_start": SEPTEMBER[0], "period_end": SEPTEMBER[1]}  # fmt: skip
     queued = [
         submit_as(harness, firm.preparer, "reconcile.requested", match),
@@ -587,29 +615,13 @@ def test_work_queued_before_the_withdrawal_does_not_read_the_document(harness: H
 # -- 4. past results are flagged, never changed ----------------------------------------------------
 
 
-def _during(agent: str, act: Callable[[], object]) -> dict[str, Any]:
-    """The registered agents, with ``agent`` doing ``act`` after its work and before it hands its result
-    to the queue worker: what happens when a manager acts while the task runs."""
-    real = AGENTS[agent]
-
-    class Interrupted:
-        info = real.info
-
-        def handle(self, ctx: Any, payload: Any) -> Any:
-            result = real.handle(ctx, payload)
-            act()
-            return result
-
-    return {**AGENTS, agent: Interrupted()}
-
-
 @pytest.mark.parametrize("work", ["match", "draft"])
 def test_withdrawal_while_the_task_runs_flags_its_result(harness: Harness, work: str) -> None:
     """Golden: in-gstr3b-2026-09. Source: ISS-0062 USER DECISION. The register is withdrawn after the agent
     has read it and before its result is recorded. The result is recorded as computed, and flagged:
     neither order of the two leaves an unmarked result that rests on a withdrawn document."""
     firm = seed_firm(harness, IN_DATASET, PEOPLE_IN)
-    target = _put(harness, firm, {name: in_document(name) for name in IN_DOCS})[PURCHASE_REGISTER]
+    target = put_documents(harness, firm, {name: in_document(name) for name in IN_DOCS})[PURCHASE_REGISTER]
     if work == "match":
         payload = {"client_id": firm.client_id, "kind": "gstr2b_itc", "period_start": SEPTEMBER[0], "period_end": SEPTEMBER[1]}  # fmt: skip
         agent, task_type = "reconcile", "reconcile.requested"
@@ -617,12 +629,12 @@ def test_withdrawal_while_the_task_runs_flags_its_result(harness: Harness, work:
         payload = draft_payload(firm, "GSTR-3B", *SEPTEMBER)
         agent, task_type = "returns_prep", "return.draft_requested"
     task_id = submit_as(harness, firm.preparer, task_type, payload).json()["id"]
-    agents = _during(agent, lambda: withdraw_ok(harness, firm.manager, firm.client_id, target, "Wrong"))
+    agents = during(agent, lambda: withdraw_ok(harness, firm.manager, firm.client_id, target, "Wrong"))
     assert Orchestrator(harness.factory, harness.settings, agents=agents).run_once() == task_id
     task = task_as(harness, firm.preparer, task_id)
     assert (task["status"], task["outcome"]) == ("done", "ok"), task["error"]
     body = task if work == "match" else get_return(harness, firm.preparer, return_id_of(task))
-    assert _flags(body) == [target]
+    assert withdrawn_ids(body) == [target]
 
 
 @pytest.mark.parametrize("name", [PURCHASE_REGISTER, GSTR2B, "bank_2026-08.csv", TALLY])
@@ -633,7 +645,7 @@ def test_past_reconciliation_is_flagged_and_unchanged(harness: Harness, name: st
     Intake result that classified it is flagged too."""
     firm = seed_firm(harness, IN_RECO, PEOPLE_IN)
     names = [PURCHASE_REGISTER, GSTR2B, *BANK_DOCS]
-    ids = _put(harness, firm, {n: document_bytes(IN_RECO, n) for n in names if n != name})
+    ids = put_documents(harness, firm, {n: document_bytes(IN_RECO, n) for n in names if n != name})
     url = f"/api/clients/{firm.client_id}/documents"
     up = harness.api.post(
         url, headers=firm.preparer.auth, files={"file": (name, document_bytes(IN_RECO, name), "text/plain")}
@@ -641,7 +653,7 @@ def test_past_reconciliation_is_flagged_and_unchanged(harness: Harness, name: st
     ids[name] = up["document_id"]
     harness.drain()
     itc, bank = _reconcile(harness, firm, "gstr2b_itc", SEPTEMBER), _reconcile(harness, firm, "bank", QUARTER)
-    assert (_flags(itc), _flags(bank)) == ([], [])
+    assert (withdrawn_ids(itc), withdrawn_ids(bank)) == ([], [])
     gone = withdraw_ok(harness, firm.manager, firm.client_id, ids[name], "Wrong file")["withdrawn"]
     flag = [{"document_id": ids[name], "withdrawn_at": gone["withdrawn_at"]}]
     used, other = (bank, itc) if name in BANK_DOCS else (itc, bank)
@@ -657,13 +669,13 @@ def test_result_that_was_unknown_because_of_it_is_flagged(harness: Harness) -> N
     withdrawn in."""
     firm = seed_firm(harness, IN_RECO, PEOPLE_IN)
     files = {PURCHASE_REGISTER: document_bytes(IN_RECO, PURCHASE_REGISTER), "older.json": _older_gstr2b(), GSTR2B: document_bytes(IN_RECO, GSTR2B)}  # fmt: skip
-    ids = _put(harness, firm, files)
+    ids = put_documents(harness, firm, files)
     task = _reconcile(harness, firm, "gstr2b_itc", SEPTEMBER)
-    assert (task["outcome"], _flags(task)) == ("unknown", [])
+    assert (task["outcome"], withdrawn_ids(task)) == ("unknown", [])
     withdraw_ok(harness, firm.manager, firm.client_id, ids[GSTR2B], "First")
-    assert _flags(task_as(harness, firm.preparer, task["id"])) == [ids[GSTR2B]]
+    assert withdrawn_ids(task_as(harness, firm.preparer, task["id"])) == [ids[GSTR2B]]
     withdraw_ok(harness, firm.manager, firm.client_id, ids["older.json"], "Second")
-    assert _flags(task_as(harness, firm.preparer, task["id"])) == [ids["older.json"], ids[GSTR2B]]
+    assert withdrawn_ids(task_as(harness, firm.preparer, task["id"])) == [ids["older.json"], ids[GSTR2B]]
 
 
 def test_document_with_nothing_to_cite_still_flags_the_result(harness: Harness) -> None:
@@ -680,10 +692,10 @@ def test_document_with_nothing_to_cite_still_flags_the_result(harness: Harness) 
         tally = tally.replace(message, "", 1)
     files = {
         PURCHASE_REGISTER: document_bytes(IN_RECO, PURCHASE_REGISTER),
-        "nil.json": _nil_gstr2b(),
+        "nil.json": nil_gstr2b(),
     }
     files |= {n: document_bytes(IN_RECO, n) for n in BANK_DOCS[:3]} | {"june.xml": tally.encode()}
-    ids = _put(harness, firm, files)
+    ids = put_documents(harness, firm, files)
     itc, bank = _reconcile(harness, firm, "gstr2b_itc", SEPTEMBER), _reconcile(harness, firm, "bank", QUARTER)
     assert (itc["outcome"], itc["result"]["data"]["totals"]["eligible_itc"]["total"]) == ("ok", "0.00")
     assert (bank["outcome"], bank["result"]["data"]["matched"]) == ("ok", [])
@@ -692,9 +704,9 @@ def test_document_with_nothing_to_cite_still_flags_the_result(harness: Harness) 
     assert (figure["amount"], figure["lineage"]) == ("0.00", [])
     for name in ("nil.json", "june.xml"):
         withdraw_ok(harness, firm.manager, firm.client_id, ids[name], "Not the final one")
-    assert _flags(task_as(harness, firm.preparer, itc["id"])) == [ids["nil.json"]]
-    assert _flags(task_as(harness, firm.preparer, bank["id"])) == [ids["june.xml"]]
-    assert _flags(get_return(harness, firm.preparer, return_id)) == [ids["nil.json"]]
+    assert withdrawn_ids(task_as(harness, firm.preparer, itc["id"])) == [ids["nil.json"]]
+    assert withdrawn_ids(task_as(harness, firm.preparer, bank["id"])) == [ids["june.xml"]]
+    assert withdrawn_ids(get_return(harness, firm.preparer, return_id)) == [ids["nil.json"]]
 
 
 def test_edited_or_repeated_draft_keeps_what_it_rests_on(harness: Harness) -> None:
@@ -704,22 +716,22 @@ def test_edited_or_repeated_draft_keeps_what_it_rests_on(harness: Harness) -> No
     resting on the upload that is in use, and not flagged. A figure of another table is then set by
     hand; Table 4(A)(5) still rests on that upload, and is flagged once it is withdrawn too."""
     firm = seed_firm(harness, IN_RECO, PEOPLE_IN)
-    nil = _nil_gstr2b()
+    nil = nil_gstr2b()
     register = document_bytes(IN_RECO, PURCHASE_REGISTER)
-    first = _put(harness, firm, {PURCHASE_REGISTER: register, "nil.json": nil})["nil.json"]
+    first = put_documents(harness, firm, {PURCHASE_REGISTER: register, "nil.json": nil})["nil.json"]
     return_id = return_id_of(request_draft(harness, firm.preparer, firm, "GSTR-3B", *SEPTEMBER))
     version = get_return(harness, firm.preparer, return_id)["version"]
     withdraw_ok(harness, firm.manager, firm.client_id, first, "Uploaded for the wrong client, I thought")
-    assert _flags(get_return(harness, firm.preparer, return_id)) == [first]
-    second = _put(harness, firm, {"nil.json": nil})["nil.json"]
+    assert withdrawn_ids(get_return(harness, firm.preparer, return_id)) == [first]
+    second = put_documents(harness, firm, {"nil.json": nil})["nil.json"]
     request_draft(harness, firm.preparer, firm, "GSTR-3B", *SEPTEMBER)
     again = get_return(harness, firm.preparer, return_id)
-    assert (again["version"], _flags(again)) == (version, [])
+    assert (again["version"], withdrawn_ids(again)) == (version, [])
     by_hand = [{"field": "3.1(e).taxable_value", "amount": "0.00", "note": "None this month"}]
     edited = ok(edit(harness, firm.preparer, return_id, version, by_hand), 200, "edit")
-    assert edited["version"] != version and _flags(edited) == []
+    assert edited["version"] != version and withdrawn_ids(edited) == []
     withdraw_ok(harness, firm.manager, firm.client_id, second, "Not final")
-    assert _flags(get_return(harness, firm.preparer, return_id)) == [second]
+    assert withdrawn_ids(get_return(harness, firm.preparer, return_id)) == [second]
 
 
 def test_document_of_another_period_does_not_flag_a_result(harness: Harness) -> None:
@@ -728,7 +740,7 @@ def test_document_of_another_period_does_not_flag_a_result(harness: Harness) -> 
     that register leaves it unflagged: a flag that is always there tells a reviewer nothing."""
     firm = seed_firm(harness, IN_DATASET, PEOPLE_IN)
     october = in_document(SALES_REGISTER).decode().splitlines()
-    ids = _put(
+    ids = put_documents(
         harness,
         firm,
         {
@@ -741,7 +753,7 @@ def test_document_of_another_period_does_not_flag_a_result(harness: Harness) -> 
     before = get_return(harness, firm.preparer, return_id)
     withdraw_ok(harness, firm.manager, firm.client_id, ids["october.csv"], "Wrong month")
     assert get_return(harness, firm.preparer, return_id) == before
-    assert _flags(before) == []
+    assert withdrawn_ids(before) == []
 
 
 @pytest.mark.parametrize("state", ["draft", "in_review", "approved", "exported"])
@@ -762,19 +774,19 @@ def test_return_is_flagged_in_every_state_and_never_changed(harness: Harness, st
             record = ok(export(harness, firm.manager, return_id, version, run_id), 201, "export")
             file = export_content(harness, firm.manager, return_id, record["export_id"]).content
     before = get_return(harness, firm.partner, return_id)
-    assert before["state"] == state and _flags(before) == []
+    assert before["state"] == state and withdrawn_ids(before) == []
     log = audit_rows(harness)
     withdraw_ok(harness, firm.partner, firm.client_id, target, "Register replaced by the client")
 
     after = get_return(harness, firm.partner, return_id)
-    assert _flags(after) == [target]
+    assert withdrawn_ids(after) == [target]
     assert _unflagged(after) == _unflagged(before)
     [listed] = harness.api.get("/api/returns", headers=firm.partner.auth).json()
-    assert (listed["return_id"], _flags(listed)) == (return_id, [target])
+    assert (listed["return_id"], withdrawn_ids(listed)) == (return_id, [target])
     assert [action for _, action, _, _ in audit_rows(harness)[len(log) :]] == ["document.withdrawn"]
     if state == "exported":
         [done] = after["exports"]
-        assert _flags(done) == [target]
+        assert withdrawn_ids(done) == [target]
         assert export_content(harness, firm.manager, return_id, done["export_id"]).content == file
 
 
@@ -785,18 +797,18 @@ def test_flag_follows_the_version_that_used_the_document(harness: Harness) -> No
     from the old version still is, and its approval is in the history as invalidated by the reopening."""
     firm = seed_firm(harness, IN_DATASET, PEOPLE_IN)
     wrong = in_document(SALES_REGISTER).replace(b"240000.00", b"204000.00")
-    ids = _put(harness, firm, {**{n: in_document(n) for n in IN_DOCS}, SALES_REGISTER: wrong})
+    ids = put_documents(harness, firm, {**{n: in_document(n) for n in IN_DOCS}, SALES_REGISTER: wrong})
     return_id = return_id_of(request_draft(harness, firm.preparer, firm, "GSTR-3B", *SEPTEMBER))
     version, run_id, approval = to_approved(harness, firm, return_id)
     ok(export(harness, firm.manager, return_id, version, run_id), 201, "export")
     withdraw_ok(harness, firm.partner, firm.client_id, ids[SALES_REGISTER], "3 Sep invoice was wrong")
-    _put(harness, firm, {SALES_REGISTER: in_document(SALES_REGISTER)})
+    put_documents(harness, firm, {SALES_REGISTER: in_document(SALES_REGISTER)})
     ok(reopen(harness, firm.preparer, return_id), 200, "reopen")
     request_draft(harness, firm.preparer, firm, "GSTR-3B", *SEPTEMBER)
     ret = get_return(harness, firm.preparer, return_id)
     assert ret["version"] != version and HEX64.match(ret["version"])
     assert figures(ret)["3.1(a).taxable_value"]["amount"] == "489237.68"
-    assert _flags(ret) == []
-    assert [(e["version"], _flags(e)) for e in ret["exports"]] == [(version, [ids[SALES_REGISTER]])]
+    assert withdrawn_ids(ret) == []
+    assert [(e["version"], withdrawn_ids(e)) for e in ret["exports"]] == [(version, [ids[SALES_REGISTER]])]
     assert ret["approvals"] == [{**approval, "status": "invalidated"}]
     assert dry_run(harness, firm.preparer, return_id, ret["version"])["report"]["before"]["exported_version"] == version  # fmt: skip

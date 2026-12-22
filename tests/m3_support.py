@@ -245,8 +245,9 @@ Interfaces (defined by Team 1 for M3; Team 3 builds them)
    approval and export events carry the ``version``.
 
 10. Withdrawn documents (ISS-0062): ``POST /api/clients/{id}/documents/{id}/withdraw``, the ``withdrawn``
-    key of a document, and the ``withdrawn_documents`` key of tasks, returns and export records are
-    defined in tests/scenarios/test_document_withdrawal.py.
+    key of a document, and the ``withdrawn_documents`` and ``sources_recorded`` keys of tasks, returns and
+    export records are defined in tests/scenarios/test_document_withdrawal.py. Its item 6 adds one check to
+    item 7: 409 for a review request, an approval or an export of a version that used a withdrawn document.
 """
 
 from __future__ import annotations
@@ -257,6 +258,7 @@ import io
 import json
 import os
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -265,6 +267,7 @@ from unittest import mock
 import httpx
 from sqlalchemy import text
 
+from app.agents import AGENTS
 from tests.acceptance_support import ROOT, Harness, golden, is_sqlite, load_json, read_only_connection
 
 MONEY = re.compile(r"^-?\d+\.\d{2}$")
@@ -649,6 +652,48 @@ def to_approved(h: Harness, firm: Firm, return_id: str) -> tuple[str, str, dict[
     ret = get_return(h, firm.manager, return_id)
     approval = ok(approve(h, firm.manager, return_id, version, flagged_fields(ret)), 201, "manager approves")
     return version, run_id, approval
+
+
+def put_documents(h: Harness, firm: Firm, files: dict[str, bytes]) -> dict[str, str]:
+    """Upload ``files`` as the preparer, run Intake, and return their ids by name."""
+    ids = {}
+    for name, content in files.items():
+        ids[name] = upload_as(h, firm.preparer, firm.client_id, name, content)
+        firm.files[ids[name]] = name
+    h.drain()
+    return ids
+
+
+def nil_gstr2b() -> bytes:
+    """The golden GSTR-2B with no document in it."""
+    body = json.loads(in_document(GSTR2B))
+    body["data"]["docdata"] = {"b2b": [], "cdnr": []}
+    return json.dumps(body).encode()
+
+
+def withdrawn_ids(body: dict[str, Any]) -> list[str]:
+    """The ids in ``withdrawn_documents``, each entry checked to be exactly an id and a time."""
+    found = body.get("withdrawn_documents")
+    assert isinstance(found, list), f"withdrawn_documents must be a list; got {found!r}"
+    for entry in found:
+        assert set(entry) == {"document_id", "withdrawn_at"} and UTC_TS.match(entry["withdrawn_at"]), entry
+    return [entry["document_id"] for entry in found]
+
+
+def during(agent: str, act: Callable[[], object]) -> dict[str, Any]:
+    """The registered agents, with ``agent`` doing ``act`` after its work and before it hands its result
+    to the queue worker: what happens when a manager acts while the task runs."""
+    real = AGENTS[agent]
+
+    class Interrupted:
+        info = real.info
+
+        def handle(self, ctx: Any, payload: Any) -> Any:
+            result = real.handle(ctx, payload)
+            act()
+            return result
+
+    return {**AGENTS, agent: Interrupted()}
 
 
 # -- canaries -------------------------------------------------------------------------------------
