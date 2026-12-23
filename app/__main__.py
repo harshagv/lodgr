@@ -15,6 +15,7 @@ from types import FrameType
 from app.config import ROOT, ConfigError, Mode, check, load_settings
 from app.documents import MAX_DOCUMENT_BYTES
 from app.identity import MembershipBody
+from app.masking import install_log_masking
 
 log = logging.getLogger("lodgr")
 
@@ -74,7 +75,6 @@ def _serve(reload: bool) -> int:
 
 def _worker() -> int:
     from app.db import init_db, make_engine, make_session_factory
-    from app.masking import install_log_masking
     from app.orchestrator import Orchestrator
 
     settings = load_settings()
@@ -82,7 +82,6 @@ def _worker() -> int:
     if problems:
         print("\n".join(f"PROBLEM: {p}" for p in problems), file=sys.stderr)
         return 1
-    install_log_masking()
     engine = make_engine(
         settings.database_url, pool_size=settings.db_pool_size, pool_timeout=settings.db_pool_timeout_seconds
     )
@@ -195,7 +194,7 @@ def _dev() -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    install_log_masking()
     parser = argparse.ArgumentParser(prog="python -m app", description="Lodgr")
     sub = parser.add_subparsers(dest="command", required=True)
     serve = sub.add_parser("serve", help="run the API")

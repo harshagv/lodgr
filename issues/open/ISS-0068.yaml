@@ -112,3 +112,40 @@ notes: |
   2. A GSTIN stays readable, although it holds its owner's PAN: it is a public register number.
   3. More words that announce a bank number ("account=123...", "account_no"): yes, for every use of the
      masker, in an issue of its own (Team 2 files it). Not part of this fix.
+
+  FIXER-52 (2026-12-23, branch fix/ISS-0068-mask-server-log from a7ca79d):
+  - app/masking.py install_log_masking is the one place. The command line calls it first, create_app calls it
+    again once uvicorn has its handlers. It wraps the formatter of every handler, so the finished text is
+    masked (message, traceback, stack) and the record keeps its arguments; a record that cannot be formatted,
+    masked or written leaves a safe line on stderr instead of Python's own report; warnings and errors nothing
+    caught (process, thread, __del__) are logged. It replaces the filter, which had to drop the arguments and
+    could itself raise into the caller.
+  - mask_text: lower case, after an underscore or an escape of quoted data, percent-encoded once or more, "+"
+    in a query. Decoding is in the shared masker, not only for logs: a file name or a stored error may hold an
+    encoded address too. Only the number is replaced, so the rest is never re-encoded. Also closed: a number
+    after digits that look like its start ("404 876 543 202"), a token with something joined to it, and a
+    quadratic pattern ("account" and many spaces: 0.28 s for 8000, now under 1 ms).
+  - No character is a marker of the masker's own (found in review: U+E000 beside a number hid it, and so did
+    six bullets before one). A letter or digit joined to a number still does. The last digits a mask leaves are hidden too when they and the
+    digits after them are a valid number: "100 006 876 543 202", whose first nine digits are valid by chance,
+    left the TFN whole before.
+  - An ABN written with spaces stays readable (the contract, rule 1): 1 in 11 was masked as a TFN before. It
+    also wins over a TFN that shares some of its digits (1 in 89 where "dd ddd" stands before a TFN).
+  - app/db.py: hide_parameters on both engines. Errors stored on a task lose the values too.
+  - Stored data: the same function, so new file names, notes, reasons and audit data are masked in more
+    spellings; nothing stored is touched, and the audit chain verifies across old and new entries.
+    New false masks, from 200000 random samples each: nine digits after "_" 9.1 %, a twelve-digit time after
+    "_" 10 % (both as before after "-" or a space), ten-character hex 0.03 %. None in ids, SHA-256, GSTINs,
+    amounts or dates.
+  - Longest address uvicorn accepts (65535 bytes): 3 to 45 ms, up to 60 ms for the worst of 4000 tried; the
+    time grows with the length, not its square. An ordinary line: 11 microseconds (3 before).
+  - Changed unit test: test_logging_filter_masks_args_and_exceptions uses install_log_masking instead of the
+    filter class that is gone; its assertions are the same.
+  NOT COVERED, for TEAM 2:
+  - PostgreSQL's own log (`make up`) quotes the DETAIL line with the value. log_error_verbosity=terse stops it.
+  - `serve --reload` (developers only): an error while the app starts is printed by multiprocessing, unmasked.
+    Everything after the start is masked.
+  - `bootstrap-partner` and `check-config` print what their operator typed or configured, on their terminal.
+  - The simulators (`sim/`) run under uvicorn's plain log. They hold synthetic data only.
+  - Digits grouped with a no-break space, a tab or a dot are not recognised, here or on screen. In an address
+    a "%" directly before the digits of a number is read as an encoding ("?q=%876..."), as the server does.

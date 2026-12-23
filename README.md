@@ -63,6 +63,12 @@ unchanged. Startup and `make check-config` refuse a value that is not a whole nu
 reverse proxy in front must allow at least this limit and the upload's 25 MB + 64 KiB (for nginx,
 `client_max_body_size 26m`; its default, 1m, would refuse large documents before Lodgr sees them).
 
+**Logs.** PAN, Aadhaar, TFN and bank account numbers and API tokens are masked in all that the API server
+and the worker write: the line of each request, errors and warnings, also in lower case or percent-encoded.
+An error is logged in its own words, and names in them are not masked, so treat the log as client data. A
+GSTIN or an ABN stays readable; a bank account number is recognised only after a word that calls it one
+("A/c No. 123..."). PostgreSQL writes a log of its own, which Lodgr does not mask.
+
 **Withdrawing a document.** A file uploaded by mistake, or replaced by a better one, is withdrawn by a
 partner or manager with their own token; the reason (1 to 400 characters) is required:
 

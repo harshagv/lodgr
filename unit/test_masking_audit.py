@@ -8,7 +8,7 @@ from sqlalchemy.exc import DatabaseError
 from sqlalchemy.orm import Session, sessionmaker
 
 from app import audit
-from app.masking import MaskingFilter, is_aadhaar, is_tfn, mask_data, mask_text, verhoeff_valid
+from app.masking import install_log_masking, is_aadhaar, is_tfn, mask_data, mask_text, verhoeff_valid
 
 PAN = "ZZZPK1234Z"
 AADHAAR = "4991 2345 6783"  # synthetic, valid Verhoeff check digit
@@ -51,7 +51,7 @@ def test_mask_data_recurses() -> None:
 
 def test_logging_filter_masks_args_and_exceptions(caplog: pytest.LogCaptureFixture) -> None:
     logger = logging.getLogger("lodgr.test.masking")
-    caplog.handler.addFilter(MaskingFilter())
+    install_log_masking()
     try:
         raise ValueError(f"bad TFN {TFN}")
     except ValueError:
@@ -68,6 +68,22 @@ def test_chain_verifies_and_masks(factory: sessionmaker[Session]) -> None:
         report = audit.verify(s)
         assert report.ok and report.events >= 2
         assert PAN not in str(s.execute(text("SELECT data FROM audit_events")).all())
+
+
+def test_the_chain_verifies_with_entries_an_earlier_masker_wrote(
+    factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """What is stored is never masked again, so an entry keeps the hash it was written with (ISS-0068)."""
+    left_readable = {"filename": f"form16_{PAN.lower()}.pdf"}
+    with factory.begin() as s, monkeypatch.context() as earlier:
+        earlier.setattr(audit, "mask_data", lambda data: data)
+        audit.append(s, tenant_id="firm-a", actor="test", action="x", subject="s1", data=left_readable)
+    with factory.begin() as s:
+        audit.append(s, tenant_id="firm-a", actor="test", action="x", subject="s2", data=left_readable)
+    with factory() as s:
+        assert audit.verify(s).ok
+        stored = s.scalars(text("SELECT data FROM audit_events ORDER BY seq")).all()
+    assert PAN.lower() in stored[-2] and PAN.lower() not in stored[-1]
 
 
 def test_audit_rows_cannot_be_updated_or_deleted(factory: sessionmaker[Session]) -> None:

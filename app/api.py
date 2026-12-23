@@ -126,11 +126,11 @@ class StartupRefused(RuntimeError):
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
+    install_log_masking()
     settings = settings or load_settings()
     problems = check(settings)
     if problems:
         raise StartupRefused("; ".join(problems))
-    install_log_masking()
     try:
         documents = DocumentStore.open(settings)
     except DocumentKeyError as exc:
