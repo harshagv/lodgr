@@ -69,6 +69,13 @@ An error is logged in its own words, and names in them are not masked, so treat 
 GSTIN or an ABN stays readable; a bank account number is recognised only after a word that calls it one
 ("A/c No. 123..."). PostgreSQL writes a log of its own, which Lodgr does not mask.
 
+**When the database is away.** The worker waits for it, trying again after 1 second and then less often,
+but at least every 30, and goes on by itself; its log says when that began and ended. Queued tasks lose
+nothing. The task it was working on loses one of its three attempts and runs again, about ten minutes later at
+the latest; a finished one is never undone. With `make up`, Docker starts any service that ends again, also
+after a reboot, until you stop them (Ctrl-C or `make down`). If one keeps restarting (`docker compose ps`),
+its log says why.
+
 **Withdrawing a document.** A file uploaded by mistake, or replaced by a better one, is withdrawn by a
 partner or manager with their own token; the reason (1 to 400 characters) is required:
 

@@ -1,8 +1,13 @@
 # `make up`: demo data on PostgreSQL. The API is published on loopback only; put an HTTPS
 # reverse proxy in front for anything beyond this machine. Production mode is refused at M0.
+#
+# restart: a service that ends is started again, also after a reboot, until `docker compose stop` or
+# `down` (`make down`). After a reboot Docker starts them in no order: one that finds no database yet ends
+# and is started again, as is one that refuses its configuration (its log and `docker compose ps` say so).
 services:
   db:
     image: postgres:17
+    restart: unless-stopped
     environment:
       POSTGRES_DB: lodgr
       POSTGRES_USER: lodgr
@@ -16,11 +21,13 @@ services:
 
   sim:
     build: .
+    restart: unless-stopped
     command: ["python", "-m", "uvicorn", "sim.server:app", "--host", "0.0.0.0", "--port", "8100"]
     read_only: true
 
   api:
     build: .
+    restart: unless-stopped
     depends_on:
       db: { condition: service_healthy }
       sim: { condition: service_started }
@@ -41,6 +48,7 @@ services:
 
   worker:
     build: .
+    restart: unless-stopped
     command: ["python", "-m", "app", "worker"]
     depends_on:
       api: { condition: service_started }

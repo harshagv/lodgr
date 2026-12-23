@@ -7,6 +7,7 @@ import logging
 import os
 import socket
 import threading
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import timedelta
@@ -14,6 +15,7 @@ from typing import Any
 
 from pydantic import ValidationError
 from sqlalchemy import select, update
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
 from app import audit, queue
@@ -29,6 +31,7 @@ from app.tenant_data import TenantReader
 log = logging.getLogger("lodgr.orchestrator")
 
 LEASE = timedelta(minutes=10)
+FIRST_WAIT, LONGEST_WAIT = 1.0, 30.0  # seconds between tries while the database fails, doubled each time
 
 
 class AgentContractError(RuntimeError):
@@ -183,6 +186,56 @@ def apply_writes(
     return result
 
 
+def _in_short(exc: Exception) -> str:
+    """The kind of an error and what it says. Of the database's words only the first line: the statement and
+    the row that may follow are for the log (its traceback), not for a task's ``error``."""
+    if not isinstance(exc, SQLAlchemyError):
+        return f"{type(exc).__name__}: {exc}"
+    said = str(getattr(exc, "orig", None) or exc)
+    return f"{type(exc).__name__}: {said.partition('\n')[0]}"
+
+
+class _Retry:
+    """A step of the worker's loop that the database can fail: how long until the next try, and what the log
+    says meanwhile. The traceback comes once for each kind of error, then one line for each try."""
+
+    def __init__(self, step: str) -> None:
+        self.step = step
+        self.wait = 0.0  # seconds; 0 when the last try worked
+        self._last = self._since = 0.0
+        self._tries = 0
+        self._kinds: set[tuple[type, type]] = set()
+
+    @property
+    def due(self) -> bool:
+        return time.monotonic() >= self._last + self.wait
+
+    def failed(self, exc: SQLAlchemyError) -> None:
+        self._last = time.monotonic()
+        if not self.wait:
+            self._since = self._last
+        self._tries += 1
+        self.wait = min(2 * self.wait or FIRST_WAIT, LONGEST_WAIT)
+        kind = (type(exc), type(getattr(exc, "orig", None)))
+        log.error(
+            "worker could not %s (failed tries: %d in %.0f s), next try in %.0f s: %s",
+            self.step,
+            self._tries,
+            self._last - self._since,
+            self.wait,
+            _in_short(exc),
+            exc_info=None if kind in self._kinds else exc,
+        )
+        self._kinds.add(kind)
+
+    def worked(self) -> None:
+        if self.wait:
+            seconds = time.monotonic() - self._since
+            log.warning("worker could %s again after %.0f s (%d tries)", self.step, seconds, self._tries)
+            self.wait, self._tries = 0.0, 0
+            self._kinds.clear()
+
+
 class Orchestrator:
     def __init__(
         self,
@@ -199,12 +252,22 @@ class Orchestrator:
         self.worker_id = worker_id or f"{socket.gethostname()}:{os.getpid()}"
         self.only_agents = only_agents
         self.documents = DocumentStore.open(settings)
+        self.busy = False  # a task is in this worker's hands
 
     def run_once(self) -> str | None:
-        """Process at most one task. Returns its id, or None when the queue is empty."""
+        """Process at most one task. Returns its id, or None when the queue is empty. Raises only when no
+        task could be claimed: whatever goes wrong with one afterwards is that task's failure."""
         task = queue.claim(self.factory, self.worker_id, agents=self.only_agents)
         if task is None:
             return None
+        self.busy = True
+        try:
+            self._process(task)
+        finally:
+            self.busy = False
+        return task.id
+
+    def _process(self, task: Task) -> None:
         actor = f"agent:{task.agent}"
         try:
             result = self._precheck(task) or self._run_agent(task)
@@ -212,7 +275,7 @@ class Orchestrator:
             writes = proposed_writes(task, result)
         except Exception as exc:  # noqa: BLE001 - any agent failure is recorded, never fatal
             self._fail(task, exc, actor=actor)
-            return task.id
+            return
 
         try:
             with self.factory.begin() as session:
@@ -230,9 +293,12 @@ class Orchestrator:
                     )
         except AgentContractError as exc:  # a proposed write was refused: rolled back, nothing written
             self._fail(task, exc, actor=actor)
-            return task.id
+            return
+        except Exception as exc:  # the database refused the result or went away, or a bug
+            log.error("storing the result of task %s (%s) failed", task.id, task.task_type, exc_info=exc)
+            self._fail(task, exc, actor=actor)
+            return
         log.info("task %s (%s) -> %s", task.id, task.task_type, result.outcome.value)
-        return task.id
 
     def _precheck(self, task: Task) -> AgentResult | None:
         """A refusal decided before the agent runs: a return draft with no named preparer, or for a
@@ -243,10 +309,32 @@ class Orchestrator:
             return returns.precheck(session, task)
 
     def _fail(self, task: Task, exc: Exception, *, actor: str) -> None:
+        """Record that this attempt at ``task`` failed, but only while it is still the attempt that runs: a
+        commit whose answer was lost may have finished the task, and after its lease it may be another
+        worker's. If that cannot be recorded, the task stays ``running`` until its lease ends."""
         log.warning("task %s (%s) failed: %s", task.id, task.task_type, exc)
-        with self.factory.begin() as session:
-            fail_task = session.get_one(Task, task.id)
-            queue.fail(session, fail_task, f"{type(exc).__name__}: {exc}", actor=actor)
+        try:
+            with self.factory.begin() as session:
+                held = queue.held(session, task)
+                if held is not None:
+                    queue.fail(session, held, _in_short(exc), actor=actor)
+        except Exception as unrecorded:  # this task's trouble only; the others go on
+            log.error(
+                "the failure of task %s (%s) may not have been recorded; if so, its lease ends this attempt"
+                " %.0f minutes after it began",
+                task.id,
+                task.task_type,
+                LEASE.total_seconds() / 60,
+                exc_info=unrecorded,
+            )
+            return
+        if held is None:
+            log.warning(
+                "nothing was recorded for task %s: attempt %d is not running any more (it was completed, or its"
+                " lease ended)",
+                task.id,
+                task.attempts,
+            )
 
     def _run_agent(self, task: Task) -> AgentResult:
         spec = spec_for(task.task_type)
@@ -293,10 +381,26 @@ class Orchestrator:
                 ) from exc
 
     def run_forever(self, stop: threading.Event, *, poll_seconds: float = 1.0) -> None:
+        """Work until ``stop`` is set. While the database fails, wait and try again, for as long as it takes.
+
+        Any other error ends the loop, and with it the process: it is a bug, so a fresh start is safer than
+        going on, and it shows (``make dev`` stops; Docker starts the worker again and says so)."""
         log.info("worker %s started", self.worker_id)
+        claiming, reaping = _Retry("take a task"), _Retry("give back tasks whose lease ended")
+        idle = True
         while not stop.is_set():
-            queue.requeue_stale(self.factory, lease=LEASE)
-            while not stop.is_set() and self.run_once() is not None:
-                pass
-            stop.wait(poll_seconds)
+            # A step of its own: a task that cannot be given back must not keep others from running.
+            if idle and not claiming.wait and reaping.due:
+                try:
+                    queue.requeue_stale(self.factory, lease=LEASE)
+                    reaping.worked()
+                except SQLAlchemyError as exc:
+                    reaping.failed(exc)
+            try:
+                idle = self.run_once() is None
+                claiming.worked()
+            except SQLAlchemyError as exc:
+                claiming.failed(exc)
+            if idle or claiming.wait:
+                stop.wait(claiming.wait or poll_seconds)
         log.info("worker %s stopped", self.worker_id)

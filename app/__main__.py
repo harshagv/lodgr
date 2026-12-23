@@ -10,14 +10,23 @@ import subprocess
 import sys
 import threading
 import time
+from queue import SimpleQueue
 from types import FrameType
+from typing import TYPE_CHECKING
 
 from app.config import ROOT, ConfigError, Mode, check, load_settings
 from app.documents import MAX_DOCUMENT_BYTES
 from app.identity import MembershipBody
 from app.masking import install_log_masking
 
+if TYPE_CHECKING:
+    from app.orchestrator import Orchestrator
+
 log = logging.getLogger("lodgr")
+
+# How long a worker asked to stop waits for a database that does not answer: less than the 10 s that Docker
+# and ``make dev`` give it, and long enough for one that does.
+STOP_GRACE_SECONDS = 2.0
 
 
 def _check_config() -> int:
@@ -73,6 +82,42 @@ def _serve(reload: bool) -> int:
     return 0
 
 
+def _work_until_stopped(orchestrator: Orchestrator) -> None:
+    """Run the worker's loop until SIGTERM or Ctrl-C, then let it finish the task in its hands.
+
+    The loop has a thread of its own because Python runs signal handlers in the main thread, between two of
+    its steps, and one call to a database that is away can last half a minute (a locked SQLite file) or
+    more (a host that does not answer). With no task in hand there is nothing to wait for."""
+    news: SimpleQueue[None] = SimpleQueue()  # a signal, or the loop has ended; put() is safe in a handler
+    failed: list[BaseException] = []
+    stop = threading.Event()
+
+    def _loop() -> None:
+        signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM, signal.SIGINT})  # for the main thread
+        try:
+            orchestrator.run_forever(stop)
+        except BaseException as exc:  # noqa: BLE001 - raised again below, in the main thread
+            failed.append(exc)
+        news.put(None)
+
+    def _signalled(_sig: int, _frame: FrameType | None) -> None:
+        news.put(None)
+
+    signal.signal(signal.SIGTERM, _signalled)
+    signal.signal(signal.SIGINT, _signalled)
+    loop = threading.Thread(target=_loop, name="worker", daemon=True)
+    loop.start()
+    news.get()
+    stop.set()
+    loop.join(STOP_GRACE_SECONDS)
+    if orchestrator.busy:
+        loop.join()
+    if failed:
+        raise failed[0]
+    if loop.is_alive():
+        log.warning("worker stopped while it waited for the database, with no task in its hands")
+
+
 def _worker() -> int:
     from app.db import init_db, make_engine, make_session_factory
     from app.orchestrator import Orchestrator
@@ -86,14 +131,7 @@ def _worker() -> int:
         settings.database_url, pool_size=settings.db_pool_size, pool_timeout=settings.db_pool_timeout_seconds
     )
     init_db(engine)
-    stop = threading.Event()
-
-    def _stop(_sig: int, _frame: FrameType | None) -> None:
-        stop.set()
-
-    signal.signal(signal.SIGTERM, _stop)
-    signal.signal(signal.SIGINT, _stop)
-    Orchestrator(make_session_factory(engine), settings).run_forever(stop)
+    _work_until_stopped(Orchestrator(make_session_factory(engine), settings))
     return 0
 
 

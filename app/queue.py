@@ -11,6 +11,7 @@ from typing import Any
 
 from pydantic import ValidationError
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
 from app import audit, withdrawals
@@ -146,6 +147,24 @@ def complete(session: Session, task: Task, result: AgentResult, *, actor: str) -
     )
 
 
+def held(session: Session, claimed: Task) -> Task | None:
+    """The task as it is now, if ``claimed`` (what :func:`claim` returned) is still the attempt that runs;
+    None when it has finished, or its lease ended and it went back to the queue or to another worker.
+
+    The row stays locked until the caller's transaction ends. That matters after a cut connection: the
+    commit it interrupted may still be under way, and then this waits for it and sees what it did.
+    """
+    stmt = select(Task).where(
+        Task.id == claimed.id,
+        Task.status == "running",
+        Task.locked_by == claimed.locked_by,
+        Task.attempts == claimed.attempts,
+    )
+    if is_postgres(session):
+        stmt = stmt.with_for_update()
+    return session.scalar(stmt)
+
+
 def fail(session: Session, task: Task, error: str, *, actor: str, now: datetime | None = None) -> None:
     """Record a failed attempt: retry later, or fail for good after max_attempts.
 
@@ -171,14 +190,30 @@ def fail(session: Session, task: Task, error: str, *, actor: str, now: datetime 
 
 
 def requeue_stale(factory: sessionmaker[Session], *, lease: timedelta, now: datetime | None = None) -> int:
-    """Return tasks whose worker died mid-run to the queue (or fail them if out of attempts)."""
+    """Return tasks whose worker died mid-run to the queue (or fail them if out of attempts).
+
+    Each in a transaction of its own, so one the database refuses does not keep the others where they
+    are; its error is raised once they are done."""
     now = now or utcnow()
+    expired = (Task.status == "running", Task.locked_at < now - lease)
     count = 0
+    refused: SQLAlchemyError | None = None
     with factory.begin() as session:
-        stmt = select(Task).where(Task.status == "running", Task.locked_at < now - lease)
-        if is_postgres(session):
-            stmt = stmt.with_for_update(skip_locked=True)
-        for task in session.scalars(stmt):
-            fail(session, task, f"lease expired (worker {task.locked_by})", actor="system:reaper", now=now)
+        task_ids = session.scalars(select(Task.id).where(*expired)).all()
+    for task_id in task_ids:
+        try:
+            with factory.begin() as session:
+                stmt = select(Task).where(Task.id == task_id, *expired)
+                if is_postgres(session):
+                    stmt = stmt.with_for_update(skip_locked=True)
+                task = session.scalar(stmt)
+                if task is None:  # another worker was first
+                    continue
+                error = f"lease expired (worker {task.locked_by})"
+                fail(session, task, error, actor="system:reaper", now=now)
             count += 1
+        except SQLAlchemyError as exc:
+            refused = exc
+    if refused is not None:
+        raise refused
     return count

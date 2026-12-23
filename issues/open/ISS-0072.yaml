@@ -3,9 +3,19 @@ title: 'The worker ends for good when the database is away for a moment or refus
 kind: bug
 milestone: M3
 failing_tests:
-- unit/test_queue_orchestrator.py::test_the_worker_goes_on_after_the_database_was_away
-- unit/test_queue_orchestrator.py::test_a_result_that_cannot_be_stored_fails_its_task_and_not_the_worker
-- unit/test_queue_orchestrator.py::test_make_up_starts_the_worker_again
+- unit/test_worker_outage.py::test_the_worker_goes_on_after_the_database_was_away
+- unit/test_worker_outage.py::test_a_result_that_cannot_be_stored_fails_its_task_and_not_the_worker
+- unit/test_worker_outage.py::test_a_connection_cut_before_the_commit_costs_an_attempt
+- unit/test_worker_outage.py::test_a_connection_cut_after_the_commit_undoes_nothing
+- unit/test_worker_outage.py::test_a_commit_still_under_way_is_waited_for
+- unit/test_worker_outage.py::test_a_worker_records_no_failure_of_an_attempt_it_lost
+- unit/test_worker_outage.py::test_a_failure_that_cannot_be_recorded_is_left_to_the_lease
+- unit/test_worker_outage.py::test_an_outage_costs_the_task_in_hand_one_attempt
+- unit/test_worker_outage.py::test_a_task_that_cannot_be_given_back_keeps_no_other_waiting
+- unit/test_worker_outage.py::test_a_signal_ends_a_worker_that_waits_inside_the_database
+- unit/test_worker_outage.py::test_the_worker_process_outlives_an_outage_and_stops_during_one
+- unit/test_worker_outage.py::test_the_worker_process_stops_while_it_waits_for_a_locked_file
+- unit/test_worker_outage.py::test_make_up_starts_the_worker_again
 expected: |
   "Any agent failure is recorded, never fatal" (app/orchestrator.py run_once). A database that is away for some
   seconds stops the worker for those seconds only. A task whose result the database refuses is retried and
@@ -61,3 +71,46 @@ notes: |
   - A failure at startup (configuration, first connection) should still end the process.
   NOT ASKED FOR HERE: a sign in the product that no worker is running, such as the age of the oldest queued
   task. Worth an issue of its own when alerts are built.
+
+  FIXER-53 (2026-12-24, branch fix/ISS-0072-worker-survives-outage from 85aabd3):
+  - THE LOOP (app/orchestrator.py run_forever): an error of the database in taking a task is logged, and the
+    worker tries again after 1, 2, 4, 8, 16, then every 30 s, and after 1 s again once it has worked. The log has
+    the traceback once per kind of error and outage, then a line per try, and a line when it works again.
+    Any other error there is a bug and ends the process with 1: make dev stops, Docker starts it again and
+    shows it. Swallowed, it would be a worker that looks alive and does nothing.
+  - A REFUSED RESULT (run_once, _fail): whatever goes wrong in storing it is a failure of that task, with its
+    traceback in the log. If the failure cannot be recorded either, that is logged and the next task runs.
+    The task's error is the kind and the first line of the database's words: the API shows it, and the rest
+    is the statement and may quote the row.
+  - NOTHING FINISHED IS UNDONE: a failure is recorded only for the attempt that this worker still runs
+    (queue.held: status, locked_by, attempts), asked with the row locked. After a cut connection a commit may
+    still be under way on the server; the lock waits for it. A result is never sent twice.
+    Tried with a real worker on PostgreSQL 17, two runs of 800 tasks, 446 cuts: all done, none completed twice
+    or touched afterwards, though the worker never heard that 113 of its commits had gone through. Without the
+    check, one run: 92 completed twice.
+  - A TASK WHOSE FAILURE CAN NEVER BE RECORDED (a NUL in the error, ISS-0070): it runs three times, each ended by
+    its lease, 10 minutes and a retry delay apart, then it is failed with "lease expired". If the database
+    refuses even that, it stays running, is never run again, and only giving it back is tried again (every
+    30 s at most). requeue_stale has a transaction per task and is a step of its own in the loop, so neither
+    the other tasks of a dead worker nor new ones wait for it.
+  - WHAT AN OUTAGE COSTS: queued tasks nothing, the one in hand one attempt. So one outage fails a task for good
+    only if it was at its third attempt; otherwise three separate ones have to hit the same task. Accepted:
+    not counting them would retry for ever a task that itself brings the database down. A cut just as a task
+    is claimed can also cost it an attempt and 10 minutes: claimed, and nobody knows.
+  - STOPPING (app/__main__.py): the loop has a thread of its own, because one call to a locked SQLite file (30 s)
+    or a silent host (minutes) keeps the main thread from hearing a signal. With no task in hand the process
+    ends at once, or after 2 s if it is inside such a call; a task in hand is finished first, as before.
+  - docker-compose.yml: restart: unless-stopped for all four. on-failure leaves them down after a reboot; always
+    brings back what was stopped by hand; a limit on tries ends in the dead worker of this issue. The worker
+    alone would come back after a reboot without its database. A refused configuration restarts for ever, once
+    a minute in the end, with its reason in the log and "Restarting" in docker compose ps.
+  FOR TEAM 2, seen on the way, not changed here:
+  - A TASK CAN BE COMPLETED TWICE, on 85aabd3 too: its lease ends while its agent runs, another worker takes it,
+    and both complete it: two task.completed, two follow-ups. complete does not ask whose attempt it is (the
+    docstring of withdrawals.record_task knows). It needs two workers and an agent slower than 10 minutes,
+    not an outage. queue.held in the storing transaction would do.
+  - TWO PROCESSES THAT CREATE THE TABLES of an empty PostgreSQL at the same moment: one ends with an error (12 of
+    12 tries of init_db, forced). The first make up starts api and worker close together. The restart policy
+    now covers it.
+  - A task that the database refuses to hand out (claim) would hold up those behind it. Nothing in that update
+    comes from outside, so no way to it is known.
