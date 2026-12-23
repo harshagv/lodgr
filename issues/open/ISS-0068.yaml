@@ -45,7 +45,7 @@ related:
 - ISS-0070
 severity: high
 needs_human: true
-claimed_by: null
+claimed_by: fixer-52
 attempts: []
 notes: |
   Found by Team 2 (2026-12-23) while checking what ISS-0067 logs. Not a duplicate: ISS-0023 asked for token
