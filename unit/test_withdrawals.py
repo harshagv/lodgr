@@ -1,7 +1,8 @@
 """Withdrawing a document (ISS-0062): what is behind the contract of
 tests/scenarios/test_document_withdrawal.py. The reader's filter, what a run is recorded to have used and
-how that follows a return through edits, redrafts and exports, results from before it was recorded, and
-the cost of the list. The PostgreSQL races are in test_withdrawals_postgres.py."""
+how that follows a return through edits, redrafts and exports, results from before it was recorded, also
+where they stop a return (ISS-0064), and the cost of the list. The PostgreSQL races are in
+test_withdrawals_postgres.py."""
 
 from __future__ import annotations
 
@@ -157,13 +158,27 @@ class Firm:
         answer: dict[str, Any] = r.json()
         return answer
 
+    def next_step(self, run: str, refused: int | None = None) -> dict[str, Any]:
+        """What the return is waiting for in its state, with the dry run ``run``: review, approval or
+        an export; the answer."""
+        now = self.ret()
+        if now["state"] == "draft":
+            return self.step("request-review", self.preparer, refused or 200, dry_run_id=run)
+        if now["state"] == "in_review":
+            flags = [f["field"] for f in now["content"]["figures"] if f["flags"]]
+            return self.step("approve", self.manager, refused or 201, acknowledged_flags=flags)
+        return self.step("exports", self.preparer, refused or 201, format="json", dry_run_id=run)
+
+    def take_to(self, state: str) -> str:
+        """Take the draft on to ``state``; the dry run of its version."""
+        run = str(self.step("dry-run", self.preparer, 201)["dry_run_id"])
+        while self.ret()["state"] != state:
+            self.next_step(run)
+        return run
+
     def export(self) -> dict[str, Any]:
         """Review, approve and export the current version; the export's answer."""
-        run = self.step("dry-run", self.preparer, 201)["dry_run_id"]
-        self.step("request-review", self.preparer, 200, dry_run_id=run)
-        flags = [f["field"] for f in self.ret()["content"]["figures"] if f["flags"]]
-        self.step("approve", self.manager, 201, acknowledged_flags=flags)
-        return self.step("exports", self.preparer, 201, format="json", dry_run_id=run)
+        return self.next_step(self.take_to("approved"))
 
     def _get(self, path: str) -> Any:
         r = self.api.get(path, headers=self.preparer)
@@ -359,22 +374,27 @@ def test_a_run_is_recorded_to_have_used_what_it_says_else_everything_it_read(
 
 
 def test_the_flag_follows_the_current_version_through_edits_redrafts_and_exports(firm: Firm) -> None:
+    """Exported before the withdrawals: a flagged return is not exported (ISS-0064)."""
     cited, uncited, unreadable = firm.upload(), firm.upload(), firm.upload()
     firm.form.cited, firm.form.uncited, firm.form.unreadable = cited, (uncited,), unreadable
     first = firm.draft()
+    firm.edit(other="12.00")
+    exported = firm.export()
+    assert _flag(exported) == ([], True)
     for doc in (unreadable, uncited, cited):
         assert firm.withdraw(doc).status_code == 200
     everything = ([cited, uncited, unreadable], True)  # in upload order
-    assert _flag(firm.task(first["id"])) == _flag(firm.ret()) == everything
+    assert _flag(firm.task(first["id"])) == everything
 
-    # The unknown figure entered by hand: nothing rests on the unreadable file any more.
-    edited = firm.edit(other="12.00")
-    assert _flag(edited) == ([cited, uncited], True)
-    exported = firm.export()
-    assert _flag(exported) == ([cited, uncited], True)
+    # The unknown figure was entered by hand: nothing rests on the unreadable file any more.
+    (flagged,) = firm.ret()["exports"]
+    assert _flag(flagged) == _flag(firm.ret()) == ([cited, uncited], True)
+    assert flagged == exported | {"withdrawn_documents": flagged["withdrawn_documents"]}
 
     # Reopened and the entry cleared: the figure is unknown again, for the reason it was before.
     firm.step("reopen", firm.preparer, 200, reason="new files")
+    assert _flag(firm.edit(other=None)) == everything
+    assert _flag(firm.edit(other="12.00")) == ([cited, uncited], True)
     assert _flag(firm.edit(other=None)) == everything
 
     # Redrafted from other files: the return is clean, and the export still says what it rested on.
@@ -382,7 +402,7 @@ def test_the_flag_follows_the_current_version_through_edits_redrafts_and_exports
     again = firm.draft()
     assert again["outcome"] == "ok" and _flag(again) == _flag(firm.ret()) == ([], True)
     (export,) = firm.ret()["exports"]
-    assert export == exported
+    assert export == flagged
     assert _flag(firm.task(first["id"])) == everything
 
 
@@ -434,7 +454,8 @@ def test_the_flag_changes_nothing_that_was_recorded(firm: Firm) -> None:
 
 def test_an_installation_with_documents_tasks_and_returns_upgrades_by_starting(firm: Firm) -> None:
     """The three tables are created at startup. What was recorded before is flagged by what it names and
-    says that this is all that could be checked; a redraft is recorded in full."""
+    says that this is all that could be checked; a redraft is recorded in full. Exported before the
+    withdrawals: a flagged return is not exported (ISS-0064)."""
     cited, uncited, unreadable = firm.upload(), firm.upload(), firm.upload()
     firm.form.cited, firm.form.uncited, firm.form.unreadable = cited, (uncited,), unreadable
     task_id = firm.draft()["id"]
@@ -443,14 +464,15 @@ def test_an_installation_with_documents_tasks_and_returns_upgrades_by_starting(f
     with TestClient(create_app(firm.settings)) as api:
         firm.api = api
         assert _flag(firm.task(task_id)) == _flag(firm.ret()) == ([], False)
+        assert _flag(firm.edit(other="12.00")) == _flag(firm.export()) == ([], False)
         for doc in (cited, uncited, unreadable):
             assert firm.withdraw(doc).status_code == 200
-        named = ([cited, unreadable], False)  # not a word of ``uncited``, and it says so
-        assert _flag(firm.task(task_id)) == _flag(firm.ret()) == named
         # An edit of a version nothing was recorded for does not pretend to know more.
-        assert _flag(firm.edit(other="12.00")) == ([cited], False)
-        assert _flag(firm.export()) == _flag(firm.ret()["exports"][0]) == ([cited], False)
+        assert _flag(firm.ret()) == _flag(firm.ret()["exports"][0]) == ([cited], False)
         firm.step("reopen", firm.preparer, 200, reason="redraft")
+        named = ([cited, unreadable], False)  # not a word of ``uncited``, and it says so
+        assert _flag(firm.edit(other=None)) == _flag(firm.task(task_id)) == named
+        assert _flag(firm.edit(other="12.00")) == ([cited], False)
         firm.edit(other=None)
         firm.form.cited, firm.form.uncited, firm.form.unreadable = "other", (), None
         firm.draft()
@@ -484,6 +506,40 @@ def test_a_version_made_current_by_a_worker_that_records_nothing_is_not_called_r
         ret.version = "f" * 64
     firm.withdraw(doc)
     assert _flag(firm.ret()) == ([], False)
+
+
+@pytest.mark.parametrize("only_uncited", [False, True], ids=["names-one", "names-none"])
+@pytest.mark.parametrize(
+    ("state", "step", "way_on"),
+    [
+        ("draft", "sent for review", "redraft it"),
+        ("in_review", "approved", "reopen it, redraft it and send it for review again"),
+        ("approved", "exported", "reopen it, redraft it and have it approved again"),
+        ("exported", "exported again", "reopen it, redraft it and have it approved again"),
+    ],
+)
+def test_a_return_from_before_is_stopped_by_the_withdrawn_documents_it_names_and_no_others(
+    firm: Firm, state: str, step: str, way_on: str, only_uncited: bool
+) -> None:
+    """``sources_recorded`` false (ISS-0064): no API can make such a return, so no acceptance test has one."""
+    cited, uncited = firm.upload(), firm.upload()
+    firm.form.cited, firm.form.uncited = cited, (uncited,)
+    firm.draft()
+    run = firm.take_to(state)
+    before_iss_0062(_engine(firm.factory))
+    init_db(_engine(firm.factory))
+    firm.withdraw(uncited)
+    if only_uncited:
+        assert _flag(firm.ret()) == ([], False)
+        firm.next_step(run)
+        return
+    firm.withdraw(cited)
+    before = firm.ret()
+    assert _flag(before) == ([cited], False)
+    assert firm.next_step(run, refused=409)["detail"] == (
+        f"this return cannot be {step}: it used a document that has since been withdrawn ({cited}); {way_on}"
+    )
+    assert firm.ret() == before
 
 
 # -- cost -----------------------------------------------------------------------------------------

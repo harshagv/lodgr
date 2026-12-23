@@ -80,12 +80,19 @@ POST /api/clients/{client_id}/documents/{document_id}/withdraw   {"reason": "...
 - **No undo:** upload the file again. It is a new document and is read. If the same file was uploaded
   twice, withdraw both uploads.
 - **Earlier results are flagged, never changed:** each task, return and export record lists in
-  `withdrawn_documents` the documents it used that have been withdrawn since. Redraft a flagged draft; the
-  new version is flagged only if it still uses one. **Nothing is blocked yet:** Lodgr still lets a flagged
-  return go to review, be approved and be exported, so check the flag first.
+  `withdrawn_documents` the documents it used that have been withdrawn since. Redraft a flagged return; the
+  new version is flagged only if it still uses one.
+- **A flagged return goes no further:** nobody can send it for review, approve it, export it or export it
+  again (`409`, with the ids of the documents and what to do). Upload the right file if there is one, then
+  redraft. A return in review has to be reopened first; one that was approved or exported has to be
+  reopened, redrafted and approved again. Its old approval stays on record but no longer counts, and a file
+  exported before can still be downloaded. A redraft is refused while figures are entered by hand: clear
+  them first. If the document gave no figure and was only why some are unknown, you can enter those by hand
+  instead; if the return is still flagged once no figure is unknown, redraft it.
 - **Results from before this feature** have `sources_recorded: false`: Lodgr had not recorded every file
-  they used, so only the documents they name are checked. For these an empty `withdrawn_documents` does
-  not prove that no withdrawn document was used; run or redraft them again to be sure.
+  they used, so only the documents they name are checked, and only those stop a return. For these an empty
+  `withdrawn_documents` does not prove that no withdrawn document was used; run or redraft them again to be
+  sure.
 
 **Xero bank reconciliation (Australia).** `reconcile.requested` with kind `ledger_vs_feed` reads these
 facts from the client's profile (`PUT /api/clients/{client_id}/profile`, body `{"profile": {...}}`,

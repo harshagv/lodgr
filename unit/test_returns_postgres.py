@@ -221,9 +221,9 @@ def _edit(figure: dict[str, Any]) -> FigureEdit:
     return FigureEdit.model_validate(figure)
 
 
-def _waits_for_a_lock(engine: Engine, racer: Racer) -> bool:
-    """True once another backend waits for a lock (the racer has run into the held transaction);
-    False if the racer finished without ever waiting."""
+def _waits_for_a_lock(engine: Engine, racer: Racer, count: int = 1) -> bool:
+    """True once another backend waits for a lock (the racer has run into the held transaction), or
+    ``count`` of them do; False if the racer finished without ever waiting."""
     deadline = time.monotonic() + TIMEOUT
     while time.monotonic() < deadline:
         with engine.begin() as conn:  # a new transaction each time: pg_stat_activity is a snapshot
@@ -233,7 +233,7 @@ def _waits_for_a_lock(engine: Engine, racer: Racer) -> bool:
                     " AND pid <> pg_backend_pid() AND wait_event_type = 'Lock'"
                 )
             ).scalar_one()
-        if waiting:
+        if waiting >= count:
             return True
         if not racer.thread.is_alive():
             return False

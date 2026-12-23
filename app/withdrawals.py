@@ -7,11 +7,21 @@ audit event. The document, its bytes and every earlier event stay. From then on 
 builder is given it: ``app.tenant_data.TenantReader`` leaves it out, and nothing else hands documents
 to them. There is no undo; the same file uploaded again is another document.
 
-Locks (PostgreSQL), in the order an approval takes them: the document's row (FOR NO KEY UPDATE, so a
-second withdrawal waits and then finds the first), the user's row (``identity.user_now``), the audit
-chain last. The user's advisory lock was taken when the request authenticated. Nothing that holds a
-user's row exclusively, or the audit chain, waits for a document's row, so no cycle is possible. The
-unique constraint on ``DocumentWithdrawal.document_id`` is the second line.
+Locks (PostgreSQL): the document's row (FOR NO KEY UPDATE, so a second withdrawal waits and then finds
+the first), the user's row shared (``identity.user_now``), the audit chain last. The user's advisory lock
+was taken when the request authenticated. The unique constraint on ``DocumentWithdrawal.document_id`` is
+the second line.
+
+**A return that used a withdrawn document goes no further** (ISS-0064): app.returns.workflow refuses its
+review, approval and export while :func:`check_return` finds one. Such a step locks the return, the
+user's row shared, the rows of all documents the version rests on shared (:func:`lock_documents`), then the
+audit chain. So it and a withdrawal of one of them come one after the other, and in that order in the log.
+No cycle is possible: of these locks, whoever holds a document's row waits only for a later document (a
+step; by id), for a user's row shared (a withdrawal) or for the audit chain (both, and Intake's
+classification, which updates the document's row). Whoever holds a user's row exclusively (a role change)
+or the audit chain never waits for a document or a return, and one who only waits for a user's row does not
+hold up those who share it. Edits, reopenings and drafts being recorded, which lock the return first too,
+touch no document's row.
 
 **What a result used.** The documents a figure of it rests on, or that are the reason it has none:
 
@@ -291,19 +301,55 @@ def check_task(session: Session, task: Task) -> SourceCheck:
     return _check(gone, named, recorded=False)
 
 
-def check_return(session: Session, ret: Return) -> SourceCheck:
-    """The withdrawn documents the current version of ``ret`` rests on.
-
-    This is the question a refusal of review, approval or export has to ask (ISS-0062, second user
-    decision, items 1 and 2; not built yet): in ``app.returns.workflow``, behind the return's lock and
-    next to ``_require_current``. It takes no lock itself, so a withdrawal can commit between the
-    question and the caller's commit; a refusal that must rule that out share-locks the rows of the
-    documents first (return, user, then documents: a withdrawal never waits for a return)."""
-    gone = withdrawn_documents(session, ret.tenant_id, ret.client_id)
+def _rests_on(session: Session, ret: Return) -> tuple[set[str], bool]:
+    """The documents the current version of ``ret`` rests on, and whether that is on record (False: only
+    those it names are known)."""
     documents = recorded_for(session, ret)
     if documents is not None:
-        return _check(gone, documents, recorded=True)
-    return _check(gone, _named_by_versions(session, ret, gone, [ret.version])[ret.version], recorded=False)
+        return documents, True
+    content, missing = session.execute(
+        select(ReturnVersion.content, ReturnVersion.missing).where(
+            ReturnVersion.return_id == ret.id,
+            ReturnVersion.tenant_id == ret.tenant_id,
+            ReturnVersion.version == ret.version,
+        )
+    ).one()
+    return _version_names(content, missing), False
+
+
+def check_return(session: Session, ret: Return) -> SourceCheck:
+    """The withdrawn documents the current version of ``ret`` rests on: the flag it shows, and the one
+    question that decides whether it may be sent for review, approved or exported (app.returns.workflow),
+    so flag and refusal never disagree. It takes no lock: a caller that acts on the answer calls
+    :func:`lock_documents` first."""
+    gone = withdrawn_documents(session, ret.tenant_id, ret.client_id)
+    documents, recorded = _rests_on(session, ret)
+    return _check(gone, documents, recorded=recorded)
+
+
+def lock_documents(session: Session, ret: Return) -> None:
+    """PostgreSQL: keep every document the current version of ``ret`` rests on from being withdrawn until
+    the caller's transaction ends, waiting for a withdrawal under way. The caller holds the return's lock
+    and its user's row, and has not touched the audit chain (module docstring, Locks).
+
+    FOR SHARE, because FOR KEY SHARE lets a withdrawal's FOR NO KEY UPDATE pass. In id order, so that all
+    who lock several do it in one order. :func:`check_return` asked after this sees a withdrawal this waited
+    for: connections run at READ COMMITTED, where each statement sees what was committed before it began
+    (at REPEATABLE READ it would not), and it reads columns, never an object the session has cached.
+    SQLite needs no lock: BEGIN IMMEDIATE lets no other transaction write."""
+    if not is_postgres(session):
+        return
+    documents, _ = _rests_on(session, ret)
+    session.execute(
+        select(Document.id)
+        .where(
+            Document.id.in_(documents),
+            Document.tenant_id == ret.tenant_id,
+            Document.client_id == ret.client_id,
+        )
+        .order_by(Document.id)
+        .with_for_update(read=True)
+    ).all()
 
 
 def _named_by_versions(

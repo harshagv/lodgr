@@ -21,8 +21,16 @@ prepare -> **dry run** -> **review** -> **approve** -> **execute = export**.
   (app.returns.export, the same builder the export step uses), its SHA-256, and a before/after
   report with the reversal path, recorded bound to (return, version). ``before`` is the export of
   the version last exported (null before the first export). No outbound call.
-- **Request review**: draft -> in_review, only with a dry run of exactly the current version and no
-  unknown figure. From then on the return is immutable (edits and redrafts are refused).
+- **Withdrawn documents** (ISS-0064; tests/scenarios/test_document_withdrawal.py item 6): a return whose
+  current version rests on a withdrawn document (``withdrawals.check_return``, the flag every read
+  shows) is not sent for review, approved, exported or exported again, by anyone, until it is redrafted.
+  Asked after who asks, which return, its state, version and approval, and before the dry run, unknown
+  figures and red flags, which it would be no use to put right. The rows of the version's documents
+  are share-locked first (PostgreSQL ``FOR SHARE``), so a withdrawal at the same moment either came
+  before the step and is seen, or waits for it. Edits, dry runs and reopening are not refused.
+- **Request review**: draft -> in_review, only when no document the version used is withdrawn, with a
+  dry run of exactly the current version and no unknown figure. From then on the return is immutable
+  (edits and redrafts are refused).
 - **Approve** (non-negotiables 1 and 2): in_review -> approved, recording an append-only approval
   of exactly the current version with the approver's name, role and membership as they are now.
   In one transaction with the return locked, in this order: another firm's return is not found;
@@ -31,8 +39,8 @@ prepare -> **dry run** -> **review** -> **approve** -> **execute = export**.
   version (``prepared_by`` and every version's author, by user id: a second token is the same
   user) and nobody who holds or ever held a membership that any of them holds or ever held
   (``identity.membership_key``: case, spaces and punctuation ignored) may approve; the return must
-  be in review, at the version named, and the approver must acknowledge exactly the fields that
-  carry red flags.
+  be in review, at the version named; no document that version used may be withdrawn; and the approver
+  must acknowledge exactly the fields that carry red flags.
 - **Reopen**: in_review, approved or exported -> draft; every approval still valid is invalidated
   by an appended ``ReturnApprovalInvalidation`` (the approval itself is never changed), so any
   later version, or this one sent for review again, needs a fresh approval.
@@ -41,14 +49,15 @@ prepare -> **dry run** -> **review** -> **approve** -> **execute = export**.
   this order: another firm's return is not found; the caller is read again from the database and
   must hold a preparing role now; the return must be ``approved`` or ``exported``; the version named
   must be the current one; an approval of exactly that version must still be valid
-  (``service.valid_approval``); the dry run named must be of this return, this firm and exactly
-  that version; and the export built now from the stored version (``build_export``, the dry run's
-  own builder) must hash to the dry run's ``export_sha256``, so the file is byte for byte what the
-  dry run showed. Any refusal writes nothing. On success an append-only ``ReturnExportRecord``
-  keeps the bytes served, their SHA-256 and the approval and dry run it relied on, and the return
-  is ``exported``. Exporting again (another format, or the same) needs all of the same; after a
-  reopen the old approval is invalidated, so a re-export needs a fresh review, dry run and
-  approval of the version then current.
+  (``service.valid_approval``); no document that version used may be withdrawn; the dry run named
+  must be of this return, this firm and exactly that version; and the export built now from the
+  stored version (``build_export``, the dry run's own builder) must hash to the dry run's
+  ``export_sha256``, so the file is byte for byte what the dry run showed. Any refusal writes
+  nothing. On success an append-only ``ReturnExportRecord`` keeps the bytes served, their SHA-256
+  and the approval and dry run it relied on, and the return is ``exported``. Exporting again
+  (another format, or the same) needs all of the same, so a document withdrawn since the last export
+  stops it; what was exported stays and can be downloaded. After a reopen the old approval is
+  invalidated, so a re-export needs a fresh review, dry run and approval of the version then current.
 
 Audit: ``return.edited``, ``return.dry_run``, ``return.review_requested``, ``return.approved``,
 ``return.reopened``, ``return.exported``; the actor is the user id; the data names versions, fields,
@@ -157,6 +166,30 @@ def _require_current(ret: Return, version: str) -> None:
 def _require_draft(ret: Return, what: str) -> None:
     if ret.state != ReturnState.DRAFT.value:
         raise Conflict(f"this return is {ret.state}; only a draft can be {what}")
+
+
+# What the step a return in each state is waiting for is called, and the way on when it is refused because
+# of a withdrawn document.
+_NEXT_STEP = {
+    ReturnState.DRAFT: ("sent for review", "redraft it"),
+    ReturnState.IN_REVIEW: ("approved", "reopen it, redraft it and send it for review again"),
+    ReturnState.APPROVED: ("exported", "reopen it, redraft it and have it approved again"),
+    ReturnState.EXPORTED: ("exported again", "reopen it, redraft it and have it approved again"),
+}
+
+
+def _require_no_withdrawn_document(session: Session, ret: Return) -> None:
+    """Refuse the return's next step while its current version rests on a withdrawn document (module
+    docstring). Called with the return and the user's row locked, before anything is written. Every such
+    refusal is raised here and leaves no trace; auditing refused steps is ISS-0042."""
+    withdrawals.lock_documents(session, ret)
+    gone = [w.document_id for w in withdrawals.check_return(session, ret).withdrawn]
+    if gone:
+        step, way_on = _NEXT_STEP[ReturnState(ret.state)]
+        used = "a document that has" if len(gone) == 1 else "documents that have"
+        raise Conflict(
+            f"this return cannot be {step}: it used {used} since been withdrawn ({', '.join(gone)}); {way_on}"
+        )
 
 
 def edit(session: Session, user: User, return_id: str, version: str, edits: list[FigureEdit]) -> Return:
@@ -307,6 +340,7 @@ def request_review(session: Session, user: User, return_id: str, version: str, d
     ret = _locked_return(session, user, return_id, "request review")
     _require_draft(ret, "sent for review")
     _require_current(ret, version)
+    _require_no_withdrawn_document(session, ret)
     run = find_dry_run(session, ret, dry_run_id)
     if run is None or run.version != ret.version:
         raise Conflict("review needs a dry run of exactly this version; run one first")
@@ -394,6 +428,7 @@ def approve(
     if ret.state != ReturnState.IN_REVIEW.value:
         raise Conflict(f"this return is {ret.state}; only a return in review can be approved")
     _require_current(ret, version)
+    _require_no_withdrawn_document(session, ret)
     flagged = flagged_fields(session, ret)
     if sorted(acknowledged_flags) != flagged:
         raise Conflict(
@@ -510,6 +545,7 @@ def export(
     approval = service.valid_approval(session, ret, version)
     if approval is None:
         raise Conflict("export needs a valid approval of exactly this version; it has none")
+    _require_no_withdrawn_document(session, ret)
     run = find_dry_run(session, ret, dry_run_id)
     if run is None or run.version != version:
         raise Conflict("export needs a dry run of exactly this version of this return")

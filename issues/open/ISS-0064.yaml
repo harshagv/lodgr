@@ -101,3 +101,21 @@ notes: |
   and export, "whatever the reason". test_flagged_return_goes_no_further and
   test_withdrawal_at_the_same_moment_leaves_one_outcome expect no event for these refusals, which is right
   until then. Team 1 has to change them before ISS-0042 is built.
+
+  FIXER-51 (2026-12-23, branch fix/ISS-0064-block-flagged-returns from 753b0fd): built to the contract, as is.
+  - app/returns/workflow.py _require_no_withdrawn_document: the one place that refuses, called by
+    request_review, approve and export where this issue says. It asks withdrawals.check_return only. For
+    ISS-0042 there is nothing but this one place.
+  - app/withdrawals.py lock_documents: FOR SHARE, by id, after the return and the user, before the audit
+    chain. _rests_on tells both the lock and the flag which documents they are about, so they cannot differ.
+    Why it cannot deadlock is in the module docstring.
+  - Callers: app/api.py is the only one. No CLI command, seed, simulator, agent or web page takes these steps.
+  - Changed unit tests: the two in test_withdrawals.py export before the withdrawals instead of after them and
+    check the same flags; the two withdrawal-first cases (approve, export) of the PostgreSQL test moved to
+    test_a_withdrawal_and_a_step_it_stops_come_one_after_the_other, which expects the refusal.
+  - New unit tests: both orders for each of the four steps, also with sources_recorded false; a
+    withdrawal the session had not seen; the order of the locks; a role change waiting between a step and a
+    withdrawal; a classification beside a step; sources_recorded false in each state.
+  - FOR TEAM 2: whoever exports without a pause can hold up a withdrawal of a document those returns use,
+    because PostgreSQL grants a shared row lock past a waiting withdrawal (as in ISS-0050). Measured: 8 to
+    16 clients at once, up to 3.6 s in 24 tries; two clients, 10 ms. It got through every time.
