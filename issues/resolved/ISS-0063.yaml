@@ -31,6 +31,7 @@ related:
 - ISS-0011
 - ISS-0056
 - ISS-0062
+- ISS-0069
 severity: high
 needs_human: false
 claimed_by: fixer-49
@@ -99,3 +100,25 @@ notes: |
     without leading zeros is another document: unknown when the registers share any other document, but
     if every number was rewritten they share none and are added. FOR TEAM 1: the contract asks for this.
   An unknown run has no way out in Lodgr until ISS-0062 is built; the suggested fixes and README say so.
+resolved_on: 2026-12-23
+resolved_by_commit: b352a31a433194a71f451549666d7b56f334b6a8
+resolution: |
+  Fixed in b352a31 (fixer-49, claim 0792294). Lines are those of main f7816cb:
+  - app/reconcile/purchase_registers.py (new, pure): document_key (:55), combine (:84).
+  - app/reconcile/gstr2b_itc.py _register_rows (:352) and _registers_disagree (:320); the ITC match and
+    GSTR-3B 4(A)(5) both go through match_period. README says what several registers for a month do.
+
+  TEAM 2 (2026-12-23, main f7816cb): every test in failing_tests passes (19 cases, by name, on SQLite and on
+  PostgreSQL). Full runs and CI as in ISS-0062.
+
+  CHECKED AGAINST THE CONTRACT (own probe through the API, not committed): 620 random clients (60 of them on
+  PostgreSQL) with two to four registers for the month and a GSTR-2B, against a brute-force reading of the
+  docstring. Re-saved (order, quoting, line endings, 100 for 100.00), extended, corrected, shortened and
+  separate registers, bookings on the edges of the month, credit notes, numbers that differ only in case or
+  leading zeros. 276 ok, 312 unknown, 32 with no row in the month: outcome, missing (exactly the registers
+  that disagree), register, eligible and on-hold ITC per tax head, and 4(A)(5) of the draft all as expected.
+  Way out: with the wrong register withdrawn the result is that of the other alone (ISS-0062's probe).
+
+  LEFT FOR TEAM 1, in ISS-0069: fixer-49's two questions (a register whose every number is written
+  differently is still added: register ITC 1,65,644.42 again; an older file uploaded once more), and sales
+  registers, which have no such rule.

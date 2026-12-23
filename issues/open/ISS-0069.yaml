@@ -1,0 +1,39 @@
+id: ISS-0069
+title: 'Registers uploaded again: three cases the ruling for ISS-0063 leaves open (numbers written differently, an older file uploaded once more, sales registers)'
+kind: feature
+milestone: M2
+failing_tests:
+- tests/scenarios/in/test_itc_match_in.py::test_register_with_every_number_written_differently
+- tests/scenarios/in/test_itc_match_in.py::test_older_register_uploaded_once_more
+- tests/scenarios/in/test_gstr3b_draft_in.py::test_sales_register_saved_again_or_in_parts
+expected: |
+  The contract (docstring of tests/scenarios/in/test_itc_match_in.py, "Several purchase registers") rules on
+  these cases, so that a preparer and a reviewer can rely on them.
+actual: |
+  Reproduced on main f7816cb through the API with golden in-reco-2026q2, September 2026:
+  1. The golden register, and a copy with every document number in lower case: ok, no finding, register ITC
+     1,65,644.42 and on hold 1,03,044.42 (alone: 82,822.21 and 20,222.21). Eligible ITC, and so 4(A)(5), is
+     right (62,600.00). If only some numbers differ the registers share the rest, and the run is unknown.
+  2. Register A, then A with one more booking: ok. A's file once more, same bytes: unknown, both named.
+  3. Two sales registers with lines in the month leave Table 3.1 unknown even when the second is the same one
+     saved again, or each has a part of the month. Withdrawing one helps only in the first case; a firm with
+     a register per branch has to join the files outside Lodgr.
+suspected_root_cause: |
+  Spec gap (Team 1). In the code: app/reconcile/purchase_registers.py document_key() (:55) compares numbers as
+  the match does (1) and _uploaded_later() (:74) counts a file's last upload (2); app/returns/gstr3b.py
+  Sources.sales_lines makes more than one register a gap (3).
+related:
+- ISS-0062
+- ISS-0063
+severity: medium
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  Points 1 and 2 are fixer-49's questions to Team 1 in ISS-0063, point 3 is Team 1's own proposal there. Filed
+  by Team 2 (2026-12-23) so that they outlive it. One issue because it is one passage of the contract.
+  SEVERITY medium, by agents/team2.md: 3 is a workflow with no way forward inside Lodgr. 1 is a wrong on-hold
+  figure in an ok run, but needs a register whose every number is written differently. 2 alone would be low.
+  ROUTE: Team 1. The failing_tests ids are NOT YET WRITTEN and may pass at once where the ruling is today's
+  behaviour (rename, merge or drop freely, then update this list). If 3 becomes a build, give it an issue of
+  its own.

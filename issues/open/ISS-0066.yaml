@@ -1,0 +1,51 @@
+id: ISS-0066
+title: 'After a redraft that gives the same version again a return keeps the first draft''s missing: it names the wrong documents, and an edit then flags documents the redraft did not use'
+kind: bug
+milestone: M3
+failing_tests:
+- tests/scenarios/test_document_withdrawal.py::test_redraft_with_the_same_figures_says_what_is_missing_now
+- tests/scenarios/test_document_withdrawal.py::test_edit_after_a_redraft_does_not_bring_the_flag_back
+expected: |
+  missing of a return says what its current draft lacks (tests/m3_support.py item 6: "unknown (no amount: a
+  source is missing; missing says which)"; CLAUDE.md non-negotiable 5), as the draft task does. Once a redraft
+  used no withdrawn document, no edit of that draft flags one.
+actual: |
+  Reproduced on main f7816cb through the API with golden in-gstr3b-2026-09, September 2026:
+  1. Drafted with no sales register, then again with two that disagree. The task names both documents; GET
+     /api/returns/{id} still says missing document.sales_register, so the preparer is told to upload what is
+     there twice. With the wrong one withdrawn and Table 3.1 entered by hand it stays flagged, although it
+     gave no figure (Team 1's case b in ISS-0062, against user decision 7).
+  2. Two sales registers disagree, both are withdrawn, and the return is drafted again. The task says
+     document.sales_register and the flag is gone, but the return still names the two withdrawn documents.
+     Entering one figure of Table 3.1, or clearing it again, brings both back into withdrawn_documents. Only
+     entering the last unknown figure, or another redraft, removes them.
+suspected_root_cause: |
+  A version is the hash of the figures, and unknown figures look the same whatever is missing.
+  app/returns/service.py store_version() (:273) writes a ReturnVersion row, missing included, only when the
+  hash is new; a redraft that gives an earlier version again records its documents (record_version) but not
+  its missing. return_view() (:529) and app/returns/workflow.py edit() (:195) then read the first row's, and
+  so does drafted_missing() (:321). edit() passes it to app/withdrawals.py after_edit() and stores it with the
+  new version, whose documents it names are recorded as used.
+related:
+- ISS-0031
+- ISS-0062
+- ISS-0064
+- ISS-0065
+severity: medium
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  Point 1 reported by Team 1 in ISS-0062; point 2's returning flag found by Team 2 (2026-12-23). Not a
+  duplicate. TWO ISSUES, NOT ONE: ISS-0065 happens with a missing that is right and up to date, so
+  correcting it here does not cure that; this one shows with no withdrawal at all.
+
+  SEVERITY medium, by agents/team2.md: the return tells the preparer to do the wrong thing. No figure is
+  wrong, and the flag is never too short.
+
+  ROUTE: Team 1 first (the failing_tests ids are NOT YET WRITTEN; rename freely, then update this list), then
+  a fixer. Before ISS-0065.
+  FOR THE FIXER: ReturnVersion rows are immutable (triggers), so what a draft lacks has to be recorded each
+  time a version becomes current, as record_version does for the documents. init_db only creates missing
+  tables, not columns. Returns drafted before need a fallback to the row's own missing. The version and its
+  hash must not change: an approval names it.

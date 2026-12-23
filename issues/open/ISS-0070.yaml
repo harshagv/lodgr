@@ -1,0 +1,40 @@
+id: ISS-0070
+title: 'On PostgreSQL, text with a NUL character is answered 500: most text fields, and ids in addresses, are not checked before they reach the database'
+kind: bug
+milestone: M3
+failing_tests:
+- tests/canaries/test_malformed_text.py::test_text_the_database_cannot_store_is_422
+- tests/canaries/test_malformed_text.py::test_id_the_database_cannot_compare_is_unknown
+expected: |
+  Text that cannot be stored is 422, as for the reason of a withdrawal (app/schemas.py WithdrawalRequest), and
+  an id that cannot exist is an unknown one (404). The same on SQLite and PostgreSQL.
+actual: |
+  On main f7816cb on PostgreSQL 17:
+  - 500 for a NUL in: a user's name, a membership number, a token's label, the reason of a reopening, the
+    filename of an upload (sent raw), client_id in a task's payload, and an id in an address or in ?client_id=.
+  - Not affected: a withdrawal's reason (422), a figure's note and a client's profile (stored escaped as JSON).
+  - SQLite stores the text (200 or 201) or answers 404.
+  - client_id in a task's payload with a lone surrogate is 500 on both databases, for the same reason.
+  - WITHOUT A LOGIN: not reachable. With only the X-Lodgr-Tenant header, which demo and test modes accept in
+    place of a token: the routes for tasks, clients and documents. With a login: every role, client users too.
+  - The transaction rolls back: nothing is stored, audited or queued. LOGGED: the traceback with the
+    statement's parameters, see ISS-0068.
+suspected_root_cause: |
+  PostgreSQL text cannot hold NUL. Only WithdrawalRequest._storable (app/schemas.py:231) checks for it. The
+  shared types do not: Reason and Label there, PersonName and MembershipNumber in app/identity.py, IdPath and
+  ClientIdPath in app/api.py. create_task (app/api.py:775) looks the payload's client_id up before the payload
+  is validated.
+related:
+- ISS-0062
+- ISS-0067
+- ISS-0068
+severity: low
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  Found by Team 2 (2026-12-23). Not a duplicate: ISS-0062's fix covers its own route only. Why it is not part
+  of ISS-0067: see there. SEVERITY low: only the sender is affected, and nobody types a NUL by accident.
+  ROUTE: Team 1 first (the failing_tests ids are NOT YET WRITTEN; rename freely, then update this list; the
+  file can be shared with ISS-0067). The NUL cases fail on PostgreSQL only (make acceptance-postgres). Then a
+  fixer: one check in the shared types rather than one per field.

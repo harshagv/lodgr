@@ -1,0 +1,103 @@
+id: ISS-0064
+title: 'A return that used a withdrawn document can still be sent for review, approved, exported and exported again'
+kind: feature
+milestone: M3
+failing_tests:
+- tests/scenarios/test_flagged_return_refusals.py::test_draft_unknown_because_of_the_document_is_sent_to_redraft
+- tests/scenarios/test_flagged_return_refusals.py::test_figures_the_document_only_made_unknown_can_be_entered_by_hand
+- tests/scenarios/test_flagged_return_refusals.py::test_flagged_return_goes_no_further
+- tests/scenarios/test_flagged_return_refusals.py::test_hand_edit_is_not_a_redraft
+- tests/scenarios/test_flagged_return_refusals.py::test_hand_entry_does_not_lift_it_when_a_document_gave_a_figure
+- tests/scenarios/test_flagged_return_refusals.py::test_redraft_is_the_way_out
+- tests/scenarios/test_flagged_return_refusals.py::test_redraft_that_had_read_the_document_does_not_lift_it
+- tests/scenarios/test_flagged_return_refusals.py::test_redraft_without_the_document_is_an_ordinary_draft
+- tests/scenarios/test_flagged_return_refusals.py::test_refusal_tells_nobody_more_than_before
+- tests/scenarios/test_flagged_return_refusals.py::test_same_file_uploaded_again_and_redrafted
+- tests/scenarios/test_flagged_return_refusals.py::test_withdrawal_at_the_same_moment_leaves_one_outcome
+expected: |
+  While withdrawn_documents of a return (that is, of its current version) is not empty, request-review,
+  approve and exports are refused with 409, for every role and with no override. The detail names each
+  withdrawn document the version used and the way on: redraft; from review reopen and redraft; when approved
+  or exported reopen, redraft and have it approved again. Contract: docstring of
+  tests/scenarios/test_document_withdrawal.py, item 6. It decides wherever this issue is shorter.
+actual: |
+  On main f7816cb the flag is shown and nothing is refused: a return whose sales register was withdrawn goes
+  from draft to review, approval and export, and is exported again. 37 of the 44 cases of
+  tests/scenarios/test_flagged_return_refusals.py fail for that reason. The other 7 pass and must stay so
+  (test_figures_entered_before_the_withdrawal_block_nothing,
+  test_document_the_return_did_not_use_blocks_nothing, test_new_results_say_what_they_used_is_on_record).
+suspected_root_cause: |
+  Not built. app/returns/workflow.py request_review() (:305), approve() (:374) and export() (:493) never ask
+  app/withdrawals.py check_return() (:294), whose docstring says "not built yet". It takes no lock, so asking
+  is not enough: on PostgreSQL a withdrawal can commit between the question and the step's commit.
+related:
+- ISS-0042
+- ISS-0062
+- ISS-0065
+- ISS-0066
+severity: high
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  Filed by Team 2 (2026-12-23) from Team 1's proposal in ISS-0062; not a duplicate. SEVERITY high, by
+  agents/team2.md: figures from a document known to be wrong can be approved and exported.
+  ROUTE: fixer. The tests are written.
+
+  USER DECISIONS that bind the build (2026-12-23, in full in ISS-0062):
+  1. A draft or a return in review whose current version used a withdrawn document may not be sent for review
+     or approved until it is redrafted.
+  2. A return approved before the withdrawal may not be exported until it is reopened, redrafted and approved
+     again. The old approval stays in the history.
+  3. What was already exported stays as it is, with its flag, and can still be downloaded.
+  6. A flagged exported return may not be exported once more, in either format: as 2.
+  7. A withdrawn document that gave no figure and was only why some were unknown: entering those by hand lifts
+     the refusal. Each stays red-flagged and is acknowledged by the approver. If the document gave any
+     figure, only a redraft lifts it.
+  (4 and 5: no undo of a withdrawal, and no second person confirms it. Nothing to build.)
+
+  FOR THE FIXER
+  - Ask only withdrawals.check_return, in those three functions and nowhere else. Never use another rule than
+    the flag's, or flag and refusal would disagree. Not the flags of export records, not earlier versions.
+  - Order: after role, return, four-eyes, state, version and (export) valid_approval, whose answers do not
+    change; before the dry run, the unknown figures and the acknowledged flags. So: after _require_current
+    in request_review (:309) and approve (:396), after the approval check in export (:510).
+  - export: no condition on state or format.
+  - Lock first, then ask: the rows of all documents the version is recorded to use (recorded_for), or names
+    when nothing is recorded, in a fixed order (by id), after the return and the user and before the audit
+    chain, FOR SHARE. FOR KEY SHARE is not enough: withdraw() (:89) takes FOR NO KEY UPDATE, which it does
+    not conflict with (checked on PostgreSQL 17). SQLite needs none (BEGIN IMMEDIATE).
+  - The detail is a string with the ids and the steps on; no file name, reason or person. A refusal changes
+    nothing and audits nothing.
+  - Hand entry (decision 7): nothing to build, today's flag does it. Leave after_edit alone. Where it keeps
+    the flag too long is ISS-0065 and ISS-0066; neither has to be fixed first.
+
+  WHAT THE ACCEPTANCE TESTS CANNOT PROVE, so prove it in unit/:
+  - The lock, in unit/test_withdrawals_postgres.py, both orders for each of the four steps (review, approval,
+    export, second export). Withdrawal first: the step waits and is refused. Step first: the withdrawal
+    waits and its event comes second in the log. The acceptance race forces no order; Team 1 saw it pass
+    without the lock in 287 of 300 runs.
+  - sources_recorded false (a return from before ISS-0062): refused for the documents it names. No API can make
+    one; before_iss_0062 in unit/test_withdrawals.py does.
+
+  EXISTING UNIT TESTS THAT CONTRADICT THE DECISION and have to change with it (this issue is the reason
+  CLAUDE.md "Two test trees" asks for). Read, and confirmed with a throwaway build along the lines above (not
+  committed): with it all 44 cases pass, and of unit/ and the PostgreSQL tests for returns and withdrawals
+  only these fail:
+  - unit/test_withdrawals.py::test_the_flag_follows_the_current_version_through_edits_redrafts_and_exports:
+    withdraws two documents the version cites or used, then takes it through review, approval and export.
+  - unit/test_withdrawals.py::test_an_installation_with_documents_tasks_and_returns_upgrades_by_starting: the
+    same with sources_recorded false.
+  - unit/test_withdrawals_postgres.py::test_a_withdrawal_and_a_step_on_a_return_that_used_the_document_both_commit,
+    cases [approve-withdraw] and [export-withdraw]: the withdrawal commits first and the step is expected to
+    succeed. The step-first cases and both edit cases stay right.
+  Keep what else they check (the flag through edits, the export record's flag, the upgrade).
+
+  TEXT THAT SAYS NOTHING IS BLOCKED: README.md "Withdrawing a document" ("Nothing is blocked yet: ... so
+  check the flag first", :84); the docstring of check_return; the module docstring of workflow.py, which
+  lists each step's checks in order; the docstring of the PostgreSQL test above.
+
+  LATER CONFLICT, not for this fixer: ISS-0042 (user decision of 2026-12-11) will audit every refused approve
+  and export, "whatever the reason". test_flagged_return_goes_no_further and
+  test_withdrawal_at_the_same_moment_leaves_one_outcome expect no event for these refusals, which is right
+  until then. Team 1 has to change them before ISS-0042 is built.

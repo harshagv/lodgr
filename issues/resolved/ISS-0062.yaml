@@ -57,6 +57,10 @@ related:
 - ISS-0059
 - ISS-0060
 - ISS-0063
+- ISS-0064
+- ISS-0065
+- ISS-0066
+- ISS-0070
 severity: medium
 needs_human: false
 claimed_by: fixer-50
@@ -290,3 +294,39 @@ notes: |
   test_withdrawal_at_the_same_moment_leaves_one_outcome. PASSING already, to stay so:
   test_figures_entered_before_the_withdrawal_block_nothing,
   test_document_the_return_did_not_use_blocks_nothing, test_new_results_say_what_they_used_is_on_record.
+resolved_on: 2026-12-23
+resolved_by_commit: c2f9a160224ae21840c108a2d02ce339a0276fa0
+resolution: |
+  Fixed in c2f9a16 (fixer-50, claim f9ab9c2). Lines are those of main f7816cb:
+  - app/withdrawals.py (new): withdraw (:89), what a result used (record_task, record_version, after_edit
+    :204), the flag (check_task, check_return :294, check_returns, check_exports).
+  - app/tenant_data.py _documents (:93) leaves withdrawn documents out for every agent and builder.
+  - app/models.py: three append-only tables, created at startup. app/api.py: the route and the two keys.
+  - README "Withdrawing a document"; the advice texts for registers and statements name withdrawal.
+
+  TEAM 2 (2026-12-23, main f7816cb): every test in failing_tests passes (51 cases, by name, on SQLite and on
+  PostgreSQL). Full runs: unit 1159 passed (110 deselected), acceptance 597 passed / 75 failed; each failure
+  belongs to exactly one open issue (ISS-0064 x37, ISS-0059 x13, ISS-0060 x13, ISS-0013 x8, ISS-0038 x2,
+  ISS-0039 x2). CI gate run 51201576681 on f7816cb: success.
+
+  CHECKED AGAINST THE CONTRACT (own probes through the API; scripts not committed):
+  - "As if never uploaded": 200 random Indian clients (2 to 9 files: right, wrong, unreadable, re-saved, other
+    months; some withdrawn before Intake ran, some after a first run) and 40 Australian ones, each compared
+    with a second client that never had the withdrawn files. ITC match, bank reconciliation, GSTR-3B draft
+    and ledger_vs_feed: outcome, summary, data, missing and figures equal every time.
+  - The flag against an account of my own of what each figure rests on: 1,260 random sequences of uploads,
+    withdrawals, redrafts, entries, edits and clears, about 11,000 states, 60 of the sequences on PostgreSQL.
+    Never a withdrawn document too few. Sometimes one too many: ISS-0065 and ISS-0066.
+  - The list of returns and the return itself always agreed; a flagged task was otherwise unchanged.
+  - The old dead ends have a way out: withdrawing the extra statement gives the golden result again for the
+    cases of ISS-0057, ISS-0059 and ISS-0060.
+
+  WHAT IS LEFT, each in an issue of its own:
+  - ISS-0064: refusing review, approval and export of a flagged return (user decisions 1, 2, 6 and 7).
+  - ISS-0065: the flag stays after hand entry although the document gave no figure (Team 1's question 8,
+    cases a and c). ISS-0066: a return's missing goes stale (case b, and a flag that comes back).
+  - ISS-0070: a NUL in a reopen reason and in other text is a 500 on PostgreSQL; the withdrawal route has
+    the check, the others do not.
+  Settled by the user, nothing to build: no undo, no second person, nothing is ever deleted.
+  Still for a professional, not blocking: which duties to keep or to erase apply to a file uploaded for the
+  wrong client (RETENTION above; a CA for India, a CPA for Australia). Its bytes stay for good.

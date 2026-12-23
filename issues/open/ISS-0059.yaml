@@ -29,7 +29,7 @@ actual: |
     a day of July that runs on both ways: ok, no finding, opening and closing 90.00. With those two
     blanks filled in: 80.00 and 80.00, which is right.
   The advice for the breaks starts with "Check whether a statement between these two lines is missing, and
-  upload it". Nothing is missing, and no upload clears it (ISS-0062).
+  upload it". Nothing is missing, and no upload clears it; withdrawing the copy does (ISS-0062).
 suspected_root_cause: |
   app/reconcile/statement_run.py: _start_in() (:156) lays one statement over another only if all lines
   agree up to the end of one of them, blank cells included, so one difference anywhere means no overlap.
@@ -84,3 +84,7 @@ notes: |
   account that returns to a balance it had (ISS-0058 point 3), 71 have two identical one-day files without
   balances (a re-upload by the contract since ISS-0056) and 5 a one-day file with a blank whose direction
   nothing shows. Eight results that were unknown became wrong: 7 of the first kind, 1 of the last.
+
+  TEAM 2 (2026-12-23, main f7816cb): the 13 failing cases are this issue's. Since c2f9a16 (ISS-0062) the copy
+  can be withdrawn, and the advice for a break says so: July is then ok. Severity unchanged: the silent
+  double count gives no reason to withdraw anything, and the advice still starts with a missing statement.

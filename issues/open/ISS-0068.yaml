@@ -1,0 +1,52 @@
+id: ISS-0068
+title: 'The API server''s own log is not masked: when a request ends in an unexpected error, a PAN in it is written to the log in full'
+kind: bug
+milestone: M3
+failing_tests:
+- tests/canaries/test_server_log.py::test_identifiers_in_a_failing_request_never_reach_the_server_log
+- tests/canaries/test_server_log.py::test_identifiers_in_an_address_never_reach_the_access_log
+expected: |
+  PAN, Aadhaar, TFN and bank numbers are "never sent to logs" (CLAUDE.md "Data protection"; "Canary tests":
+  fail the build if one appears in a log). README and app/masking.py promise it for all text that reaches one.
+actual: |
+  On main f7816cb with the app started as in production (python -m app serve), synthetic PAN, server output
+  captured. The PAN is there unmasked after:
+  - a request that fails while its validation error is answered (ISS-0067): the traceback prints the input;
+  - a request whose text PostgreSQL cannot store (ISS-0070): the traceback prints the statement's parameters;
+  - any request with it in the query string, for example a client_id: the access log line, whatever the status.
+  The access log line needs no login (confirmed: 404 and the PAN in the log); the tracebacks need one, or the
+  X-Lodgr-Tenant header alone in demo and test modes. The same PAN in an ordinary refused request (422) is
+  not logged; the answer repeats it, to the caller who sent it and nobody else. The worker process and
+  Lodgr's own log lines are masked. The audit log and the database are not concerned.
+suspected_root_cause: |
+  app/masking.py install_log_masking() (:114) puts the filter on the root logger's handlers. uvicorn.run()
+  (app/__main__.py:62) uses uvicorn's default log configuration, where "uvicorn" and "uvicorn.access" have
+  handlers of their own and do not propagate, so their records never pass the filter. No test sees it:
+  TestClient has no uvicorn, and unit/test_masking_audit.py tests the filter alone.
+related:
+- ISS-0067
+- ISS-0070
+severity: high
+needs_human: true
+claimed_by: null
+attempts: []
+notes: |
+  Found by Team 2 (2026-12-23) while checking what ISS-0067 logs. Not a duplicate: ISS-0023 asked for token
+  masking in app/masking.py and that uvicorn does not log the Authorization header, which it does not.
+
+  SEVERITY high, by agents/team2.md: a data leak (canary). needs_human because it is a high-severity security
+  finding. A log is kept, copied and read by people who may not see the client. WHO: it takes a request that
+  holds the identifier, so in practice the firm's own staff or client users send it by accident; nobody
+  can read another's data through it. Fixing ISS-0067 and ISS-0070 removes the two known ways to a
+  traceback, not the cause: any later unexpected error does the same.
+
+  ROUTE: Team 1 first for the canaries (the failing_tests ids are NOT YET WRITTEN; rename freely, then update
+  this list). They need the app under a real uvicorn server with its log configuration, as
+  unit/test_admission.py runs one. Then a fixer; it need not wait for ISS-0067.
+  FOR THE FIXER:
+  - The filter as it is cannot simply be added to the access handler: it sets record.args to None, and
+    uvicorn's AccessFormatter unpacks the five args (tried: a logging error for each request).
+  - It masks what matches a pattern. A masked traceback still has the rest of what was typed (names,
+    notes). SQLAlchemy's create_engine(hide_parameters=True) keeps parameters out altogether.
+  FOR THE HUMAN: whether server logs written so far on any real deployment need looking through. Lodgr has
+  only run in demo and test modes (production is refused), so probably none.

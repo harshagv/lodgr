@@ -33,7 +33,7 @@ actual: |
 suspected_root_cause: |
   Spec gap (Team 1). The choices are in app/reconcile/statement_run.py _join() (:216, points 2 and 3),
   _read() (:116, point 4), _doubt() (:468, point 1), _unsettled() (:423, point 6), and
-  app/reconcile/ledger_vs_feed.py _breaks_named() (:379, point 5).
+  app/reconcile/ledger_vs_feed.py _breaks_named() (:383, point 5).
 related:
 - ISS-0056
 - ISS-0057

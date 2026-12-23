@@ -12,7 +12,7 @@ expected: |
   refusal, while the refused action itself still changes nothing.
 actual: |
   app/returns/workflow.py approve() and export() raise Forbidden / Conflict before their
-  audit.append; app/api.py _session (line 191) runs each request in `factory.begin()`, so the
+  audit.append; app/api.py _session (line 204) runs each request in `factory.begin()`, so the
   exception rolls back everything, and a refused four-eyes attempt (e.g. a preparer trying to sign
   their own return) is visible only in the HTTP response.
 suspected_root_cause: |
@@ -23,6 +23,7 @@ suspected_root_cause: |
 related:
 - ISS-0028
 - ISS-0029
+- ISS-0064
 severity: low
 needs_human: false
 claimed_by: null
@@ -89,3 +90,12 @@ notes: |
   TEAM 2 (2026-12-19, main 76ca325): _session's line reference in actual updated (app/api.py moved
   in 76ca325, ISS-0054). The design above is unchanged: a body over LODGR_API_MAX_BODY_BYTES is
   refused (413) before any route or dependency runs, so no transaction or refusal audit is involved.
+
+  TEAM 2 (2026-12-23, main f7816cb): _session's line reference in actual updated (app/api.py moved in
+  c2f9a16, ISS-0062). The behaviour described is unchanged.
+  CONFLICT TO CLEAR FIRST: ISS-0064 adds a reason to refuse approve and export (a withdrawn document), and
+  the contract says such a refusal audits nothing (tests/scenarios/test_document_withdrawal.py, item 6).
+  test_flagged_return_goes_no_further and test_withdrawal_at_the_same_moment_leaves_one_outcome
+  (tests/scenarios/test_flagged_return_refusals.py) compare the whole audit log and would fail once this
+  issue is built. The user decision above covers every reason, so Team 1 adapts item 6 and those tests
+  first. A refused request-review is not in that decision. ROUTE now: Team 1 for that, then a fixer.

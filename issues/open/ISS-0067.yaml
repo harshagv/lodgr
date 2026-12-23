@@ -1,0 +1,44 @@
+id: ISS-0067
+title: 'A request refused as invalid is answered 500 instead of 422 when it holds a value that JSON cannot carry back, such as half of an emoji'
+kind: bug
+milestone: M3
+failing_tests:
+- tests/canaries/test_malformed_text.py::test_text_that_is_not_valid_unicode_is_422
+- tests/canaries/test_malformed_text.py::test_number_that_json_does_not_have_is_422
+expected: |
+  An invalid body is 422, whatever is wrong with it (tests/m3_support.py; reasons and notes: 422).
+actual: |
+  On main f7816cb with the app served as python -m app serve does: "\ud800" (a lone surrogate, what is left
+  of an emoji cut in half) in a text field of any route that takes a JSON body gives 500 "Internal Server
+  Error" and closes the connection. All 12 do it: tasks, users (create, change), tokens, profile, document
+  withdrawal, and a return's edit, dry-run, request-review, approve, reopen and exports. The same for NaN or
+  Infinity, and for a value nested about 5,000 deep. A whole emoji is fine, and so is an upload, whose
+  route leaves the input out of its errors.
+  - WITHOUT A LOGIN: not reachable. With no credentials or a bad token the answer is 401 or 422 before the
+    body is checked. With only the X-Lodgr-Tenant header, which demo and test modes accept in place of a
+    token, two routes are: POST /api/tasks and PUT /api/clients/{id}/profile.
+  - With a login: any role, because the body is checked before the role.
+  - Nothing is stored, audited or queued, and no capacity is lost (30 in a row from one user, none 429).
+  - LOGGED: the traceback, with what was sent. That is a leak of its own: ISS-0068.
+suspected_root_cause: |
+  The app has no handler of its own for RequestValidationError. FastAPI's default puts each error's input in
+  the answer, and Starlette's JSONResponse cannot encode it (UTF-8 for a surrogate, allow_nan=False for NaN),
+  so the exception handler itself fails. Validation is right; only the answer is not.
+related:
+- ISS-0062
+- ISS-0068
+- ISS-0070
+severity: low
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  Reported by fixer-50 on the reopen route; reach measured by Team 2 (2026-12-23). Not a duplicate.
+  SEVERITY low: only the sender is affected and nothing happens but a wrong status. The leak it causes is
+  rated in ISS-0068. TWO ISSUES, NOT ONE, with ISS-0070: here the text is refused and the answer fails; there
+  it is accepted and the database fails. Different code, and that one shows on PostgreSQL only.
+
+  ROUTE: Team 1 first (the failing_tests ids are NOT YET WRITTEN; rename freely, then update this list), then
+  a fixer. FOR THE FIXER: leaving input out of the errors is not enough. The name of an unknown key is
+  in loc, and can hold a surrogate too. TestClient raises server errors unless told not to
+  (raise_server_exceptions=False).

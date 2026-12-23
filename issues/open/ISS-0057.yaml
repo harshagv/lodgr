@@ -29,10 +29,10 @@ actual: |
     not mentioned. July not uploaded, June closing at 5,00,000.00 and August opening at 5,19,989.50: ok,
     difference 0.00, five entries missing_in_bank (one with July there), and nothing says a statement may be missing.
 suspected_root_cause: |
-  Spec gap (Team 1), then app/reconcile/bank.py _bank_lines() (:179): it keeps only lines of the period,
+  Spec gap (Team 1), then app/reconcile/bank.py _bank_lines() (:187): it keeps only lines of the period,
   so the lines on either side are never compared; it sorts by date, upload and file line, so a
-  newest-first day is read backwards; and it compares each neighbouring pair (:203), which refuses every
-  overlap except one that returns to its starting balance. _distinct() (:131) drops identical bytes only.
+  newest-first day is read backwards; and it compares each neighbouring pair (:215), which refuses every
+  overlap except one that returns to its starting balance. _distinct() (:134) drops identical bytes only.
 related:
 - ISS-0010
 - ISS-0056
@@ -46,8 +46,8 @@ notes: |
   First three points and the 29 June one reported by Team 1 in ISS-0056; the rest found by Team 2
   (2026-12-22). Not a duplicate: ISS-0010 built this check and is resolved; no other issue mentions it.
 
-  SEVERITY medium, by agents/team2.md: a wrong workflow (a refusal that no upload can clear, see
-  ISS-0062) and wrong mismatches in rare ok runs. Not high: bank figures, not tax figures. Not low:
+  SEVERITY medium, by agents/team2.md: a wrong workflow (a refusal that no upload can clear, only
+  a withdrawal) and wrong mismatches in rare ok runs. Not high: bank figures, not tax figures. Not low:
   not only wording.
 
   ROUTE: Team 1 first. The failing_tests ids are NOT YET WRITTEN (rename, merge or drop freely, then
@@ -60,3 +60,8 @@ notes: |
   statement_findings. India's layout always states a balance (a blank one is unreadable), so
   repeat_not_settled for a blank and balance_not_stated could not occur. ISS-0058, ISS-0059 and ISS-0061
   concern that module and would come with it.
+
+  TEAM 2 (2026-12-23, main f7816cb): line references updated. Since c2f9a16 (ISS-0062) a partner or manager
+  can withdraw the extra statement, and the summary says so: with August uploaded again (CRLF) the quarter is
+  unknown, and after withdrawing the copy it is ok with the golden figures. That is no way out for two
+  statements that each have lines the other lacks, or for a newest-first one. Severity unchanged.

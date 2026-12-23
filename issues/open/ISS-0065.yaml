@@ -1,0 +1,55 @@
+id: ISS-0065
+title: 'A return stays flagged after every figure a withdrawn document had only made unknown was entered by hand, when the same file was uploaded twice or something else is missing too'
+kind: bug
+milestone: M3
+failing_tests:
+- tests/scenarios/test_flagged_return_refusals.py::test_hand_entry_lifts_it_when_the_wrong_file_was_uploaded_twice
+- tests/scenarios/test_flagged_return_refusals.py::test_hand_entry_lifts_it_while_another_figure_is_still_unknown
+expected: |
+  When a withdrawn document gave no figure and was only why some were unknown, entering those by hand takes it
+  out of withdrawn_documents, and so lifts the refusal of ISS-0064 (user decision 7 of 2026-12-23, ISS-0062).
+  "Each withdrawn document counts for itself" (tests/scenarios/test_document_withdrawal.py, item 6).
+actual: |
+  Reproduced on main f7816cb through the API with golden in-gstr3b-2026-09, September 2026:
+  a. A purchase register that disagrees with the right one is uploaded twice (same bytes). The draft leaves
+     4(A)(5) unknown. Both wrong uploads are withdrawn and the four figures entered by hand: no figure is
+     unknown, missing is empty, yet the second upload is still in withdrawn_documents.
+  c. Two sales registers disagree and there is no GSTR-2B. The wrong register is withdrawn and all of Table
+     3.1 entered: it stays flagged until 4(A)(5), which it has nothing to do with, is entered as well. The
+     same the other way: with everything entered, clearing one 3.1 figure flags a withdrawn GSTR-2B again
+     although 4(A)(5) is still entered by hand.
+  With two GSTR-2Bs case a does not occur (identical files after the first are not recorded as used).
+suspected_root_cause: |
+  app/withdrawals.py after_edit() (:204) takes "why a figure was unknown" from the version's missing, which
+  does not say enough:
+  a. missing names each different register once. The run records every upload of it as used
+     (app/reconcile/gstr2b_itc.py _registers_disagree, :320), and nothing marks the second as a reason only,
+     so after_edit keeps it like a document that gave a figure.
+  c. missing is one list for the whole return. app/returns/workflow.py edit() (:195) carries all of it on while
+     any figure is unknown, so its documents are named again whatever was entered.
+  Recording with a draft which documents are only a reason, and for which figures, would settle both.
+related:
+- ISS-0062
+- ISS-0063
+- ISS-0064
+- ISS-0066
+severity: medium
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  Team 1's question 8 in ISS-0062, cases a and c; reproduced by Team 2 (2026-12-23). Not a duplicate. Case b
+  there has another cause and is in ISS-0066.
+
+  SEVERITY medium, by agents/team2.md: a wrong workflow. It errs on the safe side: in about 11,000 random
+  states a document was never missing from the flag. There is a way out: clear the entries and redraft.
+
+  CASE C belongs here: same rule, same function. It blocks nothing by itself, because review is refused while
+  any figure is unknown. The harm is the answer once ISS-0064 is built: "redraft", for a document that no
+  longer matters, when the redraft is refused until 20 entries are cleared and the step needed is the
+  missing GSTR-2B. If only one is built, a matters more.
+
+  ROUTE: Team 1 first (the failing_tests ids are NOT YET WRITTEN; rename freely, then update this list), and
+  item 6 says at its end that these cases are not tested. Then a fixer. After ISS-0066: after_edit reads the
+  missing that issue corrects. Not needed for ISS-0064, which uses the flag as it is.
+  KEEP: a document that gave any figure stays flagged until a redraft, also one with no line to cite.

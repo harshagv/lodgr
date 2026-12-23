@@ -19,11 +19,11 @@ actual: |
     repeat_not_settled on every line, no figures. Its advice: "Upload a statement of these days that shows
     the balance after each line, and check with the client which statements belong to this account."
   - Do that too: still unknown. Any line with a blank copy stays unsettled whatever else is uploaded, and
-    a document cannot be withdrawn (ISS-0062).
+    the only way out is to withdraw the blank one (ISS-0062).
   - The same from Team 1's case (j): July-August and August-September without balances: unknown; add the
     whole quarter with balances: still unknown, and now for July and September too.
 suspected_root_cause: |
-  app/reconcile/ledger_vs_feed.py STATEMENT_FIX: the texts of UNSETTLED (:121) and UNCHECKED (:134) advise
+  app/reconcile/ledger_vs_feed.py STATEMENT_FIX: the texts of UNSETTLED (:122) and UNCHECKED (:137) advise
   what app/reconcile/statement_run.py _unsettled() (:423) then refuses. The refusal is the contract's
   ("blank on either"), read literally, as fixer-48 noted in ISS-0056.
 related:
@@ -80,3 +80,10 @@ notes: |
   account that returns to a balance it had (ISS-0058 point 3), 71 have two identical one-day files without
   balances (a re-upload by the contract since ISS-0056) and 5 a one-day file with a blank whose direction
   nothing shows. Eight results that were unknown became wrong: 7 of the first kind, 1 of the last.
+
+  TEAM 2 (2026-12-23, main f7816cb): line references updated. Since c2f9a16 (ISS-0062) the text of
+  repeat_not_settled names both ways out and says the statement should go on past these lines, as Team 1
+  asked above, so that point is done. Withdrawing the blank statement gives ok with no findings. "No wording
+  gives the preparer a way out" (SEVERITY) no longer holds. Still medium: UNCHECKED goes on advising the
+  upload that makes the period unknown, and does not say that the blank statement then has to be withdrawn.
+  The 13 failing cases are unchanged.
