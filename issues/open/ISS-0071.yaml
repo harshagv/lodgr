@@ -1,0 +1,89 @@
+id: ISS-0071
+title: 'Numbers the masker does not recognise: a bank account number after account=, account_no or acc no, one in a client''s profile, and any number grouped with a no-break space or joined to the word that names it'
+kind: bug
+milestone: M3
+failing_tests:
+- tests/canaries/test_number_spellings.py::test_bank_number_after_any_word_that_calls_it_one
+- tests/canaries/test_number_spellings.py::test_number_in_a_client_profile_is_masked_in_the_audit_log
+- tests/canaries/test_number_spellings.py::test_number_grouped_with_another_space_or_dash_is_masked
+- tests/canaries/test_number_spellings.py::test_number_joined_to_the_word_that_names_it_is_masked
+- tests/canaries/test_number_spellings.py::test_text_about_accounts_stays_readable
+expected: |
+  PAN, Aadhaar, TFN and bank numbers are "never sent to logs" (CLAUDE.md "Data protection"; "Canary tests").
+  How a number is written does not matter (tests/canaries/test_server_log.py, rule 2). More words announce a
+  bank number, "account=123..." and "account_no" among them, for every use of the masker (user decision of
+  2026-12-23, ISS-0068). Ordinary text about accounts stays readable, because the same function decides what
+  is stored.
+actual: |
+  Reproduced on main 7c12d65 with synthetic numbers, in mask_text and, where named, in what is stored:
+  1. BANK WORDS. Masked: a/c, acct, account, bsb, with no, no., number, num or #, then a space, ":" or "-".
+     Not masked: any of them followed by "=", a quote, a comma, ";", ":-", "(" or "is"; account_no,
+     account_number, accountNumber, bank_account and acct_no; acc and "AC No". So not in a query string, JSON
+     or CSV. In "BSB 062-000 Acc 12345678" only the BSB is masked.
+  2. CLIENT PROFILE. PUT /api/clients/{id}/profile takes any fact, and the audit log keeps it. Whole there:
+     bank_account "001234567801" (the word is the key, and only the value is looked at), tfn and aadhaar sent
+     as numbers instead of text, and a PAN in lower case as the key itself.
+  3. SPACES AND DASHES. Aadhaar, TFN and bank numbers grouped with a no-break, narrow or thin space, a
+     non-breaking hyphen or an en dash, which is what copying from a PDF, a web page or Word gives; Aadhaar
+     and TFN also with two spaces. In an address the same (%C2%A0).
+  4. JOINED. PANZZZPA1001Q, TFN876543202, form16ZZZPA1001Q.pdf, ZZZPA1001Q2026-27.pdf.
+  The withdrawal reason and the upload file name keep 1, 3 and 4 as typed, in the audit log and on screen.
+  The other way round, "the account 2026-09-01" and "account: 120000.50" lose digits today.
+suspected_root_cause: |
+  app/masking.py: _BANK (:52) has a short list of words and separators; _grouped (:43) allows one plain space
+  or "-" between groups, and _BANK the same between digits; _START (:39) wants no letter before a number;
+  mask_data (:212) looks at string values only, never at a key, at a number, or at a key and its value
+  together.
+related:
+- ISS-0023
+- ISS-0068
+severity: high
+needs_human: true
+claimed_by: null
+attempts: []
+notes: |
+  Filed by Team 2 (2026-12-23). 1 is the user's decision (ISS-0068, USER DECISION item 3), the rest was found
+  by fixer-52 or while checking this. Not a duplicate: ISS-0023 and ISS-0068 are resolved and leave these out.
+  ONE ISSUE, NOT TWO: the same few patterns, the same contract, and 3 applies to the bank numbers of 1.
+
+  SEVERITY high, by agents/team2.md: a data leak (canary). Less urgent than ISS-0068 was: it takes a member of
+  the firm who types the number in one of these ways, and only the firm reads the log.
+  FOR THE HUMAN: needs_human because it is a high-severity security finding. Nothing has to be decided before
+  work starts. Please look at the list of words Team 1 writes into the contract.
+
+  ROUTE: Team 1 first (the failing_tests ids are NOT YET WRITTEN; rename freely, then update this list; the
+  last may be split into what must stay as it is and what is wrongly masked today). Then a fixer.
+  FOR TEAM 1, proposed:
+  - Words: a/c, acct, account, bsb, each with no, num, number or #, joined by nothing, a space, "_", "." or
+    "-", also inside bank_account_no and accountNumber. acc and ac are ordinary words ("AC 230000 units",
+    "ACC 1234567 bags"): only with no or number, before ":" or "=", or directly before 8 digits or more.
+  - Separators: spaces, ":", "=", "#", "-", "(", ",", ";", "|" and quotes, a few of them at most.
+  - "BSB/Acc 062-000 12345678", a pair without any word, and the number after an IFSC: only if it is cheap. An
+    IFSC names a branch and stays readable.
+  - STAYS READABLE: a date or an amount with paise or cents after "account"; "account_code": "404";
+    AccountID with a uuid; xero_bank_account "090"; "Accounts receivable 120000"; "accounts 2026-2027";
+    "a/c payee 500000.00"; GSTIN, ABN, Lodgr's own ids and SHA-256 values.
+  TRIED on throwaway patterns for 1, 3 and 4 (not committed): the proposed words are masked (but not "Acc. No.",
+  a dot and a space), the lines of STAYS READABLE stay, the masker's unit tests and all acceptance tests that
+  pass today pass, and up to 32,000 characters take under 10 ms. A whole number of 6 digits or more after
+  "account" is masked, as today.
+  FOR THE FIXER:
+  - Do not drop _START or _END altogether: 0.6 % of Lodgr's ids would lose a "PAN", 2.8 % a "TFN", and a GSTIN
+    holds a PAN. Only after a word that names the number (pan, tfn, uid, aadhaar, form16), and before a year
+    in 20xx: none of 200,000 random ids.
+  - Other spaces cost what a plain one does: 9 % of three groups of three digits pass as a TFN by chance.
+  - In data, a key that calls the value a number (account_no, tfn) should count, for numbers as for text. Two
+    keys can become the same text once they are masked: keep both entries.
+  - An address decodes %C2%A0 to two characters, not one.
+  - README "Logs" names the form recognised today.
+  LOOKED AT AND LEFT AS IT IS, each a trade-off that is right today:
+  - Digits grouped with a dot: nobody writes these numbers so, and 4 % of random IPv4 addresses would be
+    masked in the log. Tab, newline, comma, slash: a table of three-digit figures loses 9 % of its rows.
+  - "?q=%876..." with a raw "%" directly before the digits: the server reads %87 as one character too. A
+    correct address has %25 there, and that is masked. "+" between groups in a path, where it is a plus sign.
+  - A TFN right after two digits when all eleven are a valid ABN (427 of 40,000): it follows from the user's
+    decision that an ABN stays readable.
+  - A bank number with no word at all, also one in a CSV column whose header is on another line, and card, demat,
+    ESI and UAN numbers: not in CLAUDE.md's list.
+  - Names of files uploaded before 7c12d65 keep the spellings that commit added. Nothing to do: the audit log
+    cannot be rewritten, and Lodgr has only run with demo data. The same will hold for this fix.

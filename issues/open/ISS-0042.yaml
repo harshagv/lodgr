@@ -93,9 +93,14 @@ notes: |
 
   TEAM 2 (2026-12-23, main f7816cb): _session's line reference in actual updated (app/api.py moved in
   c2f9a16, ISS-0062). The behaviour described is unchanged.
-  CONFLICT TO CLEAR FIRST: ISS-0064 adds a reason to refuse approve and export (a withdrawn document), and
+  CONFLICT TO CLEAR FIRST: ISS-0064 added a reason to refuse approve and export (a withdrawn document), and
   the contract says such a refusal audits nothing (tests/scenarios/test_document_withdrawal.py, item 6).
   test_flagged_return_goes_no_further and test_withdrawal_at_the_same_moment_leaves_one_outcome
   (tests/scenarios/test_flagged_return_refusals.py) compare the whole audit log and would fail once this
   issue is built. The user decision above covers every reason, so Team 1 adapts item 6 and those tests
   first. A refused request-review is not in that decision. ROUTE now: Team 1 for that, then a fixer.
+
+  TEAM 2 (2026-12-23, main 7c12d65): ISS-0064 is built (6ce1a5e), so the conflict is real: both tests pass
+  today. That refusal is raised in one place, workflow.py _require_no_withdrawn_document (:181), which
+  request_review calls too. Like every other refusal it still leaves no audit event. The line reference to
+  _session is still right.

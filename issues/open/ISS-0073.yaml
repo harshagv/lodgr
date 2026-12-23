@@ -1,0 +1,46 @@
+id: ISS-0073
+title: 'With make up, PostgreSQL''s own log quotes the whole row or key of a refused statement, which Lodgr cannot mask'
+kind: bug
+milestone: M3
+failing_tests:
+- unit/test_log_masking.py::test_the_database_of_make_up_logs_no_values
+expected: |
+  PAN, Aadhaar, TFN and bank numbers are "never sent to logs" (CLAUDE.md "Data protection"). README "Logs" says
+  that PostgreSQL writes a log of its own, which Lodgr does not mask.
+actual: |
+  Tried on PostgreSQL 17 with Lodgr's tables, main 7c12d65, default settings, synthetic PAN:
+  - A row refused for a missing value: DETAIL "Failing row contains (...)", every column, the first 64
+    characters of each. A unique or foreign key: DETAIL with the values of the key. The PAN is in the log.
+  - The STATEMENT line has $1, $2 and no values, and log_parameter_max_length_on_error is 0, so parameters are
+    not logged. No statement of Lodgr's has a value written into it.
+  - With log_error_verbosity=terse, set for the session: ERROR and STATEMENT stay, DETAIL is gone, and the PAN
+    with it. The error Lodgr gets still has its DETAIL (and masks it).
+  CAN IT HAPPEN TODAY: hardly. The unique keys hold ids, hashes, periods and membership numbers, and foreign
+  keys hold ids. The only one seen in ordinary use is a membership number that two requests add at once. A whole
+  row is quoted only when code and tables disagree, for example an older version on a newer database; then
+  file names, task payloads and profiles are among the columns.
+suspected_root_cause: |
+  docker-compose.yml: db (:4) runs postgres:17 with its defaults.
+related:
+- ISS-0068
+severity: low
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  Reported by fixer-52 in ISS-0068; checked by Team 2 (2026-12-23). Not a duplicate.
+  SEVERITY low although it is about a log: no request known today puts one of the four numbers there. It is a
+  second line for the day something goes wrong, and it costs one setting.
+
+  ROUTE: fixer. The failing_tests id is NOT YET WRITTEN: the fixer adds it in unit/ (rename freely, then update
+  this list). It can only read docker-compose.yml; look at the log of a real make up once, by hand. Not tried in
+  Docker here, only per session.
+  FOR THE FIXER:
+  - command: ["postgres", "-c", "log_error_verbosity=terse"]. It also drops HINT and CONTEXT, so a deadlock
+    report no longer says who waited for whom. Lodgr's own log still has the error, masked.
+  - A value inside the message itself stays (invalid input syntax for type integer: "..."). Lodgr sends typed
+    parameters, so none is known.
+  - README "Logs": say it for whoever runs a PostgreSQL of their own.
+  ALSO, only if it costs a line or two: python -m app serve --reload, for developers, prints an error while the
+  app starts through multiprocessing, unmasked (reproduced; plain serve masks the same error). Such an error
+  quotes configuration, hardly ever a client's data. Nobody runs a firm with --reload. Not worth more.

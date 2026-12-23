@@ -10,17 +10,20 @@ expected: |
   out of withdrawn_documents, and so lifts the refusal of ISS-0064 (user decision 7 of 2026-12-23, ISS-0062).
   "Each withdrawn document counts for itself" (tests/scenarios/test_document_withdrawal.py, item 6).
 actual: |
-  Reproduced on main f7816cb through the API with golden in-gstr3b-2026-09, September 2026:
+  Reproduced on main f7816cb, and again on 7c12d65, through the API with golden in-gstr3b-2026-09, September
+  2026:
   a. A purchase register that disagrees with the right one is uploaded twice (same bytes). The draft leaves
      4(A)(5) unknown. Both wrong uploads are withdrawn and the four figures entered by hand: no figure is
-     unknown, missing is empty, yet the second upload is still in withdrawn_documents.
+     unknown, missing is empty, yet the second upload is still in withdrawn_documents. Since 6ce1a5e
+     (ISS-0064) the review is refused for it: 409 "redraft it", and the redraft is refused because figures
+     were entered by hand.
   c. Two sales registers disagree and there is no GSTR-2B. The wrong register is withdrawn and all of Table
      3.1 entered: it stays flagged until 4(A)(5), which it has nothing to do with, is entered as well. The
      same the other way: with everything entered, clearing one 3.1 figure flags a withdrawn GSTR-2B again
      although 4(A)(5) is still entered by hand.
   With two GSTR-2Bs case a does not occur (identical files after the first are not recorded as used).
 suspected_root_cause: |
-  app/withdrawals.py after_edit() (:204) takes "why a figure was unknown" from the version's missing, which
+  app/withdrawals.py after_edit() (:214) takes "why a figure was unknown" from the version's missing, which
   does not say enough:
   a. missing names each different register once. The run records every upload of it as used
      (app/reconcile/gstr2b_itc.py _registers_disagree, :320), and nothing marks the second as a reason only,
@@ -42,14 +45,15 @@ notes: |
   there has another cause and is in ISS-0066.
 
   SEVERITY medium, by agents/team2.md: a wrong workflow. It errs on the safe side: in about 11,000 random
-  states a document was never missing from the flag. There is a way out: clear the entries and redraft.
+  states a document was never missing from the flag. There is a way out: clear the entries and redraft (tried
+  again on 7c12d65). Unchanged by ISS-0064, but more pressing: a finished return now stops here.
 
   CASE C belongs here: same rule, same function. It blocks nothing by itself, because review is refused while
-  any figure is unknown. The harm is the answer once ISS-0064 is built: "redraft", for a document that no
-  longer matters, when the redraft is refused until 20 entries are cleared and the step needed is the
-  missing GSTR-2B. If only one is built, a matters more.
+  any figure is unknown. The harm is the answer, since ISS-0064: "redraft it", for a document that no longer
+  matters, when the redraft is refused until 20 entries are cleared and the step needed is the missing
+  GSTR-2B. If only one is built, a matters more.
 
   ROUTE: Team 1 first (the failing_tests ids are NOT YET WRITTEN; rename freely, then update this list), and
   item 6 says at its end that these cases are not tested. Then a fixer. After ISS-0066: after_edit reads the
-  missing that issue corrects. Not needed for ISS-0064, which uses the flag as it is.
+  missing that issue corrects. The refusal of ISS-0064 follows the flag by itself, nothing to change there.
   KEEP: a document that gave any figure stays flagged until a redraft, also one with no line to cite.

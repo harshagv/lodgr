@@ -1,0 +1,63 @@
+id: ISS-0072
+title: 'The worker ends for good when the database is away for a moment or refuses to store a result; with make up nothing starts it again and nothing says that work has stopped'
+kind: bug
+milestone: M3
+failing_tests:
+- unit/test_queue_orchestrator.py::test_the_worker_goes_on_after_the_database_was_away
+- unit/test_queue_orchestrator.py::test_a_result_that_cannot_be_stored_fails_its_task_and_not_the_worker
+- unit/test_queue_orchestrator.py::test_make_up_starts_the_worker_again
+expected: |
+  "Any agent failure is recorded, never fatal" (app/orchestrator.py run_once). A database that is away for some
+  seconds stops the worker for those seconds only. A task whose result the database refuses is retried and
+  then failed like any other, and the tasks after it run.
+actual: |
+  Reproduced on main 7c12d65 with python -m app worker on PostgreSQL 17, through a proxy of my own that cuts the
+  connection, and on SQLite:
+  - Database away for 3 s, worker idle: exit 1, OperationalError. It polls every second, so a restart of
+    PostgreSQL is enough. Away for 0.3 s, or connections cut with the server there: an idle worker goes on.
+  - Connections cut while it works: it ended in 2 of 6 tries.
+  - The database refuses to store the result of a task (a trigger, for the test): exit 1. The next worker
+    takes the next task and ends the same way.
+  - SQLite held by another process for more than 30 s: exit 1.
+  THE TASK that was running stays running, with no error. The lease gives it to another worker after 10
+  minutes, if one runs, so nothing is lost. The queued ones wait.
+  WHO IS TOLD: nobody. docker-compose.yml has no restart policy, so the container stays stopped. The API goes
+  on: GET /healthz says ok, uploads and tasks are accepted and stay queued. The only sign is that status and
+  the traceback in the worker's log. make dev stops everything when the worker ends.
+suspected_root_cause: |
+  app/orchestrator.py run_forever() (:295) catches nothing. requeue_stale and claim (app/queue.py) raise when the
+  database is away. run_once() (:203) catches only AgentContractError around the transaction that stores the
+  result, and _fail() (:245) needs the database that just failed. docker-compose.yml: worker (:42) and the
+  other services have no restart.
+related:
+- ISS-0021
+- ISS-0052
+- ISS-0068
+severity: medium
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  Seen by fixer-52 in ISS-0068; causes and effects measured by Team 2 (2026-12-23). Not a duplicate.
+
+  SEVERITY medium, by agents/team2.md: a wrong workflow. All work stops, but no date or figure is wrong, and
+  whoever asked for a calendar or a digest sees it queued. IT BECOMES high, a missed deadline, once a digest or
+  an alert is sent without being asked for: then nobody would notice that none came. Fix it before that.
+
+  Not a way for a client to stop the worker, as far as tried: 226 GSTR-2B files and registers with a NUL or
+  half an emoji in one field each, drafted and reconciled on SQLite, and drafted on PostgreSQL: no worker
+  ended.
+
+  ROUTE: fixer. The failing_tests ids are NOT YET WRITTEN: the fixer adds them in unit/ (rename freely, then
+  update this list); the third reads docker-compose.yml.
+  FOR THE FIXER:
+  - Both are needed. A restart policy alone brings back the worker but spends 10 minutes and an attempt on
+    each task it falls over; the loop alone does not help when the process is killed.
+  - A result that is refused is a failure of that task: record it with _fail, in a new transaction. If that
+    fails too, log it and go on; the lease does the rest. Wait between tries, longer each time, and stop at
+    once on SIGTERM.
+  - Log each failure with its traceback: tests/canaries/test_server_log.py (not-recorded) looks for the kind of
+    the error and its place, and accepts a worker that goes on.
+  - A failure at startup (configuration, first connection) should still end the process.
+  NOT ASKED FOR HERE: a sign in the product that no worker is running, such as the age of the oldest queued
+  task. Worth an issue of its own when alerts are built.

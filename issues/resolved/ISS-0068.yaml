@@ -149,3 +149,38 @@ notes: |
   - The simulators (`sim/`) run under uvicorn's plain log. They hold synthetic data only.
   - Digits grouped with a no-break space, a tab or a dot are not recognised, here or on screen. In an address
     a "%" directly before the digits of a number is read as an encoding ("?q=%876..."), as the server does.
+resolved_on: 2026-12-23
+resolved_by_commit: 7c12d652ccd1044b843e27a3a65d51f8a47fc481
+resolution: |
+  Fixed in 7c12d65 (fixer-52, claim a7ca79d); tests in 1b5eb38. Lines are those of main 7c12d65:
+  - app/masking.py install_log_masking (:281) and MaskingFormatter (:226): every line the process logs, and what
+    Python would print by itself. mask_text (:199): other spellings of a number.
+  - app/db.py: hide_parameters. app/__main__.py main and app/api.py create_app install it. README "Logs".
+
+  TEAM 2 (2026-12-23, main 7c12d65): every test in failing_tests passes (19 cases), and so do the other 10 of the
+  file. Full runs and CI as in ISS-0064.
+
+  CHECKED (own probe; script not committed): python -m tests.log_probe serve and worker, which add failing
+  routes and a failing agent to the real commands, as processes, once on SQLite and once on PostgreSQL; all
+  their output searched for 223 identifiers, each used in one case only:
+  - in an address: PAN, Aadhaar, TFN and token in eight spellings (encoded once, twice, lower case, "+", "-") and
+    four places (path, query, name of a parameter, after other digits); bank numbers after four words;
+  - in ten request headers, in other methods, and in requests that are no valid HTTP;
+  - in bodies: ISS-0067 (surrogate, NaN, too deep), ISS-0070 (NUL), broken JSON; in upload file names;
+  - in seven kinds of unexpected errors, warnings and library lines, several times in one text;
+  - in the worker: errors of an agent, and a database that then refuses to record the failure.
+  Five were still there, each a spelling the contract does not ask for: groups joined by "+" in a path, where it
+  is a plus sign (4), and a PAN joined to other letters (ISS-0071). No line was lost to a logging error.
+
+  THE QUESTION FOR THE HUMAN, logs written before this fix: nothing to do if Lodgr has only run in demo and
+  test modes, as far as we know (production is refused). If it ever ran with real data, delete the old server
+  logs, PostgreSQL's too, or restrict who can read them, copies and backups included. The user was told this
+  twice; it needs no code, so it does not keep this issue open.
+
+  WHAT IS LEFT:
+  - ISS-0071: more words that announce a bank number (the user's decision, item 3), and other spellings.
+  - ISS-0073: PostgreSQL's own log, and serve --reload for developers.
+  - ISS-0072: the worker ends when the database is away. Found on the way.
+  Settled, nothing to build: names and other words of an error stay in the log (user decision, item 1), so the
+  log is client data; a GSTIN stays readable (item 2); bootstrap-partner and check-config print to their
+  operator only; the simulators hold synthetic data; names of files uploaded before stay as stored.

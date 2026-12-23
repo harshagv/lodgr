@@ -119,3 +119,31 @@ notes: |
   - FOR TEAM 2: whoever exports without a pause can hold up a withdrawal of a document those returns use,
     because PostgreSQL grants a shared row lock past a waiting withdrawal (as in ISS-0050). Measured: 8 to
     16 clients at once, up to 3.6 s in 24 tries; two clients, 10 ms. It got through every time.
+resolved_on: 2026-12-23
+resolved_by_commit: 6ce1a5ee3b451f15e3b86641520b89859c2ad8fe
+resolution: |
+  Fixed in 6ce1a5e (fixer-51, claim 753b0fd). Lines are those of main 7c12d65:
+  - app/returns/workflow.py _require_no_withdrawn_document (:181), called by request_review (:338), approve
+    (:408) and export (:528): the one place that refuses.
+  - app/withdrawals.py lock_documents (:330) before check_return (:320). README "Withdrawing a document".
+
+  TEAM 2 (2026-12-23, main 7c12d65): every test in failing_tests passes (37 cases), and so do the other 7 of the
+  file. Full runs: unit 1229 passed, PostgreSQL unit 130 passed, acceptance 663 passed / 38 failed; each
+  failure belongs to exactly one open issue (ISS-0059 x13, ISS-0060 x13, ISS-0013 x8, ISS-0038 x2, ISS-0039 x2).
+  CI gate run 51271882440 on 7c12d65: success.
+
+  CHECKED AGAINST THE CONTRACT (own probes through the API; scripts not committed):
+  - 288 random sequences on SQLite and PostgreSQL: a client with one or two returns (September, October), up to
+    21 steps each by different people: withdrawals, uploads, redrafts, reopenings, reviews, approvals, exports,
+    some with an old version or a wrong dry run. 519 steps on a flagged return, in all four states: each 409
+    naming every withdrawn document the version used, and the return and the audit log as before. 783 steps on
+    returns without a flag went on as before. A document of the other month never blocked a return.
+  - 118 races on PostgreSQL: four requests for the next step while three documents are withdrawn, in each
+    state. No step of a return comes after the first withdrawal in the audit log, whichever came first.
+  - Exported files stayed readable, and a dry run was possible in every state.
+
+  WHAT IS LEFT:
+  - ISS-0074: a withdrawal can be held up for as long as someone exports four or more returns that used the
+    document without a pause. Correction to FIXER-51's last note: it does not always get through.
+  - ISS-0065 and ISS-0066 matter more now: where the flag stays too long, the review is refused as well.
+  - ISS-0042, auditing refused steps: Team 1 first, as noted there.

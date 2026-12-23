@@ -17,8 +17,8 @@ actual: |
   - client_id in a task's payload with a lone surrogate is 500 on both databases, for the same reason.
   - WITHOUT A LOGIN: not reachable. With only the X-Lodgr-Tenant header, which demo and test modes accept in
     place of a token: the routes for tasks, clients and documents. With a login: every role, client users too.
-  - The transaction rolls back: nothing is stored, audited or queued. LOGGED: the traceback with the
-    statement's parameters, see ISS-0068.
+  - The transaction rolls back: nothing is stored, audited or queued. LOGGED: the traceback, since 7c12d65
+    (ISS-0068) without the statement's parameters, so nothing of what was sent but the address.
 suspected_root_cause: |
   PostgreSQL text cannot hold NUL. Only WithdrawalRequest._storable (app/schemas.py:231) checks for it. The
   shared types do not: Reason and Label there, PersonName and MembershipNumber in app/identity.py, IdPath and

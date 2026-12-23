@@ -1,0 +1,46 @@
+id: ISS-0074
+title: 'On PostgreSQL, one user who exports four or more returns that used a document, over and over without a pause, keeps it from being withdrawn for as long as they go on'
+kind: bug
+milestone: M3
+failing_tests:
+- unit/test_withdrawals_postgres.py::test_a_waiting_withdrawal_is_not_overtaken_by_a_later_step
+expected: |
+  A withdrawal waits for the steps under way when it was sent, and for no later one. Every review, approval or
+  export that starts after it is refused (ISS-0064). The same rule as for a role change (ISS-0050).
+actual: |
+  Measured on main 7c12d65 with python -m app serve on PostgreSQL 17: one sales register with 16 months, an
+  approved return for each month, every return exported in a loop by a client of its own.
+  - 1 to 3 returns: the withdrawal takes at most 0.3 s. The same return from 16 clients: 0.02 s.
+  - 4 returns: 9 s or more in 5 of 7 tries, once over 30 s; under 5 s in the others. 8 and 16 returns: over
+    30 s, one try each. More than 100 exports a second went on meanwhile. It ended when they stopped.
+  - One user with one token is enough. With a pause of 0.1 s after each export: 0.06 s, also with 8 returns.
+  - Meanwhile the manager's request has no answer. It waits for a row lock and holds a database connection.
+  The order is right: an export that got in came before the withdrawal, in the log too. Not SQLite.
+  This is longer than ISS-0064's note says (up to 3.6 s, always through).
+suspected_root_cause: |
+  app/withdrawals.py lock_documents() (:330) takes FOR SHARE. PostgreSQL grants a shared row lock past a waiting
+  FOR NO KEY UPDATE, which withdraw() (:99) takes. Exports of different returns queue for the audit chain while
+  they hold the document, so with four of them one always holds it.
+related:
+- ISS-0050
+- ISS-0062
+- ISS-0064
+severity: low
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  Reported by fixer-51 in ISS-0064; measured by Team 2 (2026-12-23). Not a duplicate: ISS-0050 is about the lock
+  of a user.
+  SEVERITY low: nobody does this by accident. It takes a member of the firm with a script, a document that at
+  least four approved returns used, and no pause; each export is in the audit log under their name. There is
+  a way out: taking their role away took 0.1 s and the withdrawal then went through. ISS-0050 was high because
+  the right being taken away was the one that kept working; here it is not.
+
+  ROUTE: fixer. The failing_tests id is NOT YET WRITTEN: the fixer adds it in unit/ (rename freely, then update
+  this list), without timing: one step holds the document, the withdrawal waits, a second step on another
+  return must wait behind it and is then refused.
+  FOR THE FIXER, tried on a throwaway change of that one call: FOR NO KEY UPDATE for the steps as well
+  (with_for_update(key_share=True)), still by id. Lockers then queue: 0.16 s with 8 returns. Steps on returns
+  that share a document come one after another, as they mostly do already for the audit chain. The docstrings of
+  the module (Locks) and of lock_documents say why it cannot deadlock and have to say it for this lock.

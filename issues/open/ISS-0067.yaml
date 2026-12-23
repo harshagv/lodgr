@@ -19,7 +19,8 @@ actual: |
     token, two routes are: POST /api/tasks and PUT /api/clients/{id}/profile.
   - With a login: any role, because the body is checked before the role.
   - Nothing is stored, audited or queued, and no capacity is lost (30 in a row from one user, none 429).
-  - LOGGED: the traceback, with what was sent. That is a leak of its own: ISS-0068.
+  - LOGGED: the traceback, with the input as it was sent. Since 7c12d65 (ISS-0068) the numbers in it are
+    masked; names and notes are still there, which the user accepted for errors in general.
 suspected_root_cause: |
   The app has no handler of its own for RequestValidationError. FastAPI's default puts each error's input in
   the answer, and Starlette's JSONResponse cannot encode it (UTF-8 for a surrogate, allow_nan=False for NaN),
@@ -34,8 +35,9 @@ claimed_by: null
 attempts: []
 notes: |
   Reported by fixer-50 on the reopen route; reach measured by Team 2 (2026-12-23). Not a duplicate.
-  SEVERITY low: only the sender is affected and nothing happens but a wrong status. The leak it causes is
-  rated in ISS-0068. TWO ISSUES, NOT ONE, with ISS-0070: here the text is refused and the answer fails; there
+  SEVERITY low: only the sender is affected and nothing happens but a wrong status. The numbers it put in the
+  log were ISS-0068's, resolved. With this fixed, what was typed is not logged at all, as for any other 422.
+  TWO ISSUES, NOT ONE, with ISS-0070: here the text is refused and the answer fails; there
   it is accepted and the database fails. Different code, and that one shows on PostgreSQL only.
 
   ROUTE: Team 1 first (the failing_tests ids are NOT YET WRITTEN; rename freely, then update this list), then

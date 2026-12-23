@@ -10,11 +10,13 @@ expected: |
   source is missing; missing says which)"; CLAUDE.md non-negotiable 5), as the draft task does. Once a redraft
   used no withdrawn document, no edit of that draft flags one.
 actual: |
-  Reproduced on main f7816cb through the API with golden in-gstr3b-2026-09, September 2026:
+  Reproduced on main f7816cb, and again on 7c12d65, through the API with golden in-gstr3b-2026-09, September
+  2026:
   1. Drafted with no sales register, then again with two that disagree. The task names both documents; GET
      /api/returns/{id} still says missing document.sales_register, so the preparer is told to upload what is
      there twice. With the wrong one withdrawn and Table 3.1 entered by hand it stays flagged, although it
-     gave no figure (Team 1's case b in ISS-0062, against user decision 7).
+     gave no figure (Team 1's case b in ISS-0062, against user decision 7). Since 6ce1a5e (ISS-0064) the
+     review is then refused with 409 "redraft it", although nothing is unknown any more.
   2. Two sales registers disagree, both are withdrawn, and the return is drafted again. The task says
      document.sales_register and the flag is gone, but the return still names the two withdrawn documents.
      Entering one figure of Table 3.1, or clearing it again, brings both back into withdrawn_documents. Only
@@ -41,7 +43,8 @@ notes: |
   correcting it here does not cure that; this one shows with no withdrawal at all.
 
   SEVERITY medium, by agents/team2.md: the return tells the preparer to do the wrong thing. No figure is
-  wrong, and the flag is never too short.
+  wrong, and the flag is never too short. Unchanged by ISS-0064, but more pressing: a finished return now stops
+  in case 1. In case 2 it goes on once every figure is entered.
 
   ROUTE: Team 1 first (the failing_tests ids are NOT YET WRITTEN; rename freely, then update this list), then
   a fixer. Before ISS-0065.
