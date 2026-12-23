@@ -119,3 +119,11 @@ a test run: `app.config.load_settings({"LODGR_MODE": "test", "DATABASE_URL": "sq
   given, started empty, and that the readers see what was stored.
 - Command (as CI's PostgreSQL acceptance job):
   `LODGR_MODE=test LODGR_TEST_DATABASE_URL=postgresql+psycopg://... python -m pytest tests -q -p no:cacheprovider`
+
+## Harness (added for ISS-0068: what the processes write)
+
+- `tests/canaries/test_server_log.py` starts `python -m app serve` and `python -m app worker` as processes of
+  their own (free loopback port, stopped with SIGTERM) and reads all they wrote, because `TestClient` has
+  no server and so no server log. The rule for logs is in its docstring.
+- `tests/log_probe.py` is the same command line plus routes and an agent that fail on purpose:
+  `python -m tests.log_probe serve|worker`. It is not a test, and nothing in the product knows it.

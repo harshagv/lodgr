@@ -3,8 +3,25 @@ title: 'The API server''s own log is not masked: when a request ends in an unexp
 kind: bug
 milestone: M3
 failing_tests:
-- tests/canaries/test_server_log.py::test_identifiers_in_a_failing_request_never_reach_the_server_log
-- tests/canaries/test_server_log.py::test_identifiers_in_an_address_never_reach_the_access_log
+- tests/canaries/test_server_log.py::test_identifiers_in_an_address_never_reach_the_log[query]
+- tests/canaries/test_server_log.py::test_identifiers_in_an_address_never_reach_the_log[path]
+- tests/canaries/test_server_log.py::test_identifiers_in_an_address_never_reach_the_log[after-encoded-text]
+- tests/canaries/test_server_log.py::test_identifiers_in_an_address_never_reach_the_log[encoded-letters]
+- tests/canaries/test_server_log.py::test_identifiers_in_an_address_never_reach_the_log[lower-case]
+- tests/canaries/test_server_log.py::test_identifiers_in_an_address_never_reach_the_log[after-underscore]
+- tests/canaries/test_server_log.py::test_identifiers_in_an_address_never_reach_the_log[after-line-break]
+- tests/canaries/test_server_log.py::test_identifiers_in_an_address_never_reach_the_log[aadhaar]
+- tests/canaries/test_server_log.py::test_identifiers_in_an_address_never_reach_the_log[tfn]
+- tests/canaries/test_server_log.py::test_identifiers_in_an_address_never_reach_the_log[bank-account]
+- tests/canaries/test_server_log.py::test_identifiers_in_an_address_never_reach_the_log[token]
+- tests/canaries/test_server_log.py::test_identifiers_in_an_address_never_reach_the_log[websocket]
+- tests/canaries/test_server_log.py::test_identifiers_in_a_request_never_reach_the_log[database-fails]
+- tests/canaries/test_server_log.py::test_identifiers_in_an_unexpected_error_never_reach_the_log[in_message]
+- tests/canaries/test_server_log.py::test_identifiers_in_an_unexpected_error_never_reach_the_log[in_cause]
+- tests/canaries/test_server_log.py::test_identifiers_in_an_unexpected_error_never_reach_the_log[in_group_note]
+- tests/canaries/test_server_log.py::test_identifiers_in_an_unexpected_error_never_reach_the_log[in_quoted_data]
+- tests/canaries/test_server_log.py::test_identifiers_in_an_unexpected_error_never_reach_the_log[in_warning]
+- tests/canaries/test_server_log.py::test_identifiers_never_reach_the_output_of_the_worker[not-recorded]
 expected: |
   PAN, Aadhaar, TFN and bank numbers are "never sent to logs" (CLAUDE.md "Data protection"; "Canary tests":
   fail the build if one appears in a log). README and app/masking.py promise it for all text that reaches one.
@@ -50,3 +67,40 @@ notes: |
     notes). SQLAlchemy's create_engine(hide_parameters=True) keeps parameters out altogether.
   FOR THE HUMAN: whether server logs written so far on any real deployment need looking through. Lodgr has
   only run in demo and test modes (production is refused), so probably none.
+
+  TEAM 1 (2026-12-23, branch tests/2026-12-23-server-log): canaries written (19 fail today, ids above; 10
+  more in the same file pass and must stay so). The contract is the docstring of
+  tests/canaries/test_server_log.py. They run ``python -m app serve`` and ``python -m app worker`` as
+  processes and read all they write. They need neither ISS-0067 nor ISS-0070.
+  RULINGS, each from CLAUDE.md "Data protection" / "Canary tests" unless another source is named:
+  - All output counts, stdout and stderr, of server and worker: the lines of requests (WebSocket ones too),
+    tracebacks with causes and notes, warnings of libraries.
+  - Which numbers: PAN, Aadhaar, TFN, bank numbers and API tokens ("API tokens" decision), as
+    app/masking.py has it. GSTIN and ABN stay readable (unit/test_masking_audit.py).
+  - The same number written otherwise is the same number: percent-encoded, lower case, joined to an
+    underscore, after the \n of quoted data ("Matching errs towards masking", app/masking.py).
+  - The log stays useful: method, path, status, kind of error and its place; one line per request.
+  - Masking or dropping the query: the fixer's choice. Masking keeps more of the log.
+  CORRECTION to "actual": the worker's log lines are masked, but not what Python prints when an error ends
+  the process, for example when the database refuses to record a failure. Tested, part of this issue.
+  QUESTIONS for the human (not tested; the fix need not wait):
+  1. Names and notes in a traceback. CLAUDE.md lists numbers only. Recommended: hide_parameters=True as well,
+     so that a statement's values stay out; accept the rest of an error's words, masked.
+  2. A GSTIN holds its owner's PAN. Recommended: leave it readable, it is a public register number.
+  3. Which words announce a bank number: "A/c No. 123..." is masked, "account=123..." and "account_no" are
+     not, here or on screen. Recommended: add them in an issue of their own, for every use of the masker.
+  FOR THE FIXER (tried on a throwaway fix, with which no test that passes today failed):
+  - uvicorn sets up its handlers before it calls create_app, so install_log_masking can reach them there;
+    log_config=None in uvicorn.run, with the root handler masked, passes too.
+  - Mask every text argument of an access record and keep the five of them. The caller's address is one: it
+    comes from X-Forwarded-For when the request comes from this machine.
+  - If a record cannot be formatted, Python prints a traceback of its own, unmasked, with the error being
+    answered: then even an ordinary 422 puts its body in the log.
+  - An address has to be decoded to be searched, and encoded again to be logged, or a line break in it
+    starts a line of its own. Leave an address without identifiers as it came.
+  - \b does not see a number after %3A, %20, _ or the two characters \n. Dropping the boundary altogether
+    masks parts of ids. mask_text is shared: upload file names and the audit log gain from this too.
+  - hide_parameters=True alone is not enough: PostgreSQL's DETAIL line repeats values, and other errors have
+    no parameters. A cause is printed with its error, so masking str(exc) alone is not enough either.
+  - Warnings do not pass through logging unless logging.captureWarnings(True); an error that ends a process
+    does not either (sys.excepthook, or log it where the worker's loop is called).
