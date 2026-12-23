@@ -104,3 +104,11 @@ notes: |
     no parameters. A cause is printed with its error, so masking str(exc) alone is not enough either.
   - Warnings do not pass through logging unless logging.captureWarnings(True); an error that ends a process
     does not either (sys.excepthook, or log it where the worker's loop is called).
+
+  USER DECISION (2026-12-23), the three questions of TEAM 1: all recommendations accepted.
+  1. Names and notes in a traceback: a statement's values stay out of the log altogether
+     (hide_parameters=True, part of this fix). Whatever other words an error has may stay, with the numbers
+     masked.
+  2. A GSTIN stays readable, although it holds its owner's PAN: it is a public register number.
+  3. More words that announce a bank number ("account=123...", "account_no"): yes, for every use of the
+     masker, in an issue of its own (Team 2 files it). Not part of this fix.
