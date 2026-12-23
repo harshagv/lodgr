@@ -4,10 +4,16 @@ kind: bug
 milestone: M3
 failing_tests:
 - tests/canaries/test_number_spellings.py::test_bank_number_after_any_word_that_calls_it_one
-- tests/canaries/test_number_spellings.py::test_number_in_a_client_profile_is_masked_in_the_audit_log
 - tests/canaries/test_number_spellings.py::test_number_grouped_with_another_space_or_dash_is_masked
 - tests/canaries/test_number_spellings.py::test_number_joined_to_the_word_that_names_it_is_masked
-- tests/canaries/test_number_spellings.py::test_text_about_accounts_stays_readable
+- tests/canaries/test_number_spellings.py::test_date_amount_or_id_after_an_account_word_is_readable
+- tests/canaries/test_number_spellings.py::test_agent_summary_and_error_are_masked
+- tests/canaries/test_number_spellings.py::test_reason_of_a_withdrawal_is_masked
+- tests/canaries/test_number_spellings.py::test_name_of_an_uploaded_file_is_masked
+- tests/canaries/test_number_spellings.py::test_number_in_a_client_profile_is_masked_in_the_audit_log
+- tests/canaries/test_number_spellings.py::test_identifier_in_the_name_of_a_fact_is_masked_in_the_audit_log
+- tests/canaries/test_number_spellings.py::test_facts_whose_names_are_the_same_once_masked_are_both_audited
+- tests/canaries/test_number_spellings.py::test_number_never_reaches_the_log_of_the_server
 expected: |
   PAN, Aadhaar, TFN and bank numbers are "never sent to logs" (CLAUDE.md "Data protection"; "Canary tests").
   How a number is written does not matter (tests/canaries/test_server_log.py, rule 2). More words announce a
@@ -51,8 +57,7 @@ notes: |
   FOR THE HUMAN: needs_human because it is a high-severity security finding. Nothing has to be decided before
   work starts. Please look at the list of words Team 1 writes into the contract.
 
-  ROUTE: Team 1 first (the failing_tests ids are NOT YET WRITTEN; rename freely, then update this list; the
-  last may be split into what must stay as it is and what is wrongly masked today). Then a fixer.
+  ROUTE: Team 1 first (done, see TEAM 1 below). Then a fixer.
   FOR TEAM 1, proposed:
   - Words: a/c, acct, account, bsb, each with no, num, number or #, joined by nothing, a space, "_", "." or
     "-", also inside bank_account_no and accountNumber. acc and ac are ordinary words ("AC 230000 units",
@@ -87,3 +92,59 @@ notes: |
     ESI and UAN numbers: not in CLAUDE.md's list.
   - Names of files uploaded before 7c12d65 keep the spellings that commit added. Nothing to do: the audit log
     cannot be rewritten, and Lodgr has only run with demo data. The same will hold for this fix.
+
+  TEAM 1 (2026-12-24, branch tests/2026-12-24-number-spellings): canaries written (ids above; 52 cases fail
+  today, 13 pass and must stay so, among them test_text_about_accounts_stays_readable,
+  test_other_facts_of_a_profile_are_audited_as_entered, test_the_profile_itself_stays_as_entered,
+  test_address_with_an_ordinary_account_word_is_logged_as_it_came and
+  test_long_text_does_not_hold_up_the_server). The contract, with the list of words, is the docstring of
+  tests/canaries/test_number_spellings.py. It needs neither ISS-0067 nor ISS-0070.
+  tests/process_support.py is new: the helpers of test_server_log.py that start a real server, moved. Its 9
+  tests (29 ids) are unchanged word for word; "leaks" finds all it found before, and now also a number with the
+  escapes of quoted data (\xa0) inside it.
+  THE USER WANTS TO SEE THE LIST OF WORDS BEFORE A FIXER BUILDS IT (2026-12-23).
+  RULINGS, where neither CLAUDE.md nor the user had settled it. "Old -> new" is the share of random texts that
+  lose digits although they hold no identifier: 200,000 of each kind with throwaway fix A (today's patterns
+  widened); fix B (digits first, then the text before them) gave the same figures on the same texts:
+  - Dates, months, financial years, amounts with two decimals, UUIDs and hashes stay readable after an account
+    word. They are not account numbers, and what is stored cannot be restored. Dates 61 % -> 0, amounts with
+    paise 21 % -> 0.4 %, ids 1.0 % -> 0.04 %.
+  - "account 120000", a whole number of 6 digits or more, stays masked as today (52 %): it looks like an account
+    number. With "=" the same is new (0.4 % -> 52 %); it follows from the user's decision on "account=123...".
+  - After "(", ",", ";", a quote, ". " or "is" with no number word, and after "acc" or "ac" and a space: only
+    from 8 digits. So "paid on account, 120000", "account '404100'" and "AC 230000 units" stay; a whole amount
+    of 8 digits or more without commas is lost there (0.4 % -> 21 % of amounts from 100 to 200 million, spread
+    evenly over the number of digits; below ten million none).
+  - A BSB is masked after "BSB", as today, although it names a branch as an IFSC does.
+  - Profile: masked text in place of a JSON number. The word may stand anywhere in the name, from 8 digits, so
+    an account_code of 8 digits is masked in the audit log and one of 6 is not. A JSON number under any other
+    name stays a number, also when it would pass for a TFN (9 % of nine-digit figures would).
+  - Two names that become the same: both entries stay; how they are told apart is the fixer's choice.
+  - LEFT OUT, it costs more than it protects: the number after an IFSC. In statements it is often the reference
+    of a UPI payment, which a reconciliation needs (search excerpts only, the NPCI circular could not be read).
+  - The other spaces and dashes cost what the plain ones do: 9 % of three groups of three digits pass for a TFN.
+  On all text the acceptance suite makes the masker see (864 texts, 4,578 audit entries): nothing changed.
+  CORRECTION to "actual" 3: a bank number grouped with two spaces after "A/c No." is masked today.
+  QUESTIONS for the human (the tests hold the recommended answer; each is a small change):
+  1. Is the list of words right? Recommended: yes.
+  2. "account 120000" and "account = 120000" stay masked? Recommended: yes. From 8 digits only, Australian
+     account numbers of 6 and 7 digits would be readable.
+  3. 8 digits for the unsure forms? Recommended: yes. It leaves "Acc 123456" (6 or 7 digits, no sign) readable.
+  4. BSB masked? Recommended: leave it as it is today.
+  FOR THE FIXER (from two throwaway fixes, one that widens today's patterns and one that finds the digits first
+  and reads the text before them; with both, all of this file and all other tests that pass today pass):
+  - Turn other spaces and dashes into the plain ones, one for one, before matching, and keep the positions.
+    %C2%A0 and %E2%80%AF are one character of two and three bytes; quoted data has \xa0, \u202f, \n, \t.
+  - Widen _ABN together with the TFN, or an ABN with such spaces is masked.
+  - Leave out dates, months, years (any dash), two decimals and ids before matching a bank number.
+  - Keep today's limit on digits and no limit on spaces ("Account No          :   0012...").
+  - acc and ac need a word start: they are hexadecimal letters too. Inside a longer name acct and bsb count
+    only after "_" or in camelCase, or codes shaped like an IFSC ("ABSB0051938") are masked.
+  - One "\s*" too many makes the time grow with the square or worse: the last test fails, within a minute.
+    About 0.05 s for 65,000 characters and 20 microseconds for an ordinary line were reachable.
+  - README "Logs" names the form recognised today and needs the new list.
+  STAYS OPEN, not tested: identifiers printed in boxes ("8 7 6 5 4 3 2 0 2"), zero-width characters inside a
+  number, account numbers with letters or "/" and of 5 digits or fewer, the second of two ("from A/c 0012... to
+  0013..."), other words or a date between word and number, and "account 20260901", which is masked.
+  FOR TEAM 2, outside this issue: an ACN (nine digits, a public number like an ABN) is masked today when it passes
+  for a TFN by chance, about 9 % of valid ones ("ACN 876 543 202"). An ABN is protected from that, an ACN is not.
