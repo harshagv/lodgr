@@ -155,3 +155,40 @@ notes: |
   2. "account 120000" stays masked, and "account = 120000" is masked too, although a whole amount is hidden there.
   3. 8 digits where the meaning is unclear: "Acc 123456" stays readable, "paid on account, 12000000" loses digits.
   4. A BSB stays masked after "BSB".
+
+  FIXER-54 (2026-12-24, branch fix/ISS-0071-number-spellings from 1cae82c):
+  - app/masking.py. A text is first read with plain spaces and dashes (Unicode's own categories, 17 spaces and 25
+    dashes, and the minus sign and the soft hyphen; typographic quotes too), and with its encodings and the
+    escapes of quoted data undone, position by position (_read). So the patterns know one space and one dash. One
+    pattern, _BANK, holds the words of rule 1, and _bank_said decides between 6 and 8 digits. Ids are taken out
+    first (_ID), and dates and amounts before a bank number is looked for (_NO_ACCOUNT).
+  - Audit data: _said_by asks the rule for text whether a number after this name would be masked, so there is one
+    list of words. Names that become the same get " (2)", " (3)" in their order, never a name really entered.
+  - REJECTED: widening each old pattern by itself; digits first and then a look back; NFKC (it changes lengths);
+    the name put before each value of a list (the time grows with the square); a hash to tell equal names apart
+    (it can be guessed).
+  - TOO MUCH, the share of random texts that lose digits, old -> new. After "account ": dates, months, financial
+    years 100 % -> 0; amounts with paise 50 -> 1.2 % (nine digits that pass for a TFN, as anywhere); ids and
+    hashes 6 % -> 0; whole amounts 50 -> 50 %. After "account=" and account_no: whole amounts 1 -> 50 %. After
+    "account, " and "acc ": 1 -> 24 % (from 8 digits). A compact date (20260901) after these four: 0 -> 100 %. The
+    amounts are spread over 1 to 8 digits; TEAM 1 had other spreads, so its figures differ (52 %, 21 %).
+    UUIDs alone 0.09 % -> 0: some groups in one passed for an Aadhaar number or a TFN. 1.1 million ids of 32 digits
+    and as many SHA-256 values: none, before and after. Bytes as hex with spaces ("ac 55 84 66 10"): 0 -> 0.15 %.
+  - READABLE NOW, masked before by accident (rule 5): a number of 5 digits in two groups ("a/c 695 22"), and a
+    longer number behind a date, year or amount ("A/c - 2019-08   119000...").
+  - LESS HIDDEN in one more case: a bank number is cut off after some 24 characters, as today ("the second of two").
+    After a word that is new ("account_no=") and an account number of 15 digits or more, an Aadhaar number or a TFN
+    directly behind it is only partly hidden: 3 of 2.25 million random texts.
+  - An ABN directly after such a word stays masked, as today: 1 in 89 account numbers of 11 digits passes for one.
+    After "account=" or in a fact named for a bank account that is new. Rule 5 ("Everywhere: ABNs") can be read the
+    other way.
+  - What 1cae82c wrote to the audit log still verifies, with new entries behind it, on SQLite and PostgreSQL. Of the
+    16,470 audit entries both suites make, 5 change, all from the new canaries; none of another kind.
+  - Time: an ordinary line 13 -> 17 microseconds, one with an encoded address 19 -> 36. The worst of 78,000 kinds of
+    texts at 65,000 characters: about 0.12 s (0.10 before), and it grows with the length, not its square.
+  - No existing test changed. New: unit/test_masking_spellings.py.
+  NOT COVERED, for TEAM 1 or TEAM 2:
+  - "**Account No.:** 0012..." (Markdown): "*" is not among the signs of the contract.
+  - "048 876 543 202": 9 % of TFNs that stand one space or dash after 3 or 6 other digits still show six digits, as
+    today (048 876 543 passes for one). Now the same after a no-break space or an en dash, which count as plain ones.
+  - Six or seven digits after "BSB (" or "BSB, " stay readable (form (c) of rule 1).

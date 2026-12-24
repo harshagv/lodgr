@@ -5,15 +5,31 @@ Lodgr API tokens are masked too, as defence in depth only: no code path hands a 
 
 Matching errs towards masking: a masked invoice number in a log is harmless, a leaked TFN is not.
 Aadhaar and TFN matches are confirmed with their check digits to keep ordinary amounts readable.
-A number written otherwise is the same number: in lower case, joined to an underscore, after the
-backslash-n of quoted data, percent-encoded, or with the "+" of a query for its spaces. Only the number
-is replaced; the text around it stays as it came, encoded where it was.
+
+How a number is written does not matter (ISS-0071): in lower case, with any space or dash between its groups,
+joined to an underscore, percent-encoded, with the "+" of a query for its spaces, or with the escapes of quoted
+data (\\n, \\xa0). ``_read`` undoes all that, and the numbers are looked for in what it returns. In the text
+itself only the number is replaced; the rest stays as it came, encoded where it was. A PAN, an Aadhaar number
+and a TFN are also found directly after the word that names them (PAN, Form16; Aadhaar, UID; TFN).
+
+A bank number has no check digits, so it needs a word directly before it that calls it one (``_BANK``):
+"account", "a/c", "acct" or "BSB", also at the end of a longer name (bank_account), or "acc" or "ac"; with or
+without "no", "number", "#" and the like. It has 6 digits or more; 8 where the word may mean something else
+("paid on account, 120000", "AC 230000 units"). A whole amount of that length is masked with it: nothing tells
+the two apart.
+
+What is masked before it is stored is lost, so these stay readable, also after such a word: dates, months,
+financial years, amounts with two decimals (``_NO_ACCOUNT``), ids and hashes (``_ID``).
+
+In data (the audit log) the name of a fact counts as the word before its value, for JSON numbers too, and
+names are masked as well (``mask_data``).
 
 Logs (ISS-0068): ``install_log_masking`` puts this on every line the process logs, whoever logs it, and
 on what Python would print by itself: warnings, and errors nothing caught.
 
-Not masked: a GSTIN or an ABN (public register numbers); a bank number with no word before it that calls
-it one; names and other words, which an error may quote. A database statement's values stay out of its
+Not masked: a GSTIN, or an ABN that does not follow such a word (public register numbers); a bank number with
+no such word directly before it, as the second of two, or with letters in it; a number joined to any other word
+(INV876543202); names and other words, which an error may quote. A database statement's values stay out of its
 error altogether (``hide_parameters``, app.db), but PostgreSQL may still quote a row in its own words.
 """
 
@@ -25,49 +41,162 @@ import re
 import sys
 import threading
 import traceback
+import unicodedata
 from bisect import bisect_left
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
+from enum import Flag, auto
 from functools import partial
 from types import TracebackType
 from typing import Any
 
 from app.identifiers import abn_is_valid
 
-# A number starts where no letter or digit stands before it, or after an escape of quoted data (\n, \xa0,
-# \u2028), which ends in one. No pattern takes any character for a sign of ours: whatever stands beside a
-# number, the text may have come with it.
-_START = r"(?:(?<![A-Za-z\d])|(?<=\\[abfnrtv])|(?<=\\x[0-9A-Fa-f]{2})|(?<=\\u[0-9A-Fa-f]{4}))"
-_END = r"(?![A-Za-z\d])"
+# Anyone can choose the address that is logged, so no pattern may take more than linear time: what repeats
+# without a limit is possessive ("*+" never gives back what it took), or cannot begin inside itself.
+
+# -- how a text is read ----------------------------------------------------------------------------
+
+# Put where nothing is to be found, and in place of what was found already or is known to be no number. Either
+# one that came with the text is harmless: no pattern takes it for a sign before a number.
+_NOTHING = "\0"
+_TAKEN = "\1"
+
+# Unicode's own categories say what a space, a dash and a quotation mark is; it files the minus sign and the
+# soft hyphen elsewhere.
+_SIGN_OF = {"Zs": " ", "Pd": "-", "Pi": '"', "Pf": '"'}
+_PLAIN = {
+    code: _SIGN_OF[kind]
+    for code in range(0xA0, 0x10000)
+    if (kind := unicodedata.category(chr(code))) in _SIGN_OF
+} | {ord("\N{MINUS SIGN}"): "-", ord("\N{SOFT HYPHEN}"): "-"}
+
+_HEX = "[0-9A-Fa-f]"
 
 
-def _grouped(first: str, *others: str) -> re.Pattern[str]:
-    """A number of digits in groups. "more" is what would make another one with its last group."""
-    rest = "".join(rf"[ -]?{group}" for group in others)
-    return re.compile(rf"(?=\d){_START}(?P<num>{first}{rest}){_END}(?=(?P<more>{rest})?)")
+def _utf8(sign: str) -> str:
+    """One character as its UTF-8 bytes, each as ``sign`` and two digits. (No space or dash has four bytes.)"""
+    more = rf"{sign}[89ABab]{_HEX}"
+    return rf"{sign}[CDcd]{_HEX}{more}|{sign}[Ee]{_HEX}{more}{more}|{sign}{_HEX}{{2}}"
 
 
-# Anyone can choose the address that is logged, so no pattern may take more than linear time (never two
-# "\s*" that can share the same spaces), and each looks at the first character before anything else.
-_API_TOKEN = re.compile(r"(?P<num>lodgr_[A-Za-z0-9_-]{43,})(?P<more>)")  # app.identity.new_token
-_BANK = re.compile(
-    r"(?=[ABab])" + _START + r"(?i:a/c|acct|account|bsb)(?:\s*(?i:no\.?|number|num|#))?\s*(?:[:#-]\s*)?"
-    r"(?P<num>\d[\d -]{4,22}\d+)(?=(?P<more>[ -]\d)?)"
-)
-_ABN = _grouped(r"\d{2}", r"\d{3}", r"\d{3}", r"\d{3}")
-_PAN = re.compile(
-    r"(?=[A-Za-z])" + _START + r"(?P<num>(?i:[A-Z]{3}[ABCFGHJLPT][A-Z]\d{4}[A-Z]))(?P<more>)" + _END
-)
-_AADHAAR = _grouped(r"\d{4}", r"\d{4}", r"\d{4}")
-_TFN = _grouped(r"\d{3}", r"\d{3}", r"\d{3}")
+_ENCODED = re.compile(_utf8("%"))
+_ENCODED_AGAIN = re.compile(_utf8("%(?:25)*"))  # %5A, and %255A or %25255A
+_BACKSLASH = r"(?<!\\)\\++"  # several when quoted data was quoted again
+_ESCAPED = re.compile(rf"{_BACKSLASH}(?:[abfnrtv\"'/]|u{_HEX}{{4}})|" + _utf8(rf"{_BACKSLASH}x"))
+_ESCAPES = dict(zip("abfnrtv\"'/", "\a\b\f\n\r\t\v\"'/", strict=True))
+_BYTE = re.compile(rf"{_HEX}{{2}}(?=[%\\]|$)")
 
-_ENCODED = re.compile(r"%([0-9A-Fa-f]{2})")
-_ENCODED_AGAIN = re.compile(r"%(?:25)*([0-9A-Fa-f]{2})")  # %5A, and %255A or %25255A
 # An address goes on over the spaces inside a number: they are gone once it is masked.
-_UNSPACED = r"(?:\S|(?<=[\d•-]) +(?=[^\s%]))*"
+_UNSPACED = r"(?:\S|(?<=[\d•-]) +(?=[\d•-]))*"
 _ADDRESS = re.compile(r"[/?]" + _UNSPACED)
 _QUERY = re.compile(r"\?" + _UNSPACED)
-# Put where nothing is to be found. No pattern names it, so one that came with the text is harmless.
-_NOTHING = "\0"
+
+
+def _decoded(written: str) -> str:
+    """The one character that ``_utf8`` found: one also where the bytes are not UTF-8."""
+    raw = bytes.fromhex("".join(_BYTE.findall(written)))
+    return chr(raw[0]) if len(raw) == 1 else raw.decode("utf-8", "replace")[0]
+
+
+def _unescaped(written: str) -> str:
+    """The one character that ``_ESCAPED`` found. Nothing escapes A or 1: these are no part of a number."""
+    what = written.lstrip("\\")
+    char = _ESCAPES.get(what) or (chr(int(what[1:], 16)) if what[0] == "u" else _decoded(written))
+    return _NOTHING if char.isascii() and char.isalnum() else char
+
+
+_Origin = Callable[[int], int]
+
+
+def _same(i: int) -> int:
+    return i
+
+
+def _decode(text: str, encoded: re.Pattern[str], character: Callable[[str], str]) -> tuple[str, _Origin]:
+    """``text`` with ``encoded`` characters decoded, and where a position in that is in ``text``."""
+    at: list[int] = []
+    longer = [0]  # by how much ``text`` is ahead after each of them
+
+    def decode(m: re.Match[str]) -> str:
+        at.append(m.start() - longer[-1])
+        longer.append(longer[-1] + len(m[0]) - 1)
+        return character(m[0]).translate(_PLAIN)
+
+    return encoded.sub(decode, text), lambda i: i + longer[bisect_left(at, i)]
+
+
+def _read(text: str, encoded: re.Pattern[str] | None) -> tuple[str, _Origin]:
+    """``text`` as the patterns below look at it, and where a position in that is in ``text``: with plain
+    spaces and dashes, and with ``encoded`` characters and the escapes of quoted data decoded."""
+    plain = text if text.isascii() else text.translate(_PLAIN)
+    if encoded is None and "%" in plain:
+        # As it stands: the digits of %20 are no part of a number in an address, but "%" may be a sign.
+        plain = _ADDRESS.sub(lambda a: _ENCODED_AGAIN.sub(lambda e: _NOTHING * len(e[0]), a[0]), plain)
+    if "+" in plain:
+        plain = _QUERY.sub(lambda m: m[0].replace("+", " "), plain)
+    plain, origin = _decode(plain, encoded, _decoded) if encoded else (plain, _same)
+    if "\\" not in plain:
+        return plain, origin
+    plain, before = _decode(plain, _ESCAPED, _unescaped)
+    return plain, lambda i: origin(before(i))
+
+
+# -- what an identifier looks like -----------------------------------------------------------------
+
+_NARROW, _WIDE = "[ -]?", "(?:  ?|-)?"  # between the groups of a number
+_START = r"(?<![A-Za-z\d])"
+_END = r"(?!(?!lodgr_\[)[A-Za-z\d])"  # or directly before a token, which is masked by then
+
+
+def _grouped(gap: str, first: str, *others: str, after: str = "") -> re.Pattern[str]:
+    """A number of digits in groups with ``gap`` between them, also directly ``after`` a word that names it.
+    "more" is what would make another one with its last group."""
+    num, more = first + "".join(gap + group for group in others), "".join(_WIDE + group for group in others)
+    return re.compile(rf"(?=\d)(?:{_START}{after})(?P<num>{num}){_END}(?=(?P<more>{more})?)")
+
+
+_API_TOKEN = re.compile(r"(?P<num>lodgr_[A-Za-z0-9_-]{43,})")  # app.identity.new_token
+# A UUID with or without its dashes, or a SHA-256 value. Some groups of digits in one would pass for a number.
+_ID = re.compile(
+    rf"(?<![A-Za-z\d\x01])(?P<num>{_HEX}{{8}}-(?:{_HEX}{{4}}-){{3}}{_HEX}{{12}}"
+    rf"|(?!\d{{32}}){_HEX}{{32}}(?:{_HEX}{{32}})?)(?![A-Za-z\d\x01])"
+)
+_PAN = re.compile(
+    rf"(?=[A-Za-z])(?:{_START}|(?i:(?<=pan)|(?<=form16)|(?<=form16a)|(?<=form[ _-]16)|(?<=form[ _-]16a)))"
+    rf"(?P<num>(?i:[A-Z]{{3}}[ABCFGHJLPT][A-Z]\d{{4}}[A-Z]))(?:{_END}|(?=20\d\d))"  # or a year behind it
+)
+# The words that call the number after them a bank number. "bsb", "ac" and "acc" are also a part of codes
+# ("ABSB0..." is an IFSC) and hexadecimal letters: they count at the start of a word, or of a part of a name
+# (clientBsb).
+_WORD = r"(?:(?<![A-Za-z\d])|(?<=[a-z])(?=[A-Z]))"
+_NO = r"[\s._-]*+(?i:numbers?|num|nos?|#)"
+_SIGNS = r"[\s:;=,.#_(\[|>\"'`-]*+"
+_DIGITS = r"(?P<num>\d[\d -]{4,22}\d+)(?=(?P<more>[ -]++\d|(?:  ?|-)\x01)?)"
+_BANK = re.compile(
+    rf"(?=[ABab])(?:(?P<account>(?i:bank[\s_-]*+accounts|account|acct)|{_WORD}(?i:a/c|bsb))"
+    rf"|{_WORD}(?i:acc?|a[-_]c(?={_NO})))"  # A-c, A_c: "A/c" in the name of a file
+    rf"(?P<no>{_NO}\.?)?+"
+    r"(?:[ _-]?[1-9]\d?(?=[\"'`]*+\s*+[:=]))?+"  # the 2 of "bank_account_2: "
+    rf"(?P<signs>{_SIGNS}(?:(?i:is)(?![A-Za-z]){_SIGNS})?+){_DIGITS}"
+)
+_ANY_DIGITS = re.compile(rf"(?=\d){_START}{_DIGITS}")
+
+# What follows such a word and is no bank number: dates, months, financial years, amounts with two decimals.
+_YEAR = r"(?:19|20)\d\d"
+_MONTH = r"(?:0[1-9]|1[0-2])"
+_DATE = rf"(?:{_YEAR}-{_MONTH}-(?:0[1-9]|[12]\d|3[01])|(?:0?[1-9]|[12]\d|3[01])-(?:0?[1-9]|1[0-2])-{_YEAR})"
+_NO_ACCOUNT = re.compile(
+    rf"(?<!\d)(?<!\d-)(?:{_DATE}(?:-{_DATE})?|{_YEAR}-{_MONTH}|(?P<year>{_YEAR})-(?P<next>(?:\d\d)?\d\d))(?!-?\d)"
+    r"|(?<!\d)\d++\.\d\d(?!\.?\d)"
+)
+
+
+def _without(m: re.Match[str]) -> str:
+    """For ``_NO_ACCOUNT``: a mark in its place, unless it looks like a financial year and is none."""
+    if m["year"] and m["next"] not in ((after := str(int(m["year"]) + 1)), after[2:]):
+        return m[0]
+    return _TAKEN * len(m[0])
+
 
 # Verhoeff tables (Aadhaar check digit).
 _D = [
@@ -120,34 +249,65 @@ def _tail(value: str, keep: int) -> str:
     return "•" * max(len(value) - keep, 0) + value[max(len(value) - keep, 0) :]
 
 
-def _bank_shown(num: str, more: str | None) -> str | None:
-    digits = _digits(num)
-    return _tail(digits, 0 if more else 4) if len(digits) > 4 else None
+def _bank_shown(m: re.Match[str], least: int = 8) -> str | None:
+    digits = _digits(m["num"])
+    return _tail(digits, 0 if m["more"] else 4) if len(digits) >= least else None
 
 
-def _checked(is_one: Callable[[str], bool], keep: int) -> Callable[[str, str | None], str | None]:
+def _bank_said(m: re.Match[str]) -> str | None:
+    """For ``_BANK``: how many digits it takes depends on how clearly the words and signs before them say what
+    they are."""
+    signs = m["signs"]
+    if clear := ":" in signs or "=" in signs:
+        signs = re.sub("[\"'`]", "", signs)  # account="123456"
+    if m["no"] or ((m["account"] or clear) and re.fullmatch(r"[\s:=_-]*+", signs)):
+        return _bank_shown(m, 6)
+    return _bank_shown(m) if m["account"] or signs else None  # not "acc12345678"
+
+
+def _checked(is_one: Callable[[str], bool], keep: int) -> Callable[[re.Match[str]], str | None]:
     """What to show for a number with check digits: its last ``keep`` digits, unless they and the digits
     that follow are a number too. That one would be left whole, or masked only when masked again."""
 
-    def shown(num: str, more: str | None) -> str | None:
-        digits = _digits(num)
+    def shown(m: re.Match[str]) -> str | None:
+        digits = _digits(m["num"])
         if not is_one(digits):
             return None
-        return _tail(digits, 0 if more and is_one(digits[-keep:] + more) else keep)
+        return _tail(digits, 0 if m["more"] and is_one(digits[-keep:] + m["more"]) else keep)
 
     return shown
 
 
 # What to look for, in this order, and what to show for what was found: itself if it stays readable, None
 # if it only looks like one. Text found by one is not looked at by the next.
-_KINDS: tuple[tuple[re.Pattern[str], Callable[[str, str | None], str | None]], ...] = (
-    (_API_TOKEN, lambda num, more: "lodgr_[token]"),
-    (_BANK, _bank_shown),
-    (_ABN, lambda num, more: num if abn_is_valid(_digits(num)) else None),  # its last nine may pass for a TFN
-    (_PAN, lambda num, more: _tail(num, 4)),
-    (_AADHAAR, _checked(is_aadhaar, 4)),
-    (_TFN, _checked(is_tfn, 3)),
+_Kind = tuple[re.Pattern[str], Callable[[re.Match[str]], str | None]]
+
+
+def _with_check_digits(gap: str) -> tuple[_Kind, ...]:
+    abn = _grouped(gap, r"\d{2}", r"\d{3}", r"\d{3}", r"\d{3}")
+    word = r"|(?i:(?<=aadhaar)|(?<=aadhar)|(?<=uid)(?<![a-z]uid))"
+    aadhaar = _grouped(gap, r"\d{4}", r"\d{4}", r"\d{4}", after=word)
+    tfn = _grouped(gap, r"\d{3}", r"\d{3}", r"\d{3}", after=r"|(?i:(?<=tfn))")
+    return (
+        # An ABN is found to be left alone: its last nine digits may pass for a TFN.
+        (abn, lambda m: m["num"] if abn_is_valid(_digits(m["num"])) else None),
+        (aadhaar, _checked(is_aadhaar, 4)),
+        (tfn, _checked(is_tfn, 3)),
+    )
+
+
+# Only after the others: "404  876 543 202" is a TFN behind something else.
+_KINDS_WITH_TWO_SPACES = _with_check_digits(_WIDE)
+_WITH_TWO_SPACES = [pattern for pattern, _ in _KINDS_WITH_TWO_SPACES]
+_KINDS: tuple[_Kind, ...] = (
+    (_API_TOKEN, lambda m: "lodgr_[token]"),
+    (_ID, lambda m: m["num"]),
+    (_BANK, _bank_said),
+    (_PAN, lambda m: _tail(m["num"], 4)),
+    *_with_check_digits(_NARROW),
+    *_KINDS_WITH_TWO_SPACES,
 )
+_KINDS_IN_BANK_FACTS: tuple[_Kind, ...] = (*_KINDS[:3], (_ANY_DIGITS, _bank_shown), *_KINDS[3:])
 
 _Found = list[tuple[int, int, str]]  # start, end, what to show there
 
@@ -160,64 +320,149 @@ def _replace(text: str, found: _Found) -> str:
     return "".join([*parts, text[at:]])
 
 
-def _find(text: str) -> _Found:
+def _find(text: str, kinds: tuple[_Kind, ...]) -> _Found:
     found: _Found = []
-    for pattern, shown_for in _KINDS:
+    for pattern, shown_for in kinds:
+        if pattern in _WITH_TWO_SPACES and "  " not in text:
+            continue
+        searched = text
+        if pattern in (_BANK, _ANY_DIGITS) and pattern.search(text):
+            searched = _NO_ACCOUNT.sub(_without, text)
         here: _Found = []
         at = 0
-        while m := pattern.search(text, at):
+        while m := pattern.search(searched, at):
             start, end = m.span("num")
-            shown = shown_for(m["num"], m["more"])
+            shown = shown_for(m)
             if shown is None:
                 at = m.start() + 1  # not past it: the number may start inside, as in "404 876 543 202"
                 continue
             here.append((start, end, shown))
             at = end
         found += [f for f in here if f[2] != text[f[0] : f[1]]]
-        text = _replace(text, [(start, end, _NOTHING * (end - start)) for start, end, _ in here])
+        text = _replace(text, [(start, end, _TAKEN * (end - start)) for start, end, _ in here])
     return sorted(found)
 
 
-def _decode(text: str, encoded: re.Pattern[str]) -> tuple[str, Callable[[int], int]]:
-    """``text`` with ``encoded`` characters decoded, and where a position in that is in ``text``."""
-    at: list[int] = []
-    longer = [0]  # by how much ``text`` is ahead after each of them
-
-    def decode(m: re.Match[str]) -> str:
-        at.append(m.start() - longer[-1])
-        longer.append(longer[-1] + len(m[0]) - 1)
-        return chr(int(m[1], 16))
-
-    return encoded.sub(decode, text), lambda i: i + longer[bisect_left(at, i)]
-
-
-def _spaced(text: str) -> str:
-    """``text``, as long as it was, with a space for each "+" of a query."""
-    return _QUERY.sub(lambda m: m[0].replace("+", " "), text) if "+" in text else text
-
-
-def mask_text(text: str) -> str:
-    # First as it stands: the digits of %20 are no part of a number in an address, but "%" may be a sign.
-    plain = _ADDRESS.sub(lambda a: _ENCODED_AGAIN.sub(lambda e: _NOTHING * len(e[0]), a[0]), text)
-    text = _replace(text, _find(_spaced(plain)))
-    for sign, encoded in (("%", _ENCODED), ("%25", _ENCODED_AGAIN)):
+def _mask(text: str, kinds: tuple[_Kind, ...]) -> str:
+    # Before _read, which would take the last digits of a token for a part of the number behind it.
+    text = _API_TOKEN.sub("lodgr_[token]", text)
+    for sign, encoded in (("", None), ("%", _ENCODED), ("%25", _ENCODED_AGAIN)):
         if sign in text:
-            decoded, origin = _decode(_spaced(text), encoded)
+            plain, origin = _read(text, encoded)
             text = _replace(
-                text, [(origin(start), origin(end), shown) for start, end, shown in _find(decoded)]
+                text, [(origin(start), origin(end), shown) for start, end, shown in _find(plain, kinds)]
             )
     return text
 
 
-def mask_data(value: Any) -> Any:
-    """Recursively mask every string inside dicts, lists and tuples."""
-    if isinstance(value, str):
-        return mask_text(value)
-    if isinstance(value, dict):
-        return {k: mask_data(v) for k, v in value.items()}
-    if isinstance(value, list | tuple):
-        return [mask_data(v) for v in value]
+def mask_text(text: str) -> str:
+    return _mask(text, _KINDS)
+
+
+# -- data ------------------------------------------------------------------------------------------
+
+
+class _Said(Flag):
+    """What the name of a fact says its value is."""
+
+    # A word of _BANK is somewhere in it: any number of 8 digits or more in the value is a bank number.
+    BANK = auto()
+    # It ends with one, as a text does before a number: so the value may begin with one of 6 digits.
+    ACCOUNT = auto()
+    TFN = auto()
+    AADHAAR = auto()
+
+
+_NAMES = {
+    _Said.BANK: re.compile(
+        # Not accounts_receivable, accountant, unaccounted.
+        r"(?i:bank[\s_-]*+accounts)|(?i:account|acct)(?!s|an|ab|ed|ing|S(?![a-z])|AN|AB|ED|ING)"
+        rf"|{_WORD}(?i:a/c|bsb|acc?|a[-_]c(?={_NO}))(?:(?![A-Za-z])|(?<=[a-z])(?=[A-Z])|(?={_NO}(?![A-Za-z])))"
+    ),
+    _Said.TFN: re.compile(r"(?i:tfn|tax[ _-]?file[ _-]?n(?:o|um))"),
+    _Said.AADHAAR: re.compile(rf"(?i:aadhaar|aadhar)|{_WORD}(?i:uid)(?![a-z])"),
+}
+_BEFORE = "account no: "
+
+
+def _said_by(name: str) -> _Said:
+    plain, _ = _read(mask_text(name), None)  # as it is shown, so that masking twice changes nothing more
+    said = _Said(0)
+    for what, pattern in _NAMES.items():
+        if pattern.search(plain):
+            said |= what
+    # Ask the rule for text, so that there is only one: would it mask a number of 6 digits after this name?
+    after = f"{plain}: 000000"
+    if _Said.BANK in said and any(end == len(after) for _, end, _ in _find(after, _KINDS)):
+        said |= _Said.ACCOUNT
+    return said
+
+
+def _mask_fact(text: str, said: _Said) -> str:
+    if _Said.BANK not in said:
+        return mask_text(text)
+    before = _BEFORE if _Said.ACCOUNT in said else ""
+    return _mask(before + text, _KINDS_IN_BANK_FACTS)[len(before) :]
+
+
+def _mask_number(value: int | float, said: _Said) -> int | float | str:
+    """A JSON number stays one unless its name says that it is an identifier."""
+    if isinstance(value, float) and not value.is_integer():
+        return value  # an amount
+    try:
+        digits = str(int(value))
+    except ValueError:  # more digits than Python writes, and so than JSON can hold
+        return value
+    if (
+        _Said.BANK in said
+        or (_Said.TFN in said and is_tfn(digits))
+        or (_Said.AADHAAR in said and is_aadhaar(digits))
+    ):
+        masked = _mask_fact(digits, said)
+        return value if masked == digits else masked
     return value
+
+
+def _mask_names(names: Iterable[Any]) -> list[Any]:
+    """``names`` masked, in their order. What more than one of them would become gets a count behind it, which
+    says nothing about the number and is never what another name is."""
+    masked = [(name, mask_text(str(name))) for name in names]
+    taken = {shown for name, shown in masked if shown == str(name)}
+    count: dict[str, int] = {}
+    result = []
+    for name, shown in masked:
+        if shown == str(name):
+            result.append(name)
+            continue
+        single = shown
+        while shown in taken:
+            count[single] = count.get(single, 1) + 1
+            shown = f"{single} ({count[single]})"
+        taken.add(shown)
+        result.append(shown)
+    return result
+
+
+def _mask_value(value: Any, said: _Said) -> Any:
+    if isinstance(value, str):
+        return _mask_fact(value, said)
+    if isinstance(value, int | float):  # True is 1: never masked
+        return _mask_number(value, said)
+    if isinstance(value, dict):
+        within = said & ~_Said.ACCOUNT  # that is only for the name directly before a value
+        return {
+            shown: _mask_value(v, within | _said_by(str(name)))
+            for shown, (name, v) in zip(_mask_names(value), value.items(), strict=True)
+        }
+    if isinstance(value, list | tuple):
+        return [_mask_value(v, said) for v in value]
+    return value
+
+
+def mask_data(value: Any) -> Any:
+    """Mask every text inside dicts, lists and tuples, the names in dicts, and the numbers whose name says
+    that they are identifiers."""
+    return _mask_value(value, _Said(0))
 
 
 # -- logs ------------------------------------------------------------------------------------------

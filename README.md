@@ -64,10 +64,19 @@ reverse proxy in front must allow at least this limit and the upload's 25 MB + 6
 `client_max_body_size 26m`; its default, 1m, would refuse large documents before Lodgr sees them).
 
 **Logs.** PAN, Aadhaar, TFN and bank account numbers and API tokens are masked in all that the API server
-and the worker write: the line of each request, errors and warnings, also in lower case or percent-encoded.
-An error is logged in its own words, and names in them are not masked, so treat the log as client data. A
-GSTIN or an ABN stays readable; a bank account number is recognised only after a word that calls it one
-("A/c No. 123..."). PostgreSQL writes a log of its own, which Lodgr does not mask.
+and the worker write: the line of each request, errors and warnings, also in lower case, with other spaces or
+dashes, or percent-encoded. An error is logged in its own words, and names in them are not masked, so treat
+the log as client data. PostgreSQL writes a log of its own, which Lodgr does not mask.
+
+A bank account number is recognised only directly after a word that calls it one: account, a/c, acct, BSB, acc
+or ac, with or without "no" or "number" ("A/c No. 123...", "bank_account=123..."). It is masked from 6 digits,
+or from 8 where the word may mean something else ("paid on account, 12000000"). A whole amount that long is
+masked there too. Dates, amounts with two decimals, ids and GSTINs stay readable, and so does an ABN, except
+directly after such a word.
+
+The same rule holds for the texts Lodgr stores (summaries, errors, notes, reasons, file names) and for the
+audit log, where the name of a fact in a client's profile counts as the word before its value. The profile
+itself stays as it was entered.
 
 **When the database is away.** The worker waits for it, trying again after 1 second and then less often,
 but at least every 30, and goes on by itself; its log says when that began and ended. Queued tasks lose
