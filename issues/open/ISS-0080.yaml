@@ -28,7 +28,7 @@ related:
 - ISS-0077
 severity: high
 needs_human: false
-claimed_by: null
+claimed_by: orchestrator
 attempts: []
 notes: |
   Found by the orchestrator (2026-12-25) while reviewing the canaries of ISS-0077, with check-digit code of its own.
@@ -44,3 +44,5 @@ notes: |
   names and logs were written with the number in them. Who ran an earlier version with real data restricts or
   deletes old logs, database copies and audit exports, as for ISS-0071.
   FOR ISS-0077 AND ISS-0078: another part of the same file; neither waits for the other.
+  FIX (2026-12-25, branch fix/ISS-0080-aadhaar-check-digit): the two digits. unit/test_masking_audit.py now works
+  both tables out from their definition.

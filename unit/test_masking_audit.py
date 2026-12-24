@@ -7,7 +7,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import DatabaseError
 from sqlalchemy.orm import Session, sessionmaker
 
-from app import audit
+from app import audit, masking
 from app.masking import install_log_masking, is_aadhaar, is_tfn, mask_data, mask_text, verhoeff_valid
 
 PAN = "ZZZPK1234Z"
@@ -21,6 +21,23 @@ def test_check_digit_algorithms() -> None:
     assert is_aadhaar(AADHAAR) and not is_aadhaar("4991 2345 6784")
     assert not is_aadhaar("0991 2345 6783")  # Aadhaar never starts with 0 or 1
     assert is_tfn(TFN) and not is_tfn("123 456 789")
+
+
+def test_verhoeff_tables_follow_from_their_definition() -> None:
+    """ISS-0080: two swapped digits in the last row hid one Aadhaar number in five from the masker. ``_D`` is the
+    dihedral group of order ten; each row of ``_P`` is the permutation of row 1 taken once more, and the eighth
+    time gives row 0 again."""
+    group = [
+        [(a % 5 + (b if a < 5 else -b)) % 5 + (5 if (a < 5) != (b < 5) else 0) for b in range(10)]
+        for a in range(10)
+    ]
+    assert group == masking._D
+    rows = [list(range(10))]
+    for _ in range(8):
+        rows.append([masking._P[1][digit] for digit in rows[-1]])
+    assert rows[:8] == masking._P
+    assert rows[8] == rows[0]
+    assert masking._P[1] == [1, 5, 7, 6, 2, 8, 3, 0, 9, 4]
 
 
 @pytest.mark.parametrize(
