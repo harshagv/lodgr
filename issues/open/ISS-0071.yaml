@@ -148,3 +148,10 @@ notes: |
   0013..."), other words or a date between word and number, and "account 20260901", which is masked.
   FOR TEAM 2, outside this issue: an ACN (nine digits, a public number like an ABN) is masked today when it passes
   for a TFN by chance, about 9 % of valid ones ("ACN 876 543 202"). An ABN is protected from that, an ACN is not.
+
+  USER DECISION (2026-12-24), the four QUESTIONS of TEAM 1: all recommendations accepted. A fixer may build it.
+  1. The list of words is right, as rule 1 of tests/canaries/test_number_spellings.py has it. A number with none
+     of them before it stays readable, also one directly after an IFSC.
+  2. "account 120000" stays masked, and "account = 120000" is masked too, although a whole amount is hidden there.
+  3. 8 digits where the meaning is unclear: "Acc 123456" stays readable, "paid on account, 12000000" loses digits.
+  4. A BSB stays masked after "BSB".
