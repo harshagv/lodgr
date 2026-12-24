@@ -170,7 +170,8 @@ class Sources:
 
     @cached_property
     def itc_match(self) -> PeriodMatch | Gap:
-        """The M2 GSTR-2B ITC match for the period (app.reconcile.gstr2b_itc), unchanged."""
+        """The M2 GSTR-2B ITC match for the period (app.reconcile.gstr2b_itc), unchanged; a gap when it is
+        unknown, also when it is so only because documents of the GSTR-2B await a CA's ruling (ISS-0013)."""
         r = self._request
         try:
             found = match_period(r.data, r.client, r.period_start, r.period_end)
@@ -178,7 +179,7 @@ class Sources:
             self.used.update(unknown.documents)
             return Gap(tuple(unknown.missing))
         self.used.update(found.documents)
-        return found
+        return Gap(tuple(found.missing)) if found.missing else found
 
 
 @dataclass(frozen=True)
@@ -212,7 +213,8 @@ class SalesRegisterRows:
 @dataclass(frozen=True)
 class EligibleItc:
     """The row is the eligible ITC of the M2 match: documents on which the purchase register and an
-    ``itcavl`` "Y" GSTR-2B document agree exactly, invoices less credit notes, per tax head."""
+    ``itcavl`` "Y" GSTR-2B document agree exactly, invoices and debit notes less credit notes, per tax
+    head."""
 
     def total(self, sources: Sources) -> Total | Gap:
         found = sources.itc_match

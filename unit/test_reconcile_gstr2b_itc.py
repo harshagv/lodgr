@@ -53,8 +53,8 @@ def statement(rtnprd: str = "092026", gstin: str | None = OWN, **docdata: Any) -
 
 
 def inv(number: str, **kw: Any) -> dict[str, Any]:
-    base = {"inum": number, "dt": "05-09-2026", "itcavl": "Y", "txval": 1000, "igst": 0, "cgst": 90}
-    return base | {"sgst": 90, "cess": 0} | kw
+    base = {"inum": number, "dt": "05-09-2026", "rev": "N", "itcavl": "Y", "txval": 1000, "igst": 0}
+    return base | {"cgst": 90, "sgst": 90, "cess": 0} | kw
 
 
 def doc(
@@ -105,7 +105,7 @@ def test_register_rows_have_physical_line_locators_and_types() -> None:
 @pytest.mark.parametrize(
     ("row", "where"),
     [
-        (f"{A},X,Debit Note,N1,05-09-2026,29,1.00,0,0,0,0,1.00", "line 2"),
+        (f"{A},X,Bill of Entry,N1,05-09-2026,29,1.00,0,0,0,0,1.00", "line 2"),
         (f"{A},X,Invoice,N1,31-09-2026,29,1.00,0,0,0,0,1.00", "line 2"),
         (f"{A},X,Invoice,N1,2026-09-05,29,1.00,0,0,0,0,1.00", "line 2"),
         (f'{A},X,Invoice,N1,05-09-2026,29,"1,000.00",0,0,0,0,1.00', "line 2"),
@@ -143,7 +143,9 @@ def test_gstr2b_documents_are_exact_decimals_with_json_pointers() -> None:
     )
     parsed = read_gstr2b(raw)
     assert (parsed.year, parsed.month, parsed.rtnprd) == (2026, 9, "092026")
-    docs = gstr2b_documents(parsed, "g1")
+    found = gstr2b_documents(parsed, "g1")
+    docs = found.to_match
+    assert found.set_aside == []
     assert [(d.locator, d.number, d.document_type, d.gstin, d.itc_available) for d in docs] == [
         ("/data/docdata/b2b/0/inv/0", "I1", "invoice", A, True),
         ("/data/docdata/b2b/1/inv/0", "I2", "invoice", B, True),
@@ -169,7 +171,8 @@ def test_gstr2b_documents_are_exact_decimals_with_json_pointers() -> None:
         {"b2b": [{"ctin": A, "inv": "I1"}]},
         {"b2b": ["supplier"]},
         {"b2b": [{"ctin": A, "inv": ["I1"]}]},
-        {"cdnr": [{"ctin": A, "nt": [{"ntnum": "D1", "typ": "D"} | inv("D1")]}]},
+        {"cdnr": [{"ctin": A, "nt": [{"ntnum": "D1", "typ": "R"} | inv("D1")]}]},
+        {"cdnr": [{"ctin": A, "nt": [{"ntnum": "D1", "typ": ["D"]} | inv("D1")]}]},
         {"isd": [{"ctin": A}]},
     ],
 )
@@ -195,8 +198,8 @@ def test_a_file_that_is_not_a_gstr2b_is_unreadable(raw: bytes) -> None:
 
 
 def test_json_minus_zero_is_zero() -> None:
-    docs = gstr2b_documents(read_gstr2b(statement(b2b=[{"ctin": A, "inv": [inv("I1", igst=-0.0)]}])), "g")
-    assert str(docs[0].amounts.igst) == "0.00"
+    found = gstr2b_documents(read_gstr2b(statement(b2b=[{"ctin": A, "inv": [inv("I1", igst=-0.0)]}])), "g")
+    assert str(found.to_match[0].amounts.igst) == "0.00"
 
 
 # -- Matching and totals --------------------------------------------------------------------------
@@ -244,6 +247,32 @@ def test_a_credit_note_amount_mismatch_is_its_effect_on_itc() -> None:
         [doc("CN", kind="credit_note", cgst="10.00")], [doc("CN", kind="credit_note", cgst="15.00")]
     )
     assert categories(pairs) == [("amount_mismatch", "CN", "-10.00")]
+
+
+def test_a_debit_note_counts_like_an_invoice_and_is_another_document_than_one() -> None:
+    register = [
+        doc("N1"),
+        doc("N1", kind="debit_note", cgst="10.00"),
+        doc("D2", kind="debit_note", cgst="5.00"),
+    ]
+    gstr2b = [
+        doc("N1", kind="debit_note", cgst="10.00"),
+        doc("D2", kind="debit_note", cgst="7.00"),
+        doc("N1"),
+    ]
+    pairs = match(register, gstr2b)
+    assert [(p.document.document_type, *c) for p, c in zip(pairs, categories(pairs), strict=True)] == [
+        ("invoice", "matched", "N1", "180.00"),
+        ("debit_note", "matched", "N1", "20.00"),
+        ("debit_note", "amount_mismatch", "D2", "4.00"),
+    ]
+    got = totals(register, gstr2b, pairs)
+    assert {name: heads["total"] for name, heads in got.items()} == {
+        "register_itc": "210.00",
+        "gstr2b_itc": "214.00",
+        "eligible_itc": "200.00",
+        "itc_on_hold": "10.00",
+    }
 
 
 def test_ambiguous_pairings_are_never_guessed() -> None:
@@ -644,3 +673,358 @@ def test_two_gstr2bs_for_a_month_say_that_one_can_be_withdrawn(settings: Setting
     result = run(settings, [stored("r", "purchase_register", REGISTER), *docs])
     assert set(result.missing) == {"document:g1", "document:g2"}
     assert "partner or manager can withdraw" in result.summary
+
+
+# -- ISS-0013: debit notes, and documents set aside for a CA's ruling ------------------------------
+
+Docs = list[tuple[DocumentInfo, bytes | None]]
+RCM, AMENDED = "ruling.gstr2b_reverse_charge", "ruling.gstr2b_amendments"
+ISD, IMPORTS = "ruling.gstr2b_isd", "ruling.gstr2b_imports"
+SEE = "see not_matched"
+
+
+def note(number: str, typ: str = "C", **kw: Any) -> dict[str, Any]:
+    return {"ntnum": number, "typ": typ} | {k: v for k, v in inv(number).items() if k != "inum"} | kw
+
+
+def b2b(*items: dict[str, Any], gstin: str = A) -> list[dict[str, Any]]:
+    return [{"ctin": gstin, "inv": list(items)}]
+
+
+def cdnr(*items: dict[str, Any], gstin: str = A) -> list[dict[str, Any]]:
+    return [{"ctin": gstin, "nt": list(items)}]
+
+
+# One document of each section that is always set aside: number N1 of supplier A (an import names none).
+SET_ASIDE_SECTIONS: dict[str, tuple[list[dict[str, Any]], str, str, str]] = {
+    "b2ba": (b2b(inv("N1", oinum="N1")), "amendment", AMENDED, "/data/docdata/b2ba/0/inv/0"),
+    "cdnra": (cdnr(note("N1", ontnum="N1")), "amendment", AMENDED, "/data/docdata/cdnra/0/nt/0"),
+    "isd": ([{"ctin": A, "doclist": [{"docnum": "N1"}]}], "isd", ISD, "/data/docdata/isd/0/doclist/0"),
+    "impg": ([{"boenum": "N1"}], "import_of_goods", IMPORTS, "/data/docdata/impg/0"),
+    "impgsez": (
+        [{"ctin": A, "boe": [{"boenum": "N1"}]}],
+        "import_of_goods",
+        IMPORTS,
+        "/data/docdata/impgsez/0/boe/0",
+    ),
+}
+# The Document Types a register row of A's N1 can have and still be that document's.
+OWN_ROW_TYPES = {
+    "b2ba": {"Invoice"},
+    "cdnra": {"Credit Note"},
+    "isd": {"Invoice", "Credit Note", "Debit Note"},
+    "impg": set(),
+    "impgsez": {"Invoice", "Credit Note", "Debit Note"},
+}
+
+
+def booked(number: str, kind: str = "Invoice", gstin: str = A, taxable: str = "1000.00") -> str:
+    return f"{gstin},ZZZ Steel,{kind},{number},05-09-2026,29,{taxable},0.00,90.00,90.00,0.00,1180.00"
+
+
+def itc(result: Any) -> tuple[str, str, str, str]:
+    """Register, GSTR-2B, eligible and on-hold ITC in total."""
+    t = result.data["totals"]
+    return tuple(t[k]["total"] for k in ("register_itc", "gstr2b_itc", "eligible_itc", "itc_on_hold"))  # type: ignore[return-value]
+
+
+def held(result: Any) -> list[tuple[str, str, str]]:
+    return [(m["category"], m["document_type"], m["document_number"]) for m in result.data["mismatches"]]
+
+
+def matched(result: Any) -> list[tuple[str, str]]:
+    return [(m["document_type"], m["document_number"]) for m in result.data["matched"]]
+
+
+def aside(result: Any) -> list[tuple[str, str, list[str]]]:
+    return [
+        (n["reason"], n["document_number"], [f"{r['document_id']}@{r['locator']}" for r in n["lineage"]])
+        for n in result.data["not_matched"]
+    ]
+
+
+def one_register(statement_2b: bytes, *rows: str) -> Docs:
+    return [stored("r", "purchase_register", register_csv(*rows)), stored("g", "gstr2b", statement_2b)]
+
+
+@pytest.mark.parametrize("rev", ["Y", "y", " Y ", "\ty\n"])
+@pytest.mark.parametrize(
+    ("section", "kind", "pointer"),
+    [
+        ({"b2b": b2b(inv("I1"), inv("N1"))}, "Invoice", "b2b/0/inv/1"),
+        ({"b2b": b2b(inv("I1")), "cdnr": cdnr(note("N1", "C"))}, "Credit Note", "cdnr/0/nt/0"),
+        ({"b2b": b2b(inv("I1")), "cdnr": cdnr(note("N1", "D"))}, "Debit Note", "cdnr/0/nt/0"),
+    ],
+    ids=["invoice", "credit-note", "debit-note"],
+)
+def test_a_reverse_charge_document_is_in_no_figure(
+    settings: Settings, rev: str, section: dict[str, Any], kind: str, pointer: str
+) -> None:
+    docdata = json.loads(json.dumps(section))
+    *_, last = docdata.values()
+    next(v for v in last[0].values() if isinstance(v, list))[-1]["rev"] = rev
+    result = run(settings, one_register(statement(**docdata), booked("I1"), booked("N1", kind)))
+    assert (result.outcome, result.missing) == ("unknown", [RCM])
+    assert (matched(result), held(result)) == ([("invoice", "I1")], [])
+    assert itc(result) == ("180.00", "180.00", "180.00", "0.00")
+    assert result.data["matched_count"] == 1
+    assert result.data["not_matched"] == [
+        {
+            "reason": "reverse_charge",
+            "section": pointer.split("/")[0],
+            "document_number": "N1",
+            "lineage": [
+                {"document_id": "g", "locator": f"/data/docdata/{pointer}"},
+                {"document_id": "r", "locator": "line:3"},
+            ],
+        }
+    ]
+
+
+@pytest.mark.parametrize("rev", ["N", "n", " N "])
+def test_a_document_that_says_it_is_not_reverse_charge_is_matched(settings: Settings, rev: str) -> None:
+    result = run(settings, one_register(statement(b2b=b2b(inv("I1", rev=rev))), booked("I1")))
+    assert (result.outcome, result.missing, itc(result)[2]) == ("ok", [], "180.00")
+    assert "not_matched" not in result.data and "set aside" not in result.summary
+
+
+@pytest.mark.parametrize("rev", ["", " ", "YES", "0", None, True, False, 1, ["Y"], {"Y": 1}, "<absent>"])
+@pytest.mark.parametrize("section", ["b2b", "cdnr"])
+def test_a_document_that_does_not_say_whether_it_is_reverse_charge_is_unreadable(
+    settings: Settings, section: str, rev: Any
+) -> None:
+    """Neither N (a guess that claims the credit) nor Y (a statement the GSTR-2B does not make)."""
+    items = {"b2b": b2b(inv("SECRET", rev=rev)), "cdnr": cdnr(note("SECRET", rev=rev))}[section]
+    if rev == "<absent>":
+        del next(v for v in items[0].values() if isinstance(v, list))[0]["rev"]
+    result = run(settings, one_register(statement(**{section: items}), booked("SECRET")))
+    assert (result.outcome, result.missing, result.data) == ("unknown", ["document:g"], {})
+    assert "/rev: neither Y nor N" in result.summary
+    assert "SECRET" not in result.summary and "YES" not in result.summary
+
+
+@pytest.mark.parametrize("section", SET_ASIDE_SECTIONS)
+@pytest.mark.parametrize("kind", ["Invoice", "Credit Note", "Debit Note"])
+def test_a_set_aside_section_takes_its_own_register_rows_out(
+    settings: Settings, section: str, kind: str
+) -> None:
+    items, reason, ruling, pointer = SET_ASIDE_SECTIONS[section]
+    raw = statement(b2b=b2b(inv("I1")), **{section: items})
+    result = run(settings, one_register(raw, booked("I1"), booked("N1", kind)))
+    assert (result.outcome, result.missing) == ("unknown", [ruling])
+    assert matched(result) == [("invoice", "I1")]
+    own = kind in OWN_ROW_TYPES[section]
+    assert aside(result) == [(reason, "N1", [f"g@{pointer}", *(["r@line:3"] if own else [])])]
+    if own:
+        assert (held(result), itc(result)) == ([], ("180.00", "180.00", "180.00", "0.00"))
+    else:  # not known to be the document's: held like any row GSTR-2B does not have, never eligible
+        assert held(result) == [("missing_in_gstr2b", kind.lower().replace(" ", "_"), "N1")]
+        assert itc(result)[1:3] == ("180.00", "180.00")
+
+
+@pytest.mark.parametrize(
+    ("row", "said"),
+    [
+        (booked("N1", gstin=B), True),
+        (booked("N1", "Debit Note"), True),
+        (booked("n1"), False),  # a number is compared as written, as everywhere in the match
+        (booked("N1/A"), False),
+    ],
+    ids=["other-gstin", "other-type", "other-case", "other-number"],
+)
+def test_a_reverse_charge_document_booked_as_another_one_is_held(
+    settings: Settings, row: str, said: bool
+) -> None:
+    raw = statement(b2b=b2b(inv("I1"), inv("N1", rev="Y")))
+    result = run(settings, one_register(raw, booked("I1"), row))
+    assert (result.missing, matched(result)) == ([RCM], [("invoice", "I1")])
+    assert aside(result) == [("reverse_charge", "N1", ["g@/data/docdata/b2b/0/inv/1"])]
+    (entry,) = result.data["mismatches"]
+    assert (entry["category"], entry["lineage"]) == ("missing_in_gstr2b", refs("r:3"))
+    assert itc(result) == ("360.00", "180.00", "180.00", "180.00")
+    assert (SEE in entry["suggested_fix"]) == said
+
+
+def test_a_reverse_charge_invoice_booked_twice_or_on_two_registers_is_in_no_figure(
+    settings: Settings,
+) -> None:
+    raw = statement(b2b=b2b(inv("I1"), inv("N1", rev="Y")))
+    twice = [booked("I1"), booked("N1"), booked("N1")]
+    result = run(settings, one_register(raw, *twice))
+    assert aside(result) == [
+        ("reverse_charge", "N1", ["g@/data/docdata/b2b/0/inv/1", "r@line:3", "r@line:4"])
+    ]
+    assert itc(result) == ("180.00", "180.00", "180.00", "0.00")
+    again = [stored("r2", "purchase_register", register_csv(*reversed(twice))), *one_register(raw, *twice)]
+    result = run(settings, again)
+    assert aside(result) == [
+        ("reverse_charge", "N1", ["g@/data/docdata/b2b/0/inv/1", "r2@line:2", "r2@line:3"])
+    ]
+    assert itc(result) == ("180.00", "180.00", "180.00", "0.00")
+    (finding,) = result.data["register_findings"]
+    assert (finding["finding"], len(finding["lineage"])) == ("repeated_documents", 3)
+    # Registers that give it different amounts disagree, as about any other document: no figure at all.
+    differs = one_register(raw, booked("I1"), booked("N1", taxable="999.00"))
+    result = run(settings, [stored("r2", "purchase_register", register_csv(*twice[:2])), *differs])
+    assert (result.missing, list(result.data)) == (["document:r2", "document:r"], ["register_findings"])
+
+
+@pytest.mark.parametrize("rows", [1, 2])
+@pytest.mark.parametrize(
+    "docdata",
+    [
+        {"b2b": b2b(inv("N1"), inv("N1", rev="Y"))},
+        {"b2b": b2b(inv("N1", rev="Y"), inv("N1"))},
+        {"b2b": b2b(inv("N1")), "b2ba": b2b(inv("N1", txval=1100, cgst=99, sgst=99))},
+    ],
+    ids=["ordinary-first", "reverse-charge-first", "amendment"],
+)
+def test_an_ordinary_document_like_a_set_aside_one_is_never_eligible(
+    settings: Settings, docdata: dict[str, Any], rows: int
+) -> None:
+    """Which of the two the register books is not known, so its rows stand with the set-aside one."""
+    result = run(settings, one_register(statement(**docdata), *[booked("N1")] * rows))
+    assert result.outcome == "unknown" and len(result.data["not_matched"]) == 1
+    assert result.data["not_matched"][0]["lineage"][1:] == refs(*(f"r:{n + 2}" for n in range(rows)))
+    assert (matched(result), held(result)) == ([], [("missing_in_register", "invoice", "N1")])
+    assert itc(result) == ("0.00", "180.00", "0.00", "0.00")
+    assert SEE in result.data["mismatches"][0]["suggested_fix"]
+
+
+def test_one_number_as_invoice_and_as_debit_note_is_two_documents(settings: Settings) -> None:
+    rows = [booked("N1"), booked("N1", "Debit Note")]
+    for raw, kept in (
+        (statement(b2b=b2b(inv("N1", rev="Y")), cdnr=cdnr(note("N1", "D"))), "debit_note"),
+        (statement(b2b=b2b(inv("N1")), cdnr=cdnr(note("N1", "D", rev="Y"))), "invoice"),
+        (statement(b2b=b2b(inv("N1")), cdnra=cdnr(note("N1", "D"))), "invoice"),
+    ):
+        result = run(settings, one_register(raw, *rows))
+        assert (matched(result), held(result)) == ([(kept, "N1")], [])
+        assert itc(result) == ("180.00", "180.00", "180.00", "0.00")
+        assert len(result.data["not_matched"][0]["lineage"]) == 2
+
+
+def test_a_row_is_listed_once_however_many_set_aside_documents_share_its_number(settings: Settings) -> None:
+    """2,000 rows and 2,000 documents of one number: 4,000 references, not one for each combination."""
+    many = 2_000
+    raw = statement(b2b=b2b(*[inv("N1", rev="Y")] * many), b2ba=b2b(inv("N1")))
+    result = run(settings, one_register(raw, *[booked("N1")] * many))
+    listed = [len(n["lineage"]) for n in result.data["not_matched"]]
+    assert listed == [1 + many] + [1] * many
+    assert result.missing == [RCM, AMENDED]
+
+
+def test_nothing_left_to_match_is_still_a_match_of_the_rest(settings: Settings) -> None:
+    raw = statement(b2b=b2b(inv("N1", rev="Y")))
+    only = run(settings, one_register(raw, booked("N1")))
+    assert (only.missing, matched(only), held(only)) == ([RCM], [], [])  # the register is not missing
+    assert itc(only) == ("0.00",) * 4
+    assert only.documents_used == ("g", "r")
+    unbooked = run(settings, one_register(raw, booked("I1")))
+    assert (unbooked.missing, held(unbooked)) == ([RCM], [("missing_in_gstr2b", "invoice", "I1")])
+    assert itc(unbooked) == ("180.00", "0.00", "0.00", "180.00")
+
+
+def test_a_match_that_cannot_be_made_names_the_rulings_too(settings: Settings) -> None:
+    raw = statement(b2b=b2b(inv("N1", rev="Y")), isd=SET_ASIDE_SECTIONS["isd"][0])
+    result = run(settings, [stored("g", "gstr2b", raw)])
+    assert (result.outcome, result.missing) == ("unknown", ["document.purchase_register", RCM, ISD])
+    assert (list(result.data), len(result.data["not_matched"])) == (["not_matched"], 2)
+    assert result.documents_used == ("g",)
+    assert "2 GSTR-2B document(s) set aside" in result.summary and "totals" not in result.summary
+
+
+def test_the_summary_counts_each_kind_and_says_who_decides(settings: Settings) -> None:
+    october = statement("102026", b2b=b2b(inv("N9", rev="Y")))
+    raw = statement(
+        b2b=b2b(inv("I1"), inv("N1", rev="Y")),
+        b2ba=b2b(inv("N2")),
+        cdnra=cdnr(note("N3")),
+        isd=[{"ctin": A, "doclist": [{"docnum": "N4"}]}],
+        impg=[{"boenum": "N5"}],
+        impgsez=[{"ctin": A, "boe": [{"boenum": "N6"}]}],
+    )
+    docs = [*one_register(raw, booked("I1"), booked("N1"), booked("N2")), stored("o", "gstr2b", october)]
+    result = run(settings, docs, end="2026-10-31")
+    assert result.missing == [RCM, AMENDED, ISD, IMPORTS]
+    assert result.summary.startswith(
+        "7 GSTR-2B document(s) set aside (reverse charge: 2, amendments: 2, ISD credits: 1, imports of "
+        "goods: 2). Lodgr does not decide their ITC: a person has to. See not_matched. The matches and totals leave "
+        "them and their 2 register row(s) out. Matched 1 documents; "
+    )
+    assert result.data["not_matched"][-1]["lineage"][0]["document_id"] == "o"
+    assert A not in result.summary and "N1" not in result.summary
+
+
+@pytest.mark.parametrize(
+    "docdata",
+    [
+        {"b2ba": "SECRET"},
+        {"b2ba": {"ctin": A}},
+        {"b2ba": ["SECRET"]},
+        {"b2ba": [{"ctin": "SECRET", "inv": [inv("N1")]}]},
+        {"b2ba": [{"inv": [inv("N1")]}]},
+        {"b2ba": [{"ctin": A}]},  # its documents are elsewhere: said, never passed over
+        {"b2ba": [{"ctin": A, "inv": None}]},
+        {"b2ba": [{"ctin": A, "inv": [None]}]},
+        {"b2ba": b2b({"oinum": "SECRET"})},
+        {"b2ba": b2b(inv(" "))},
+        {"b2ba": b2b(inv("SECRET" * 11))},
+        {"b2ba": b2b(inv(7))},  # type: ignore[arg-type]
+        {"cdnra": cdnr(note("SECRET", "SECRET"))},
+        {"cdnra": cdnr(note("SECRET", ["C"]))},  # type: ignore[arg-type]
+        {"cdnra": cdnr({k: v for k, v in note("SECRET").items() if k != "typ"})},
+        {"isd": [{"ctin": A, "inv": [inv("SECRET")]}]},
+        {"isd": [{"ctin": A, "doclist": [{"docnum": None}]}]},
+        {"impg": ["SECRET"]},
+        {"impg": [{}]},
+        {"impg": {"boenum": "SECRET"}},
+        {"impgsez": [{"boenum": "SECRET"}]},
+        {"impgsez": [{"ctin": A, "boe": {"boenum": "SECRET"}}]},
+        {"b2b": b2b(inv("SECRET", rev="Y", cgst="SECRET"))},  # read in full, whatever rev says
+        # sections of the GSTR-2B that no contract defines yet
+        {"isda": [{"ctin": A, "doclist": [{"docnum": "SECRET"}]}]},
+        {"impga": [{"boenum": "SECRET"}]},
+        {"impgseza": [{"ctin": A, "boe": [{"boenum": "SECRET"}]}]},
+        {"ecom": b2b(inv("SECRET"))},
+        {"ecoma": b2b(inv("SECRET"))},
+        {"SECRET": [1]},
+    ],
+)
+def test_a_document_that_cannot_be_named_makes_the_statement_unreadable(
+    settings: Settings, docdata: dict[str, Any]
+) -> None:
+    result = run(settings, one_register(statement(**({"b2b": b2b(inv("I1"))} | docdata)), booked("I1")))
+    assert (result.outcome, result.missing, result.data) == ("unknown", ["document:g"], {})
+    assert "/data/docdata" in result.summary and "SECRET" not in result.summary
+
+
+@pytest.mark.parametrize("empty", [[], {}, None])
+def test_a_section_with_nothing_in_it_changes_nothing(settings: Settings, empty: Any) -> None:
+    plain = run(settings, one_register(statement(b2b=b2b(inv("I1"))), booked("I1")))
+    sections = dict.fromkeys([*SET_ASIDE_SECTIONS, "isda"], empty)
+    result = run(settings, one_register(statement(b2b=b2b(inv("I1")), **sections), booked("I1")))
+    assert result == plain and plain.outcome == "ok"
+
+
+def test_debit_notes_on_several_registers_are_read_like_any_document(settings: Settings) -> None:
+    raw = statement(b2b=b2b(inv("I1")), cdnr=cdnr(note("D1", "D")))
+    both, debit = register_csv(booked("I1"), booked("D1", "Debit Note")), booked("D1", "Debit Note")
+
+    def with_registers(*contents: bytes) -> Any:
+        uploads = [stored(f"r{n}", "purchase_register", c) for n, c in enumerate(contents, start=1)]
+        return run(settings, [*uploads, stored("g", "gstr2b", raw)])
+
+    for uploads, repeated in (
+        ([both], 0),
+        ([both, both.replace(b"\n", b"\r\n")], 2),
+        ([register_csv(booked("I1")), register_csv(debit)], 0),
+        ([register_csv(booked("I1")), both], 1),
+    ):
+        result = with_registers(*uploads)
+        assert (result.outcome, matched(result)) == ("ok", [("invoice", "I1"), ("debit_note", "D1")])
+        assert itc(result) == ("360.00", "360.00", "360.00", "0.00")
+        assert sum(len(f["lineage"]) for f in result.data["register_findings"]) == repeated
+    corrected = with_registers(both, both.replace(b"D1,05-09-2026,29,1000.00", b"D1,05-09-2026,29,1001.00"))
+    (finding,) = corrected.data["register_findings"]
+    assert (finding["finding"], finding["document_type"]) == ("document_differs", "debit_note")

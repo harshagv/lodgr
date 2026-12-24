@@ -83,12 +83,13 @@ def test_the_financial_year_starts_on_1_april(day: date, year: int) -> None:
     [
         row("SS/1", gstin="27ZZZCM2002B1ZL"),
         row("SS/1", kind="credit_note"),
+        row("SS/1", kind="debit_note"),
         row("SS/1", when=date(2026, 3, 31)),
         row("ss/1"),  # as in the GSTR-2B match, the number is compared as written
         row("SS/01"),
         row("SS /1"),
     ],
-    ids=["gstin", "type", "financial-year", "case", "leading-zero", "spacing"],
+    ids=["gstin", "credit-note", "debit-note", "financial-year", "case", "leading-zero", "spacing"],
 )
 def test_another_document(other: TaxDocument) -> None:
     this = row("SS/1")

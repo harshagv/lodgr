@@ -171,6 +171,31 @@ withdraws the wrong one (see "Withdrawing a document"), and the match or the dra
 goes for two different GSTR-2B files for one month, and for two different sales registers with rows in the
 period.
 
+**GSTR-2B documents Lodgr does not decide (India).** The `gstr2b_itc` match covers B2B invoices, credit notes
+and debit notes. Four kinds of document are set aside until a practising CA has ruled how Lodgr should treat
+them:
+
+| Set aside | In the GSTR-2B | `missing` names |
+|---|---|---|
+| reverse-charge invoices and notes | `b2b`, `cdnr` with `rev` "Y" | `ruling.gstr2b_reverse_charge` |
+| amendments of earlier documents | `b2ba`, `cdnra` | `ruling.gstr2b_amendments` |
+| ISD credits | `isd` | `ruling.gstr2b_isd` |
+| imports of goods | `impg`, `impgsez` | `ruling.gstr2b_imports` |
+
+- The run is `unknown`. `data.not_matched` lists each of these documents with its place in the GSTR-2B and the
+  purchase register rows of the same supplier GSTIN, number and type. None of them is in `matched`,
+  `mismatches` or `totals`; everything else is matched as usual.
+- A row booked under another GSTIN, number or type cannot be recognised as such a document's. It is held as
+  `missing_in_gstr2b`, never eligible, and is still in the register's total and the ITC on hold.
+- Table 4(A)(5) of the GSTR-3B draft is `unknown` for the same reasons. The preparer works it out with the
+  CA and enters it by hand; it is then flagged as untraced, and the approver has to acknowledge that.
+- A GSTR-2B with any other kind of document in it, or with an invoice or note that does not say whether it is
+  under reverse charge, is not read: the run is `unknown` and names the file.
+- **Results from before this was added (December 2026)** may count a reverse-charge invoice or note as ordinary
+  ITC, in the match and in Table 4(A)(5). Lodgr does not change or flag them. Run the match again and redraft
+  the GSTR-3B for every month whose GSTR-2B has an invoice or note with `rev` "Y"; a return that is in review,
+  approved or exported has to be reopened first.
+
 ## How it is built
 
 Three agent teams with one job each (see `CLAUDE.md` and `agents/`): Team 1 writes tests from

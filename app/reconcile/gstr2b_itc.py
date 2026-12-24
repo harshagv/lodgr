@@ -13,6 +13,23 @@ Several purchase registers with rows in the period (ISS-0063; app/reconcile/purc
 documents that a later register repeats are counted once, registers with none in common are added, and
 registers that disagree make the run unknown. ``data.register_findings`` says which rows and why.
 
+**Set aside** (ISS-0013; app/reconcile/gstr2b_documents.py decides which). A reverse-charge document, an
+amendment, an ISD credit or an import of goods awaits a CA's ruling. :func:`leave_out` takes the register
+rows of these documents (same supplier GSTIN, number and type, compared as in the match) out before
+anything is paired or summed, so neither side can reach a pair, a total or GSTR-3B. The run is ``unknown``,
+``missing`` names each ruling, ``data.not_matched`` lists each document with its rows, and the rest of the
+match is given as always. Where the contract leaves room, the reading without a figure is taken:
+
+- An ordinary document with the supplier, number and type of a set-aside one (an invoice and its amendment
+  in one statement) does not get the register's row back: which of the two was booked is not known. It is
+  ``missing_in_register``, and its suggested fix points at ``not_matched``.
+- A row booked under another GSTIN, number or type is not known to be the set-aside document's. It is held
+  as ``missing_in_gstr2b``, never eligible; if it has the number, its suggested fix says so too.
+- An amendment takes out the rows with its own number. The number it amends is not read: an original in the
+  same statement under another number is matched like any document.
+- A row is listed once, with the first document it belongs to. The register has no type for an ISD document
+  or a bill of entry, so a row of any type with its supplier and number is its row.
+
 Matching, in this order, each document used at most once:
 
 1. Same key (supplier GSTIN, document number, document type): identical taxable value and taxes
@@ -23,15 +40,16 @@ Matching, in this order, each document used at most once:
 3. Everything else is ``missing_in_gstr2b`` (register only) or ``missing_in_register``.
 
 Wherever a pairing would be a guess (several candidates), the documents stay unpaired. ITC = IGST +
-CGST + SGST + cess, and a credit note counts negative. Eligible ITC is only what the register and an
-``itcavl`` "Y" GSTR-2B document agree on exactly (CGST Rules rule 36(4)(b)); amount and GSTIN
-mismatches are held in full for the preparer, never resolved by picking one side's figure.
+CGST + SGST + cess; a credit note counts negative, a debit note counts like an invoice (CGST Act
+s.16(2)(a)). Eligible ITC is only what the register and an ``itcavl`` "Y" GSTR-2B document agree on
+exactly (CGST Rules rule 36(4)(b)); amount and GSTIN mismatches are held in full for the preparer, never
+resolved by picking one side's figure.
 """
 
 from __future__ import annotations
 
-from collections import defaultdict
-from collections.abc import Callable, Hashable, Iterable, Iterator
+from collections import Counter, defaultdict
+from collections.abc import Callable, Collection, Hashable, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date
@@ -42,6 +60,8 @@ from app.agents.base import AgentContext
 from app.reconcile.gstr2b_documents import (
     TAX_HEADS,
     Gstr2b,
+    SetAside,
+    SetAsideReason,
     TaxDocument,
     UnreadableDocument,
     gstr2b_documents,
@@ -50,7 +70,7 @@ from app.reconcile.gstr2b_documents import (
     read_purchase_register,
 )
 from app.reconcile.purchase_registers import CombinedRegisters, combine
-from app.reconcile.shared import money
+from app.reconcile.shared import Lineage, money
 from app.schemas import AgentResult, Outcome
 from app.task_types import ReconcileRequested
 from app.tenant_data import ClientFacts, DocumentInfo, TenantReader
@@ -78,6 +98,19 @@ SUGGESTED_FIX: dict[Category, str] = {
         "purchase was received and should be booked, or was booked in another period; no ITC is "
         "taken on it until the register and GSTR-2B agree."
     ),
+}
+
+SEE_NOT_MATCHED = (
+    " GSTR-2B also has a document with this number that is set aside for a person to decide, with any "
+    "register row of the same supplier, number and type (see not_matched). Check first whether it is this one."
+)
+
+# Why a document is set aside: what ``missing`` names, in this order, and what the summary calls it.
+RULINGS: dict[SetAsideReason, tuple[str, str]] = {
+    "reverse_charge": ("ruling.gstr2b_reverse_charge", "reverse charge"),
+    "amendment": ("ruling.gstr2b_amendments", "amendments"),
+    "isd": ("ruling.gstr2b_isd", "ISD credits"),
+    "import_of_goods": ("ruling.gstr2b_imports", "imports of goods"),
 }
 
 RegisterFinding = Literal["repeated_documents", "document_differs", "not_on_later_register"]
@@ -184,6 +217,69 @@ def match(register: list[TaxDocument], gstr2b: list[TaxDocument]) -> list[Pair]:
     return sorted(pairs, key=lambda p: position[id(p.document)])
 
 
+# -- Documents awaiting a ruling ------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class NotMatched:
+    """A set-aside GSTR-2B document and the register rows that are its own."""
+
+    document: SetAside
+    rows: tuple[TaxDocument, ...]
+
+    def lineage(self) -> list[Lineage]:
+        return [self.document.lineage(), *(row.lineage() for row in self.rows)]
+
+    def view(self) -> dict[str, Any]:
+        return {
+            "reason": self.document.reason,
+            "section": self.document.section,
+            "document_number": self.document.number,
+            "lineage": self.lineage(),
+        }
+
+
+def leave_out(
+    register: Iterable[TaxDocument], set_aside: list[SetAside]
+) -> tuple[list[TaxDocument], tuple[NotMatched, ...]]:
+    """The register rows left to match, and each set-aside document with the rows that are its own (module
+    docstring). One step per row and document, however many share a number."""
+    owner: dict[tuple[str, str, str], int] = {}
+    for i, document in enumerate(set_aside):
+        for document_type in document.types:
+            owner.setdefault((document.gstin, document.number, document_type), i)
+    left: list[TaxDocument] = []
+    rows: dict[int, list[TaxDocument]] = defaultdict(list)
+    for row in register:
+        i = owner.get(_key(row), -1)
+        (left if i < 0 else rows[i]).append(row)
+    return left, tuple(NotMatched(doc, tuple(rows.get(i, ()))) for i, doc in enumerate(set_aside))
+
+
+def rulings(not_matched: Iterable[NotMatched]) -> list[str]:
+    """What ``missing`` names for these documents."""
+    reasons = {n.document.reason for n in not_matched}
+    return [ruling for reason, (ruling, _) in RULINGS.items() if reason in reasons]
+
+
+def _set_aside_note(not_matched: Collection[NotMatched]) -> str:
+    if not not_matched:
+        return ""
+    count = Counter(n.document.reason for n in not_matched)
+    kinds = ", ".join(f"{name}: {count[reason]}" for reason, (_, name) in RULINGS.items() if reason in count)
+    return (
+        f"{len(not_matched)} GSTR-2B document(s) set aside ({kinds}). Lodgr does not decide their ITC: a "
+        "person has to. See not_matched. "
+    )
+
+
+def _left_out_note(not_matched: Collection[NotMatched]) -> str:
+    if not not_matched:
+        return ""
+    rows = sum(len(n.rows) for n in not_matched)
+    return f"The matches and totals leave them and their {rows} register row(s) out. "
+
+
 # -- Output ---------------------------------------------------------------------------------------
 
 
@@ -194,7 +290,9 @@ def _side(doc: TaxDocument | None) -> dict[str, str] | None:
     return {"gstin": doc.gstin, "taxable_value": money(doc.amounts.taxable_value)} | heads
 
 
-def entry(pair: Pair) -> dict[str, Any]:
+def entry(pair: Pair, set_aside_numbers: Collection[str] = ()) -> dict[str, Any]:
+    """The pair as a result shows it. ``set_aside_numbers``: a mismatch with one of these document numbers
+    says that a set-aside document has it too."""
     doc = pair.document
     out: dict[str, Any] = {
         "category": pair.category,
@@ -208,7 +306,8 @@ def entry(pair: Pair) -> dict[str, Any]:
         "lineage": [side.lineage() for side in (pair.register, pair.gstr2b) if side is not None],
     }
     if pair.category != "matched":
-        out["suggested_fix"] = SUGGESTED_FIX[pair.category]
+        seen = SEE_NOT_MATCHED if doc.number in set_aside_numbers else ""
+        out["suggested_fix"] = SUGGESTED_FIX[pair.category] + seen
     return out
 
 
@@ -218,7 +317,7 @@ def eligible_pairs(pairs: Iterable[Pair]) -> list[Pair]:
 
 
 def itc_total(docs: Iterable[TaxDocument]) -> dict[str, Decimal]:
-    """Signed ITC per tax head (credit notes subtract)."""
+    """Signed ITC per tax head (credit notes subtract, invoices and debit notes add)."""
     total = dict.fromkeys(TAX_HEADS, Decimal("0.00"))
     for doc in docs:
         for head, value in doc.amounts.heads().items():
@@ -251,21 +350,22 @@ def totals(
 
 
 class MatchUnknown(Exception):
-    """A required input is absent, unreadable or contradicted: the match is ``unknown`` with
-    ``missing``, and with ``register_findings`` when the purchase registers disagree. ``documents`` are
-    reasons for it that ``missing`` does not name."""
+    """A required input is absent, unreadable or contradicted: there is no match, and the run is
+    ``unknown`` with ``missing``. ``data`` is what can be said all the same: ``register_findings`` when the
+    purchase registers disagree, ``not_matched`` when the GSTR-2B that is there has set-aside documents.
+    ``documents`` are reasons for it that ``missing`` does not name."""
 
     def __init__(
         self,
         summary: str,
         missing: list[str],
-        register_findings: list[dict[str, Any]] | None = None,
+        data: dict[str, Any] | None = None,
         documents: tuple[str, ...] = (),
     ) -> None:
         super().__init__(summary)
         self.summary = summary
         self.missing = missing
-        self.register_findings = register_findings or []
+        self.data = data or {}
         self.documents = documents
 
 
@@ -344,7 +444,7 @@ def _registers_disagree(
         f"{'; '.join(reasons)}. A person must say which register is right, so no ITC figure was "
         "prepared. See register_findings for the rows and the way out.",
         [f"document:{documents[i].id}" for i in found.concerned],
-        findings,
+        {"register_findings": findings},
         tuple(document_id for document_id, i in uploads if i in found.concerned),
     )
 
@@ -374,12 +474,13 @@ def _register_rows(data: TenantReader, client_id: str, start: date, end: date) -
 
 @dataclass(frozen=True)
 class Gstr2bRows:
-    """The documents of the client's own GSTR-2B statements for the period, the uploads they are read
-    from (one per month; a statement can have no document at all), the months (MM/YYYY) with no such
-    statement, and how many statements for the period's months were not used because their
-    ``data.gstin`` is not the client's (or is absent)."""
+    """The documents of the client's own GSTR-2B statements for the period, those to match and those set
+    aside, the uploads they are read from (one per month; a statement can have no document at all), the
+    months (MM/YYYY) with no such statement, and how many statements for the period's months were not used
+    because their ``data.gstin`` is not the client's (or is absent)."""
 
     rows: list[TaxDocument]
+    set_aside: list[SetAside]
     statements: tuple[str, ...]
     absent: list[str]
     not_own: int
@@ -402,6 +503,7 @@ def _gstr2b_rows(data: TenantReader, client_id: str, gstin: str | None, start: d
             continue
         statements[(statement.year, statement.month)].append((doc, statement))
     rows: list[TaxDocument] = []
+    set_aside: list[SetAside] = []
     for (year, month), found in sorted(statements.items()):
         if len(found) > 1:
             raise MatchUnknown(
@@ -412,15 +514,19 @@ def _gstr2b_rows(data: TenantReader, client_id: str, gstin: str | None, start: d
             )
         doc, statement = found[0]
         with _readable(doc, "GSTR-2B"):
-            rows += gstr2b_documents(statement, doc.id)
+            documents = gstr2b_documents(statement, doc.id)
+        rows += documents.to_match
+        set_aside += documents.set_aside
     absent = [f"{month:02d}/{year}" for year, month in wanted if (year, month) not in statements]
     taken = tuple(doc.id for found in statements.values() for doc, _ in found)
-    return Gstr2bRows(rows=rows, statements=taken, absent=absent, not_own=not_own)
+    return Gstr2bRows(rows=rows, set_aside=set_aside, statements=taken, absent=absent, not_own=not_own)
 
 
 @dataclass(frozen=True)
 class PeriodMatch:
-    """The ITC match of one client's period: both sides and how they paired."""
+    """The ITC match of one client's period: both sides and how they paired, without the documents set
+    aside. While there are any (``missing`` then names the rulings), the match does not give the period's
+    ITC."""
 
     register: list[TaxDocument]
     gstr2b: list[TaxDocument]
@@ -428,6 +534,11 @@ class PeriodMatch:
     not_own_gstr2b: int = 0  # statements of another (or no) GSTIN for the period, not used
     repeated: tuple[TaxDocument, ...] = ()  # register rows set aside: a later copy of a document
     documents: tuple[str, ...] = ()  # the uploads it rests on: registers with a row used, GSTR-2Bs
+    not_matched: tuple[NotMatched, ...] = ()  # GSTR-2B documents set aside, with their register rows
+
+    @property
+    def missing(self) -> list[str]:
+        return rulings(self.not_matched)
 
 
 def _not_own_note(count: int) -> str:
@@ -454,24 +565,27 @@ def match_period(data: TenantReader, client: ClientFacts, start: date, end: date
     absent or unreadable, the purchase registers disagree, or the client has no GSTIN on record. Shared
     by the Reconcile kind below and the GSTR-3B draft (Table 4(A)(5))."""
     registers = _register_rows(data, client.id, start, end)
-    register = list(registers.rows)
     gstin = own_gstin(client.registration_id)
     # Read the statements even without a GSTIN, so an unreadable one is still reported.
     found = _gstr2b_rows(data, client.id, gstin, start, end)
+    register, not_matched = leave_out(registers.rows, found.set_aside)
     gaps: dict[str, str] = {}
     if gstin is None:
         gaps["client.registration_id"] = (
             "the client has no GSTIN on record, so no GSTR-2B can be shown to be its own"
         )
-    if not register:
+    if not registers.rows:
         gaps["document.purchase_register"] = "no purchase register row is dated in the period"
     if gstin is not None and found.absent:
         gaps["document.gstr2b"] = f"no GSTR-2B of the client's GSTIN for {', '.join(found.absent)}"
     if gaps:
         raise MatchUnknown(
-            f"Cannot match ITC: {'; '.join(gaps.values())}. Record or upload it and run the match again."
+            _set_aside_note(not_matched)
+            + f"Cannot match ITC: {'; '.join(gaps.values())}. Record or upload it and run the match again."
             + (_not_own_note(found.not_own) if gstin is not None else ""),
-            list(gaps),
+            [*gaps, *rulings(not_matched)],
+            {"not_matched": [n.view() for n in not_matched]} if not_matched else {},
+            tuple(sorted({ref["document_id"] for n in not_matched for ref in n.lineage()})),
         )
     gstr2b = found.rows
     return PeriodMatch(
@@ -480,7 +594,8 @@ def match_period(data: TenantReader, client: ClientFacts, start: date, end: date
         pairs=match(register, gstr2b),
         not_own_gstr2b=found.not_own,
         repeated=registers.repeated,
-        documents=tuple(sorted({*(row.document_id for row in register), *found.statements})),
+        documents=tuple(sorted({*(row.document_id for row in registers.rows), *found.statements})),
+        not_matched=not_matched,
     )
 
 
@@ -490,13 +605,17 @@ def _prepare(ctx: AgentContext, payload: ReconcileRequested) -> AgentResult:
         raise MatchUnknown("This firm has no client with that id, so nothing was reconciled.", ["client"])
     found = match_period(ctx.data, client, payload.period_start, payload.period_end)
     register, gstr2b, pairs = found.register, found.gstr2b, found.pairs
+    not_matched = [n.view() for n in found.not_matched]
+    set_aside_numbers = {n.document.number for n in found.not_matched}
     matched = [entry(p) for p in pairs if p.category == "matched"]
-    mismatches = [entry(p) for p in pairs if p.category != "matched"]
+    mismatches = [entry(p, set_aside_numbers) for p in pairs if p.category != "matched"]
     total = totals(register, gstr2b, pairs)
     return AgentResult(
-        outcome=Outcome.OK,
+        outcome=Outcome.UNKNOWN if found.missing else Outcome.OK,
         summary=(
-            f"Matched {len(matched)} documents; {len(mismatches)} mismatches held for the preparer. "
+            _set_aside_note(found.not_matched)
+            + _left_out_note(found.not_matched)
+            + f"Matched {len(matched)} documents; {len(mismatches)} mismatches held for the preparer. "
             f"Eligible ITC INR {total['eligible_itc']['total']} of INR {total['register_itc']['total']} "
             f"in the register; INR {total['itc_on_hold']['total']} on hold. Prepared for review, not filed."
             + _repeated_note(len(found.repeated))
@@ -513,7 +632,9 @@ def _prepare(ctx: AgentContext, payload: ReconcileRequested) -> AgentResult:
             "register_findings": (
                 [_register_finding("repeated_documents", found.repeated)] if found.repeated else []
             ),
+            **({"not_matched": not_matched} if not_matched else {}),
         },
+        missing=found.missing,
         documents_used=found.documents,
     )
 
@@ -522,11 +643,10 @@ def reconcile(ctx: AgentContext, payload: ReconcileRequested) -> AgentResult:
     try:
         return _prepare(ctx, payload)
     except MatchUnknown as unknown:
-        findings = unknown.register_findings
         return AgentResult(
             outcome=Outcome.UNKNOWN,
             summary=unknown.summary,
-            data={"register_findings": findings} if findings else {},
+            data=unknown.data,
             missing=unknown.missing,
             documents_used=unknown.documents,
         )

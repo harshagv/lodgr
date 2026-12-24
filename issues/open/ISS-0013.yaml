@@ -95,3 +95,60 @@ notes: |
   figure for rev "Y" invoices. needs_human stays true: a practising CA must still rule on the four
   set-aside treatments (and check the debit-note figures and the GSTR-2B field names) before they
   become figures. ROUTE: fixer now.
+
+  FIXER-55 (2026-12-25, branch fix/ISS-0013-gstr2b-sections): the interim is built, to Team 1's contract. The
+  four treatments are still open (questions below), so needs_human stays true.
+  - app/reconcile/gstr2b_documents.py: one table, SECTIONS, says which sections are read and why one is set
+    aside; gstr2b_documents() is the one place that decides, and returns the documents to match and those set
+    aside. The latter have no amounts, so nothing can count them. "Debit Note" and typ "D" are read.
+  - app/reconcile/gstr2b_itc.py: leave_out() takes the register rows of set-aside documents out before
+    anything is paired or summed. match(), totals() and combine() are unchanged.
+  - app/returns/gstr3b.py: 4(A)(5) is unknown with the match's missing.
+  CHECKED against f911361 with the same input. Without the new kinds (the golden registers and statement, 49,500
+  random clients): match and 4(A)(5) byte for byte the same, but for the text about an unknown section ("other
+  than b2b and cdnr" is no longer true). With them (49,500 random clients): the rest of the match is what the old
+  code gives without those documents.
+  CHOICES where the contract leaves room. TEAM 1, please confirm:
+  1. rev is trimmed and upper-cased. Missing, or neither Y nor N: the statement is unreadable. Taking it for N
+     would claim credit on a guess, for Y would report a reverse charge nobody stated.
+  2. An ordinary document with the supplier, number and type of a set-aside one (an invoice and its amendment in
+     one statement): the register rows stand with the set-aside one, the ordinary one is missing_in_register.
+     No eligible ITC on either; the ordinary one is still in the GSTR-2B total.
+  3. A row booked under another GSTIN, number or type is not the document's row by the contract. It is
+     missing_in_gstr2b: never matched or eligible, but in register ITC and ITC on hold. If the number is the
+     same, the suggested fix points at not_matched, so nobody asks a supplier to report it again.
+  4. ISD documents and bills of entry have no Document Type on the register, so a row of any type with that
+     GSTIN and number is theirs. impg names no supplier, so no row is ever its own.
+  5. Each register row is listed once, with the first set-aside document it belongs to.
+  6. The financial year is not compared, as in the match itself: in a period over 31 March a number used in both
+     years can take out one row too many, never one too few.
+  7. An amendment takes out rows with its own number, not with the original one (oinum, ontnum are not read). If
+     it renumbers a document whose original is in the same statement, the original is matched as usual.
+  8. A match that cannot be made (no register, a month without GSTR-2B) names the rulings and lists the
+     documents too. not_matched is absent when there is nothing in it.
+  STILL REFUSED as unreadable, because no contract names them: ISD amendments (isda), amended imports (impga,
+  impgseza) and documents through e-commerce operators (ecom, ecoma). Names as I know them, not verified; the
+  GSTN FAQ lists these kinds. A supplier entry without its list of documents is refused in the new sections.
+  RESULTS STORED BEFORE THIS (user, Team 2): a match or a draft may hold a rev "Y" invoice as eligible ITC, or a
+  rev "Y" credit note as a reduction. They are not changed, and nothing in Lodgr tells the firm: results carry no
+  version of the code, and an old draft can still be sent for review (tried on a database written by f911361;
+  a new match and a redraft then gave unknown). The firm runs the match again and redrafts every month whose
+  GSTR-2B has rev "Y" in b2b or cdnr; a return in review, approved or exported is reopened first, and what was
+  filed is for its CA. README says so. Whether Lodgr should flag such results is a new issue, if wanted.
+  WITHDRAWALS (Team 1): a preparer enters 4(A)(5) by hand because of a ruling, then the GSTR-2B is withdrawn: the
+  return stays flagged until it is redrafted, although the document gave no figure. A third case of "Not tested"
+  in tests/scenarios/test_document_withdrawal.py; it errs on the side of a redraft.
+  FOR A PRACTISING CA:
+  a. Reverse charge: is the credit taken in 4(A)(3) in the month the tax is paid, and what shows Lodgr that it was
+     paid? Which GSTR-2B documents belong in 3.1(d)? How do reverse-charge credit and debit notes adjust it?
+  b. Table 4(A)(5) is "other than reverse charge" on the form, ISD goes to 4(A)(4), imports to 4(A)(1). May 4(A)(5)
+     be given while only such documents are undecided? Today any of them makes it unknown.
+  c. Amendments: does the amended document replace the original or is only the difference taken, in which period,
+     and what if the original was never matched, is in the same statement, or has another number?
+  d. ISD: is the credit matched with a register row at all, on which document and type, and what of ISD credit notes?
+  e. Imports: which register row is a bill of entry matched with, and what of one amended or under another GSTIN?
+  f. A row that looks like a set-aside document booked under another GSTIN: should it stay in the ITC on hold?
+  g. Debit notes: are 3a and 3b of the golden README (in-reco-2026q2) right, also when the note is of an earlier year's
+     invoice (CGST Act s.16(4))?
+  h. The GSTR-2B field names, best from a real download with the identifiers replaced: rev, typ, itcavl, doclist,
+     docnum, boe, boenum (text or number?), and the sections listed above as refused.

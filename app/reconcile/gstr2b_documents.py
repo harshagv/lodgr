@@ -9,10 +9,17 @@ register's ``Total``) is never read into a figure, so text a client or supplier 
 the match. Money is ``Decimal`` from the exact text of the document, never a float.
 
 Layouts: tests/golden/in-reco-2026q2/README.md and tests/m2_support.py item 4. The GSTR-2B field
-names there are not yet verified against an official GSTN schema (ISS-0011 notes), so only the
-B2B invoices (``docdata.b2b[].inv[]``) and B2B credit notes (``docdata.cdnr[].nt[]``, ``typ`` "C")
-the tests define are read; a statement with any other non-empty section or note type is unreadable
-here rather than partly counted.
+names there are not yet verified against an official GSTN schema (ISS-0011 notes), so only the sections
+the tests define are read (``SECTIONS``); a statement with any other non-empty section or note type is
+unreadable here rather than partly counted.
+
+**Matched or set aside** (ISS-0013). B2B invoices, credit notes and debit notes (``b2b``, ``cdnr``) are
+read in full for the match. Reverse-charge documents (``rev`` "Y" there), amendments, ISD credits and
+imports of goods await a practising CA's ruling: they come back as :class:`SetAside`, with only what names
+them, so no figure of theirs exists that could reach a total. ``rev`` has to say Y or N (in any case,
+spaces around it ignored). Without that, whether a document is ordinary ITC is not known, and the statement
+is unreadable: taking it for N would claim credit on a guess, and for Y would report a reverse charge that
+the statement does not state.
 """
 
 from __future__ import annotations
@@ -21,6 +28,7 @@ import csv
 import io
 import json
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -30,20 +38,43 @@ from app.document_formats import PURCHASE_REGISTER_HEADER
 from app.documents import MAX_DOCUMENT_BYTES
 from app.reconcile.shared import CENT, Lineage, document_ref, line_locator, read_amount, to_cents
 
-DocumentType = Literal["invoice", "credit_note"]
+DocumentType = Literal["invoice", "credit_note", "debit_note"]
+SetAsideReason = Literal["reverse_charge", "amendment", "isd", "import_of_goods"]
 TAX_HEADS = ("igst", "cgst", "sgst", "cess")
 MONEY_LIMIT = Decimal(10) ** 15  # sanity bound on any one figure, not a statutory value
 
-REGISTER_TYPES: dict[str, DocumentType] = {"Invoice": "invoice", "Credit Note": "credit_note"}
+REGISTER_TYPES: dict[str, DocumentType] = {
+    "Invoice": "invoice",
+    "Credit Note": "credit_note",
+    "Debit Note": "debit_note",
+}
 REGISTER_MONEY = re.compile(r"^\d{1,15}(\.\d{1,2})?$")
 GSTIN = re.compile(r"^[0-9A-Z]{15}$")
 DMY = re.compile(r"^(\d{2})-(\d{2})-(\d{4})$")
 RTNPRD = re.compile(r"^(0[1-9]|1[0-2])(\d{4})$")
 MAX_DOCUMENT_NUMBER = 64  # sanity bound, not a statutory value
-# (section, list of documents, document number key, document type) read from ``data.docdata``
-GSTR2B_SECTIONS: tuple[tuple[str, str, str, DocumentType], ...] = (
-    ("b2b", "inv", "inum", "invoice"),
-    ("cdnr", "nt", "ntnum", "credit_note"),
+EMPTY: tuple[Any, ...] = ([], {}, None)  # a section with no document in it
+
+
+@dataclass(frozen=True)
+class Section:
+    """A section of ``data.docdata`` that is read, and how."""
+
+    name: str
+    documents: str | None  # each supplier's list of documents; None: the section lists them, with no supplier
+    number: str  # the key of the document number
+    type: DocumentType | Literal["note", "any"]  # note: ``typ`` says which; any: the register has none for it
+    set_aside: SetAsideReason | None = None  # None: matched, unless ``rev`` says reverse charge
+
+
+SECTIONS = (
+    Section("b2b", "inv", "inum", "invoice"),
+    Section("cdnr", "nt", "ntnum", "note"),
+    Section("b2ba", "inv", "inum", "invoice", set_aside="amendment"),
+    Section("cdnra", "nt", "ntnum", "note", set_aside="amendment"),
+    Section("isd", "doclist", "docnum", "any", set_aside="isd"),
+    Section("impg", None, "boenum", "any", set_aside="import_of_goods"),
+    Section("impgsez", "boe", "boenum", "any", set_aside="import_of_goods"),
 )
 
 
@@ -70,7 +101,7 @@ class Amounts:
 
 @dataclass(frozen=True)
 class TaxDocument:
-    """One register row or one GSTR-2B document; ``amounts`` are positive for credit notes too."""
+    """One register row or one GSTR-2B document to match; ``amounts`` are positive for credit notes too."""
 
     gstin: str
     number: str
@@ -83,12 +114,29 @@ class TaxDocument:
 
     @property
     def sign(self) -> int:
-        """A credit note reduces ITC."""
+        """A credit note reduces ITC; an invoice and a debit note add to it."""
         return -1 if self.document_type == "credit_note" else 1
 
     @property
     def signed_itc(self) -> Decimal:
         return self.sign * self.amounts.itc
+
+    def lineage(self) -> Lineage:
+        return document_ref(self.document_id, self.locator)
+
+
+@dataclass(frozen=True)
+class SetAside:
+    """A GSTR-2B document that is not matched, because its treatment awaits a CA's ruling. It has no
+    amounts: nothing here may count them."""
+
+    reason: SetAsideReason
+    section: str
+    number: str
+    gstin: str  # empty for an import that names no supplier, so no register row is ever its own
+    types: tuple[DocumentType, ...]  # what the register can book it as; every type when it has none for it
+    document_id: str
+    locator: str
 
     def lineage(self) -> Lineage:
         return document_ref(self.document_id, self.locator)
@@ -153,7 +201,7 @@ def read_purchase_register(raw: bytes, document_id: str) -> list[TaxDocument]:
                 raise UnreadableDocument(f"{where}: wrong number of columns")
             gstin, _name, kind, number, when, _pos, taxable, igst, cgst, sgst, cess, _total = row
             if kind.strip() not in REGISTER_TYPES:
-                raise UnreadableDocument(f"{where}: Document Type is neither Invoice nor Credit Note")
+                raise UnreadableDocument(f"{where}: Document Type is not Invoice, Credit Note or Debit Note")
             money = [register_money(v, where) for v in (taxable, igst, cgst, sgst, cess)]
             rows.append(
                 TaxDocument(
@@ -238,13 +286,26 @@ def _json_list(container: dict[str, Any], key: str, where: str) -> list[Any]:
     return value
 
 
-def _gstr2b_document(
-    item: Any, gstin: str, document_type: DocumentType, number_key: str, document_id: str, where: str
+def _types(item: dict[str, Any], section: Section, where: str) -> tuple[DocumentType, ...]:
+    """The register's Document Type for the document; every one when the register has none for it."""
+    if section.type == "any":
+        return tuple(REGISTER_TYPES.values())
+    if section.type != "note":
+        return (section.type,)
+    typ = item.get("typ")
+    if typ not in ("C", "D"):
+        raise UnreadableDocument(f"{where}/typ: neither C (credit note) nor D (debit note)")
+    return ("credit_note" if typ == "C" else "debit_note",)
+
+
+def _tax_document(
+    item: dict[str, Any],
+    gstin: str,
+    document_type: DocumentType,
+    number_key: str,
+    document_id: str,
+    where: str,
 ) -> TaxDocument:
-    if not isinstance(item, dict):
-        raise UnreadableDocument(f"{where}: not an object")
-    if document_type == "credit_note" and item.get("typ") != "C":
-        raise UnreadableDocument(f"{where}/typ: only credit notes (typ C) are supported")
     itcavl = item.get("itcavl")
     if itcavl not in ("Y", "N"):
         raise UnreadableDocument(f"{where}/itcavl: neither Y nor N")
@@ -261,19 +322,63 @@ def _gstr2b_document(
     )
 
 
-def gstr2b_documents(statement: Gstr2b, document_id: str) -> list[TaxDocument]:
-    """B2B invoices then B2B credit notes, each with its RFC 6901 pointer into the statement."""
-    for key, section in statement.docdata.items():
-        if key not in {name for name, *_ in GSTR2B_SECTIONS} and section not in ([], {}, None):
-            raise UnreadableDocument("/data/docdata: has a section other than b2b and cdnr")
-    found: list[TaxDocument] = []
-    for section, items_key, number_key, document_type in GSTR2B_SECTIONS:
-        base = f"/data/docdata/{section}"
-        for i, supplier in enumerate(_json_list(statement.docdata, section, "/data/docdata")):
-            if not isinstance(supplier, dict):
-                raise UnreadableDocument(f"{base}/{i}: not an object")
-            gstin = _gstin(supplier.get("ctin"), f"{base}/{i}/ctin")
-            for j, item in enumerate(_json_list(supplier, items_key, f"{base}/{i}")):
-                where = f"{base}/{i}/{items_key}/{j}"
-                found.append(_gstr2b_document(item, gstin, document_type, number_key, document_id, where))
+def _reverse_charge(item: dict[str, Any], where: str) -> bool:
+    rev = item.get("rev")
+    flag = rev.strip().upper() if isinstance(rev, str) else ""
+    if flag not in ("Y", "N"):
+        raise UnreadableDocument(f"{where}/rev: neither Y nor N, so reverse charge cannot be ruled out")
+    return flag == "Y"
+
+
+def _section_items(docdata: dict[str, Any], section: Section) -> Iterator[tuple[Any, str, str]]:
+    """Each document of ``section`` with its supplier's GSTIN (empty when the section names none) and its
+    RFC 6901 pointer."""
+    base = f"/data/docdata/{section.name}"
+    if section.set_aside and docdata.get(section.name) in EMPTY:
+        return
+    for i, entry in enumerate(_json_list(docdata, section.name, "/data/docdata")):
+        where = f"{base}/{i}"
+        if section.documents is None:
+            yield entry, "", where
+            continue
+        if not isinstance(entry, dict):
+            raise UnreadableDocument(f"{where}: not an object")
+        gstin = _gstin(entry.get("ctin"), f"{where}/ctin")
+        if section.set_aside and section.documents not in entry:  # said, never passed over
+            raise UnreadableDocument(f"{where}: has no list of documents")
+        for j, item in enumerate(_json_list(entry, section.documents, where)):
+            yield item, gstin, f"{where}/{section.documents}/{j}"
+
+
+@dataclass(frozen=True)
+class StatementDocuments:
+    """The documents of a GSTR-2B, each on exactly one side, in statement order (section by section)."""
+
+    to_match: list[TaxDocument]
+    set_aside: list[SetAside]
+
+
+def gstr2b_documents(statement: Gstr2b, document_id: str) -> StatementDocuments:
+    """Every document of the statement, each with its RFC 6901 pointer into it. This is the one place that
+    decides which are matched and which are set aside, and why (module docstring)."""
+    read = {section.name for section in SECTIONS}
+    if any(value not in EMPTY for name, value in statement.docdata.items() if name not in read):
+        raise UnreadableDocument("/data/docdata: has a section that Lodgr does not read")
+    found = StatementDocuments([], [])
+    for section in SECTIONS:
+        for item, gstin, where in _section_items(statement.docdata, section):
+            if not isinstance(item, dict):
+                raise UnreadableDocument(f"{where}: not an object")
+            types = _types(item, section, where)
+            reason = section.set_aside
+            if reason is None:
+                document = _tax_document(item, gstin, types[0], section.number, document_id, where)
+                if not _reverse_charge(item, where):
+                    found.to_match.append(document)
+                    continue
+                reason = "reverse_charge"
+            number = _number(item.get(section.number), f"{where}/{section.number}")
+            found.set_aside.append(
+                SetAside(reason, section.name, number, gstin, types, document_id, locator=where)
+            )
     return found

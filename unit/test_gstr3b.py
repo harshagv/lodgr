@@ -63,11 +63,13 @@ PURCHASES = (
 ).encode()
 
 
-def statement(rtnprd: str = "092026") -> bytes:
+def statement(rtnprd: str = "092026", **more: Any) -> bytes:
+    """I1, I2 and C1, and the sections ``more``."""
     inv = [
         {
             "inum": "I1",
             "dt": "05-09-2026",
+            "rev": "N",
             "itcavl": "Y",
             "txval": 1000,
             "igst": 0,
@@ -78,6 +80,7 @@ def statement(rtnprd: str = "092026") -> bytes:
         {
             "inum": "I2",
             "dt": "07-09-2026",
+            "rev": "N",
             "itcavl": "Y",
             "txval": 50,
             "igst": 0,
@@ -87,10 +90,10 @@ def statement(rtnprd: str = "092026") -> bytes:
         },
     ]
     nt = [
-        {"ntnum": "C1", "typ": "C", "dt": "06-09-2026", "itcavl": "Y", "txval": 100, "igst": 0}
-        | {"cgst": 9, "sgst": 9, "cess": 0}
+        {"ntnum": "C1", "typ": "C", "dt": "06-09-2026", "rev": "N", "itcavl": "Y", "txval": 100}
+        | {"igst": 0, "cgst": 9, "sgst": 9, "cess": 0}
     ]
-    docdata = {"b2b": [{"ctin": A, "inv": inv}], "cdnr": [{"ctin": A, "nt": nt}]}
+    docdata = {"b2b": [{"ctin": A, "inv": inv}], "cdnr": [{"ctin": A, "nt": nt}], **more}
     # data.gstin is the client's registration in draft(): only its own statement is used (ISS-0014)
     return json.dumps({"data": {"gstin": "29ZZZFN4321K1ZH", "rtnprd": rtnprd, "docdata": docdata}}).encode()
 
@@ -480,3 +483,64 @@ def test_a_draft_says_which_uploads_its_figures_rest_on(settings: Settings) -> N
     assert result.documents == ("g", "p", "s")
     without, _ = draft(settings, [])
     assert without.documents == ()
+
+
+# -- ISS-0013: documents of the GSTR-2B that await a CA's ruling -----------------------------------
+
+
+def with_2b(raw: bytes) -> list[Any]:
+    return [*ALL[:2], stored("g", "gstr2b", raw)]
+
+
+@pytest.mark.parametrize(
+    ("raw", "ruling"),
+    [
+        (statement().replace(b'"rev": "N"', b'"rev": "Y"', 1), "reverse_charge"),
+        (statement(b2ba=[{"ctin": A, "inv": [{"inum": "X1"}]}]), "amendments"),
+        (statement(cdnra=[{"ctin": A, "nt": [{"ntnum": "X1", "typ": "C"}]}]), "amendments"),
+        (statement(isd=[{"ctin": A, "doclist": [{"docnum": "X1"}]}]), "isd"),
+        (statement(impg=[{"boenum": "X1"}]), "imports"),
+        (statement(impgsez=[{"ctin": A, "boe": [{"boenum": "X1"}]}]), "imports"),
+    ],
+    ids=["rev", "b2ba", "cdnra", "isd", "impg", "impgsez"],
+)
+def test_table_4_a_5_is_unknown_while_the_match_awaits_a_ruling(
+    settings: Settings, raw: bytes, ruling: str
+) -> None:
+    result, figs = draft(settings, with_2b(raw))
+    assert result.missing == (f"ruling.gstr2b_{ruling}",)
+    assert unknown_rows(figs) == {"4(A)(5)"}
+    assert amounts(figs, "4(A)(5)") == [None] * 4  # not what the rest of the match comes to, never zero
+    fig = figs["4(A)(5).central_tax"]
+    assert (fig.lineage, [r.id for r in fig.rules]) == ((), ["in.gst.gstr3b.table_4_a_5"])
+    _, plain = draft(settings, ALL)
+    assert amounts(figs, "3.1(a)") == amounts(plain, "3.1(a)")
+    assert result.documents == ("g", "p", "s")
+
+
+def test_a_draft_names_every_ruling_and_every_source_it_lacks(settings: Settings) -> None:
+    raw = statement(isd=[{"ctin": A, "doclist": [{"docnum": "X1"}]}], impg=[{"boenum": "X2"}])
+    rulings = ("ruling.gstr2b_isd", "ruling.gstr2b_imports")
+    assert draft(settings, with_2b(raw))[0].missing == rulings
+    result, _ = draft(settings, [stored("g", "gstr2b", raw)])
+    assert result.missing == ("document.sales_register", "document.purchase_register", *rulings)
+    assert result.documents == ("g",)  # the reason for the rulings
+
+
+def test_a_matched_debit_note_adds_to_table_4_a_5(settings: Settings) -> None:
+    debit: dict[str, Any] = {"ntnum": "D1", "typ": "D", "dt": "08-09-2026", "rev": "N", "itcavl": "Y"}
+    debit |= {"txval": 10, "igst": 0, "cgst": 2, "sgst": 2, "cess": 0}
+    body = json.loads(statement())
+    body["data"]["docdata"]["cdnr"][0]["nt"].append(debit)
+    register = (
+        PURCHASES + f"{A},ZZZ Steel,Debit Note,D1,08-09-2026,29,10.00,0.00,2.00,2.00,0.00,14.00\n".encode()
+    )
+    docs = [
+        ALL[0],
+        stored("p", "purchase_register", register),
+        stored("g", "gstr2b", json.dumps(body).encode()),
+    ]
+    result, figs = draft(settings, docs)
+    assert result.missing == ()
+    assert amounts(figs, "4(A)(5)") == ["0.00", "83.00", "83.00", "0.00"]  # 90 - 9 + 2
+    assert locators(figs["4(A)(5).cess"])[-2:] == ["p@line:5", "g@/data/docdata/cdnr/0/nt/1"]
