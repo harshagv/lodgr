@@ -1,0 +1,46 @@
+id: ISS-0080
+title: One Aadhaar number in five is not recognised and stays readable everywhere, because two digits of the check-digit table are swapped
+kind: bug
+milestone: M0
+failing_tests:
+- tests/canaries/test_aadhaar_check_digit.py::test_aadhaar_number_is_masked_whatever_its_digits[place-5]
+- tests/canaries/test_aadhaar_check_digit.py::test_twelve_digits_with_a_wrong_check_digit_stay_readable[place-5]
+- tests/canaries/test_aadhaar_check_digit.py::test_aadhaar_number_in_a_client_profile_is_masked_in_the_audit_log
+- tests/canaries/test_aadhaar_check_digit.py::test_aadhaar_number_in_a_file_name_is_masked
+expected: |
+  Every number with the check digit of an Aadhaar number is masked but for its last four digits, whatever its
+  digits are (CLAUDE.md "Data protection"). Twelve digits with another check digit stay readable.
+actual: |
+  A number whose fifth digit is 8 or 9 is never recognised: 19,930 of 19,930 synthetic ones, and none of 80,070
+  with another fifth digit. That is one in five. It is readable whatever stands before it, "Aadhaar" included:
+  in summaries, errors, reasons, file names, the audit log, the logs, a client profile in the audit log, and in
+  what app/model_adapter.py masks for a model. For each such number one with a wrong check digit is masked instead,
+  so an order number of twelve digits can be lost.
+suspected_root_cause: |
+  app/masking.py:222, the last row of _P (Verhoeff's permutation taken seven times): [7, 0, 4, 6, 9, 1, 3, 2, 8, 5]
+  must end in 5, 8. Two sources print it so: https://en.wikipedia.org/wiki/Verhoeff_algorithm (table p, pos 7) and
+  python-stdnum, https://github.com/arthurdejong/python-stdnum/blob/master/stdnum/verhoeff.py. It also follows from
+  row 1: the permutation taken eight times changes nothing, and with today's row it does. Row 7 is used for the
+  eighth digit from the right, the fifth of an Aadhaar number. All other rows and _D are right.
+related:
+- ISS-0068
+- ISS-0071
+- ISS-0077
+severity: high
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  Found by the orchestrator (2026-12-25) while reviewing the canaries of ISS-0077, with check-digit code of its own.
+  In every version since the first (0f8a781, 2026-11-30).
+  WHY NOTHING SHOWED IT: none of the Aadhaar numbers in tests/ and unit/ (written 48 times) has an 8 or 9 as its fifth digit, the
+  textbook example (2363) is too short to reach the row, and the random tests of ISS-0068 and ISS-0071 took their
+  numbers from app.masking.is_aadhaar, which cannot show what it does not recognise. Their "no number readable"
+  holds for the other four in five only. A test of a check digit must bring its own.
+  NEEDS NO DECISION: the user was told and asked for the fix on 2026-12-25.
+  ROUTE: canaries (branch tests/2026-12-25-aadhaar-check-digit), then a fixer. Tried on a copy: with the two digits
+  put right all canaries and unit tests of the masker pass, also with both throwaway fixes of ISS-0077.
+  WHAT WAS STORED BEFORE THE FIX stays as it is: the audit log is append-only and hash-chained, and summaries, file
+  names and logs were written with the number in them. Who ran an earlier version with real data restricts or
+  deletes old logs, database copies and audit exports, as for ISS-0071.
+  FOR ISS-0077 AND ISS-0078: another part of the same file; neither waits for the other.
