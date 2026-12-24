@@ -8,6 +8,11 @@ Marketing site.
 7.0.0 is affected and `svgo` 4.1.0 still asks for `^7.0.0`; the 8.x API is the same and the built
 site was byte-identical). Drop the override once `svgo` accepts `css-what` 8.1.0 or later.
 
+It pins `domutils` to 4.1.2 too (Dependabot alert 4: versions up to 4.0.2 are affected; `css-select` 6.0.0,
+under `svgo`, still asks for `^3.2.2`). The built site was byte-identical. 4.x has no `isTag`, which `css-select`
+6 needs only without an adapter of its own; `svgo` brings one, so `domutils` is loaded and not called. Drop the
+override once `svgo` accepts `css-select` 7 or later.
+
 ```bash
 make site       # acceptance run -> scripts/build_site_data.py -> npm ci && npm run build -> site/dist
 make site-dev   # Astro dev server (after make site-data)
