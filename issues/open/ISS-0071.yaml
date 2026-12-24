@@ -45,7 +45,7 @@ related:
 - ISS-0068
 severity: high
 needs_human: true
-claimed_by: null
+claimed_by: fixer-54
 attempts: []
 notes: |
   Filed by Team 2 (2026-12-23). 1 is the user's decision (ISS-0068, USER DECISION item 3), the rest was found
