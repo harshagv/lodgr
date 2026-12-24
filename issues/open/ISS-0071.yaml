@@ -192,3 +192,10 @@ notes: |
   - "048 876 543 202": 9 % of TFNs that stand one space or dash after 3 or 6 other digits still show six digits, as
     today (048 876 543 passes for one). Now the same after a no-break space or an en dash, which count as plain ones.
   - Six or seven digits after "BSB (" or "BSB, " stay readable (form (c) of rule 1).
+
+  USER DECISION (2026-12-25): an ABN directly after a word of rule 1 or 2 ("account 51 ...", "account=51...", a
+  fact named for a bank account) is masked. Everywhere else an ABN stays readable. So "Everywhere: ABNs" in rule 5
+  of tests/canaries/test_number_spellings.py does not hold after such a word (TEAM 1: say so there).
+
+  REVIEW (2026-12-25), for TEAM 2, none of it new: a TFN directly behind a date, a financial year or a two-digit
+  number stays whole when both together pass for an ABN, about 1 in 90 ("2026-09-15 876 543 742").
