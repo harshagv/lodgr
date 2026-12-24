@@ -72,7 +72,12 @@ A bank account number is recognised only directly after a word that calls it one
 or ac, with or without "no" or "number" ("A/c No. 123...", "bank_account=123..."). It is masked from 6 digits,
 or from 8 where the word may mean something else ("paid on account, 12000000"). A whole amount that long is
 masked there too. Dates, amounts with two decimals, ids and GSTINs stay readable, and so does an ABN, except
-directly after such a word.
+directly after such a word. An ACN stays readable directly after "ACN" if its check digit is right.
+
+What stands beside a number does not keep it from being masked, also with only a space between. A date, a time
+or an amount beside it stays readable. Where digits in a row could be two numbers that overlap, all of both is
+hidden but the last three or four digits, so a year or a figure beside a number may be hidden with it. One case
+stays readable: a TFN behind two digits that pass for an ABN with it, about one in 89 of those ("15 876 543 742").
 
 The same rule holds for the texts Lodgr stores (summaries, errors, notes, reasons, file names) and for the
 audit log, where the name of a fact in a client's profile counts as the word before its value. The profile

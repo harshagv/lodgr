@@ -2,7 +2,14 @@ from __future__ import annotations
 
 import pytest
 
-from app.identifiers import abn_is_valid, gstin_check_char, gstin_is_valid, normalize_abn, normalize_gstin
+from app.identifiers import (
+    abn_is_valid,
+    acn_is_valid,
+    gstin_check_char,
+    gstin_is_valid,
+    normalize_abn,
+    normalize_gstin,
+)
 
 # Synthetic identifiers only (ZZZ PAN prefix, 9000000xx ABN tail).
 
@@ -66,3 +73,16 @@ def test_valid_abns(abn: str) -> None:
 )
 def test_invalid_abns(abn: str) -> None:
     assert not abn_is_valid(abn)
+
+
+@pytest.mark.parametrize("acn", ["876543001", "876 543 190", "000000019", "900000008"])
+def test_valid_acns(acn: str) -> None:
+    """The weighted sum of 000000019 is 1, so its ninth digit is 9; that of 876543190 is 210, so it is 0."""
+    assert acn_is_valid(acn)
+    wrong = [acn[:-1] + digit for digit in "0123456789" if digit != acn[-1]]
+    assert not any(acn_is_valid(other) for other in wrong)
+
+
+@pytest.mark.parametrize("acn", ["87654300", "8765430010", "87654300A", "876-543-001", ""])
+def test_invalid_acns(acn: str) -> None:
+    assert not acn_is_valid(acn)

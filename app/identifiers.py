@@ -4,6 +4,9 @@
   and a check character computed with the GSTN mod-36 scheme (a Luhn variant over base 36).
 - ABN: 11 digits; subtract 1 from the first digit, weight the digits 10, 1, 3, 5, ..., 19 and the
   sum must be divisible by 89 (ABR, "Format of the ABN").
+- ACN: 9 digits; weight the first eight 8, 7, ..., 1. The last digit of the sum, taken from ten, is the ninth
+  (0 for ten): the weighted sum of all nine ends with 0 (ASIC, Datastream Messages Specification 2.80, Appendix B,
+  https://download.asic.gov.au/media/ftefncyp/messspec.pdf).
 """
 
 from __future__ import annotations
@@ -14,6 +17,7 @@ _BASE36 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 _GSTIN = re.compile(r"^[0-9]{2}[0-9A-Z]{13}$")
 _ABN = re.compile(r"^[0-9]{11}$")
 _ABN_WEIGHTS = (10, 1, 3, 5, 7, 9, 11, 13, 15, 17, 19)
+_ACN = re.compile(r"^[0-9]{9}$")
 
 
 def normalize_gstin(raw: str) -> str:
@@ -47,3 +51,11 @@ def abn_is_valid(raw: str) -> bool:
     digits = [int(d) for d in abn]
     digits[0] -= 1
     return sum(w * d for w, d in zip(_ABN_WEIGHTS, digits, strict=True)) % 89 == 0
+
+
+def acn_is_valid(raw: str) -> bool:
+    acn = raw.replace(" ", "")
+    return (
+        bool(_ACN.match(acn))
+        and sum(w * int(d) for w, d in zip((*range(8, 0, -1), 1), acn, strict=True)) % 10 == 0
+    )

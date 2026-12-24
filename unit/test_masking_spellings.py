@@ -45,19 +45,25 @@ FROM_6 = [
     # and a count
     "account_2: ", "account_12=", "bank_account_2: ", 'bank_account_99": "', "account2:", "acct 3 = ", "account_no_2: ",
     "A/c No.2: ",
+    # after "BSB" any signs: the word has no other meaning
+    "bsb;", "BSB (", "BSB, ", "BSB | ", "BSB is ", "BSB * ",
+    # Markdown, brackets and arrows; "no's" with either apostrophe
+    "**Account No.:** ", "**A/c No.** | ", "| **Account number** | ", "**Account:** ", "**Account** ", "*Account:* ",
+    "**Account 2:** ", "**Account**: ", "Account **", "**Acc:** ", "[account_number] => ", "[account] => ", "['account'] = ",
+    "[account_2] => ", "'account' => '", "account=>", "a/c no's ", "A/c No’s. ", "account nos. ",
     # a short word alone
     "acc: ", "ac: ", "acc=", "ac = ", 'acc="', "acc:- ", "acc_2: ", "SB ac:",
 ]  # fmt: skip
 FROM_8 = [
     *(f"account{sign}" for sign in (";", ".", "[", "(", ">", '"', "'", "`", ",", "|", " (", ". ", ' "', " is ", "; is ")),
     *(f"{word}{sign}" for word in ("acc", "ac") for sign in (" ", ";", ".", "[", "(", ">", '"', "'", ",", "|", "_", "-")),
-    "a/c, ", "bsb;", "acct (", "bank accounts, ", "<account>", 'account","', "Account – (", "account “",
+    "a/c, ", "account * ", "* account * ", "[account] ", "account] ", "*acc* ", "[acc] ", "account > ", "acct (", "bank accounts, ", "<account>", 'account","', "Account – (", "account “",
 ]  # fmt: skip
 NEVER = [
     "", "accounts ", "accounts: ", "accountant ", "account_code: ", "AccountID ", "account id=", "accounting: ", "account_ref_",
     "account not ", "account now", "account is not ", "account isn't ", "account 100: ", "account_0: ", "account of ",
     "account/", "acc", "ac", "Mac ", "HVAC ", "ABSB", "tacc: ", "a-c ", "A_c: ", "a c no", "vacc no ", "4ac no ", "accno1x",
-    "IFSC ZZZZ0001234 ", "account\0", "account\1", "account %", "account + ", "card no ",
+    "* ", "5 * ", "**", "] ", "[1] ", "=> ", "no's ", "account's ", "IFSC ZZZZ0001234 ", "account\0", "account\1", "account %", "account + ", "card no ",
 ]  # fmt: skip
 
 
@@ -434,7 +440,10 @@ def _text(rand: random.Random, signs: list[str]) -> str:
     ("raw", "masked"),
     [
         # An address goes on over the spaces of a number, or "%20" would be a "%" and the number 20.
-        (f"/100 006%20{TFN}", "/100 006%20••••••202"),
+        ("/7 1%2026 2345 6790", "/7 1%2026 2345 6790"),
+        ("/ 1%2026 2345 6790", "/ 1%••••••••6790"),
+        (f"/100 007%20{TFN}", "/100 007%20••••••202"),
+        (f"/100 006%20{TFN}", "/••••••••••••202"),  # 100 006 876 is a TFN too (ISS-0077)
         # But not over any space, and not over one that follows a token, whose digits are gone then.
         ("/ 9%2020 004 085 004", "/ 9%2020 ••••••004"),
         (f"/{TOKEN}100 006%2020 004 085 004", "/lodgr_[token] 006%2020 ••••••004"),

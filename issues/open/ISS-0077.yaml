@@ -139,3 +139,43 @@ notes: |
   - What a mask leaves must not make up a number with what follows (test_masking_twice_changes_nothing_more).
   - A look at the rest of the row behind every number makes the time grow with the square. 65,000 characters took
     0.2 s at most.
+
+  FIXER-56 (2026-12-25, branch fix/ISS-0077-numbers-side-by-side from 6b51efc), for this issue and ISS-0078:
+  - app/masking.py. The patterns no longer run one after the other, each on what the one before has left. _find looks for
+    every number, also one that begins inside another, and lays the masks over each other (_united). Only what stays
+    readable is taken out before: ids, dates, times and amounts (_COMPLETE), ABNs and ACNs (_PUBLIC). Behind an account
+    word fewer forms count, as before (_NO_ACCOUNT). An ABN does not count in the row of digits behind such a word.
+  - ISS-0078: "]" and "*" among the signs, "no's", "BSB" and any sign from 6 digits; app/identifiers.py acn_is_valid.
+  - LEAKS, old -> new: more than four digits left of a TFN or an Aadhaar number, 2.46 million numbers in random rows, own
+    check digits. Ordinary spaces 37,054 (1.5 %) -> 129; signs mixed at random 43,313 (1.8 %) -> 215. The rest: two digits
+    and a TFN that pass for an ABN (all 129, and 70); a month and year of the table that takes the year of an Aadhaar
+    number (123); digits in the form of a UUID (22).
+  - TOO MUCH, % of random lines without an identifier that lose digits, old -> new, 40,000 each: date and two figures of
+    four digits 4.6 -> 0; date and three figures of three 9.19 -> 9.25, four 17.32 -> 17.41; five figures of three 24.9 ->
+    24.9 and of four 24.3 -> 24.3, but 2.4 and 2.2 % of them lose more digits than before; financial year and two whole
+    amounts 1.7 -> 0; ids, file names, ABNs beside dates 0 -> 0; ABNs as "11 900000017" without the word 0 -> 8.9 (the
+    user's decision); ACNs after "ACN" 9.0 -> 0.
+  - READABLE NOW, masked before: "876 543 202.50", as 202.50 is an amount (in one piece, 876543202.50, it stays masked), and
+    "08-2042 6851 5595", as 08-2042 is a month. Both follow from the table in rule 6.
+  - ADDRESSES. A browser encodes a space and never a dash. As such an address stands, only a number with dashes throughout
+    is found, and its mask hid the rest of one that shares digits with it: "/a?q=5696%202963%208429-4184-7612-5049" kept
+    5696 2963. So _mask looks at the fully decoded text first (found in the orchestrator's review of b3afa91, the first
+    version of this fix). Of 400,000 lines of one or two numbers with figures beside them, each encoded in four ways, no
+    address shows more than its plain line; with b3afa91 26,643 did. 400,000 addresses with dates, amounts, ids, ABNs and
+    ACNs come out as with b3afa91: 360 lose digits, 6,540 with 6b51efc. REJECTED: the same readings in another order, and one
+    look at all readings with the masks laid over each other. Both change some texts again when they mask twice.
+  - CHOICES the contract leaves open: "**Account **123456" from 6 digits; "2026/2027" and "FY 26/27" are financial years;
+    with dashes throughout "2026-2027-4504" is an Aadhaar number if its check digit is right.
+  - UNIT TESTS CHANGED, five cases. Named above or in ISS-0078: "100 006 876 543 202", "100 006 876 543 203" and "bsb;".
+    "?876 543 202+876+543+202" -> "?•••••••••••••••202": 543 202 876 is a TFN too and joins the two; to keep the old
+    result would take an exception to ruling 2. "/100 006%20876 543 202" -> "/••••••••••••202" (test_where_an_address_ends
+    in unit/test_masking_spellings.py): it is the encoded twin of "100 006 876 543 202". DECIDED by the orchestrator
+    (2026-12-25), on rule 6 and the user's decision that digits two valid numbers could share are all hidden. What the case
+    was there for, that "%20" is not a "%" and the number 20, now has cases with numbers that do not overlap.
+    New: unit/test_masking_side_by_side.py, with check digits of its own.
+  - Masking twice changes nothing more: 600,000 random texts and as many facts, and 400,000 partly encoded addresses. A
+    chain of audit entries written by 6b51efc verifies, with new ones behind it, on SQLite. PostgreSQL: not run by me.
+  - Time: an ordinary line 13 -> 34 microseconds, one with an encoded address 16 -> 52; 65,000 characters 0.13 s at most
+    (0.06), growing with the length.
+  FOR TEAM 2, older than this and not changed: app/model_adapter.py:73 cuts a prompt to 60 characters before it masks, so
+  a number cut in two stays readable (nothing calls it yet).
