@@ -83,3 +83,9 @@ notes: |
   QUESTION for the human: may an ACN stay readable after "ACN number", in a file name (acn_876543001) and in a fact named
   acn too? Recommended: yes, with the same check digit, but it can wait: masked is the safe side.
   UNIT TEST THAT HAS TO CHANGE: unit/test_masking_spellings.py, "bsb;" moves from FROM_8 to FROM_6 (ruling 4).
+  FIXER-56 (2026-12-25, commit d862337, built with ISS-0077; full note there): 2. app/identifiers.py acn_is_valid; an
+  ACN stays readable directly after "ACN" or "A.C.N." with spaces, ":", "no" or "no.", also percent-encoded in an
+  address; ACNs that lose digits 9.0 -> 0 %. "ACN number", acn_876543001 and a fact named acn stay as they were.
+  3. "*" and "]" are signs, "=>" counts as "=", "no's" with either apostrophe; "**Account** 123456" is masked from 6
+  digits, "account * 120000" is not. 4. "BSB" and any sign from 6 digits. Unit test changed: "bsb;" from FROM_8 to
+  FROM_6. Still readable, as ruled: the account number in "BSB (062-000) 12345678". All six failing tests pass.
