@@ -51,7 +51,7 @@ related:
 - ISS-0078
 severity: high
 needs_human: false
-claimed_by: null
+claimed_by: fixer-56
 attempts: []
 notes: |
   1 was found in the review of ISS-0071, 3 and 4 by fixer-54, 2 by Team 2 (2026-12-25). All four are older than its
