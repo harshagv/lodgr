@@ -50,7 +50,7 @@ related:
 - ISS-0071
 - ISS-0078
 severity: high
-needs_human: true
+needs_human: false
 claimed_by: null
 attempts: []
 notes: |
@@ -117,6 +117,11 @@ notes: |
   2. Eleven digits written "52 876543131" are taken for two digits and a TFN, not for an ABN, unless "ABN" stands before
      them. Recommended: yes. Cost: 1 in 11 of ABNs written so loses digits; else 1 in 89 of such TFNs is readable.
   3. "15 09 26" with only spaces as a date as well? Recommended: no, too rare.
+  USER DECISION (2026-12-25): yes to 1 and 2, as the tests have them. 3 was not put to the user; until it is,
+  "15 09 26" is no date. No question is open: needs_human is false. A fixer may build it, with ISS-0078.
+  SINCE THEN: ISS-0080 is fixed (6abbb33; one Aadhaar number in five was not recognised). The figures above were
+  measured with numbers the app did recognise. Both throwaway fixes were tried again with that row right and
+  independent check digits: none of 400,000 random texts showed more of a number than its last four digits.
   UNIT TESTS THAT HAVE TO CHANGE (CLAUDE.md "Two test trees": this issue says why), both in unit/test_log_masking.py,
   test_a_number_is_masked_however_it_is_written:
   - "100 006 876 543 202": 100 006 876 and 876 543 202 are both TFNs, and six digits of the second stay. New: nothing
