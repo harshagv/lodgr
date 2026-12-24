@@ -3,9 +3,12 @@ title: 'The masker''s contract: rule 5 still promises that every ABN stays reada
 kind: feature
 milestone: M3
 failing_tests:
-- tests/canaries/test_number_spellings.py::test_abn_directly_after_an_account_word_is_masked
+- tests/canaries/test_number_spellings.py::test_bank_number_after_any_word_that_calls_it_one[markdown]
+- tests/canaries/test_number_spellings.py::test_bank_number_after_any_word_that_calls_it_one[bracket-and-arrow]
+- tests/canaries/test_number_spellings.py::test_bank_number_after_any_word_that_calls_it_one[nos-with-an-apostrophe]
+- tests/canaries/test_number_spellings.py::test_bank_number_after_any_word_that_calls_it_one[bsb-and-any-sign]
 - tests/canaries/test_number_spellings.py::test_acn_after_its_name_stays_readable
-- tests/canaries/test_number_spellings.py::test_bank_number_after_a_word_in_markdown_or_brackets_is_masked
+- tests/canaries/test_number_spellings.py::test_number_beside_others_in_an_address_never_reaches_the_log[acn]
 expected: |
   The docstring of tests/canaries/test_number_spellings.py is the contract and says what the user decided. A
   public register number stays readable, as a GSTIN and an ABN do; a number named as a bank number is masked.
@@ -54,3 +57,29 @@ notes: |
   USER DECISION (2026-12-25), the QUESTION above: yes. An ACN stays readable directly after "ACN" (A.C.N., with ":" or
   "no") when its own check digit is valid. Without the word, or with a wrong check digit, nothing changes. That
   one in ten TFNs wrongly called an ACN would be readable is accepted. No question is open: needs_human is false.
+
+  TEAM 1 (2026-12-25, branch tests/2026-12-25-numbers-side-by-side): canaries written (ids above; 6 fail today, and four
+  of ISS-0077 hold a case of this issue too: one fixer should build both together). The contract is the docstring of
+  tests/canaries/test_number_spellings.py, rules 1, 5 and 7. Right today and pinned: an ABN after an account word
+  (test_bank_number_after_any_word_that_calls_it_one[abn]) and in a fact named for a bank account, and nine digits
+  that are no ACN (test_nine_digits_that_are_no_acn_stay_masked).
+  SOURCE for the ACN: ASIC, Datastream Messages Specification 2.80 (2 August 2021), Appendix B (page 144),
+  https://download.asic.gov.au/media/ftefncyp/messspec.pdf: weights 8 to 1, the last digit of the sum taken from ten, 0
+  for ten; written nnn nnn nnn. Its example and its list of 44 valid numbers have such a check digit. ASIC's web page on
+  the digit check refuses automated reading and was not seen.
+  RULINGS:
+  1. "ACN" in any case, "A.C.N."; then spaces, ":", "no" or "no."; then the nine digits. An ACN keeps its digits beside
+     a date or a TFN, and the TFN beside it is masked. With "ACN number", acn_876543001 or text in a fact named
+     acn nothing changes, as the decision does not name them: masked where the nine pass for a TFN. Not tested.
+  2. "*" and "]" are signs of rule 1. In (b) they may stand around ":" and "=", as quotes do, and "=>" counts as "=".
+     A "*" directly at the word is as if it were not there ("**Account** 123616", from 6 digits); one with a space on
+     both sides is a multiplication sign or a bullet: from 8 digits after an account word, never by itself.
+  3. "no's" with either apostrophe. Word writes the curved one, which _PLAIN turns into a quotation mark.
+  4. "BSB" and any signs: from 6 digits.
+  LEFT OUT: the account number behind a BSB in brackets ("BSB (062-000) 12345678"): it needs a rule for ")" of its own.
+  FALSE MASKS, new: a whole amount from six digits directly after "account*" or after "BSB," and "BSB (" loses digits, as
+  after "account" and "BSB " today; "fee per account * 120000" does not, from 8 digits it does. Gone: ACNs after "ACN"
+  that lose digits, 9 -> 0 %.
+  QUESTION for the human: may an ACN stay readable after "ACN number", in a file name (acn_876543001) and in a fact named
+  acn too? Recommended: yes, with the same check digit, but it can wait: masked is the safe side.
+  UNIT TEST THAT HAS TO CHANGE: unit/test_masking_spellings.py, "bsb;" moves from FROM_8 to FROM_6 (ruling 4).

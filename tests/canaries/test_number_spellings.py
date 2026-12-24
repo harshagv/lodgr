@@ -1,10 +1,12 @@
-"""Identifiers are masked however people write them, and ordinary text is not (ISS-0071).
+"""Identifiers are masked however people write them, and ordinary text is not (ISS-0071, ISS-0077, ISS-0078).
 
 Sources: CLAUDE.md "Data protection" (PAN, Aadhaar, TFN and bank numbers "masked in the UI and never sent to
 logs, alerts or model prompts") and "Canary tests"; the user's decisions of 2026-12-23 (ISS-0068: more words
 announce a bank number, for every use of the masker; a GSTIN stays readable, though it holds its owner's PAN;
-names and other words may stay). It goes on from tests/canaries/test_server_log.py, rule 2: how a number is
-written does not matter. What bank wording was checked is under "Wording" below.
+names and other words may stay), of 2026-12-24 (ISS-0071: the rulings below) and of 2026-12-25 (ISS-0071: an ABN
+directly after an account word is masked; ISS-0078: an ACN stays readable after "ACN"). It goes on from
+tests/canaries/test_server_log.py, rule 2: how a number is written does not matter. What bank wording was checked is
+under "Wording" below.
 
 THE CONTRACT, for whatever is masked before it is stored, shown or logged: agents' summaries, errors and
 ``missing``, reasons and notes, file names, the audit log, the server's and the worker's log.
@@ -14,19 +16,24 @@ THE CONTRACT, for whatever is masked before it is stored, shown or logged: agent
    Account words: ``account``, ``a/c``, ``acct``, ``BSB``; also at the end of a longer name (``bank_account``,
    ``bankAccount``); and ``bank accounts``, the plural only with "bank". Short words: ``acc``, ``ac``, which mean
    other things too. ``A-c`` and ``A_c``: "A/c" in a file name, which cannot hold a "/".
-   Number words: ``no``, ``nos``, ``num``, ``number``, ``numbers``, ``#``, with or without a dot. They follow the
-   account word directly or after spaces, ".", "_" or "-" (``Acc. No.``, ``account_no``, ``accountNumber``).
+   Number words: ``no``, ``nos``, ``no's``, ``num``, ``number``, ``numbers``, ``#``, with or without a dot. They
+   follow the account word directly or after spaces, ".", "_" or "-" (``Acc. No.``, ``account_no``,
+   ``accountNumber``).
 
    | before the number | masked from |
    |---|---|
    | (a) any account word, short word, ``A-c`` or ``A_c`` with a number word, then any signs | 6 digits |
    | (b) an account word alone, then nothing, a space, ":", "-", "=" or "_" | 6 digits |
    | (b) a short word alone, then ":" or "=" | 6 digits |
+   | (b) ``BSB`` alone, then any signs | 6 digits |
    | (c) an account word or a short word alone, then any other signs, or a short word and a space | 8 digits |
 
-   Signs: spaces and line breaks, as many as there are; ``: ; = , . # - _ ( [ | >`` and quotes, also several
-   (``":"``, ``:-``); the word "is". In (b), quotes may stand around ":" and "=" (JSON), and a count from 1 to
-   99 before them (``bank_account_2: ...``). The rest of the text stays as it is.
+   Signs: spaces and line breaks, as many as there are; ``: ; = , . # - _ ( [ ] | > *`` and quotes, also several
+   (``":"``, ``:-``); the word "is". In (b), quotes, "]" and "*" may stand around ":" and "=" (JSON,
+   ``[account] =>``, ``**Account:**``), and a count from 1 to 99 before them (``bank_account_2: ...``); ``=>`` counts
+   as "=". A "*" directly at the word, as in Markdown, is as if it were not there (``**Account** 0012...``); with a
+   space on both sides it is one of the other signs of (c). It says nothing by itself: a number after "*" and no such
+   word stays as it is. The rest of the text stays as it is.
 
 2. **Client profiles, and any other data in the audit log.** The name of a fact counts as the word before its
    value, also for a JSON number and for each value of a list. There is less doubt here than in a sentence, so
@@ -51,18 +58,70 @@ THE CONTRACT, for whatever is masked before it is stored, shown or logged: agent
    dates (2026-09-01, 01-09-2026), months (2026-09), financial years (2026-27, 2026-2027, 2026–27); amounts with
    two decimals (120000.50); ids and hashes (UUID, 32 or 64 hexadecimal digits); numbers with fewer digits than the
    table says, such as ledger codes; and whatever another word separates from the account word: ``account_code``,
-   ``AccountID``, "Accounts receivable 120000", "a/c payee 500000". Everywhere: GSTINs, ABNs, IFSCs, invoice
+   ``AccountID``, "Accounts receivable 120000", "a/c payee 500000". Everywhere: GSTINs, IFSCs, invoice
    numbers, names of banks, and digits joined to any other word (``INV876543367``). A number of nine or twelve
    digits that stands alone and has the check digits of a TFN or an Aadhaar number is masked, as today.
+   An ABN stays readable everywhere but directly after a word of rule 1 and in a fact named for a bank account (rule
+   2): there it is masked like any other number.
+
+6. **What stands beside a number does not decide whether it is masked,** neither before it nor behind it, also with
+   nothing but a space or a dash between.
+
+   Complete in themselves are the forms of this table. Their digits are no part of a number beside them, and they
+   stay readable there:
+
+   | | |
+   |---|---|
+   | dates | 2026-09-15, 2026/09/15, 15-09-2026, 15/09/2026, 5/9/2026, 15.09.2026; 15/09/26, 15-09-26, 15.09.26; 15/09 |
+   | with the month's name | 15 Sep 2026, 15 Sep 26, 15-Sep-26, Sep-26, September 2026 |
+   | months | 2026-09, 09/2026, 09-2026 |
+   | financial years | 2026-27, 2026–27, 2026/27, 2026-2027, FY 26-27, AY 2027-28 |
+   | times | 10:30, 10:30:15 |
+   | amounts with two decimals | 120000.50, 1,200.50 |
+
+   *How much may be shown.* Of numbers side by side each shows at most its own last three or four digits. But digits
+   in a row may also hold two numbers that overlap: in "2027 2345 6789 1077" the first twelve digits and the last twelve
+   both have the check digits of an Aadhaar number, and in "102 876 543 036" the first nine and the last nine those of a
+   TFN. Nothing tells which is meant, so all digits of both are hidden but the last three or four of the one that
+   ends last. Digits that belong to no such number stay readable ("404 876 543 978": only the 404).
+   *Behind a bank number* that a word names, an Aadhaar number, a TFN and a PAN are masked as anywhere else,
+   however long the bank number is and in whatever groups; its digits are no part of an ABN either.
+   *An ABN* beside any of this stays readable. It is eleven digits with the check digits of one, in one piece or in its
+   groups (11 900 000 017), or in any groups directly after "ABN"; no other number is looked for that begins inside it.
+   So where no date, time or the like explains the first two digits, two digits and a TFN that pass for an ABN stay
+   readable: nothing tells them from one.
+
+7. **An ACN,** the nine-digit public number of an Australian company, stays readable directly after ``ACN`` or
+   ``A.C.N.``, also with ":", "no" or "no." between, when its own check digit is valid: the first eight digits times 8, 7,
+   6, 5, 4, 3, 2 and 1, added up; the last digit of the sum taken from ten is the ninth (0 for ten). ASIC, Datastream
+   Messages Specification 2.80 (2 August 2021), Appendix B, https://download.asic.gov.au/media/ftefncyp/messspec.pdf.
+   Without the name, or with another ninth digit, it is masked if it passes for a TFN, as any nine digits.
 
 RULINGS, where neither CLAUDE.md nor the user had settled it (reasons and measurements: ISS-0071, TEAM 1):
 "account 120000", a whole number of 6 digits or more, stays masked as today: it cannot be told from an account
 number. A BSB is masked after "BSB", as today. 8 digits for (c): "paid on account, 120000", "AC 230000 units".
+The user accepted these on 2026-12-24.
+
+RULINGS on rules 1, 6 and 7 (2026-12-25; reasons and measurements: ISS-0077 and ISS-0078, TEAM 1):
+Numbers that overlap are both hidden, though one of them is mostly chance and digits beside a TFN are lost with it.
+A year on its own (2027), a date with nothing but spaces (15 09 2026) and a compact one (20260915) are digits like
+any others: an Aadhaar number can begin with them. "2026-2027-4504" with dashes throughout is an Aadhaar number.
+Eleven digits in other groups than an ABN has ("52 876543131", "20260112 876 543 158") are no ABN without that word.
+An ABN and an ACN keep all their digits where a TFN could begin inside them ("ABN 85 900 000 068 101 George Street").
 
 NOT COVERED, and not tested: a bank number with no such word before it, with other words or a date between ("A/c with
 ZZZ Bank 0012..."), the second of two ("from A/c 0012... to 0013..."), or with letters in it; the number after an
 IFSC, which in Indian statements is often the reference of a UPI payment; a compact date (20260901) after a word,
-which is masked; whether a date or an amount that directly follows a masked number is masked with it.
+which is masked; whether a date or an amount that directly follows a bank number is masked with it.
+For rules 6 and 7: "15 09 26" with nothing but spaces before a TFN; numbers written together without any sign between
+(eighteen digits); groups with one space here and two there; whether the last digits of a number are shown when
+another follows; whether a date whose own signs are percent-encoded (31%2F03%2F2027) stays readable beside a number;
+the account number behind a BSB in brackets ("BSB (062-000) 12345678"); "ACN number", ``acn_876543001`` and a
+fact named ``acn``; other nine-digit public numbers (ARBN).
+
+Forms of dates: "d/m/yyyy", "dd.mm.yyyy", "15 September 2026", and 2025–26 for a financial year (Australian Government
+Style Manual, https://www.stylemanual.gov.au/grammar-punctuation-and-conventions/numbers-and-measurements/dates-and-time);
+the others are those the product, bank statements and file names use.
 
 Wording: "account no.", "Beneficiary A/c Number:", "Account number" (Kotak Mahindra Bank, RTGS/NEFT form,
 https://www.kotak.bank.in/content/dam/Kotak/Customer-Service/Download-Forms/Personal-Banking/Remittance/rtgs-and-neft-form-semi-editable-23oct.pdf);
@@ -73,11 +132,13 @@ to 9, and both as one number (Westpac, https://paymentsplus.westpac.com.au/docs/
 "Acc" and "Ac" come from ISS-0071; no official form with them was found.
 
 How: a number to be masked stands between « and » in the cases below, which are taken out before the text is used.
-What is shown there is a mask with its last four characters at most; the text around it is the same. The bulk goes
-through one run of an agent and is read where a user reads it, in the task and in the audit log; the other doors
-get a few cases of each rule, among them the log of ``python -m app serve``. Each number is in one case only, so
-that a leak names its case. All are synthetic: a ZZZ prefix for a PAN, a GSTIN and an IFSC, made-up numbers with
-valid check digits for Aadhaar and TFN, ABNs with the 9000000xx tail, made-up account numbers.
+What is shown there is a mask with its last four characters at most; the text around it is the same. Marked numbers
+side by side may share one mask, and digits that two numbers could share are marked as one number.
+The bulk goes through one run of an agent and is read where a user reads it, in the task and in the audit log; the
+other doors get a few cases of each rule, among them the log of ``python -m app serve``. Each number to be masked is
+in one case only, so that a leak names its case. All are synthetic: a ZZZ prefix for a PAN, a GSTIN and an IFSC,
+made-up numbers with valid check digits for Aadhaar, TFN and ACN, ABNs with the 9000000xx tail, made-up account
+numbers.
 """
 
 from __future__ import annotations
@@ -206,6 +267,23 @@ BANK_WORDS: dict[str, list[str]] = {
         "the account is «001234567124» at the same bank",
         "Account|«50100123456125»|Savings",
     ],
+    "markdown": [
+        "**Account No.:** «001234567611» at ZZZ Bank",
+        "**A/c No.** | «001234567612» |",
+        "| **Account number** | «50100123456613» |",
+        "- **BSB:** «062-614», **Acc:** «123614»",
+        "*Account:* «123615»",
+        "**Account** «123616»",
+    ],
+    "bracket-and-arrow": [
+        "[account_number] => «001234567617»",
+        "[account] => «123618»",
+        "'account' => '«123619»'",
+    ],
+    "nos-with-an-apostrophe": ["a/c no's «001234567620» and others", "A/c No’s. «001234567621»"],
+    "bsb-and-any-sign": ["BSB («062-622»)", "BSB, «062-623»", "BSB | «062624» |"],
+    # an ABN is no exception there (it passes for one by chance once in 89 account numbers of eleven digits)
+    "abn": ["account «79 900 000 009»", "A/c No. «74900000041»", "bank_account=«85 900 000 068»&page=2"],
 }
 
 SPACES_AND_DASHES: dict[str, list[str]] = {
@@ -256,6 +334,179 @@ JOINED: dict[str, list[str]] = {
     "year-behind": ["«ZZZPF3006Q»2026-27.pdf", "form16_«ZZZPG3007Q»2026.pdf"],
     "aadhaar": ["AADHAAR«234567890256» on file", "aadhar«2345 6789 0260».pdf", "UID«234567890273»"],
     "tfn": ["TFN«876543332» on file", "tfn«876 543 340».pdf"],
+}
+
+# -- the cases of rule 6 ---------------------------------------------------------------------------
+
+# Each of these is shown today, whole or in large part: what stands before the number was chosen for it.
+BEHIND_OTHER_DIGITS: dict[str, list[str]] = {
+    # the last two digits before a TFN and its nine pass for an ABN
+    "tfn-behind-a-date": [
+        "2026-09-14 «876 543 052»",
+        "paid 2026/09/25 «876 543 079» in full",
+        "15/09/28 «876 543 584»",
+        "15-09-24 «876 543 647»",
+        "15.09.26 «876 543 769»",
+        "5/9/27 «876 547 603»",
+        "15-Sep-26 «876 544 321»",
+        "15 Sep 28 «876 544 443»",
+        "15/10 «876 543 115»",
+        "2026-09-16 «876543174»",
+        "2026-09-07-«876-543-576».pdf",
+        "2026-09-13\u00a0«876\u00a0543\u00a0620»",
+        "a/c 2026-09-03 «876 543 639»",
+    ],
+    "tfn-behind-a-month-or-a-financial-year": [
+        "2026-09 «876 543 698»",
+        "2023-24 «876 544 506»",
+        "2029\u201330 «876 544 565»",
+        "2025/26 «876 544 628»",
+        "FY 22-23 «876 544 782»",
+        "Sep-24 «876 545 073»",
+        "September 26 «876 545 195»",
+        "AY 2026-27 «876 548 477»",
+    ],
+    "tfn-behind-a-time-or-an-amount": [
+        "10:40 «876 543 028»",
+        "2026-09-15 10:30:35 «876 543 060»",
+        "1,200.46 «876 543 087»",
+        "120000.31 «876543123»",
+    ],
+    # the year and the first eight digits of the number pass for an Aadhaar number
+    "aadhaar-behind-a-date": [
+        "31-03-2027 «2345 6789 1008»",
+        "31/03/2027 «2345 6789 1012»",
+        "31.03.2027 «2345 6789 1020»",
+        "5/3/2027 «2345 6789 1839»",
+        "31 Mar 2027 «2345 6789 1031»",
+        "March 2027 «2345 6789 1049»",
+        "03/2027 «2345 6789 1054»",
+        "2026-2027 «2345 6789 1065»",
+    ],
+    # nothing tells which twelve digits are meant
+    "aadhaar-behind-four-or-eight-digits": [
+        "«2027 2345 6789 1077»",
+        "born 15 09 «2015 2345 6789 1083»",
+        "ref «2101 2345 6789 1096» of the client",
+        "«2309-2345-6789-1106».pdf",
+        "«20260105 2345 6789 1110»",
+        "«2416 2210 2345 6789 1123»",
+    ],
+    # nor which nine
+    "tfn-behind-three-or-six-digits": [
+        "«102 876 543 036»",
+        "«101 224 876 543 044»",
+        "ref «101224 876 543 095» of the client",
+        "«401-876-543-107».pdf",
+        "«115 876 545 440» «876 545 459»",  # and then six digits of the second one stay as well
+    ],
+    # eleven digits with the check digits of an ABN, but not in the groups of one
+    "tfn-behind-two-five-or-eight-digits": [
+        "52 «876543131»",
+        "20260112 «876 543 158»",
+        "ref 12002393 «876 543 166»",
+        "ref 12220 «876 543 182»",
+    ],
+    # today the bank number ends after some 24 characters, in the middle of the next one
+    "behind-a-long-bank-number": [
+        "account no. «501001234567890601» «2345 6789 1134»",
+        "A/c No. «0012 3456 7890 602» «2345 6789 1147»",
+        "account no. «50100123456789012603» «876 543 411»",
+        "A/c No: «0012 3456 7890 1604» «876 543 604»",
+        "A/c No. «1234 5678 9012 3456 83» «876 545 160»",  # its last two digits and the TFN pass for an ABN
+    ],
+}
+
+# Masked today, and to stay so. The numbers are ordinary ones, but for the pairs that say otherwise.
+BESIDE_OTHER_DIGITS: dict[str, list[str]] = {
+    "digits-behind-it": [
+        "«876 543 612» 2026-09-15",
+        "«876 543 655» 15 09 2026",
+        "«876 543 671» 15/09/26",
+        "«2345 6789 1152» 2026-09-15",
+        "«2345 6789 1168» 15.09.2026",
+        "«2345 6789 1175» 2026",
+        "«876543718» 2026-27",
+        "«876-543-726»-2026-09-15.pdf",
+        "«876 543 750» 1200.50",
+    ],
+    "a-date-before-it": [
+        "15-09-2026 «876 543 777»",
+        "15 09 2026 «876 543 785»",
+        "15 Sep 2026 «876 543 793»",
+        "2026 «876543813»",
+        "2026-09-15 «2345 6789 1181»",
+        "15/09/26 «234567891199»",
+        "2026-09-15  «876 543 821»",
+        "2026-09-15 10:30:15, «876 543 848»",
+    ],
+    "another-number": [
+        "«876 543 856» «876 543 864»",
+        "«876 543 872» «876 543 880» «876 543 899»",
+        "«2345 6789 1201» «2345 6789 1217»",
+        "«2345 6789 1229» «2345 6789 1238» «2345 6789 1240»",
+        "«2345 6789 1255» «876 543 900»",
+        "«876 543 919» «2345 6789 1264»",
+        "«876543927» «876543935»",
+        "«234567891272» «876543943» «234567891286»",
+        "«876-543-951»-«2345-6789-1293».pdf",
+        "«876 544 269» «876 545 006»",  # the last group of one and the first two of the other pass for a TFN
+        "«2345 6789 1650» «2345 6789 1666»",  # and two groups of one with one of the other for an Aadhaar number
+    ],
+    "digits-that-belong-to-no-number": [
+        "404 «876 543 978»",
+        "3 «876 543 986»",
+        "12 «876 544 009»",
+        "404 100 «876 544 025» 500",
+        "1234 «2345 6789 1303»",
+        "1,«876 544 033»,ZZZ Pty Ltd",
+        "17 900 000 076 «876 544 041»",
+        "TFN/ABN «876 544 068»/17 900 000 076",
+        "«2026-2027-4504»",  # an Aadhaar number, though it begins as a financial year does
+    ],
+    "a-bank-number": [
+        "account=«50100123456789012605» «234567891319»",
+        "account no. «001234567606» «876 544 076»",
+        "account no. «001234567607» «2345 6789 1326»",
+        "account no. «50100123456789012608» «ZZZPB3016Q»",
+        "A/c No. «0012 3456 7890 1609» «ZZZPC3017Q»",
+    ],
+}
+
+# What is no part of a number beside it, and is masked with the figures behind it today: the year and they pass
+# for an Aadhaar number, or a reference and an amount do.
+DATES_BESIDE_FIGURES: dict[str, list[str]] = {
+    "date": ["31-03-2027 1200 8750", "01/04/2026 1200 5250", "30 Sep 2026 1200 5250 500"],
+    "month-or-financial-year": ["September 2026 1200 5250", "2026-2027 1150"],
+    "amount": ["NEFT 20450004 4500.50"],
+}
+
+# -- the cases of rule 7 ---------------------------------------------------------------------------
+
+# Each has the check digit of an ACN, and would pass for a TFN as well.
+ACN_AFTER_ITS_NAME: list[str] = [
+    "ZZZ Pty Ltd ACN 876 543 001",
+    "ACN: 876 543 190",
+    "A.C.N. 876 543 592",
+    "ACN 876543663",
+    "ACN no. 876 543 734",
+    "ACN No: 876 543 805",
+    "(acn 876 543 994)",
+    "ACN\u00a0876\u00a0544\u00a0348",
+    "ACN 876 544 017 2026-09-15",
+    "2026-09-15 ACN 876 544 277",
+    "ACN 876 544 400 «876 544 084»",
+]
+NO_ACN: dict[str, list[str]] = {
+    "wrong-check-digit": ["ACN «876 544 092»", "ACN: «876544104»", "ACN 900 000 035 «876 544 112»"],
+    # with the check digit of an ACN
+    "not-directly-after-the-name": [
+        "ZZZ Pty Ltd «876 544 419»",
+        "TFN «876 544 660»",
+        "the ACN or the TFN: «876 544 679»",
+        "ACN 900 000 026, «876 544 731»",
+        "ACN 2026-09-15 «876 544 802»",
+    ],
 }
 
 # -- the cases of rule 5 ---------------------------------------------------------------------------
@@ -342,14 +593,52 @@ READABLE: dict[str, list[str]] = {
         "INV876543367, REF234567890287, bill_no123456789",
         "invoice 1234567890 for 12 units, order 2345678904067",
     ],
+    # the last nine digits of each ABN pass for a TFN
+    "abn-beside-other-digits": [
+        "2026-09-15 79 900 000 009",
+        "15/09/26 74 900 000 041 1,200.50",
+        "FY 2026-27 85 900 000 068",
+        "59 900 000 092 2026-09-15",
+        "10:30 11 900 000 017 paid",
+        "38900000084 15-09-2026",
+        "ref 404 100 17 900 000 076",
+        "lot 11 900 000 017 of 3",
+        "ABN 53 900000033, ABN: 32 900000025",
+        # and its last two groups with the three digits behind them
+        "ABN 85 900 000 068 101 George Street",
+    ],
+    "statement-lines": [
+        "2026-09-15 1,20,000.50 500.00",
+        "15/09/2026 NEFT 000123 1,200.50 45,300.75",
+        "15-Sep-26 CHQ 000104 5,000.00 1,45,300.75",
+        "2026-09-15 INV-2026-000124 120000.50",
+        "bill 2026091 15.09.2026 45000",
+        "GSTR-3B 2026-27 404 500",
+        "404 500 120 996",
+        "2024 2025 2026 2027",
+        "01-04-2026 31-03-2027 12 345",
+        "10:30 2026-09-15 876 543",
+    ],
+    "asterisks-and-brackets": [
+        "fee per account * 120000 units",
+        "* 1234567890 units, 5 * 50100123456 units",
+        "[12345678] of the accounts",
+        "BSB of the branch (120000 clients)",
+    ],
 }
 
-GROUPS = (BANK_WORDS, SPACES_AND_DASHES, JOINED, WRONGLY_MASKED_TODAY, READABLE)
-ALL = [case for group in GROUPS for cases in group.values() for case in cases]
+GROUPS = (
+    *(BANK_WORDS, SPACES_AND_DASHES, JOINED, WRONGLY_MASKED_TODAY, READABLE),
+    *(BEHIND_OTHER_DIGITS, BESIDE_OTHER_DIGITS, DATES_BESIDE_FIGURES, NO_ACN),
+)
+ALL = [case for group in GROUPS for cases in group.values() for case in cases] + ACN_AFTER_ITS_NAME
 
 # -- reading what is shown -------------------------------------------------------------------------
 
 _MARKED = re.compile("«(.+?)»")
+# One number, or several with nothing but a space or a dash between them. (What becomes of that sign is up to the
+# fix: a mask may go on over it.)
+_SIDE_BY_SIDE = re.compile("«[^«»]+»(?:(?:[ +-]|%20)«[^«»]+»)*")
 
 
 def unmarked(case: str) -> str:
@@ -365,14 +654,15 @@ def _plain(number: str) -> str:
 def wrong(case: str, shown: str) -> bool:
     """Whether ``shown`` has more than the last four characters of a marked number, nothing in its place, or
     other text around it."""
-    parts = _MARKED.split(case)
-    around = "(.+?)".join(re.escape(part) for part in parts[::2])
+    around = "(.+?)".join(re.escape(part) for part in _SIDE_BY_SIDE.split(case))
     m = re.fullmatch(around, shown, re.DOTALL)
     if m is None:
         return True
-    left = [_plain(mask) for mask in m.groups()]
-    numbers = [_plain(number) for number in parts[1::2]]
-    return any(len(rest) > 4 or not number.endswith(rest) for number, rest in zip(numbers, left, strict=True))
+    for numbers, mask in zip(_SIDE_BY_SIDE.findall(case), m.groups(), strict=True):
+        ends = [[number[-n:] for n in (4, 3, 2, 1)] for number in map(_plain, _MARKED.findall(numbers))]
+        if not re.fullmatch("".join(f"(?:{'|'.join(end)})?" for end in ends), _plain(mask)):
+            return True
+    return False
 
 
 def faults(cases: list[str], *shown: dict[str, str]) -> dict[str, list[str]]:
@@ -486,6 +776,41 @@ def test_text_about_accounts_stays_readable(shown: Shown, kind: str) -> None:
     assert faults(READABLE[kind], *shown) == {}
 
 
+@pytest.mark.parametrize("behind", BEHIND_OTHER_DIGITS)
+def test_number_directly_behind_other_digits_is_masked(shown: Shown, behind: str) -> None:
+    """Source: CLAUDE.md "Data protection" and ISS-0077, "actual". Rule 6: what stands before a number does not
+    decide whether it is masked. Where two numbers could share digits, both are hidden; a date, a time and an
+    amount beside a number stay as they are."""
+    assert faults(BEHIND_OTHER_DIGITS[behind], *shown) == {}
+
+
+@pytest.mark.parametrize("beside", BESIDE_OTHER_DIGITS)
+def test_number_beside_other_digits_stays_masked(shown: Shown, beside: str) -> None:
+    """Source: CLAUDE.md "Data protection" and ISS-0077, "expected". Rule 6 where it holds today: digits behind a
+    number, numbers side by side, and digits beside it that belong to none, which stay readable."""
+    assert faults(BESIDE_OTHER_DIGITS[beside], *shown) == {}
+
+
+@pytest.mark.parametrize("kind", DATES_BESIDE_FIGURES)
+def test_date_or_amount_beside_figures_is_readable(shown: Shown, kind: str) -> None:
+    """Source: app/masking.py ("keep ordinary amounts readable") and CLAUDE.md "Audit trail". Rule 6: the digits of
+    a date, a financial year or an amount are no part of a number, so they do not make one up with a figure."""
+    assert faults(DATES_BESIDE_FIGURES[kind], *shown) == {}
+
+
+def test_acn_after_its_name_stays_readable(shown: Shown) -> None:
+    """Source: the user's decision of 2026-12-25 (ISS-0078); the check digit: ASIC, Datastream Messages Specification
+    2.80, Appendix B, https://download.asic.gov.au/media/ftefncyp/messspec.pdf. Rule 7."""
+    assert faults(ACN_AFTER_ITS_NAME, *shown) == {}
+
+
+@pytest.mark.parametrize("why", NO_ACN)
+def test_nine_digits_that_are_no_acn_stay_masked(shown: Shown, why: str) -> None:
+    """Source: the user's decision of 2026-12-25 (ISS-0078): "Without the word, or with a wrong check digit, nothing
+    changes". Rule 7: a TFN is not readable because an ACN is named near it."""
+    assert faults(NO_ACN[why], *shown) == {}
+
+
 # -- the other doors -------------------------------------------------------------------------------
 
 
@@ -549,6 +874,64 @@ def test_name_of_an_uploaded_file_is_masked(harness: Harness) -> None:
     assert leaks("\n".join(" ".join(row) for row in audit_rows(harness)), numbers) == []
 
 
+def test_number_beside_a_date_is_masked_in_a_summary_and_an_error(harness: Harness) -> None:
+    """Source: CLAUDE.md "Data protection" and "Canary tests"; ISS-0077. Rules 6 and 7 in the ``summary`` and the
+    ``error`` of a task, and in their audit entries."""
+    seed(harness)
+    summary = (
+        "2026-09-01 «876 544 120» of ACN 876 544 991, born 15 09 «2027 2345 6789 1335», 31 Mar 2027 1200 8750"
+    )
+    task, audited = run_quoting(harness, Quoting([unmarked(summary)]))
+    places = (task["summary"], task["result"]["summary"], audited["summary"])
+    assert [place for place in places if wrong("could not read " + summary, place)] == []
+    error = "FY 29-30 «876 545 424», «132 876 544 139», A/c No. «0012 3456 7890 1631» «876 544 147»"
+    task, audited = run_quoting(harness, Quoting([unmarked(error)], fail=True))
+    places = tuple(place[place.index("could not read") :] for place in (task["error"], audited["error"]))
+    assert [place for place in places if wrong("could not read " + error, place)] == []
+
+
+def test_number_beside_a_date_is_masked_in_a_reason(harness: Harness) -> None:
+    """Source: README "Withdrawing a document" and ISS-0077. Rules 1, 6 and 7 in the answer, the list of documents
+    and the audit log."""
+    firm = seed_firm(harness, IN_DATASET, PEOPLE_IN)
+    document_id = upload_as(harness, firm.partner, firm.client_id, "note.txt", b"a synthetic note")
+    reason = (
+        "15/09/28 «876 545 609» and ref «2805 2345 6789 1342» are of another client, **A/c No.:** «001234567632» too;"
+        " ACN 876 545 014 and 2026-09-15 17 900 000 076 are right"
+    )
+    answer = withdraw_ok(harness, firm.partner, firm.client_id, document_id, unmarked(reason))
+    listed = harness.api.get(f"/api/clients/{firm.client_id}/documents", headers=firm.partner.auth).json()
+    _, action, _, data = audit_rows(harness)[-1]
+    assert action == "document.withdrawn"
+    places = (answer["withdrawn"], listed[0]["withdrawn"], json.loads(data))
+    assert [p["reason"] for p in places if wrong(reason, p["reason"])] == []
+
+
+def test_number_beside_a_date_is_masked_in_a_file_name(harness: Harness) -> None:
+    """Source: CLAUDE.md "Data protection" and ISS-0077. Rules 6 and 7 in the name that the upload and the list of
+    documents show; no number is in Intake's tasks or in the audit log either."""
+    seed(harness)
+    names = [
+        "2026-09-18 «876 544 155».pdf",
+        "Form 26AS 2022-23 «876 545 641».pdf",
+        "31.03.2027 «2345 6789 1357».pdf",
+        "«20260901-2345-6789-1361».csv",
+        "bank%20statement%202026-09-14%20«876%20544%20218».pdf",
+        "ACN 876 545 274 2026-27.pdf",
+    ]
+    uploads = [
+        upload_ok(harness, FIRM, CLIENT, unmarked(n), f"file {i}".encode()) for i, n in enumerate(names)
+    ]
+    listed = harness.api.get(f"/api/clients/{CLIENT}/documents", headers=harness.headers(FIRM)).json()
+    by_id = {d["document_id"]: d["filename"] for d in listed}
+    shown = {n: [up["filename"], by_id[up["document_id"]]] for n, up in zip(names, uploads, strict=True)}
+    assert {n: places for n, places in shown.items() if any(wrong(n, p) for p in places)} == {}
+    numbers = tuple(number for name in names for number in _MARKED.findall(name))
+    tasks = json.dumps([harness.task(FIRM, up["task_id"]) for up in uploads])
+    assert leaks(tasks, numbers) == []
+    assert leaks("\n".join(" ".join(row) for row in audit_rows(harness)), numbers) == []
+
+
 # -- client profiles (rule 2) ----------------------------------------------------------------------
 
 NAMED_FACTS: dict[str, dict[str, Any]] = {
@@ -581,6 +964,14 @@ NAMED_FACTS: dict[str, dict[str, Any]] = {
         "uid": 234567890336,
         "aadhar_no": 234567890410,
     },
+    # rule 6, in a fact named for a bank account and in others
+    "beside-other-digits": {
+        "recovery_account": ["«501001234567890641» «2345 6789 9993»", "«0012 3456 7890 1642» «876 548 990»"],
+        "director_details": "2026-09-09 «876 544 250»",
+        "karta_details": ["«2027 2345 6789 1374»"],
+    },
+    # an ABN is no exception in a fact named for a bank account
+    "abn-as-a-bank-number": {"settlement_account": "«59 900 000 092»", "trust_account": 53900000033},
     "as-before": {"tfn_text": "«876 543 438»", "aadhaar_text": "«2345 6789 0343»", "pan": "«ZZZPL3011Q»"},
 }
 
@@ -768,13 +1159,28 @@ ERRORS = [
 ]
 
 
+# Rules 6 and 7, with the numbers marked as in the cases above.
+BESIDE_IN_ADDRESSES = {
+    "behind-a-date": "/documents?q=2026-09-05%20«876%20544%20313»",
+    "behind-a-year": "/documents?q=31-03-2027+«2345+6789+1388»",
+    "behind-three-digits": "/«169-876-544-163».pdf",
+    "behind-a-bank-number": "/documents?account_no=«50100123456789012651»+«876+544+171»&page=2",
+    "acn": "/documents?q=ACN%20876%20545%20345",
+}
+BESIDE_IN_AN_ERROR = "15 Sep 24 «876 544 198», «2015 2345 6789 1390», ACN 876 545 416"
+BESIDE = [
+    *(Asked(case, f"/api/clients/{case}{unmarked(rest)}") for case, rest in BESIDE_IN_ADDRESSES.items()),
+    Asked("beside-in-an-error", "/probe/in_library_line", (), "POST", {"text": unmarked(BESIDE_IN_AN_ERROR)}),
+]
+
+
 @pytest.fixture(scope="module")
 def served(tmp_path_factory: pytest.TempPathFactory) -> Served:
     """``python -m app serve`` with the routes of tests/log_probe.py, and all it wrote."""
     directory = tmp_path_factory.mktemp("serve")
     settings = make_settings(directory)
     new_database(settings, FIRM)
-    return serve(SERVE_WITH_PROBES, settings, directory, [*ORDINARY, *ADDRESSES, *ERRORS])
+    return serve(SERVE_WITH_PROBES, settings, directory, [*ORDINARY, *ADDRESSES, *ERRORS, *BESIDE])
 
 
 @pytest.mark.parametrize("asked", [*ADDRESSES, *ERRORS], ids=lambda a: a.case)
@@ -790,6 +1196,20 @@ def test_address_with_an_ordinary_account_word_is_logged_as_it_came(served: Serv
     """Source: tests/canaries/test_server_log.py, rule 3 (a log is kept to be read). Rule 5."""
     lines = [f'"GET {asked.target} HTTP/1.1" {served.answers[asked.case]}' for asked in ORDINARY]
     assert [line for line in lines if line not in served.log] == []
+
+
+@pytest.mark.parametrize("case", BESIDE_IN_ADDRESSES)
+def test_number_beside_others_in_an_address_never_reaches_the_log(served: Served, case: str) -> None:
+    """Source: CLAUDE.md "Data protection" ("never sent to logs") and ISS-0077. Rules 6 and 7 in the address of a
+    request, percent-encoded or not: no more than the last four digits of a number, and the rest as it came."""
+    (line,) = re.findall(rf'"GET /api/clients/{case}(/\S+) HTTP/1.1" {served.answers[case]}\b', served.log)
+    assert not wrong(BESIDE_IN_ADDRESSES[case], line), line
+
+
+def test_number_beside_others_in_an_error_never_reaches_the_log(served: Served) -> None:
+    """Source: CLAUDE.md "Data protection" and ISS-0077. Rules 6 and 7 in a line that a library logs."""
+    (line,) = re.findall(r"skipped a line it could not parse: (.+)", served.log)
+    assert not wrong(BESIDE_IN_AN_ERROR, line), line
 
 
 # -- long texts ------------------------------------------------------------------------------------
@@ -813,3 +1233,31 @@ def test_long_text_does_not_hold_up_the_server(harness: Harness) -> None:
             task, _ = run_quoting(harness, Quoting([long_text]))
             assert time.process_time() - start < allowed, f"{part!r} repeated to {length} characters"
             assert len(task["result"]["missing"][0]) > length // 2
+
+
+# Rows of digits in which a number may begin and end at every group. The last ones are numbers, dates and an ABN.
+ROWS = (
+    "123 ",
+    "1234-",
+    "123456 ",
+    "1",
+    "0 ",
+    "2345 6789 1405 ",
+    "876 544 226 ",
+    "2026-09-14 ",
+    "11 900 000 017 ",
+)
+
+
+def test_long_row_of_digits_does_not_hold_up_the_server(harness: Harness) -> None:
+    """Source: https://cwe.mitre.org/data/definitions/1333.html, as for the test above. Rule 6: where numbers can
+    overlap, the time still grows with the length of the row, not with its square."""
+    seed(harness)
+    for length, allowed in CPU_SECONDS.items():
+        for start in ("", "account no. "):
+            for part in ROWS:
+                long_text = start + part * (length // len(part)) + "z"
+                began = time.process_time()
+                task, _ = run_quoting(harness, Quoting([long_text]))
+                assert time.process_time() - began < allowed, f"{part!r} repeated to {length} characters"
+                assert len(task["result"]["missing"][0]) > length // 3

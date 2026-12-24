@@ -3,7 +3,26 @@ title: 'A TFN or an Aadhaar number directly behind other digits (a date, a year,
 kind: bug
 milestone: M3
 failing_tests:
-- tests/canaries/test_number_spellings.py::test_number_directly_behind_other_digits_is_masked
+- tests/canaries/test_number_spellings.py::test_number_directly_behind_other_digits_is_masked[tfn-behind-a-date]
+- tests/canaries/test_number_spellings.py::test_number_directly_behind_other_digits_is_masked[tfn-behind-a-month-or-a-financial-year]
+- tests/canaries/test_number_spellings.py::test_number_directly_behind_other_digits_is_masked[tfn-behind-a-time-or-an-amount]
+- tests/canaries/test_number_spellings.py::test_number_directly_behind_other_digits_is_masked[aadhaar-behind-a-date]
+- tests/canaries/test_number_spellings.py::test_number_directly_behind_other_digits_is_masked[aadhaar-behind-four-or-eight-digits]
+- tests/canaries/test_number_spellings.py::test_number_directly_behind_other_digits_is_masked[tfn-behind-three-or-six-digits]
+- tests/canaries/test_number_spellings.py::test_number_directly_behind_other_digits_is_masked[tfn-behind-two-five-or-eight-digits]
+- tests/canaries/test_number_spellings.py::test_number_directly_behind_other_digits_is_masked[behind-a-long-bank-number]
+- tests/canaries/test_number_spellings.py::test_date_or_amount_beside_figures_is_readable[date]
+- tests/canaries/test_number_spellings.py::test_date_or_amount_beside_figures_is_readable[month-or-financial-year]
+- tests/canaries/test_number_spellings.py::test_date_or_amount_beside_figures_is_readable[amount]
+- tests/canaries/test_number_spellings.py::test_number_beside_a_date_is_masked_in_a_summary_and_an_error
+- tests/canaries/test_number_spellings.py::test_number_beside_a_date_is_masked_in_a_reason
+- tests/canaries/test_number_spellings.py::test_number_beside_a_date_is_masked_in_a_file_name
+- tests/canaries/test_number_spellings.py::test_number_in_a_client_profile_is_masked_in_the_audit_log[beside-other-digits]
+- tests/canaries/test_number_spellings.py::test_number_beside_others_in_an_address_never_reaches_the_log[behind-a-date]
+- tests/canaries/test_number_spellings.py::test_number_beside_others_in_an_address_never_reaches_the_log[behind-a-year]
+- tests/canaries/test_number_spellings.py::test_number_beside_others_in_an_address_never_reaches_the_log[behind-three-digits]
+- tests/canaries/test_number_spellings.py::test_number_beside_others_in_an_address_never_reaches_the_log[behind-a-bank-number]
+- tests/canaries/test_number_spellings.py::test_number_beside_others_in_an_error_never_reaches_the_log
 expected: |
   PAN, Aadhaar, TFN and bank numbers are "never sent to logs" (CLAUDE.md "Data protection"). What stands before a
   number does not matter, as how it is written does not (tests/canaries/test_server_log.py, rule 2). At most the
@@ -59,3 +78,59 @@ notes: |
   - "100 006 876 543 202" and "100 006 876 543 203" pin what 3 leaves today. They have to change, and this issue is
     the reason CLAUDE.md "Two test trees" asks for.
   - "?876 543 202+876+543+202": the throwaway hid the last digits of two TFNs side by side as well. Not needed.
+
+  TEAM 1 (2026-12-25, branch tests/2026-12-25-numbers-side-by-side): canaries written (ids above; 20 fail today). The
+  contract is rule 6 of the docstring of tests/canaries/test_number_spellings.py. Four of the ids (summary and
+  error, reason, file name, error in the log) hold a case of ISS-0078 too: ONE FIXER SHOULD BUILD BOTH TOGETHER.
+  CHECKED ("actual"; 4,000 random numbers for each of some 50 things that can stand before or behind one): right,
+  and also:
+  - 1 holds for all that ends with two digits after a sign or a word: 15/09/26, 15-Sep-26, Sep-26, 15/09, 10:30,
+    1,200.50.
+  - 2 also behind a compact date (20260915) and any eight digits; behind "2026-2027" it is 18 %.
+  - New: a TFN behind five or eight digits, or in one piece behind two, stays whole in 1 %: they pass for an ABN that
+    nobody writes so. The 1 % left in 4 (FOR THE FIXER) is this too: the last two digits of the account number.
+  - BEHIND a number nothing leaks: no digits, date or year there keep it from being masked. Pinned.
+  - The other way round 6 % of dates before two figures of four digits lose their year ("31-03-2027 1200 8750").
+  RULINGS (basis: "errs towards masking", app/masking.py, unless ordinary text loses meaning):
+  1. The digits of a date, a month, a financial year, a time and an amount with two decimals, in the forms of the
+     table in rule 6, are no part of a number beside them, and stay readable. The proposal had two forms of a date.
+  2. Numbers with valid check digits that overlap: all digits of both are hidden but the last three or four of the
+     one that ends last. Digits that belong to neither stay. Where whole numbers stand side by side, the first may
+     show its last digits too or not.
+  3. A year on its own, a date with only spaces (15 09 2026) and a compact one are digits like any others, so 2 holds
+     for them: an Aadhaar number may begin with 2027. The year is then hidden with the number.
+  4. An ABN is eleven digits in one piece or as 2-3-3-3, or in any groups directly after "ABN". It keeps all its digits
+     also where a TFN could begin inside it ("ABN 85 900 000 068 101 George Street", 1 in 11 of such lines).
+  5. Behind a bank number that a word names, all others are recognised, and its digits are no part of an ABN.
+  FALSE MASKS, the share of random lines without an identifier that lose digits, old -> new (40,000 of each kind, two
+  throwaway fixes): date and two figures of four digits 5.7 -> 0 %; statement lines 1.3 -> 0.5; date and three
+  figures of three digits 8.73 -> 8.78, four 17.25 -> 17.33; financial year and two amounts 1.3 -> 0.7; tables of
+  figures, ids, file names, ABNs beside dates unchanged. By rule: 1 takes away more than it adds (0.05 % more). 2 hits
+  no further line, but in rows of four or five figures of equal length 1 to 3 % lose three or four digits more. 4:
+  ABNs written "11 900000017" without the word 0 -> 9 %. All 4,844 texts and 4,637 audit entries that the acceptance
+  suite makes the masker see: none changed. 76,541 numbers in lines put together at random: 1.25 % leaked, now none.
+  LEFT OUT: amounts with commas and no decimals as complete in themselves ("1,876 543 202" is also a CSV row).
+  STAYS READABLE, accepted: "15 876 543 742", "12 345 876 543 742" and "15 09 26 876 543 742" where two digits and
+  the nine, or the first eleven, pass for an ABN (1 %).
+  QUESTIONS for the human (the tests hold the recommended answer to 1 and 2, nothing for 3):
+  1. Digits beside a TFN are hidden with it where both readings are valid (1 in 11: "102 876 543 036"). Recommended: yes.
+  2. Eleven digits written "52 876543131" are taken for two digits and a TFN, not for an ABN, unless "ABN" stands before
+     them. Recommended: yes. Cost: 1 in 11 of ABNs written so loses digits; else 1 in 89 of such TFNs is readable.
+  3. "15 09 26" with only spaces as a date as well? Recommended: no, too rare.
+  UNIT TESTS THAT HAVE TO CHANGE (CLAUDE.md "Two test trees": this issue says why), both in unit/test_log_masking.py,
+  test_a_number_is_masked_however_it_is_written:
+  - "100 006 876 543 202": 100 006 876 and 876 543 202 are both TFNs, and six digits of the second stay. New: nothing
+    but the last three, e.g. "••••••••••••202".
+  - "100 006 876 543 203": 100 006 876 and 006 876 543 are both TFNs, and six digits of the second stay. New: at most
+    its last three, and 203, which belongs to none, e.g. "•••••••••543 203".
+  "?876 543 202+876+543+202" may stay as it is (ruling 2). ISS-0078 names one more.
+  FOR THE FIXER (two throwaway fixes pass all canaries; 40 wrong ones each fail one or more):
+  - Look for all numbers, also those that begin inside another, on the text as it is, and lay the masks over each
+    other. Do not blank a bank number, a TFN or an Aadhaar number before the others were looked for; do blank ids,
+    dates and amounts, ABNs and ACNs. An ABN counts only where no bank number does.
+  - _NO_ACCOUNT cannot simply be widened: after an account word rule 5 has fewer forms.
+  - "2026-2027-4504" with dashes throughout is an Aadhaar number, not a financial year.
+  - Two spaces set a number apart from the digits before it, as unit/test_masking_spellings.py has it.
+  - What a mask leaves must not make up a number with what follows (test_masking_twice_changes_nothing_more).
+  - A look at the rest of the row behind every number makes the time grow with the square. 65,000 characters took
+    0.2 s at most.
