@@ -27,7 +27,7 @@ related:
 - ISS-0071
 - ISS-0077
 severity: low
-needs_human: true
+needs_human: false
 claimed_by: null
 attempts: []
 notes: |
@@ -50,3 +50,7 @@ notes: |
     bracket is mostly something else.
   - 4: after "BSB" any sign, from 6 digits: the word has no other meaning. For the number after a BSB in brackets
     only if it is cheap.
+
+  USER DECISION (2026-12-25), the QUESTION above: yes. An ACN stays readable directly after "ACN" (A.C.N., with ":" or
+  "no") when its own check digit is valid. Without the word, or with a wrong check digit, nothing changes. That
+  one in ten TFNs wrongly called an ACN would be readable is accepted. No question is open: needs_human is false.
