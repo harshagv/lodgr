@@ -28,6 +28,7 @@ related:
 - ISS-0062
 - ISS-0067
 - ISS-0068
+- ISS-0072
 severity: low
 needs_human: false
 claimed_by: null
@@ -38,3 +39,8 @@ notes: |
   ROUTE: Team 1 first (the failing_tests ids are NOT YET WRITTEN; rename freely, then update this list; the
   file can be shared with ISS-0067). The NUL cases fail on PostgreSQL only (make acceptance-postgres). Then a
   fixer: one check in the shared types rather than one per field.
+
+  TEAM 2 (2026-12-25, main 8430f58): since 54a7269 (ISS-0072) a NUL cannot end the worker. A task whose error holds
+  one cannot be recorded as failed: it runs three times, each ended by its ten-minute lease (fixer-53). No way for a
+  client to cause that is known. If the check here is in the shared types, the worker's own texts (app/queue.py
+  complete and fail) still pass it by.

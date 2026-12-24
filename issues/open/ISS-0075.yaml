@@ -1,0 +1,53 @@
+id: ISS-0075
+title: 'Every start of a Lodgr process sets up the tables again: two that start together end one of them, and one that starts while others work can end itself and break their requests'
+kind: bug
+milestone: M3
+failing_tests:
+- unit/test_startup.py::test_processes_that_start_together_all_start
+- unit/test_startup.py::test_a_start_beside_running_work_breaks_neither
+expected: |
+  init_db is "safe to call repeatedly" (its docstring). Processes that start together all start, and a start
+  changes nothing for those that work: tables and triggers that are there are left alone.
+actual: |
+  Reproduced on main 825c87b with PostgreSQL 17 and python -m app serve / worker as processes, no Docker:
+  1. EMPTY DATABASE. CREATE TABLE tenants: "duplicate key value violates unique constraint
+     pg_type_typname_nsp_index", one of the two ends with 1. API first, worker 0.04 to 0.08 s later: 9 of 9.
+     Together, or 0.2 or 0.5 s later: 0 of 15 (they reach the database 0.41 and 0.35 s after their start).
+  2. TABLES THERE. CREATE OR REPLACE FUNCTION lodgr_audit_append_only: "tuple concurrently updated". Two workers
+     started together: 6 of 6 (on an empty database too, as 1). API and worker: 0 of 24; it takes about 10 ms.
+  3. OTHERS AT WORK. DROP TRIGGER and CREATE TRIGGER lock eleven tables for themselves, audit_events first. A
+     request writes its own table first and audit_events last: "deadlock detected", after a second in which both
+     wait. Three people editing returns without a pause: 34 of 40 starts ended, 8 edits were answered 500. With
+     0.3 s between their edits: 3 of 60 starts, 4 of 132 edits. Nothing of a refused edit is stored.
+  4. SQLite: only a file that is new. Three starts at once: 7 of 30 ended, "database is locked" (PRAGMA
+     journal_mode=WAL does not wait).
+  WHO MEETS IT: make up starts the worker right after the API, so 1 at the first start and 2 or 3 at a restart
+  are possible; Docker starts what ended again, but a request that 3 broke stays broken. Without Docker it stays
+  down; if it was the worker, nothing says so (ISS-0079). README's bootstrap-partner runs init_db too, on a
+  system in use when a second firm is added. make dev starts the worker 1.5 s later and does not meet it.
+suspected_root_cause: |
+  app/db.py init_db() (:107): create_all looks and then creates, with no lock between processes, and the
+  statements of _APPEND_ONLY_POSTGRES run at every start, needed or not. Callers: app/api.py (:142),
+  app/__main__.py (:133, :147, :169).
+related:
+- ISS-0072
+- ISS-0079
+severity: medium
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  1 was seen by fixer-53 (ISS-0072) and 2 by the orchestrator; 3 and 4 found by Team 2 (2026-12-25). Not a
+  duplicate. ONE ISSUE: one function, and one change ends all four.
+  SEVERITY medium: a start or a request fails, seen by whoever asked, and nothing wrong is stored.
+
+  ROUTE: fixer. The failing_tests ids are NOT YET WRITTEN: the fixer adds them in unit/ (rename freely, then
+  update this list), for PostgreSQL and SQLite. No timing is needed for 3: a transaction that has written to
+  return_versions stays open while init_db runs, and init_db must not wait for it.
+  FOR THE FIXER, tried on a throwaway copy (not committed; all unit tests, PostgreSQL's too, pass with it):
+  - pg_advisory_xact_lock with a key of its own around everything, create_all on that same connection: ends 1
+    and 2 (3 starts at once, 40 times, no error), not 3 (32 of 40 starts still ended).
+  - And create only what is missing (pg_trigger, pg_proc): 40 starts of 40, no request failed.
+  - Today's DROP and CREATE also puts back a trigger that was dropped, switched off or is of an older version.
+    Keep that: compare tgenabled and the definition, not only the name.
+  - backfill_membership_holders has a lock of its own already.

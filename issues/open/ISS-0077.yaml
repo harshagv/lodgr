@@ -1,0 +1,61 @@
+id: ISS-0077
+title: 'A TFN or an Aadhaar number directly behind other digits (a date, a year, an account number) stays readable, whole or in large part'
+kind: bug
+milestone: M3
+failing_tests:
+- tests/canaries/test_number_spellings.py::test_number_directly_behind_other_digits_is_masked
+expected: |
+  PAN, Aadhaar, TFN and bank numbers are "never sent to logs" (CLAUDE.md "Data protection"). What stands before a
+  number does not matter, as how it is written does not (tests/canaries/test_server_log.py, rule 2). At most the
+  last three or four digits of one number are shown.
+actual: |
+  Reproduced on main 825c87b with synthetic numbers, 20,000 random ones for each form, only a space (or a dash)
+  between. "Whole": the number as it was. "In part": more of it than its last three or four digits.
+  1. TFN behind a date, "2026-09-15 876 543 742", or a financial year, "2026-27 ...": whole in 1.0 to 1.2 %. The day
+     and the TFN together pass for an ABN, which stays readable.
+  2. AADHAAR behind a year, a date that ends with one ("21-10-2026 ...", "21/10/2026 ...") or any four digits: in
+     8 to 10 % eight of its twelve digits stay. The year and the first eight pass for an Aadhaar number.
+  3. TFN behind three digits: in 9 % six of nine stay, behind six digits in 17 %.
+  4. Behind a long account number, after a word that names it: of an Aadhaar number eight of twelve digits stay,
+     always, from 18 digits, or from 15 written in groups of four; of a TFN six of nine from 20, or from 16 in
+     groups. The account number itself is hidden.
+  Not affected: any word, comma, tab or line break between the two, and a PAN.
+  Dates and numbers stand side by side in tables, bank lines and text taken from a PDF. In what is stored
+  (summaries, reasons, file names, the audit log) as in the logs.
+suspected_root_cause: |
+  app/masking.py: what one pattern takes is not looked at by the next, and none asks whether another number
+  begins inside. _with_check_digits (:286) takes the first digits that pass; its ABN (:293) does not know a date,
+  which _NO_ACCOUNT (:188) does, for bank numbers only. _DIGITS (:174) ends after some 24 characters.
+related:
+- ISS-0068
+- ISS-0071
+- ISS-0078
+severity: high
+needs_human: true
+claimed_by: null
+attempts: []
+notes: |
+  1 was found in the review of ISS-0071, 3 and 4 by fixer-54, 2 by Team 2 (2026-12-25). All four are older than its
+  fix (the same shares on 7c12d65). FIXER-54's figure for 4, 3 in 2.25 million, is one of random texts.
+  Not a duplicate: the contract of ISS-0071 leaves them out. ONE ISSUE: one cause, the digits beside a number.
+
+  SEVERITY high, by agents/team2.md: a data leak (canary). Less urgent than ISS-0071 was: two numbers have to stand
+  side by side with nothing but a space between, and mostly one in ten or a hundred of those is hit.
+  FOR THE HUMAN: needs_human because it is a high-severity security finding. Nothing has to be decided first.
+
+  ROUTE: Team 1 first (the failing_tests id is NOT YET WRITTEN; rename freely, then update this list), together
+  with ISS-0078, which changes the same docstring. Then a fixer.
+  FOR TEAM 1, a rule to add to the contract, proposed:
+  - The digits of a date (2026-09-15, 15-09-2026) or a financial year are no part of a number beside it.
+  - Where two numbers with valid check digits could share digits, all of both is hidden.
+  - An account number does not keep what stands behind it from being recognised.
+  - STAYS AS IT IS: "15 876 543 742" with no date, when all eleven digits are a valid ABN (1 %). Nothing tells it
+    from an ABN, and an ABN stays readable (user's decision). An ABN behind a date stays readable too.
+  FOR THE FIXER, tried on a throwaway copy (not committed): with those rules none of 1 to 3 is left in 20,000 each,
+  and of 4 only 1 % of the TFNs behind 18 digits in groups (not looked into). COST, the share of random lines
+  without an identifier that lose digits: four groups of three digits behind a date 17.0 -> 17.2 %, two amounts
+  behind a date 15.4 -> 15.5 %; ids, invoice numbers and 5,000 ABNs behind a date unchanged. The two canary files
+  for numbers pass. Three cases of unit/test_log_masking.py test_a_number_is_masked_however_it_is_written fail:
+  - "100 006 876 543 202" and "100 006 876 543 203" pin what 3 leaves today. They have to change, and this issue is
+    the reason CLAUDE.md "Two test trees" asks for.
+  - "?876 543 202+876+543+202": the throwaway hid the last digits of two TFNs side by side as well. Not needed.

@@ -114,3 +114,30 @@ notes: |
     now covers it.
   - A task that the database refuses to hand out (claim) would hold up those behind it. Nothing in that update
     comes from outside, so no way to it is known.
+resolved_on: 2026-12-25
+resolved_by_commit: 54a72691ae13a59da3881522c79cd57349cb5419
+resolution: |
+  Fixed in 54a7269 (fixer-53, claim 85aabd3). Lines are those of main 8430f58:
+  - app/orchestrator.py run_forever (:383), _process (:270) and _fail (:311); app/queue.py held (:150) and
+    requeue_stale (:192); app/__main__.py _work_until_stopped (:85); docker-compose.yml, restart: unless-stopped for
+    all four services. README "When the database is away".
+
+  TEAM 2 (2026-12-25): every test in failing_tests passes (30 cases, SQLite and PostgreSQL), and so do the other 3 of
+  the file. Full runs and CI as in ISS-0071.
+
+  CHECKED (own probe; script not committed): python -m app serve and two python -m app worker with the real Intake
+  and Reconcile on a PostgreSQL 17 of my own. The tests cut connections; here the server itself went away:
+  - stopped and started six times in 12 s under load, half of them as a crash; read-only for 4 s, as after a
+    fail-over; no connection left for 3 s; frozen (it accepts and never answers). Both workers lived through all of
+    it, the same processes to the end.
+  - 300 uploads, 600 tasks: all done, 6 of them at the second attempt, none completed twice, one follow-up each,
+    300 classifications, the audit chain verifies. The leases of the 6 were ended by hand instead of waiting.
+  - SIGTERM: exit 0 after 2.1 s with the server frozen, after 0.1 s with it stopped.
+  Not tried: a real make up (Docker). test_make_up_starts_the_worker_again reads docker-compose.yml only.
+
+  WHAT IS LEFT, all of it older than this fix:
+  - ISS-0075: processes that start together, or beside running work. Correction to FIXER-53's last notes: it is not
+    only an empty database. In a first run of this probe one of two workers ended so.
+  - ISS-0076: a task completed twice after its lease.
+  - ISS-0079: nothing in the product says that no worker runs.
+  - A task that the database refuses to hand out (claim): no way to it is known, so no issue.

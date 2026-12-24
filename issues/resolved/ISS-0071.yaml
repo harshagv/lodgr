@@ -199,3 +199,41 @@ notes: |
 
   REVIEW (2026-12-25), for TEAM 2, none of it new: a TFN directly behind a date, a financial year or a two-digit
   number stays whole when both together pass for an ABN, about 1 in 90 ("2026-09-15 876 543 742").
+resolved_on: 2026-12-25
+resolved_by_commit: 8bcf9a226097089945f23cfca63a9c108abd4b86
+resolution: |
+  Fixed in 8bcf9a2 (fixer-54, claim 1cae82c); tests in e67783d, user decisions in 6cf3acf and 825c87b. Lines are
+  those of main 8430f58, where the app is that of 825c87b:
+  - app/masking.py _read (:128), _BANK (:175) with _bank_said (:257), _NO_ACCOUNT (:188), and _said_by (:388) for the
+    names of facts in mask_data (:462). README "Logs".
+
+  TEAM 2 (2026-12-25): every test in failing_tests passes (54 cases), and so do the other 11 of the file. Full runs:
+  unit 1823 passed, PostgreSQL unit 144 passed, acceptance 728 passed / 38 failed on SQLite and PostgreSQL; each
+  failure belongs to exactly one open issue (ISS-0059 x13, ISS-0060 x13, ISS-0013 x8, ISS-0038 x2, ISS-0039 x2).
+  CI gate run 51593542822 on 8430f58: success.
+
+  CHECKED (own probe; script not committed): python -m app serve and worker as processes, on SQLite. 45 texts of my
+  own, as bank forms, letters, statements and file names have them, with 48 identifiers, went through eight
+  doors: an agent's error, summary and missing, the name of an upload, the reason of a withdrawal, the note of a
+  figure, the label of a token, and the address of a request; 12 more in a client's profile. Each number was used
+  once. Then all output of both processes and every table but the profile's own was searched for them.
+  - Masked everywhere but in two texts: "a/c no's 0012..." and "[account_number] => 0012...". The contract has
+    neither (ISS-0078).
+  - 36 ordinary lines about accounts, periods, returns, challans and codes, as file name, reason, summary and
+    missing: none changed. The profile was read back as entered, its other facts are in the audit log as entered.
+
+  WHAT WAS STORED BEFORE THIS FIX IS NOT MASKED AFTERWARDS. Tried: a file name, a reason, a summary and a profile
+  written by 7c12d65 are shown by 825c87b as they were, and stand in the audit log, whose chain still verifies.
+  Nothing to do if Lodgr has only run with demo data, as far as we know (production is refused). If it ever ran with
+  real data, old server logs should be deleted or restricted, copies and backups too, and the database and exports
+  of the audit log treated as holding such numbers. The user was told; it needs no code, so it does not keep this
+  issue open. needs_human: all questions are decided (2026-12-24 and 2026-12-25).
+
+  WHAT IS LEFT:
+  - ISS-0077: a TFN or an Aadhaar number directly behind other digits (a date, a year, a long account number).
+  - ISS-0078: what rule 5 says about an ABN after an account word, for TEAM 1; Markdown and brackets; "BSB (";
+    the ACN that is masked by chance, a question for the user.
+  LOOKED AT AND RIGHT AS IT IS: a bank number behind a date or a financial year ("a/c 2026-27 8825...") is readable,
+  and was masked by accident before. The contract leaves a date between word and number out; after a date
+  mostly a reference or an amount follows, and dates had to become readable. The other points under STAYS OPEN
+  (TEAM 1) are rare or cost more than they protect.

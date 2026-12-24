@@ -1,0 +1,53 @@
+id: ISS-0076
+title: 'A run that outlives its lease is stored although another worker has finished the task: a return goes back to older figures, a result is replaced, follow-ups run twice'
+kind: bug
+milestone: M3
+failing_tests:
+- unit/test_worker_outage.py::test_a_result_of_an_attempt_that_lost_its_task_is_not_stored
+- unit/test_returns.py::test_a_late_draft_does_not_replace_a_newer_one
+expected: |
+  Only the attempt that holds a task may store its result, as only that one may record a failure (app/queue.py
+  held(), ISS-0072). One task.completed for each task, and no later change of what it says.
+actual: |
+  Reproduced on main 825c87b on SQLite and PostgreSQL with the real agents, and with two python -m app worker of
+  which one was paused (SIGSTOP) with the task in hand. Worker A has its result; ten minutes pass; B is given
+  the task and finishes it; then A stores. What a firm sees:
+  1. A DRAFT. A return still in draft goes back to what A computed. Tried: B drafts, a second purchase register is
+     uploaded, the preparer redrafts, A stores: ITC 46,400.00 / 8,100.00 / 8,100.00 is 45,000.00 / 9,000.00 /
+     9,000.00 again. All figures "computed", nothing missing, no flag; it was then reviewed and approved so.
+  2. A RETURN SENT ON, approved or edited by hand: unchanged, but its task, "ok" with return_id and version until
+     then, now says "refused ... it cannot be redrafted" with no data.
+  3. A RECONCILIATION: the result B found with all documents is replaced by A's from before they were there.
+  4. AN UPLOAD: two document.classified, so what follows runs twice.
+  The audit log has two task.completed, two return.drafted, and its chain verifies.
+suspected_root_cause: |
+  app/orchestrator.py _process() (:270) reads the task with session.get_one (:282) in the transaction that stores
+  the result and does not ask whether this attempt still holds it. _fail() (:311) does.
+related:
+- ISS-0021
+- ISS-0062
+- ISS-0072
+severity: medium
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  Seen by fixer-53 (ISS-0072); effects measured by Team 2 (2026-12-25). Older than ISS-0072. Not a duplicate:
+  ISS-0021 keeps the Health Check inside its lease, ISS-0072 is about failures.
+
+  SEVERITY medium, although 1 is a wrong tax figure: it takes a second worker, and make up and make dev start
+  one. It also takes a run of more than ten minutes (none known; the Health Check stops after nine) or a worker
+  that stood still with a task in hand: a machine that slept, a paused container. And whoever reviews or approves
+  names the version they looked at. IT BECOMES high as soon as more than one worker is a supported way to run
+  Lodgr (CLAUDE.md "Architecture": "one worker per agent"). Fix it before that.
+
+  ROUTE: fixer. The failing_tests ids are NOT YET WRITTEN: the fixer adds them in unit/ (rename freely, then
+  update this list). test_a_worker_records_no_failure_of_an_attempt_it_lost is the model for the first.
+  FOR THE FIXER:
+  - queue.held(session, task) in place of get_one; None: store nothing, log a line, no failure recorded. Tried on
+    a throwaway copy (not committed): 1 to 4 are gone, all unit tests pass, PostgreSQL's too.
+  - It has to be the first lock of that transaction, before the return's, the documents' and the audit chain:
+    whoever gives a task back takes the task and then the chain.
+  - Accepted: a result that comes after the task went back to the queue is lost and worked out again, also if
+    nobody had taken it yet, and so is one that comes after the third lease made the task "failed".
+  - The docstring of withdrawals.record_task ("can complete twice", app/withdrawals.py:170) is then out of date.

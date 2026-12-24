@@ -1,0 +1,41 @@
+id: ISS-0079
+title: 'Nothing in the product says that no worker is running: tasks are accepted and stay queued, and /healthz says ok'
+kind: feature
+milestone: M3
+failing_tests:
+- tests/scenarios/test_waiting_tasks.py::test_a_firm_sees_that_its_tasks_are_not_being_worked_on
+expected: |
+  Whoever waits for a result can see that nobody is working on it, and for how long.
+actual: |
+  On main 825c87b with python -m app serve and no worker: uploads are answered 201 and tasks 202. The task says
+  "queued", attempts 0 and created_at, for as long as one looks; the document has no type. GET /healthz says ok and
+  the server's log has no line about it. There is no list of tasks, so a firm sees it only for a task whose id it
+  has. Outside the product: the worker's log, docker compose ps.
+  WHEN: with make up hardly, since Docker starts the worker again (ISS-0072), unless it is stopped by hand or keeps
+  restarting. make dev stops everything when the worker ends. Without Docker: a worker that lost the clash of
+  ISS-0075, was never started, or ended.
+  A MISSED DEADLINE cannot follow today. Lodgr sends nothing and starts nothing by itself: a calendar or a digest
+  exists only when somebody asks for it, and that person sees "queued" instead of dates.
+suspected_root_cause: |
+  Not built. app/api.py healthz (:744) looks at nothing, and _task_view (:513) shows the row as it is.
+related:
+- ISS-0072
+- ISS-0075
+severity: low
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  Left out of ISS-0072 on purpose; what a firm sees checked by Team 2 (2026-12-25). Not a duplicate.
+  SEVERITY low: nothing is lost or wrong, and who waits sees "queued". IT BECOMES high, a missed deadline, with the
+  first digest or alert that is sent without being asked for: a silent worker then looks like a day with nothing
+  due. It has to be there before that is built; until then it can wait behind every other issue.
+
+  ROUTE: Team 1 first (the failing_tests id is NOT YET WRITTEN; rename freely, then update this list), then a
+  fixer. FOR TEAM 1, proposed:
+  - For staff: how long the oldest task of the firm that is due has waited, and whether one of its tasks is
+    running. The queue's own times are enough; no sign of life from the worker, no new table.
+  - Only the firm's own tasks (tenancy). A task that waits for a retry (run_after) is not waiting for a worker.
+  - One worker does one task at a time and a Health Check may take nine minutes, so a wait alone is no alarm: say
+    the time, not "the worker is down".
+  - /healthz needs no login and says whether the API answers. Leave it as it is.

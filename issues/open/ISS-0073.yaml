@@ -20,9 +20,10 @@ actual: |
   row is quoted only when code and tables disagree, for example an older version on a newer database; then
   file names, task payloads and profiles are among the columns.
 suspected_root_cause: |
-  docker-compose.yml: db (:4) runs postgres:17 with its defaults.
+  docker-compose.yml: db (:8) runs postgres:17 with its defaults.
 related:
 - ISS-0068
+- ISS-0075
 severity: low
 needs_human: false
 claimed_by: null
@@ -44,3 +45,7 @@ notes: |
   ALSO, only if it costs a line or two: python -m app serve --reload, for developers, prints an error while the
   app starts through multiprocessing, unmasked (reproduced; plain serve masks the same error). Such an error
   quotes configuration, hardly ever a client's data. Nobody runs a firm with --reload. Not worth more.
+
+  TEAM 2 (2026-12-25, main 8430f58): the line reference to db is updated (54a7269, ISS-0072, gave all four services
+  restart: unless-stopped; command goes beside it). The rest is as it was. ISS-0075 was found with the DETAIL of a
+  deadlock report, which terse drops: fix it first, or look for its deadlocks with the default setting.

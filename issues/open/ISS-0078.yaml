@@ -1,0 +1,52 @@
+id: ISS-0078
+title: 'The masker''s contract: rule 5 still promises that every ABN stays readable; an ACN is masked by chance; Markdown and brackets hide the word before a bank number'
+kind: feature
+milestone: M3
+failing_tests:
+- tests/canaries/test_number_spellings.py::test_abn_directly_after_an_account_word_is_masked
+- tests/canaries/test_number_spellings.py::test_acn_after_its_name_stays_readable
+- tests/canaries/test_number_spellings.py::test_bank_number_after_a_word_in_markdown_or_brackets_is_masked
+expected: |
+  The docstring of tests/canaries/test_number_spellings.py is the contract and says what the user decided. A
+  public register number stays readable, as a GSTIN and an ABN do; a number named as a bank number is masked.
+actual: |
+  On main 825c87b, all in mask_text:
+  1. WORDING. Rule 5: "Everywhere: GSTINs, ABNs, ...". By the user's decision of 2026-12-25 (ISS-0071) an ABN directly
+     after a word of rule 1, or in a fact named for a bank account (rule 2), is masked. The app does that already
+     (unit/test_masking_spellings.py::test_an_abn_directly_after_an_account_word_is_masked) and README says so.
+  2. ACN, the nine-digit register number of an Australian company: 9.2 % of 40,000 valid ones pass for a TFN, so
+     "ACN 876 543 202" is masked, also where it is stored for good.
+  3. SIGNS that rule 1 does not have, the number stays whole: "**Account No.:** 0012...", "**Account No.**: ...",
+     "| **A/c No.** | ... |", "[account_number] => ...", "a/c no's ...". Backticks and "__" are fine.
+  4. "BSB (062-000)" and "BSB, 062-000" stay readable: after such signs rule 1 (c) asks for 8 digits and a BSB has
+     6. In "BSB (062-000) 12345678" the account number stays too: no word stands directly before it.
+suspected_root_cause: |
+  1: the docstring is older than the decision. 2: app/masking.py knows no ACN. 3 and 4: _SIGNS (:173) and
+  _bank_said (:257) follow rule 1 as it is.
+related:
+- ISS-0071
+- ISS-0077
+severity: low
+needs_human: true
+claimed_by: null
+attempts: []
+notes: |
+  1 from the user's decision, 2 from TEAM 1, 3 and 4 from fixer-54, all in ISS-0071; "=>" and "no's" found by Team 2
+  (2026-12-25). ONE ISSUE: each is a sentence of the same docstring first. ISS-0077 is apart: a leak of its own.
+
+  SEVERITY low. 1 is wording. 2 errs on the safe side. 3 hides nothing today: no agent writes Markdown and none
+  uses a model yet (app/model_adapter.py has no caller). IT BECOMES high, a data leak, with the first agent
+  whose text a model writes (Notice Desk): do 3 before that. 4: a BSB names a branch, and the pair in this
+  form is rare.
+
+  QUESTION for the human, 2 only: may an ACN stay readable? Recommended: yes, but only directly after "ACN"
+  (A.C.N., with ":", "no") and with a valid ACN check digit. Cost: one in ten TFNs that somebody wrongly calls an ACN
+  would be readable. Without the word nothing changes. The rest need not wait for the answer.
+
+  ROUTE: Team 1 first, with ISS-0077. The failing_tests ids are NOT YET WRITTEN (rename freely, then update this
+  list). The first will pass at once; it is there because no acceptance test holds the decision. Then a fixer for
+  2 to 4. FOR TEAM 1, proposed:
+  - 3: "*" and "]" among the signs of rule 1, "no's" among the number words. Not ")": what follows a closed
+    bracket is mostly something else.
+  - 4: after "BSB" any sign, from 6 digits: the word has no other meaning. For the number after a BSB in brackets
+    only if it is cheap.
