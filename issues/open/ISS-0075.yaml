@@ -15,7 +15,8 @@ actual: |
      Together, or 0.2 or 0.5 s later: 0 of 15 (they reach the database 0.41 and 0.35 s after their start).
   2. TABLES THERE. CREATE OR REPLACE FUNCTION lodgr_audit_append_only: "tuple concurrently updated". Two workers
      started together: 6 of 6 (on an empty database too, as 1). API and worker: 0 of 24; it takes about 10 ms.
-  3. OTHERS AT WORK. DROP TRIGGER and CREATE TRIGGER lock eleven tables for themselves, audit_events first. A
+  3. OTHERS AT WORK. DROP TRIGGER and CREATE TRIGGER lock thirteen tables for themselves (eleven when
+     measured), audit_events first. A
      request writes its own table first and audit_events last: "deadlock detected", after a second in which both
      wait. Three people editing returns without a pause: 34 of 40 starts ended, 8 edits were answered 500. With
      0.3 s between their edits: 3 of 60 starts, 4 of 132 edits. Nothing of a refused edit is stored.
@@ -26,7 +27,7 @@ actual: |
   down; if it was the worker, nothing says so (ISS-0079). README's bootstrap-partner runs init_db too, on a
   system in use when a second firm is added. make dev starts the worker 1.5 s later and does not meet it.
 suspected_root_cause: |
-  app/db.py init_db() (:107): create_all looks and then creates, with no lock between processes, and the
+  app/db.py init_db() (:110): create_all looks and then creates, with no lock between processes, and the
   statements of _APPEND_ONLY_POSTGRES run at every start, needed or not. Callers: app/api.py (:142),
   app/__main__.py (:133, :147, :169).
 related:
@@ -51,3 +52,7 @@ notes: |
   - Today's DROP and CREATE also puts back a trigger that was dropped, switched off or is of an older version.
     Keep that: compare tgenabled and the definition, not only the name.
   - backfill_membership_holders has a lock of its own already.
+
+  TEAM 2 (2026-12-25, main 6d14422): 27d021e (ISS-0081) added two append-only tables, so 3 locks thirteen, and AN UPGRADE now
+  meets 1: with two tables missing, one of two processes that started together ended in 10 of 10 tries, and a start
+  afterwards was fine (fixer-58, PostgreSQL; the same on the code before with two tables taken away). Not measured again.

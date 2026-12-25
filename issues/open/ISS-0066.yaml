@@ -23,10 +23,10 @@ actual: |
      entering the last unknown figure, or another redraft, removes them.
 suspected_root_cause: |
   A version is the hash of the figures, and unknown figures look the same whatever is missing.
-  app/returns/service.py store_version() (:273) writes a ReturnVersion row, missing included, only when the
+  app/returns/service.py store_version() (:274) writes a ReturnVersion row, missing included, only when the
   hash is new; a redraft that gives an earlier version again records its documents (record_version) but not
-  its missing. return_view() (:529) and app/returns/workflow.py edit() (:195) then read the first row's, and
-  so does drafted_missing() (:321). edit() passes it to app/withdrawals.py after_edit() and stores it with the
+  its missing. return_view() (:534) and app/returns/workflow.py edit() (:221) then read the first row's, and
+  so does drafted_missing() (:325). edit() passes it to app/withdrawals.py after_edit() and stores it with the
   new version, whose documents it names are recorded as used.
 related:
 - ISS-0031
@@ -52,3 +52,7 @@ notes: |
   time a version becomes current, as record_version does for the documents. init_db only creates missing
   tables, not columns. Returns drafted before need a fallback to the row's own missing. The version and its
   hash must not change: an approval names it.
+
+  TEAM 2 (2026-12-25, main 6d14422): points 1 and 2 tried again after 27d021e (ISS-0081), unchanged. FOR THE FIXER: that
+  commit has the pattern this needs, a row each time a version becomes the current one (return_computations, written by
+  store_version, app/computations.py), beside the version and not in its hash.

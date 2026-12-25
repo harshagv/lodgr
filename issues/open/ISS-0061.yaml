@@ -6,11 +6,12 @@ failing_tests:
 - unit/test_statement_run.py::test_overlaps_that_contradict_each_other_count_no_line_twice
 expected: |
   Lines that two statements share are counted once (contract, docstring of
-  tests/scenarios/au/test_ledger_vs_feed_au.py). Where overlaps contradict each other, "the statements
-  are not joined and the shared lines are unsettled" (docstring of app/reconcile/statement_run.py). An ok
-  run never has more lines than the bank.
+  tests/scenarios/au/test_ledger_vs_feed_au.py). Where that cannot be settled, "the rest stays apart, and the
+  lines in doubt are unsettled" (docstring of app/reconcile/statement_run.py, 2). An ok run never has more
+  lines than the bank.
 actual: |
-  Reproduced on main 7c8297d through the task API, every balance stated and every direction shown by the
+  Reproduced on main 7c8297d, and again on 6d14422 (after 641e30a),
+  through the task API, every balance stated and every direction shown by the
   dates. The account, July 2026: 1st +10.00 (110.00); 2nd +10.00 (120.00), -10.00 (110.00), +10.00
   (120.00); 3rd +10.00 (130.00), -10.00 (120.00). Bank net 20.00, closing 120.00 (as one statement: right).
   - As three statements: a = the first two lines; b = lines 3 to 5; c = lines 4 to 6, newest first. Result
@@ -20,10 +21,10 @@ actual: |
     (90.00), 2 July -10.00 (80.00); c = 2 July +10.00 (90.00), -10.00 (80.00), 3 July +10.00 (90.00):
     unknown, a break 100.00 -> 80.00 between a's and c's lines of 3 July, though nothing is missing.
 suspected_root_cause: |
-  app/reconcile/statement_run.py _assemble() (:243) joins blocks one by one in date order and never goes
-  back: a and c share one line (2 July, 120.00) and are joined first; b shares two lines with c but no
-  longer fits, so both of its shared lines stay in the run beside c's. _join() (:216) sees two blocks at
-  a time, so it cannot see that two overlaps exclude each other. Trying longer overlaps first, or treating
+  app/reconcile/statement_run.py _assemble() (:476) joins two blocks at once when a line that both state proves
+  it, and never goes back: a and c share one line (2 July, 120.00) and are joined first; b shares two lines with
+  c but no longer fits, so both of its shared lines stay in the run beside c's. _relate() (:435) sees two blocks
+  at a time, so it cannot see that two overlaps exclude each other. Trying longer overlaps first, or treating
   shared lines left in two blocks as disputed, are possible changes; neither was tried.
 related:
 - ISS-0056
@@ -45,3 +46,7 @@ notes: |
   ROUTE: fixer. The contract is clear for this case. The failing_tests id is NOT YET WRITTEN: the fixer
   adds it with the fix (rename freely, then update this list), from the two examples above. If Team 1
   changes the overlap rule for ISS-0058 or ISS-0059 first, build on that.
+
+  TEAM 2 (2026-12-25, main 6d14422): both examples give the same as before (7 lines, bank net 30.00, closing 130.00; and
+  the false break 100.00 -> 80.00). 641e30a rewrote these functions, so names, lines and the quoted sentence are updated.
+  The figures above ("RARE") are of the older code and were not measured again.

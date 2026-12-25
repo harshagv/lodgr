@@ -32,7 +32,7 @@ suspected_root_cause: |
   a. missing names each different register once. The run records every upload of it as used
      (app/reconcile/gstr2b_itc.py _registers_disagree, :420), and nothing marks the second as a reason only,
      so after_edit keeps it like a document that gave a figure.
-  c. missing is one list for the whole return. app/returns/workflow.py edit() (:195) carries all of it on while
+  c. missing is one list for the whole return. app/returns/workflow.py edit() (:221) carries all of it on while
      any figure is unknown, so its documents are named again whatever was entered.
   d. missing names the ruling, not the document, so after_edit keeps the GSTR-2B like one that gave a figure.
   Recording with a draft which documents are only a reason, and for which figures, would settle all three.
@@ -68,3 +68,6 @@ notes: |
   API. Its test is NOT YET WRITTEN either. It is the likeliest of the three: any month with a reverse-charge invoice, an
   amendment, an ISD credit or an import needs 4(A)(5) by hand until a CA has ruled. The way out is the same. Line
   reference to _registers_disagree updated; a and c not tried again.
+
+  TEAM 2 (2026-12-25, main 6d14422): cases a and d tried again after 27d021e (ISS-0081), unchanged: 409, "it used a document
+  that has since been withdrawn (...); redraft it", with no figure unknown and nothing missing.

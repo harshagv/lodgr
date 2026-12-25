@@ -18,7 +18,7 @@ actual: |
   The order is right: an export that got in came before the withdrawal, in the log too. Not SQLite.
   This is longer than ISS-0064's note says (up to 3.6 s, always through).
 suspected_root_cause: |
-  app/withdrawals.py lock_documents() (:330) takes FOR SHARE. PostgreSQL grants a shared row lock past a waiting
+  app/withdrawals.py lock_documents() (:334) takes FOR SHARE. PostgreSQL grants a shared row lock past a waiting
   FOR NO KEY UPDATE, which withdraw() (:99) takes. Exports of different returns queue for the audit chain while
   they hold the document, so with four of them one always holds it.
 related:

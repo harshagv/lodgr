@@ -104,3 +104,10 @@ notes: |
   today. That refusal is raised in one place, workflow.py _require_no_withdrawn_document (:181), which
   request_review calls too. Like every other refusal it still leaves no audit event. The line reference to
   _session is still right.
+
+  TEAM 2 (2026-12-25, main 6d14422): ISS-0081 (27d021e) added one more reason to refuse, a return made by an older
+  computation, and the same conflict: item 4 of tests/scenarios/test_results_of_older_logic.py says "nothing is audited ...
+  (ISS-0042 will change that for both)", and test_a_return_made_by_older_logic_goes_no_further there compares the whole log.
+  Team 1 adapts it with the two tests named above. Both refusals now come from workflow.py _require_no_redraft_due (:202),
+  which request_review, approve and export call; it calls _require_no_withdrawn_document (:188) first. The reference to
+  _session is still right.

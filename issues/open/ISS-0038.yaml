@@ -126,3 +126,7 @@ notes: |
   TEAM 2 (2026-12-25, main 807fc9d): gstr3b.py line references updated (:180 -> :186, :226 -> :233, moved by 12611d5,
   ISS-0013). Both tests still fail, on SQLite and on PostgreSQL. That fix reads "Debit Note" for the ITC match (purchases)
   only; Table 3.1 (sales) is unchanged.
+
+  TEAM 2 (2026-12-25, main 6d14422): nothing changed here; both tests still fail, on both databases. Since 27d021e (ISS-0081)
+  a fix that changes a figure raises REVISIONS["GSTR-3B"] in app/computations.py in the same commit; this one does. If the
+  flag for the place of supply is built by itself, it raises it too, by the user's decision in ISS-0086.

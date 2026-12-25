@@ -1,16 +1,18 @@
 id: ISS-0058
-title: 'ledger_vs_feed contract: line_order_not_settled is not in it, and days that return to the same balance and the fixer''s other choices for bank statements are unruled'
+title: 'ledger_vs_feed contract: line_order_not_settled is not in it, and single days whose order or copies nothing settles, gaps at the edge and the fixers'' other choices for bank statements are unruled'
 kind: feature
 milestone: M2
 failing_tests:
 - tests/scenarios/au/test_ledger_vs_feed_au.py::test_day_that_runs_on_both_ways
 - tests/scenarios/au/test_ledger_vs_feed_au.py::test_one_day_statement_that_fits_in_two_places
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_one_day_statement_without_balances_between_two_others
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_one_day_statement_that_lies_in_another_cell_by_cell
 expected: |
   The contract (docstring of tests/scenarios/au/test_ledger_vs_feed_au.py) names every finding the agent
   can report and rules on the cases below, so a preparer and a reviewer can rely on them. It now says
   "Not ruled: a statement of a single day whose lines run on in both directions".
 actual: |
-  On main 7c8297d (6036350), through the task API; amounts are synthetic:
+  Through the task API; amounts are synthetic. Points 1 to 5 found on 7c8297d and tried again on main 6d14422, 6 to 9 there:
   1. line_order_not_settled (ok) is reported for such a day and the opening or closing balance is null.
      The contract's table does not have it.
   2. A one-day statement that runs on both ways is read in the direction in which it overlaps another
@@ -28,12 +30,27 @@ actual: |
      its balances follow the listed order it is unknown, with a break at almost every line.
   5. The summary names every date for up to 250 dates of breaks, then the first 250 and a count. The
      contract says it names both dates of every break. statement_findings has all of them.
-  6. A blank balance on either copy of a line is always repeat_not_settled, even when the balances around
-     it fit only one reading: ISS-0060 has the evidence and the options.
+  6. FALSE BREAK. Three files of one line each, all of 2 July: +12.00 (112.00); +12.00 (129.00); +5.00 without a balance.
+     112.00, 117.00, 129.00 runs on and nothing is missing. Result: unknown, balances_do_not_run_on 112.00 -> 117.00,
+     "difference 5.00", and line_order_not_settled. With 1 July (100.00) and 3 July (130.00) uploaded too: two such breaks.
+     The advice begins with a missing statement. The way out: a statement with balances from 1 to 3 July.
+  7. ONE LINE TOO FEW IN AN OK RUN. File a, one day: 5.00, 5.00 (both blank), 1.00 (116.00). File b, the same day, newest
+     first: 5.00 (blank), 1.00 (116.00). The bank had 5, 5, 1, 5: net 16.00. Result: ok, b counted as a part of a, net 11.00,
+     no opening or closing balance; repeated_lines, balance_not_stated and line_order_not_settled. With the days before
+     (105.00) and after (122.00) uploaded: unknown, a false break 116.00 -> 121.00. Two sentences of the contract pull apart:
+     "the whole of one inside the other, are the same lines" (counted once) and "nothing shows in which direction one of
+     them runs ... leaving different lines, it is repeat_not_settled". unit/test_statement_run.py has a case for the first.
+  8. The contract says that a statement which "states the balances, and goes on past the lines in doubt, always leads out".
+     It does not: a line of 2 July without a balance, then a statement of 2 and 3 July with balances: repeat_not_settled. One
+     that starts on 1 July leads out. The texts of the findings say it right (641e30a).
+  9. A MISSING STATEMENT AT THE EDGE that nothing names: a June statement without any balance, and a July one that opens
+     elsewhere: ok, no finding. As soon as any earlier line of June states a balance, also in another file, the break is
+     found. "Not detectable, so not promised" names two cases near it, not this one. README advises a statement that
+     reaches past each end of the period and does not say that it needs balances.
 suspected_root_cause: |
-  Spec gap (Team 1). The choices are in app/reconcile/statement_run.py _join() (:216, points 2 and 3),
-  _read() (:116, point 4), _doubt() (:468, point 1), _unsettled() (:423, point 6), and
-  app/reconcile/ledger_vs_feed.py _breaks_named() (:383, point 5).
+  Spec gap (Team 1). The choices are in app/reconcile/statement_run.py _relate() (:435, points 2, 3 and 7), _read() (:162,
+  point 4), _doubt() (:769, point 1), _group() (:619, point 6: it puts what states no balance before all others of the day
+  or after them, never between), _breaks() (:746, point 9), and app/reconcile/ledger_vs_feed.py _breaks_named() (:388, point 5).
 related:
 - ISS-0056
 - ISS-0057
@@ -63,5 +80,20 @@ notes: |
   What a preparer sees for point 1 is sound: the advice (upload a statement that also covers the day
   before or after) settles it, checked both ways.
 
-  TEAM 1 (2026-12-23): point 6 is settled by the ruling for ISS-0059 and ISS-0060 (a blank copy is decided
-  when the stated balances fit one count only). Points 1 to 5 are still open.
+  TEAM 1 (2026-12-23): the point about blank copies is settled by the ruling for ISS-0059 and ISS-0060. (It was the sixth;
+  built in 641e30a and taken out.)
+
+  TEAM 2 (2026-12-25, main 6d14422): points 1 to 5 tried again after 641e30a, unchanged. 6 to 8 are what fixer-57 left for
+  Team 1 in ISS-0059 and ISS-0060; 9 is new. All reproduced. Severity unchanged: 6 makes a complete record unknown and 7
+  gives a wrong bank total, neither a tax figure. FOR THE RULING, recommended:
+  - 6: no break is named while a file of the same day without balances fits between the two lines and closes the gap. The
+    contract's own meaning of a break ("a statement is missing, or one is of another account") says so already. RARE: it
+    takes three files of one and the same day.
+  - 7: the second sentence, repeat_not_settled; the unit case then changes. Fixer-57 measured it in 240,000 random accounts:
+    13 wrong results fewer, 890 right ones become unknown. An unknown says what to upload; a wrong total says nothing. The
+    orchestrator and fixer-57 lean the same way.
+  - 8: "starts on an earlier day than the lines in doubt and goes on to a later one".
+  - 9: name it under "Not detectable": when no line before the gap, or none after it, states a balance. In 233,000 random
+    accounts with a statement cut out and half of the balances blank, all 146,000 gaps with a stated balance on both sides
+    were found; of the 87,000 others 12 periods had any break. README then needs the word "balances".
+  Point 9 and point 8 need no test that fails first; the other two do.

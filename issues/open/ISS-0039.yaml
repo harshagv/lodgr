@@ -36,8 +36,8 @@ attempts: []
 notes: |
   QUESTIONS for a practising CPA (Team 2, 2026-12-25). Until they are answered the interim stays; nothing waits for it.
   1. Is the list right and complete, whichever way the client reports? It is in tests/golden/au-bas-2026q1/README.md, "Labels
-     of the BAS": G2, G3, G10, G11; G21-G24; W1-W5; T1-T4, T7-T9, T11; F1-F4; 1C-1F; 4, 5A, 5B, 6A, 6B, 7, 7A, 7C, 7D, 8A, 8B, 9.
-     Recommended: none; Team 2 has not read the ATO's pages either. COST of a wrong list: a label too many costs a line of
+     of the BAS": G2, G3, G10, G11; G21-G24; W1-W5; T1-T4, T7-T9, T11; F1-F4; 1C-1F; 4, 5A, 5B, 6A, 6B, 7, 7A, 7C, 7D, 8A,
+     8B, 9. Recommended: none; Team 2 has not read the ATO's pages either. COST of a wrong list: a label too many costs a line of
      text; one that is absent is a field the preparer is not told about.
   2. May a line whose coding cannot be checked stay in the figure, with a red flag?
      Recommended: YES, as now and as for a line coded other than its account. COST: an approver who acknowledges the flag

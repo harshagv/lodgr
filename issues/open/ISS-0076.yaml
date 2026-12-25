@@ -51,3 +51,16 @@ notes: |
   - Accepted: a result that comes after the task went back to the queue is lost and worked out again, also if
     nobody had taken it yet, and so is one that comes after the third lease made the task "failed".
   - The docstring of withdrawals.record_task ("can complete twice", app/withdrawals.py:170) is then out of date.
+
+  TEAM 2 (2026-12-25, main 6d14422): since 27d021e (ISS-0081) there is a fifth effect, DURING AN UPGRADE: a worker of a
+  version from before 27d021e that still holds a match stores it over the one today's code made for the same task. It leaves
+  no record of its computation, so the newest record is the other's, and the match looks new. Tried on SQLite with f911361
+  as the old worker and the reverse-charge variant of September 2026: today's worker gives unknown,
+  ruling.gstr2b_reverse_charge, eligible 62,600.00; after the old one has stored: ok, eligible ITC 64,040.00, nothing
+  missing, older_computation false.
+  - A draft of a return is not affected in this way: it is flagged, unless it is the very version today's code made as well
+    (fixer-58).
+  - THE FIX PROPOSED ABOVE DOES NOT HELP HERE: it is code that the old worker does not have. What helps is to stop every
+    worker before an upgrade. README does not say so; one sentence there belongs to this fix. It also takes a run that
+    outlives its lease, as 1 to 4 do. Whether make up ends the old worker before the new one starts was not tried.
+  - It cannot happen between two versions that both leave records: the later record is then the old worker's, and lower.

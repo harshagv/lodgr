@@ -20,7 +20,7 @@ actual: |
   - The transaction rolls back: nothing is stored, audited or queued. LOGGED: the traceback, since 7c12d65
     (ISS-0068) without the statement's parameters, so nothing of what was sent but the address.
 suspected_root_cause: |
-  PostgreSQL text cannot hold NUL. Only WithdrawalRequest._storable (app/schemas.py:231) checks for it. The
+  PostgreSQL text cannot hold NUL. Only WithdrawalRequest._storable (app/schemas.py:234) checks for it. The
   shared types do not: Reason and Label there, PersonName and MembershipNumber in app/identity.py, IdPath and
   ClientIdPath in app/api.py. create_task (app/api.py:775) looks the payload's client_id up before the payload
   is validated.
