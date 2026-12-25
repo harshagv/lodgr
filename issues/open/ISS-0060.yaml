@@ -87,3 +87,22 @@ notes: |
   gives the preparer a way out" (SEVERITY) no longer holds. Still medium: UNCHECKED goes on advising the
   upload that makes the period unknown, and does not say that the blank statement then has to be withdrawn.
   The 13 failing cases are unchanged.
+
+  FIXER-57 (2026-12-25, branch fix/ISS-0059-blank-balances, one fix with ISS-0059; details and figures there): built
+  to Team 1's ruling. The 13 failing cases of this issue pass.
+  - A statement with balances now settles a copy without them when the balances leave room for one count only, once or
+    twice. If both or neither fit, it is repeat_not_settled, as before.
+  - The advice for balance_not_stated asks for a statement with the balance after each line that starts with a line of
+    an earlier day than the lines in question and ends with one of a later day. It also says what to do if there is
+    no such statement: withdraw each statement without balances whose lines are all on the new one.
+  - The advice for repeat_not_settled asks for the same, best over the whole period, or for withdrawing.
+  WHY AN EARLIER DAY AS WELL: "goes on past these lines" is not enough. A statement without balances may come before
+  or after one that starts or ends on its day, so both counts fit. Of 13,424 random accounts with unchecked lines, a
+  statement with balances for just the days of those lines left 35 % unknown, which is worse than before the upload.
+  FOLLOWED ON OTHER RANDOM ACCOUNTS: the new advice settled 2,210 of 2,211 results with unchecked lines. The one left
+  became unknown; its account returns to a balance it had (ISS-0058 point 3). Of the repeats in doubt it settled 6,714
+  of 6,973, and all 1,024 where the statement reached past the whole period. The others stay unknown, with another line
+  in doubt.
+  LEFT: when the lines in question are on the first or last day the bank has, no such statement exists, and the only
+  way out is withdrawing the statement without balances. The docstring of the test module says that uploading one that
+  "goes on past the lines in doubt, always leads out"; that sentence is for Team 1 (ISS-0059, point b).
