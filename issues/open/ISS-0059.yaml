@@ -88,3 +88,44 @@ notes: |
   TEAM 2 (2026-12-23, main f7816cb): the 13 failing cases are this issue's. Since c2f9a16 (ISS-0062) the copy
   can be withdrawn, and the advice for a break says so: July is then ok. Severity unchanged: the silent
   double count gives no reason to withdraw anything, and the advice still starts with a missing statement.
+
+  FIXER-57 (2026-12-25, branch fix/ISS-0059-blank-balances, from main 94551f5), for this issue and ISS-0060:
+  Team 1's ruling is built. All 26 failing cases of the two issues pass.
+  - app/reconcile/statement_run.py: statements are compared by date and amount; a blank balance says nothing. A
+    balance stated on both copies of a line proves the overlap. Else the other stated balances decide, if they fit
+    one count only. The line counted once has the balance either copy states. All else is repeat_not_settled.
+  - Still linear per pair of statements: balances that run on all imply one balance before the first line, so whether
+    an overlay fits is one comparison. Where they do not run on, at most 64 ways are tried for a pair; past that it is
+    repeat_not_settled. 200,000 lines on two statements take one to two seconds.
+  - app/reconcile/ledger_vs_feed.py, README: the advice for repeat_not_settled, balance_not_stated and
+    balances_do_not_run_on. The last no longer sends the reader looking for blank lines on two statements.
+  BEYOND THE LETTER OF THE CONTRACT, which speaks of two statements: where two leave room for one count only, but a
+  third one of the same day fits between them so that both counts fit, it is repeat_not_settled.
+  MEASURED: random accounts cut into overlapping statements, some balances blank, against the true lines.
+      statements  accounts   right before -> after    unknown before -> after   wrong before -> after
+      2 or 3      399,996    243,090 -> 310,012       154,183 -> 89,789         213 -> 195
+      3           240,000    114,361 -> 166,396       123,105 -> 73,459         155 -> 144
+      4           240,000     87,477 -> 147,429       149,634 -> 92,442         128 -> 127
+  Right results with a false break fell from 2,510, 2,379 and 2,761 to 0, 1 and 2. Every upload order of 228,000 other
+  accounts gave the same result. 56 results that were unknown are now wrong, none that was right.
+  EVERY WRONG RESULT LEFT, in 880,000 more accounts, is one of three kinds, each the contract's or a unit test's reading:
+  - an account that returns to a balance it had, so that two lines are stated alike (ISS-0058 point 3);
+  - two identical one-day files without balances, a re-upload by the contract;
+  - a one-day file with a blank that lies cell by cell in another file, but was listed the other way round.
+  In that second run one result that was right (three statements) is now wrong, of the first kind.
+  FOR TEAM 1:
+  a. The third kind: the docstring says repeat_not_settled where nothing shows the direction and both readings fit.
+     test_lines_two_statements_share_are_counted_once in unit/ (the case of two equal blank lines and 1.00 at 116)
+     says counted once. That case is left as it is. Following the docstring instead took 13 wrong results away in
+     240,000 accounts and made 890 right ones unknown. Which of the two holds?
+  b. The docstring says that a statement with balances that goes on past the lines in doubt "always leads out". It does
+     so only if it also starts on an earlier day: a statement without balances may as well come before or after one
+     that starts or ends on its day. The new texts ask for a line of an earlier day and one of a later day.
+  THE ADVICE, followed on random accounts: for balance_not_stated it settled 2,210 of 2,211 (one, of an account that
+  returns to a balance, became unknown). For repeat_not_settled it settled 6,714 of 6,973, the rest being in doubt at
+  another line; over the whole period 1,024 of 1,024. Withdrawing every statement without all balances that a complete
+  one covers settled 81,283 of 81,324.
+  UNIT TESTS: one case changed, the one named above ([W, X] and 10.00 blank, 1.00 at 116: now settled, and tested as
+  such). Of 47 ways of breaking the code, all are caught.
+  LEFT: a one-day statement without balances that belongs between two others of its day is not tried there, so a false
+  balances_do_not_run_on remains (5.00 blank; 12.00 at 129.00; 12.00 at 112.00, one file each). As before this fix.

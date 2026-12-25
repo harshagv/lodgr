@@ -140,7 +140,7 @@ def test_a_line_shared_outside_the_ends_is_not_an_overlap() -> None:
     ("a", "b", "lines"),
     [
         ([W, (2, 10, None)], [(2, 10, None), (3, 1, None)], "a:3 b:2"),
-        ([W, X], [(2, 10, None), (3, 1, 116)], "a:3 b:2"),
+        ([W, X], [(2, 10, None), (3, 1, None)], "a:3 b:2"),
         ([W, (2, 10, None)], [X, Z], "a:3 b:2"),
         # A shared blank line alone proves nothing, though the two do have a stated line in common.
         ([(1, 5, 105), (1, -5, 100), (1, 0, None)], [(1, 0, None), (1, 5, 105), (1, 2, 107)], "a:4 b:2"),
@@ -210,6 +210,302 @@ def test_several_overlaps_give_the_same_run_in_any_upload_order(statements: dict
         aside = found(r)["repeated_lines"].split()
         assert sorted([*refs(r.lines).split(), *aside]) == sorted(given)
         assert not {ref for ref in aside if ref.startswith(names[0])}
+
+
+# -- Blank balances (ISS-0059, ISS-0060) -----------------------------------------------------------
+
+
+def blank(rows: Sequence[Row], *at: int) -> list[Row]:
+    """The rows without a balance at these places, or without any."""
+    places = set(at or range(len(rows)))
+    return [(d, a, None if i in places else b) for i, (d, a, b) in enumerate(rows)]
+
+
+# (day, amount, balance): two equal payments on the 9th, and no balance twice.
+RUN: list[Row] = [(1, 5, 105), (2, 10, 115), (9, 1, 116), (9, 1, 117), (15, -7, 110), (22, 2, 112)]
+
+
+@pytest.mark.parametrize(
+    ("a", "b"),
+    [
+        # A line that both state proves the overlap, wherever the blanks are.
+        (blank(RUN, 0, 3), blank(RUN, 1, 2, 4)),
+        (RUN[:4], blank(RUN[1:], 0, 1)),
+        (RUN, blank(RUN[1:4], 0, 2)),
+        # None is stated on both: the balances leave no room for two sets.
+        (blank(RUN, 1, 3, 5), blank(RUN, 0, 2, 4)),
+        (RUN[:2], blank(RUN[1:], 0)),
+        (blank(RUN[:4], 3), blank(RUN[3:])[:1] + RUN[4:]),
+        (RUN, blank(RUN[1:4])),
+        # Shared over several days, with a balance before and after the shared lines, or on one of them.
+        (blank(RUN[:5], 1, 2, 3, 4), blank(RUN[1:], 0, 1, 2, 3)),
+        (blank(RUN[:5]), blank(RUN[1:], 0, 1, 3)),
+        # b is the second of a's two 1s, the one with the balance.
+        (blank(RUN, 0, 2), blank(RUN[3:4])),
+    ],
+)
+def test_a_blank_copy_is_counted_once_with_the_balance_of_the_other(a: list[Row], b: list[Row]) -> None:
+    want = {(d, n): next((x[2] for x in (*a, *b) if x[:2] == (d, n) and x[2]), None) for d, n, _ in RUN}
+    for first, second in ((a, b), (b, a), (a[::-1], b), (b, a[::-1])):
+        r = run(a=first, b=second)
+        assert (r.usable, set(found(r)) - {"balance_not_stated"}) == (True, {"repeated_lines"})
+        assert [(s.date.day, s.amount) for s in r.lines] == [(d, n) for d, n, _ in RUN]
+        stated = {s.balance for s in r.lines if s.balance is not None}
+        assert stated == {x[2] for x in (*a, *b) if x[2] is not None}
+        assert ends(r) == (want[1, 5] and 100, want[22, 2])
+
+
+@pytest.mark.parametrize(
+    ("a", "b", "want"),
+    [
+        # 100 + 5 + 10 = 115, then 1: once. The same with another 10 before the 1: twice. Neither fits.
+        ([W, X], [(2, 10, None), (3, 1, 116)], "once"),
+        ([W, X], [(2, 10, None), (3, 1, 126)], "twice"),
+        ([W, X], [(2, 10, None), (3, 1, 120)], "open"),
+        # The blank one first, and the balance on the later copy.
+        ([W, (2, 10, None)], [X, (3, 1, 116)], "once"),
+        ([W, (2, 10, None)], [(2, 10, 125), (3, 1, 126)], "twice"),
+        ([W, (2, 10, None)], [(2, 10, 120), (3, 1, 121)], "open"),
+        # Nothing stated after the lines in doubt, or on them, or at all: both fit.
+        ([W, X], [(2, 10, None), (3, 1, None)], "open"),
+        ([W, (2, 10, None)], [(2, 10, None), (3, 1, None)], "open"),
+        ([(1, 5, None), (2, 10, None)], [(2, 10, None), (3, 1, None)], "open"),
+        # One day only, beside a longer one: only what comes before and after leaves no room for another.
+        ([W, X, (3, 1, 116)], [(2, 10, None)], "once"),
+        ([W, X], [(2, 10, None)], "open"),
+        ([X, (3, 1, 116)], [(2, 10, None)], "open"),
+        # Shared over two days they cannot be two sets, but no balance is near them.
+        ([W, (2, 10, None), (3, 1, None)], [(2, 10, None), (3, 1, None), (4, 1, None)], "open"),
+        ([W, (2, 10, None), (3, 1, None)], [(2, 10, None), (3, 1, None), (4, 1, 117)], "once"),
+        ([W, (2, 10, None), (3, 1, None)], [(2, 10, None), (3, 1, None), (4, 1, 127)], "open"),
+        # The balance returns to where it was (10, then -10): it fits either way, unless both state one.
+        ([W, X, (2, -10, 105)], [(2, 10, None), (2, -10, None), (3, 1, 106)], "open"),
+        ([W, X, (2, -10, 105)], [X, (2, -10, None), (3, 1, 106)], "once"),
+    ],
+)
+def test_the_balances_say_once_or_twice(a: list[Row], b: list[Row], want: str) -> None:
+    both = len(a) + len(b)
+    for r in (run(a=a, b=b), run(b=b, a=a)):
+        if want == "open":
+            assert (r.usable, set(found(r))) == (False, {"repeat_not_settled"})
+        elif want == "twice":
+            assert (r.usable, len(r.lines), found(r)) == (True, both, {})
+        else:
+            assert r.usable and len(r.lines) + len(found(r)["repeated_lines"].split()) == both
+            assert len(r.lines) == len({(s.date, s.amount) for s in r.lines})
+
+
+@pytest.mark.parametrize(
+    ("statements", "usable", "names"),
+    [
+        # b's direction is not shown. Neither reading overlaps a and one goes on after it: two lines.
+        ({"a": [W, (2, 5, 110)], "b": [(2, 5, None), (2, 4, 119)]}, True, set()),
+        # One reading goes on after a, the other overlaps it.
+        ({"a": [W, (2, 5, 110)], "b": [(2, 5, None), (2, 4, 114)]}, False, {"repeat_not_settled"}),
+        # a reads the same both ways; its last 5 is b's first.
+        (
+            {"a": [(2, 5, None), (2, -3, 102), (2, 5, None)], "b": [(2, 5, None), (3, 1, 108)]},
+            True,
+            {"repeated_lines"},
+        ),
+        # Two of three equal payments, and nothing to say which two: the same three lines either way.
+        ({"a": [W, *[(2, 2, None)] * 3, (3, 1, 112)], "b": [(2, 2, None)] * 2}, True, {"repeated_lines"}),
+        # One of the 2s or both may be shared, or neither.
+        (
+            {"a": [W, (2, 2, None), (2, 2, None)], "b": [(2, 2, None), (2, 2, None), (3, 1, None)]},
+            False,
+            {"repeat_not_settled"},
+        ),
+        (
+            {"a": [W, *[(2, 0, None)] * 2], "b": [*[(2, 0, None)] * 2, (3, 1, 106)]},
+            False,
+            {"repeat_not_settled"},
+        ),
+    ],
+)
+def test_ways_to_lay_a_blank_copy(statements: dict[str, list[Row]], usable: bool, names: set[str]) -> None:
+    for order in permutations(statements):
+        r = run(**{name: statements[name] for name in order})
+        assert (r.usable, set(found(r)) - {"balance_not_stated"}) == (usable, names)
+        if usable:
+            assert ends(r)[0] in (None, 100)
+
+
+def test_a_copy_that_fits_at_two_places_gives_no_balance() -> None:
+    # b is one of a's two 5s, which are not at one balance: a's lines are the same either way.
+    r = run(a=blank([(1, 5, 0), (2, 5, 0), (2, 5, 0), (3, 1, 0)]), b=[(2, 5, 112)])
+    assert (r.usable, refs(r.lines), {s.balance for s in r.lines}) == (True, "a:2 a:3 a:4 a:5", {None})
+    assert found(r) == {"repeated_lines": "b:2", "balance_not_stated": "a:2 a:3 a:4 a:5"}
+    # A blank b settles as little, but one of the places has a balance: it cannot be a third 5.
+    r = run(a=[(1, 5, None), (2, 5, None), (2, 5, 115), (3, 1, None)], b=[(2, 5, None)])
+    assert (r.usable, refs(r.lines), found(r)["repeated_lines"]) == (True, "a:2 a:3 a:4 a:5", "b:2")
+
+
+def test_the_balance_that_a_copy_fills_in_counts_for_the_next_one() -> None:
+    # b gives a's last line its 118. Then c is a's end cell by cell, blank included; read the other way
+    # round it would share only that line and add a second 5.
+    a, b = [W, (2, 7, 112), (2, 5, None), (2, 1, None)], [(2, 7, 112), (2, 5, None), (2, 1, 118)]
+    r = run(a=a, b=b, c=[(2, 5, None), (2, 1, 118)])
+    assert (r.usable, [s.amount for s in r.lines], ends(r)) == (True, [5, 7, 5, 1], (100, 118))
+
+
+def test_no_line_of_a_longer_copy_is_lost() -> None:
+    # b fits with a's line as its first, and, read newest first, as its second.
+    a, b, c = [W], [*[(1, 5, None)] * 3, (1, -20, 95)], [(1, 5, 100), (2, 5, None)]
+    for names in permutations("abc"):
+        r = run(**{name: {"a": a, "b": b, "c": c}[name] for name in names})
+        assert (r.usable, [s.amount for s in r.lines]) == (True, [5, 5, 5, -20, 5, 5])
+        assert found(r)["repeated_lines"] in ("a:2", "b:2")
+
+
+def test_a_third_statement_between_two_leaves_them_open() -> None:
+    a, b, c = [(2, 5, None), (2, 10, None), (2, -5, 110)], [(2, 5, 125)], [(2, -5, None), (2, 10, 120)]
+    # b lies in a read newest first, and does not go on where a ends: once.
+    r = run(a=a, b=b)
+    assert (r.usable, set(found(r)), len(r.lines)) == (True, {"repeated_lines"}, 3)
+    # But c begins with a's last line, and b goes on where c ends: with the 5 twice it fits as well.
+    for names in permutations("abc"):
+        r = run(**{name: {"a": a, "b": b, "c": c}[name] for name in names})
+        assert (r.usable, set(found(r))) == (False, {"repeat_not_settled"})
+    # Of another day it is not between them.
+    r = run(a=a, b=b, c=[(4, -5, None), (4, 10, 130)])
+    assert (r.usable, set(found(r))) == (True, {"repeated_lines"})
+    # c read newest first goes on where b ends, and a is b's first line: the -20 twice, 80 and 75.
+    a, b, c = [(2, -20, 80)], [(2, -20, None), (2, 5, 85)], [(2, -20, None), (2, 5, None), (2, 5, 90)]
+    for names in permutations("abc"):
+        r = run(**{name: {"a": a, "b": b, "c": c}[name] for name in names})
+        assert (r.usable, set(found(r))) == (False, {"repeat_not_settled"})
+    # c is a's last line. With b between them it may be another: 100, 95, 100. In that order all three
+    # run on, but so do the statements with the 5 once.
+    a, b, c = [(1, 10, None), (2, -5, 95), (3, 5, None)], [(3, -5, None)], [(3, 5, 100)]
+    for names in permutations("abc"):
+        r = run(**{name: {"a": a, "b": b, "c": c}[name] for name in names})
+        assert (r.usable, set(found(r))) == (False, {"repeat_not_settled"})
+
+
+def test_a_repeat_in_doubt_does_not_prove_a_break() -> None:
+    period = (date(2026, 7, 2), date(2026, 7, 3))
+    # a and b share lines of the 1st, how many is open. c goes on where the longest reading ends.
+    r = run(
+        period,
+        a=[(1, 10, None), (1, -5, None), (2, -10, 95), (3, 10, None), (3, 10, None)],
+        b=[(1, 10, 110), (1, -5, None)],
+        c=[(3, 10, 115), (4, -5, 110)],
+    )
+    assert (r.usable, set(found(r))) == (True, {"repeated_lines"})
+    # The order of s is settled only if a and b are one line; the one that goes on is still shown.
+    r = run(s=[(1, 5, 110), (1, 5, None)], a=[(2, 5, 115), (2, 12, 127)], b=[(2, 12, None)], period=period)
+    assert "balances_do_not_run_on" not in found(r)
+    r = run(
+        (date(2026, 7, 1), date(2026, 7, 1)),
+        s=[(1, 10, 115), (1, 5, None)],
+        a=[(2, -10, 105), (2, 5, 110)],
+        b=[(2, 5, None), (2, -10, 100)],
+    )
+    assert (r.usable, ends(r)) == (True, (None, None))
+    assert set(found(r)) == {"balance_not_stated", "line_order_not_settled"}
+
+
+def test_likeness_that_fits_neither_way_does_not_hide_a_break() -> None:
+    # Both have a blank 10 on the 1st, but 101 is followed by 195: a statement is missing.
+    a, b = [(0, 1, 90), (1, 10, None), (1, 1, 101)], [(1, 10, None), (2, 5, 200)]
+    r = run((date(2026, 7, 2), date(2026, 7, 3)), a=a, b=b)
+    assert (r.usable, found(r)) == (True, {"balances_do_not_run_on": "a:4 b:3"})
+
+
+def test_an_open_repeat_settles_no_order_and_no_balance() -> None:
+    # 10 up, 20 down, 10 up: whether the first or the last 10 is shared moves the opening balance.
+    r = run(a=[(1, 10, 100), (1, 10, 110)], b=[(1, 10, 110), (1, -10, 100), (1, -10, None), (1, 10, 100)])
+    assert (r.usable, set(found(r))) == (False, {"repeat_not_settled"})
+
+
+def test_too_many_ways_to_try_are_not_settled() -> None:
+    # Balances that do not run on are compared one way at a time, up to a limit.
+    odd: list[Row] = [(2, 5, 100 + i * 7 % 13) for i in range(200)]
+    r = run(a=odd, b=blank(odd[50:], *range(0, 150, 2)))
+    assert (r.usable, set(found(r)) - {"line_order_not_settled"}) == (False, {"repeat_not_settled"})
+    # Also when every line has a balance: b is the second half of a, but the search ended before.
+    odd = [(2, 5, i * i % 1009) for i in range(200)]
+    r = run(a=odd, b=odd[100:])
+    assert (r.usable, "repeat_not_settled" in found(r)) == (False, True)
+    # And so is the search for a third statement in between.
+    many: dict[str, list[Row]] = {f"s{i}": [(2, 2**i, None)] for i in range(12)}
+    r = run(a=[W, (2, 3, 108)], b=[(2, 3, None), (3, 1, 109)], **many)
+    assert (r.usable, found(r)) == (False, {"repeat_not_settled": "a:3 b:2"})
+
+
+def cut(rng: random.Random) -> tuple[list[Row], list[list[Row]]]:
+    """An account, and two to four overlapping statements of it with some balances left blank."""
+    rows: list[Row] = []
+    for day in sorted(rng.randint(1, 5) for _ in range(rng.randint(2, 9))):
+        amount = rng.choice((5, 5, 7, -3, 11, 31, 2))
+        rows.append((day, amount, (rows[-1][2] or 0 if rows else 100) + amount))
+    edges = sorted({0, len(rows), *(rng.randrange(len(rows)) for _ in range(rng.randint(1, 3)))})
+    out = []
+    for start, end in pairwise(edges):
+        start, share = max(0, start - rng.randint(0, 2)), rng.choice((0, 0.3, 0.7, 1))
+        part = [(d, a, None if rng.random() < share else b) for d, a, b in rows[start:end]]
+        out.append(part[:: rng.choice((1, 1, -1))])
+    rng.shuffle(out)
+    return rows, out
+
+
+def test_random_accounts_with_blanks_are_right_or_unknown() -> None:
+    """Statements cut from an account whose true lines are known. Where it never returns to a balance it
+    had, a result is the truth or ``repeat_not_settled``, in any upload order; two one-day statements
+    without any balance that are the same are a re-upload by the contract, so they are left out."""
+    rng = random.Random(59)  # noqa: S311 - test data, not a secret
+    right = 0
+    for _ in range(3000):
+        rows, parts = cut(rng)
+        balances = [100, *(b for _, _, b in rows)]
+        blanks = [
+            tuple(sorted(p))
+            for p in parts
+            if all(b is None for _, _, b in p) and len({d for d, _, _ in p}) == 1
+        ]
+        one_day = any(
+            len({d for d, _, _ in p}) == 1 and len({b is None for _, _, b in p}) == 2 for p in parts
+        )
+        if len(set(balances)) < len(balances) or len(set(blanks)) < len(blanks) or one_day:
+            continue
+        r = run(**{f"s{i}": p for i, p in enumerate(parts)})
+        assert shape(r) == shape(run(**{f"s{i}": p for i, p in enumerate(parts[::-1])}))
+        if not r.usable:
+            assert "repeat_not_settled" in found(r) or "balances_do_not_run_on" in found(r), (rows, parts)
+            continue
+        right += 1
+        assert sorted((s.date.day, s.amount) for s in r.lines) == sorted((d, a) for d, a, _ in rows), (
+            rows,
+            parts,
+        )
+        stated = {(s.date.day, s.amount, s.balance) for s in r.lines if s.balance is not None}
+        assert stated == {x for p in parts for x in p if x[2] is not None}, (rows, parts)
+        assert ends(r)[0] in (None, 100) and ends(r)[1] in (None, rows[-1][2]), (rows, parts)
+        assert "balances_do_not_run_on" not in found(r), (rows, parts)
+    assert right > 1000
+
+
+def test_the_statements_the_advice_asks_for_lead_out() -> None:
+    """STATEMENT_FIX: upload a statement with every balance, from a line of an earlier day to one of a
+    later day than the lines in question (for a repeat: than the whole period); or, when it only has
+    the lines of the statements without balances, withdraw those."""
+    rng = random.Random(60)  # noqa: S311 - test data, not a secret
+    period = (date(2026, 7, 2), date(2026, 7, 4))
+    done = {"balance_not_stated": 0, "repeat_not_settled": 0}
+    for _ in range(3000):
+        rows, parts = cut(rng)
+        statements = {f"s{i}": p for i, p in enumerate(parts)}
+        names = set(found(run(period, **statements)))
+        for name in done.keys() & names:
+            if rows[0][0] == 1 and rows[-1][0] == 5:  # lines before and after the period
+                after = run(period, **statements, advised=rows)
+                assert (after.usable, name in found(after)) == (True, False), (rows, parts)
+                done[name] += 1
+            kept = {k: p for k, p in statements.items() if all(b is not None for _, _, b in p)}
+            after = run(period, **kept, advised=rows)
+            assert (after.usable, name in found(after)) == (True, False), (rows, parts)
+    assert min(done.values()) > 50
 
 
 # -- Order within a day ----------------------------------------------------------------------------
@@ -421,4 +717,42 @@ def test_many_repeated_lines_do_not_go_quadratic(rows: list[Row]) -> None:
     many = rows * (200_000 // len(rows))
     started = time.perf_counter()
     run(a=many, b=[*many[: len(many) // 2], (1, 2, 7)])
+    assert time.perf_counter() - started < 12
+
+
+RISING: list[Row] = [(1, 1, n) for n in range(1, 200_001)]
+UP_DOWN: list[Row] = [(1, 1, 6), (1, -1, 5)] * 100_000
+
+
+@pytest.mark.parametrize(
+    ("a", "b"),
+    [
+        (RISING, blank(RISING[:100_000])),
+        (blank(RISING, *range(0, 200_000, 2)), blank(RISING[100_000:], *range(1, 100_000, 2))),
+        (blank(UP_DOWN, *range(0, 200_000, 3)), blank(UP_DOWN[100_000:], *range(1, 100_000, 3))),
+        # Every other balance of b is off by one, so its balances do not run on.
+        (
+            UP_DOWN,
+            [
+                (1, a, None if i % 3 else b + i % 2)
+                for i, (_, a, b) in enumerate([(1, 1, 6), (1, -1, 5)] * 50_000)
+            ],
+        ),
+    ],
+    ids=["blank", "alternate", "up-and-down", "not-running-on"],
+)
+def test_blank_copies_do_not_go_quadratic(a: list[Row], b: list[Row]) -> None:
+    started = time.perf_counter()
+    run(a=a, b=b)
+    assert time.perf_counter() - started < 12
+
+
+def test_many_statements_of_one_day_stay_cheap() -> None:
+    # Many ways to put one between two others: the search for one gives up at a limit.
+    rng = random.Random(3)  # noqa: S311 - test data, not a secret
+    amounts = [rng.choice((5, -5, 7)) for _ in range(400)]
+    rows: list[Row] = [(1, a, sum(amounts[: i + 1])) for i, a in enumerate(amounts)]
+    starts = [rng.randrange(380) for _ in range(40)]
+    started = time.perf_counter()
+    run(**{f"s{i}": blank(rows[k : k + 20], *range(19)) for i, k in enumerate(starts)})
     assert time.perf_counter() - started < 12

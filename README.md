@@ -136,8 +136,10 @@ which replaces the whole profile):
 The bank statements are CSV files with the columns `Date,Description,Debit,Credit,Balance` (dates
 DD/MM/YYYY), oldest or newest line first, uploaded in any order. Together they must be one continuous
 record of the one account: each stated balance follows from the one before it. They may overlap (a
-quarter on top of its months, or the same export twice); shared lines are counted once. Keep the
-Balance column filled: without it Lodgr cannot check the lines, or tell a repeated line from a second
+quarter on top of its months, or the same export twice); shared lines are counted once. A blank balance
+says nothing: a line that only one copy states has that balance, and where no shared line is stated on
+both, the balances around them decide whether it is one payment or two. Still keep the Balance column
+filled: without it Lodgr cannot check the lines, and often cannot tell a repeated line from a second
 payment. Also upload a statement that reaches past each end of the period if there is one: only then
 does a missing first or last month show. `data.statement_findings` says what was found, with the lines
 concerned and what to do:
@@ -145,10 +147,10 @@ concerned and what to do:
 | Finding | Run | Meaning |
 |---|---|---|
 | `balances_do_not_run_on` | `unknown`; `ok` if one of the two lines is outside the period | Between these two lines a statement is missing (upload it), or one is of another account (withdraw it). `difference` is the net movement that is missing. |
-| `repeat_not_settled` | `unknown` | Two statements have a line of the same date and amount, and no balance tells whether it is one payment or two. Upload a statement that shows the balance after each line and goes on past these lines, or withdraw the statement that is a repeat or of another account. |
+| `repeat_not_settled` | `unknown` | Two statements have a line of the same date and amount, and the balances do not tell whether it is one payment or two. Upload a statement that shows the balance after each line and runs from an earlier day than these lines to a later one. Or withdraw the statement that is a repeat or of another account, or each one without balances once a statement with balances has all its lines. |
 | `no_line_in_period` | `unknown` | No statement has a line in the period. |
 | `repeated_lines` | `ok` | These lines are also on another uploaded statement and were counted once. |
-| `balance_not_stated` | `ok` | No balance checks these lines. |
+| `balance_not_stated` | `ok` | No balance checks these lines. A statement with balances that runs from an earlier day than these lines to a later one does. |
 | `line_order_not_settled` | `ok` | These lines of one day (a receipt and its reversal, say) run on in more than one order, so the opening or closing balance is left empty. |
 
 An `unknown` run reports `document.bank_statement` as missing and gives no figures. A single statement

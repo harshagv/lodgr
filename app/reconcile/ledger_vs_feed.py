@@ -115,16 +115,18 @@ UNCODED_NOT_ON_STATEMENT_FIX = (
 STATEMENT_FIX = {
     BREAK: (
         "The later balance does not follow from the earlier one. Check whether a statement between these "
-        "two lines is missing, and upload it; whether one of the two statements is of another bank "
-        "account; or whether a line that shows no balance is on two statements. A partner or manager can "
-        "withdraw a statement that does not belong here, with a reason; then run this again."
+        "two lines is missing, and upload it; or whether one of the two statements is of another bank "
+        "account. A partner or manager can withdraw a statement that does not belong here, with a reason; "
+        "then run this again."
     ),
     UNSETTLED: (
-        "These lines are on two statements with the same date and amount, and without a balance on both "
-        "Lodgr cannot tell one payment from two. There are two ways out. Upload a statement that shows the "
-        "balance after each line and goes on past these lines. Or, if one of the two statements is a "
-        "repeat or of another account (check with the client), a partner or manager can withdraw it, with "
-        "a reason; then run this again."
+        "These lines are on two statements with the same date and amount, and the stated balances do not "
+        "show whether they are one payment or two. There are two ways out. Upload a statement that shows "
+        "the balance after each line, starts with a line of an earlier day and goes on past these lines "
+        "to one of a later day; best is one that does so for the whole period. Or a partner or manager "
+        "can withdraw a statement, with a reason: one that is a repeat or of another account (check with "
+        "the client), or each one without balances, once a statement with balances has all its lines. "
+        "Then run this again."
     ),
     EMPTY: (
         "No uploaded bank statement has a line in the period. Upload the statement for the period; if the "
@@ -136,7 +138,10 @@ STATEMENT_FIX = {
     ),
     UNCHECKED: (
         "No stated balance checks these lines, so a missing or repeated line would not show. Compare them "
-        "with the bank's own record, or upload a statement with balances."
+        "with the bank's own record, or upload a statement that shows the balance after each line, from "
+        "a line of an earlier day than these to one of a later day. If it cannot start earlier and end "
+        "later, Lodgr may not be able to tell its lines from second payments: then a partner or manager "
+        "also has to withdraw each statement without balances whose lines are all on it, with a reason."
     ),
     ORDER: (
         "These lines of one day run on in more than one order, so the balance before or after them is not "
