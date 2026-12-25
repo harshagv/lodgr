@@ -129,3 +129,20 @@ notes: |
   such). Of 47 ways of breaking the code, all are caught.
   LEFT: a one-day statement without balances that belongs between two others of its day is not tried there, so a false
   balances_do_not_run_on remains (5.00 blank; 12.00 at 129.00; 12.00 at 112.00, one file each). As before this fix.
+resolved_on: 2026-12-25
+resolved_by_commit: 641e30a98a60e1554b1fb250fe392729a09fecf1
+resolution: |
+  Fixed in 641e30a (fixer-57), together with ISS-0060; the ruling and the tests in 0d4f65a.
+
+  TEAM 2 (2026-12-25): full runs on main 6d14422: unit 2,413 passed, PostgreSQL unit 155 passed, acceptance 921 passed /
+  2 failed on SQLite and on PostgreSQL, the same two tests, both of ISS-0038.
+  All 4 tests of failing_tests pass on both databases, in every case.
+
+  CHECKED through the task API with statements of my own (scripts not committed), against each point of "actual":
+  - The golden quarter and a copy of it with the balance of 5 September blank: July, August and the quarter are ok with
+    the golden totals; the only finding is repeated_lines.
+  - A reversal on 31 July that is on two statements, with a balance of August blank on one: each line counted once.
+  - Two June balances blank and a July day that runs on both ways: 80.00 and 80.00.
+
+  WHERE THE REST WENT: what fixer-57 left for Team 1 (a, b) and the false break of a one-day statement without balances
+  ("LEFT") are points 6 to 8 of ISS-0058. Two lines stated alike after a reversal are its point 3, as before.

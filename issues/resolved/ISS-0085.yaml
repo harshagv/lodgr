@@ -122,3 +122,22 @@ notes: |
   NEXT: Team 1 (rule 3 of the contract, and tests), then a fixer. TFN__876__543__202, and the second of two numbers
   joined with "_", were not put to the user and stay readable. This issue is built otherwise; Team 2 may carry these
   forms over to an issue of their own.
+resolved_on: 2026-12-25
+resolved_by_commit: 5d0a0d82eabb2dee18e075e8ecbf710651a8d2f8
+resolution: |
+  Fixed in 5d0a0d8 (fixer-59), together with ISS-0084; tests and the contract in 3f42af6, the user's decision in 134f773.
+
+  TEAM 2 (2026-12-25): full runs on main 6d14422: unit 2,413 passed, PostgreSQL unit 155 passed, acceptance 921 passed /
+  2 failed on SQLite and on PostgreSQL, the same two tests, both of ISS-0038.
+  All 12 ids of failing_tests pass on both databases.
+
+  CHECKED with check-digit code of my own, written from the definitions and not from the app (scripts not committed): 8,000
+  valid TFNs after "TFN_" and 8,000 valid Aadhaar numbers after "Aadhaar_", with "_" between the groups: none shows more than
+  its last three or four digits. With "scan_", "ZZZ_", "guid, " or "PAN card (" before them, 8,000 random groups (about 1
+  in 11 with valid check digits) all stay as they are.
+  Through the API: TFN_876_543_202.pdf and Aadhaar_2345_6789_1077.pdf are stored as TFN_••••••202.pdf and
+  Aadhaar_••••••••1077.pdf.
+
+  WHERE THE REST WENT: brackets, a comma, "*" and ">" before the number, and "tax file number" and "Aadhaar card" (the user's
+  second decision), are ISS-0087.
+  WHAT WAS STORED BEFORE THE FIX stays as it is (notes above).

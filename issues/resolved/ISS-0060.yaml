@@ -106,3 +106,19 @@ notes: |
   LEFT: when the lines in question are on the first or last day the bank has, no such statement exists, and the only
   way out is withdrawing the statement without balances. The docstring of the test module says that uploading one that
   "goes on past the lines in doubt, always leads out"; that sentence is for Team 1 (ISS-0059, point b).
+resolved_on: 2026-12-25
+resolved_by_commit: 641e30a98a60e1554b1fb250fe392729a09fecf1
+resolution: |
+  Fixed in 641e30a (fixer-57), together with ISS-0059; the ruling and the tests in 0d4f65a.
+
+  TEAM 2 (2026-12-25): full runs on main 6d14422: unit 2,413 passed, PostgreSQL unit 155 passed, acceptance 921 passed /
+  2 failed on SQLite and on PostgreSQL, the same two tests, both of ISS-0038.
+  All 5 tests of failing_tests pass on both databases, in every case.
+
+  CHECKED through the task API (scripts not committed), against each point of "actual":
+  - The golden statement without balances, then the same with balances, as the advice says: ok, 20,000.00 and 27,898.00.
+  - July-August and August-September without balances, then the whole quarter with: July, August and the quarter are ok.
+  - The new advice asks for a line of an earlier day and one of a later day. That is needed: a statement with balances
+    that begins on the very day of the blank lines stays unknown, one that begins a day earlier is ok.
+
+  WHERE THE REST WENT: the sentence of the contract that says less than that is point 8 of ISS-0058.

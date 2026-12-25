@@ -208,3 +208,24 @@ notes: |
   NEXT, in this order: Team 1 changes item 1 of the contract (tests/scenarios/test_results_of_older_logic.py), then the
   docstring of app/computations.py (a fixer) and the two sentences in agents/team3.md and agents/reviewers/accuracy.md
   (orchestrator). This issue is built otherwise; Team 2 may carry the rest over to an issue of its own.
+resolved_on: 2026-12-25
+resolved_by_commit: 27d021edffff09724563f17a9d25859e03666e5c
+resolution: |
+  Fixed in 27d021e (fixer-58); tests and the contract in b5e5b15, the user's decision in 134f773, the rule for fixers and
+  reviewers (agents/) in 3f8836c.
+
+  TEAM 2 (2026-12-25): full runs on main 6d14422: unit 2,413 passed, PostgreSQL unit 155 passed, acceptance 921 passed /
+  2 failed on SQLite and on PostgreSQL, the same two tests, both of ISS-0038.
+  All ids of failing_tests pass on both databases.
+
+  CHECKED against "actual", on SQLite (scripts not committed): a database written by f911361, the last code before 12611d5,
+  with the reverse-charge variant of September 2026 and its GSTR-3B drafted, reviewed and approved, then opened by main.
+  - The return, alone and in the list, its draft task and the match all say older_computation: true.
+  - The export is refused: 409 "it was made by an older computation; reopen it, redraft it and have it approved again".
+  - After reopening and a redraft: older_computation false, 4(A)(5) has no figure, missing ruling.gstr2b_reverse_charge.
+
+  WHERE THE REST WENT:
+  - The user's decision on a fix that adds a red flag: ISS-0086.
+  - A worker from before this fix that still runs during an upgrade: ISS-0076.
+  - Whether a changed rule pack flags anything (question 2) was never put to the user. The contract says so under OPEN, and
+    no issue has it. Nothing is wrong today: a draft keeps the pack_version it was made with.

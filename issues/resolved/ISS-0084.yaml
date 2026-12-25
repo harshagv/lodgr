@@ -106,3 +106,19 @@ notes: |
     digits or more in one piece, stay whole as before. What the other figure shows is for Team 1 to rule.
   NEXT: Team 1 (rule 1 of the contract, and tests), then a fixer. The other forms named above stay as they are. This
   issue is built otherwise; Team 2 may carry these two over to an issue of their own.
+resolved_on: 2026-12-25
+resolved_by_commit: 5d0a0d82eabb2dee18e075e8ecbf710651a8d2f8
+resolution: |
+  Fixed in 5d0a0d8 (fixer-59), together with ISS-0085; tests and the contract in 3f42af6, the user's decision in 134f773.
+
+  TEAM 2 (2026-12-25): full runs on main 6d14422: unit 2,413 passed, PostgreSQL unit 155 passed, acceptance 921 passed /
+  2 failed on SQLite and on PostgreSQL, the same two tests, both of ISS-0038.
+  All 11 ids of failing_tests pass on both databases.
+
+  CHECKED (scripts not committed): 8,000 random account numbers of 5 to 10 digits behind "BSB/Account: 062-000" with each of
+  "," "/" ";" "|", a tab and a line break: none is readable. Needlessly masked is what the user accepted, a whole amount or
+  a date like 20260915 directly behind such a BSB; dates, times, amounts with cents, "$250000", "INV 123456", an ABN and a
+  second BSB stay. Through the API: the name of an upload and the note in a client's profile, then the audit log.
+
+  WHERE THE REST WENT: ":" between the two, and another figure behind the account number (the user's second decision), are
+  ISS-0087. The other forms that fixer-59 names as still readable were not put to the user and are in no issue.
