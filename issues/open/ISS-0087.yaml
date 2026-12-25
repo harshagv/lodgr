@@ -1,0 +1,95 @@
+id: ISS-0087
+title: 'Four more ways to write an account number, a TFN or an Aadhaar number are not masked: "BSB 062-000: 12345678", a balance behind the account number, "TFN (876_543_202)", tax_file_number_876_543_202.pdf'
+kind: bug
+milestone: M3
+failing_tests:
+- tests/canaries/test_number_spellings.py::test_account_number_behind_a_bsb_and_a_colon_is_masked
+- tests/canaries/test_number_spellings.py::test_account_number_with_another_figure_behind_it_is_masked
+- tests/canaries/test_number_spellings.py::test_signs_between_the_word_and_a_number_with_underscores
+- tests/canaries/test_number_spellings.py::test_longer_names_before_a_number_with_underscores
+expected: |
+  USER DECISIONS (2026-12-25), word for word.
+  Recorded in ISS-0084, "mask both":
+  - "A ":" between the BSB and the account number counts as "," does ("BSB 062-000: 12345678")."
+  - "Another figure behind the account number does not keep it readable: "BSB 062-000, 12345678 1200", as a statement has
+    with a balance. The first group is masked when it has 5 to 10 digits by itself. An ABN, and a number of 11 digits or
+    more in one piece, stay whole as before. What the other figure shows is for Team 1 to rule."
+  Recorded in ISS-0085, "the recommendation is accepted, and the check digits decide":
+  - "Brackets, a comma, "*" and ">" count as signs between the word and a number with "_" between its groups:
+    "TFN (876_543_202)", "TFN, 876_543_202", "**TFN:** 876_543_202", "TFN => 876_543_202"."
+  - ""tax file number" and "Aadhaar card", also with "_" or "-" between their words, name such a number in texts and in the
+    names of files: tax_file_number_876_543_202.pdf, Aadhaar_card_2345_6789_1077.pdf."
+actual: |
+  On main 6d14422, through the API:
+  - NAMES OF UPLOADS, stored as they came: tax_file_number_876_543_202.pdf, Aadhaar_card_2345_6789_1077.pdf,
+    "TFN (876_543_202).pdf", "TFN, 876_543_202.pdf". (TFN_876_543_202.pdf is masked.)
+  - THE REASON OF A WITHDRAWAL, on the document and in the audit log for good: "TFN (876_543_202) is another client's; BSB
+    ••2000: 12345678" and "paid to BSB ••2000, 12345678 1200".
+  - A CLIENT'S PROFILE in the audit log: a note "BSB ••2000: 12345678", a note "Aadhaar card 2345_6789_1077". In a fact
+    named for a BSB or for Aadhaar the same values are masked.
+  HOW OFTEN, 8,000 numbers each, with check-digit code of my own: behind "BSB 062-000: " 98.5 % stay readable; behind
+  "BSB 062-000, " with a figure of 1 to 8 digits after a space 65.5 % (98 % if that figure has six or eight digits, 64 % if
+  four). A balance with cents does no harm: 0 %. The twelve spellings with "_" that I tried: 100 %.
+suspected_root_cause: |
+  app/masking.py: _BEHIND_A_BSB has no ":" among its signs and takes digits in groups as one number, which with the figure
+  behind has more than ten; _NAMING_SIGN and the words of _WITH_UNDERSCORES are the ones the first ruling named.
+related:
+- ISS-0071
+- ISS-0084
+- ISS-0085
+severity: high
+needs_human: false
+claimed_by: team1
+attempts: []
+notes: |
+  Carried over from ISS-0084 and ISS-0085, which are resolved (Team 2, 2026-12-25). Not a duplicate.
+  ONE ISSUE, not two: one file, one docstring (rules 1 and 3), one fix.
+  SEVERITY high, as ISS-0085: a data leak (canary) into names of files and the audit log, which are kept for good. Less often
+  met than ISS-0085: it takes a longer name or a sign that few programs put there. Only the firm and that client see it.
+
+  ROUTE: Team 1 (rules 1 and 3 of the docstring of tests/canaries/test_number_spellings.py, and tests), then a fixer. The
+  failing_tests ids are NOT YET WRITTEN (rename, merge or add cases to the tests that are there, then update this list).
+
+  PROPOSED CONTRACT:
+  - Rule 1, "The account number behind a BSB": ":" is one more sign between the two. "Where the digits go on after a space
+    or a dash and are more than ten together, the first group alone counts: with 5 to 10 digits it is masked, and what
+    follows stays as it is." "Readable: ... any other number of 11 digits or more in one piece".
+  - Rule 3, "_": the words are Aadhaar, Aadhar, UID, TFN, "Aadhaar card", "Aadhar card" and "tax file number", the last three
+    also with "_" or "-" between their words. The signs are also ( ) [ ] { } , * and >.
+
+  WHAT TEAM 1 HAS TO RULE ITSELF:
+  1. What the other figure shows. Recommended: all of it. It is a balance, nothing names it, and an Aadhaar number, a TFN or a
+     PAN there is masked by its own rule.
+  2. GROUPS THAT ARE ONE NUMBER: "BSB 062-000, 61412 345 678" (a mobile number) and "14702-88106-83" stay whole by today's
+     rule and unit tests. By the decision the first group is masked, as it has five digits. Recommended: keep to the
+     decision, with a dash too. Nothing tells the two apart, and hiding is the safe side.
+  3. A first group of 4 digits ("1234 5678 1200") stays readable by the decision. Say so in the contract.
+  4. Which brackets, and whether several signs in a row count ("=> ("). Recommended: round, square and curly ones, and any
+     number of signs, as in rule 1. A word between, as in "TFN (AU) 876_543_202", leaves the digits readable as today.
+  5. ";" "|" and "/" before a number with "_" were not put to the user. Recommended: leave them; a table of names is where
+     they would do harm.
+  6. "tax file no." and names in one word (TaxFileNumber_, AadhaarCard_). Recommended: both; "no" counts after TFN already.
+     tax_file_876_543_202 without "number", and "UID card", stay readable.
+  STAY READABLE, as decided or not put to the user: TFN__876__543__202, the second of two numbers joined with "_", "BSB
+  062-000. 12345678", "BSB (062-000): 12345678", a pair in quotes.
+
+  THE COST, needlessly masked in %, today -> with a prototype (not committed), 8,000 each:
+  - Behind "BSB 062-000: ": a whole amount or a date like 20260915 0 -> 100; the same with a time behind it 9.9 -> 100; two
+    figures of which the first has four digits 0 -> 100. After "," the first is the cost the user accepted in ISS-0084.
+  - Behind "BSB 062-000, ": a whole amount and then another figure 2.8 -> 100, a date like 20260915 and a time 9.7 -> 100.
+  - After both signs 0 -> 0: 2026-09-15, 10:30, amounts with cents, "$250000", "250,000", "INV 123456", an ABN, a second
+    BSB, up to 4 digits. 11 to 14 digits: 2 -> 2.
+  - Aadhaar_card_2026_0915_1200.jpg, a scan with its time: 0 -> 9.6. As Aadhaar_2026_0915_1200.jpg today, which Team 1
+    ruled. Any three groups of three after "TFN, " or tax_file_number_: 0 -> 9.
+  - 0 -> 0: tax_file_number_2026_09_15.pdf, tax_file_number_declaration_ and Aadhaar_card_front_ before any groups, and
+    groups without such a word.
+  THE GAIN: every number counted under "actual" is masked, 0 % readable.
+
+  FOR THE FIXER, the prototype: ":" in the sign class of _BEHIND_A_BSB, and as a third form of the number \d{5,10}(?!\d) after
+  the two that are there; ( ) [ ] { } , * and > in _NAMING_SIGN; (?i:aadhaar|aadhar)(?i:[\s_-]*+card)?+ and
+  (?i:tfn|tax[\s_-]*+file(?=[\s_-]*+n(?:o|um))) as words.
+  - All 326 canary tests pass with it. 22 unit cases of unit/test_masking_side_by_side.py do not and have to change: they pin
+    what is decided here. 18 are 11 or 12 digits in groups of five (point 2 above).
+  - Time: three long lines 70 -> 85 microseconds each. Eight kinds of text of 64,000 characters take 0.044 s at most, and
+    grow with their length as today.
+  - A file name with such a number that was stored before the fix stays as it is, as for ISS-0085.

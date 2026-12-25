@@ -1,0 +1,68 @@
+id: ISS-0086
+title: A fix that adds a red flag to a figure has to raise the number of its computation too; by the contract it raises none, and whoever approves an older draft never sees the flag
+kind: feature
+milestone: M3
+failing_tests:
+- tests/scenarios/test_results_of_older_logic.py::test_a_new_red_flag_raises_the_number
+expected: |
+  USER DECISION (2026-12-25, recorded in ISS-0081), word for word: "a fix that adds a red flag to a figure raises the
+  number of its computation too, though no figure changes. Otherwise whoever approves an older draft never sees that
+  flag. The reason holds for a flag that has to be acknowledged; a changed wording, or a longer list of labels, raises
+  none. Nothing has to be raised for ISS-0039: every draft from before it is without a record, and so flagged."
+actual: |
+  Four texts say the opposite on main 6d14422:
+  - tests/scenarios/test_results_of_older_logic.py, item 1: "(a figure, or whether there is one) raises its number by
+    one, and no other change does".
+  - app/computations.py, docstring (:4-:8): the same, and "No other change does".
+  - agents/team3.md (:47): "No other change raises one."
+  - agents/reviewers/accuracy.md (:16): the reviewer refuses a fix that "raises one without such a change".
+  WHAT FOLLOWS, tried through the API with golden au-bas-2026q1 and one more sale of 330.00 on an account that is not in
+  the chart. The BAS was drafted without the flag gst_coding_unchecked, as code from before such a fix would do, and with
+  today's record; then the flag was switched on:
+  - NUMBER NOT RAISED, as the contract wants it: older_computation false, G1 and 1A without a flag. Review, approval by a
+    manager who acknowledged only 1B (flagged for something else), and export: all accepted.
+  - NUMBER RAISED: older_computation true, the approval is 409. After the redraft G1 and 1A carry the flag, and an approval
+    that does not name them is 409.
+  NOTHING IS WRONG TODAY: every number is 1, and no fix since 27d021e has added a flag.
+suspected_root_cause: |
+  A rule, not code. older_computation, the refusal and the redraft work as they are (ISS-0081).
+related:
+- ISS-0038
+- ISS-0039
+- ISS-0081
+severity: medium
+needs_human: false
+claimed_by: team1
+attempts: []
+notes: |
+  Carried over from ISS-0081, which is resolved (Team 2, 2026-12-25). Not a duplicate. No question is open.
+  SEVERITY medium: no result is wrong yet. IT HAS TO BE DONE BEFORE a fix that adds a flag is merged. Next in line are
+  ISS-0038 (tax_head_place_of_supply_mismatch; its other half changes figures and so raises GSTR-3B anyway, but the two may
+  be built apart) and whatever a CPA rules in ISS-0039.
+
+  ROUTE, in this order: Team 1 (item 1 of the contract, and the test), a fixer (the docstring of app/computations.py; one
+  sentence in README, "Results of an older computation", which only says that "a fix can change how a figure is computed"),
+  the orchestrator (the two sentences in agents/, which no fixer may edit). The failing_tests id is NOT YET WRITTEN (rename
+  freely, then update this list).
+
+  PROPOSED for item 1: "A fix that changes what a computation gives for the same documents, facts and rules raises its number
+  by one: a figure, whether there is one, or a red flag that has to be acknowledged and was not on that figure before. No
+  other change does: not the wording of a flag, nor a longer not_prepared."
+
+  WHAT TEAM 1 HAS TO RULE ITSELF:
+  - A flag that exists already and now stands on another figure, or in more cases. Recommended: raises; an approver
+    acknowledges figures, so what counts is what a figure carries.
+  - A flag taken away, or more lines cited by one that is there. Recommended: raises none. The older draft then asks for
+    more than it has to, or for the same.
+  - A second flag on a figure that has one already. The approver names the figure, not the flag, and so would have named it
+    anyway. Recommended: raises, as they acknowledged something else.
+  - RECONCILIATIONS: a new category of mismatch or a new statement finding. Nobody acknowledges those, so by its reason the
+    decision does not reach them. Recommended: raises none; say so.
+  - A TEST. None can tell that a flag was forgotten in a case that is new. One can tell that a CODE is new: a table in the
+    test with each member of FlagCode (app/returns/content.py), its computation and the number it came with, against
+    REVISIONS. Whoever adds a code has to fill in a line and so meets the question. For the four codes of today: 1.
+
+  COST OF RAISING A NUMBER, for a firm: every stored return of that form is flagged, also where the flag would not appear.
+  For a draft one redraft. For an approved return: reopen, redraft, dry run, send for review, approve, export; for each
+  figure entered by hand also note it down, clear it and enter it again. What was exported stays, with older_computation
+  true. The user has accepted this for figures (ISS-0081) and now for flags.
