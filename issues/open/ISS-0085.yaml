@@ -3,7 +3,18 @@ title: 'An Aadhaar number or a TFN with "_" between its groups, as file names ha
 kind: bug
 milestone: M3
 failing_tests:
-- tests/canaries/test_number_spellings.py::test_number_grouped_with_underscores_is_masked
+- tests/canaries/test_number_spellings.py::test_number_grouped_with_underscores_is_masked[tfn-in-a-file-name]
+- tests/canaries/test_number_spellings.py::test_number_grouped_with_underscores_is_masked[tfn-in-text]
+- tests/canaries/test_number_spellings.py::test_number_grouped_with_underscores_is_masked[aadhaar]
+- tests/canaries/test_number_spellings.py::test_number_grouped_with_underscores_is_masked[mixed-signs]
+- tests/canaries/test_number_spellings.py::test_number_grouped_with_underscores_is_masked[looks-like-a-date-and-time]
+- tests/canaries/test_number_spellings.py::test_number_grouped_with_underscores_is_masked_in_a_reason
+- tests/canaries/test_number_spellings.py::test_number_grouped_with_underscores_is_masked_in_a_file_name
+- tests/canaries/test_number_spellings.py::test_number_in_a_client_profile_is_masked_in_the_audit_log[underscores]
+- tests/canaries/test_number_spellings.py::test_identifier_with_underscores_in_the_name_of_a_fact_is_masked
+- tests/canaries/test_number_spellings.py::test_number_with_underscores_in_an_address_never_reaches_the_log[underscores-tfn]
+- tests/canaries/test_number_spellings.py::test_number_with_underscores_in_an_address_never_reaches_the_log[underscores-aadhaar]
+- tests/canaries/test_number_spellings.py::test_number_with_underscores_in_an_address_never_reaches_the_log[underscores-encoded]
 expected: |
   PAN, Aadhaar, TFN and bank numbers are "masked in the UI and never sent to logs" (CLAUDE.md "Data protection"). How a
   number is written does not matter, "joined to an underscore as in a file name" included
@@ -45,11 +56,29 @@ notes: |
   groups of three digits for a TFN. Price: "ZZZ_876_543_202.pdf" stays readable.
   USER DECISION (2026-12-25): only directly after a word that names the number, as recommended. "ZZZ_876_543_202.pdf"
   stays readable. No question is open: needs_human is false. Next is Team 1, with ISS-0084.
-  ROUTE: the human, then Team 1 (the failing_tests id is NOT YET WRITTEN; rename freely, then update this list; rule 3 of the
-  docstring), then a fixer. With ISS-0084, if both are wanted: the same docstring and the same file.
+  ROUTE: the human (done), Team 1 (done), then a fixer, with ISS-0084: the same file.
   FOR TEAM 1: a bank number so ("account_no_0012_3456_7201") only if it is cheap. In "account_123456_2026_09.pdf" the
   period would be taken for a part of it.
   FOR THE FIXER, tried on a throwaway copy (not committed): two patterns of their own, the word, "_" or nothing, and three
   groups with "_" between them, with the check digit. The names above are masked but for the bank number,
   tfn_876_543_203.pdf (wrong check digit) stays, and the unit tests of the masker and all canaries pass (1,161). _tail
   makes a "•" of each "_"; leave them out as it does spaces and dashes.
+
+  TEAM 1 (2026-12-25): tests written with those of ISS-0084, 18 cases, of which 12 fail today; the 6 others pin what
+  has to stay readable (test_other_digits_grouped_with_underscores_stay_readable and [underscores-no-word]). The contract
+  is rule 3 of the docstring, under "_".
+
+  RULINGS of Team 1:
+  - "Directly after": nothing, or signs (spaces, _ - : = # . and quotes), and "no", "num" or "number" among them, as after
+    "ACN". The word may end a longer name (director_tfn); "guid" is not "uid". Another word between, as in
+    TFN_ZZZ_876_549_194.pdf, and the digits stay.
+  - Signs may be mixed: "876_549-127", "876 549_135".
+  - A DATE AND A TIME after such a word is masked if it has the check digits, about one in ten (UID_2026_0915_1200.pdf). An
+    Aadhaar number can begin with 2026, and the word says that this is one. Without the word it stays readable always.
+  - The name of a fact in the audit log is such a word before its value, and a name can hold such a number itself.
+  - A BANK NUMBER so (account_no_0012_3456_7201) is NOT COVERED. It has no check digits, and account_4010_2026_0901.pdf, a
+    ledger code and a date, looks the same. Pinned: of account_123456_2026_09.pdf only 123456 is masked, as today.
+
+  FOR THE FIXER, tried on a throwaway copy (not committed), with ISS-0084: all cases pass, and the canaries and the unit
+  tests of the masker as before. Two patterns of their own, looked for last, on what the others leave. For facts, _mask_fact
+  has to put "tfn: " or "aadhaar: " before the value, as it does "account no: ". _tail leaves out "_" too.

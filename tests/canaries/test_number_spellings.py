@@ -1,10 +1,12 @@
-"""Identifiers are masked however people write them, and ordinary text is not (ISS-0071, ISS-0077, ISS-0078).
+"""Identifiers are masked however people write them, and ordinary text is not (ISS-0071, ISS-0077, ISS-0078,
+ISS-0084, ISS-0085).
 
 Sources: CLAUDE.md "Data protection" (PAN, Aadhaar, TFN and bank numbers "masked in the UI and never sent to
 logs, alerts or model prompts") and "Canary tests"; the user's decisions of 2026-12-23 (ISS-0068: more words
 announce a bank number, for every use of the masker; a GSTIN stays readable, though it holds its owner's PAN;
 names and other words may stay), of 2026-12-24 (ISS-0071: the rulings below) and of 2026-12-25 (ISS-0071: an ABN
-directly after an account word is masked; ISS-0078: an ACN stays readable after "ACN"). It goes on from
+directly after an account word is masked; ISS-0078: an ACN stays readable after "ACN"; ISS-0084: the account number
+behind a BSB; ISS-0085: "_" between the groups of a number, only after the word that names it). It goes on from
 tests/canaries/test_server_log.py, rule 2: how a number is written does not matter. What bank wording was checked is
 under "Wording" below.
 
@@ -35,6 +37,17 @@ THE CONTRACT, for whatever is masked before it is stored, shown or logged: agent
    space on both sides it is one of the other signs of (c). It says nothing by itself: a number after "*" and no such
    word stays as it is. The rest of the text stays as it is.
 
+   **The account number behind a BSB** (ISS-0084). When ``BSB`` and the BSB, six digits (``062-000``, ``062 000``,
+   ``062000``), stand as in (a) or (b), the next number is masked too, from 5 to 10 digits, in one piece or in groups
+   with a space or a dash. Between the two stands one of ``,`` ``/`` ``;`` ``|``, a tab or a line break, with any spaces and line
+   breaks around it. ``BSB`` may be joined to one account or short word, by a space, a sign, "and" or "&"
+   (``BSB/Account:``, ``BSB-Acc:``, "BSB Acc", "BSB and account number:"). Both are masked, each by itself, also the BSB
+   where a short word stands between ("BSB Acc 062-000 / 123456"), and what stands between them stays.
+   In the audit log the name of a fact is such a word before its value (rule 2: ``refund_bsb``, ``bsb_account``).
+   Readable there: the forms of rule 6, an ABN and any other number of 11 digits or more (whole, not cut to ten),
+   fewer than 5 digits, a second BSB (``062-000``), and whatever a word or another sign separates ("INV 1234567", "$250000").
+   And as the user decided before: "BSB (062-000) 12345678", and every pair without the word ("062-000 12345678").
+
 2. **Client profiles, and any other data in the audit log.** The name of a fact counts as the word before its
    value, also for a JSON number and for each value of a list. There is less doubt here than in a sentence, so
    the words of rule 1 count anywhere in the name (``bank_account_zzz``, also ``account_code``), and any number of
@@ -50,6 +63,16 @@ THE CONTRACT, for whatever is masked before it is stored, shown or logged: agent
    en, minus ...) count as the plain ones do; between the groups of an Aadhaar number or a TFN also two spaces.
    The same when they are percent-encoded (``%C2%A0``) or written as quoted data has them (``\\xa0``, ``\\u202f``).
    An ABN written so stays readable.
+
+   **"_"** (ISS-0085) counts as a dash between the groups of an Aadhaar number or a TFN only directly after the word that
+   names it: ``Aadhaar``, ``Aadhar``, ``UID`` or ``TFN``, also at the end of a longer name (``director_tfn``; "guid" is another
+   word). Between the word and the number may stand nothing or signs (spaces, ``_ - : = # .`` and quotes), and "no",
+   "num" or "number" among them. Each gap may be "_", a space or a dash ("876_549-021"). In the audit log the name of a
+   fact is such a word before its value (rule 2), and an identifier written so in a name is masked too.
+   There the check digits alone decide: with a wrong one the digits stay readable, with the right ones they are
+   masked, also when they look like a date and a time (``UID_2026_0915_1200``; rule 6: a number can begin with a
+   year). Without the word, or with another one between (``TFN_ZZZ_876_549_143.pdf``), "_" stays what it is in the name of
+   a file: ``ZZZ_876_543_202.pdf`` and ``scan_2026_0915_1200.pdf`` stay readable, whatever their digits.
 
 4. **Joined to the word that names it:** a PAN directly after ``PAN`` or ``Form16`` (``Form16A``), an Aadhaar number
    after ``Aadhaar``, ``Aadhar`` or ``UID``, a TFN after ``TFN``; and a PAN with a year (20xx) directly behind.
@@ -109,6 +132,12 @@ any others: an Aadhaar number can begin with them. "2026-2027-4504" with dashes 
 Eleven digits in other groups than an ABN has ("52 876543131", "20260112 876 543 158") are no ABN without that word.
 An ABN and an ACN keep all their digits where a TFN could begin inside them ("ABN 85 900 000 068 101 George Street").
 
+RULINGS on "_" and on the number behind a BSB (2026-12-25; ISS-0085 and ISS-0084, TEAM 1): a date and a time after
+"Aadhaar", "UID" or "TFN" is masked when it has the check digits, about one in ten: a word that names the number is
+better evidence than the look of a date. "BSB and account number:" counts as ``BSB`` before the pair, since that is
+how forms ask for the two. The user accepted that a whole amount directly behind such a BSB loses digits ("BSB
+062-000, 250000").
+
 NOT COVERED, and not tested: a bank number with no such word before it, with other words or a date between ("A/c with
 ZZZ Bank 0012..."), the second of two ("from A/c 0012... to 0013..."), or with letters in it; the number after an
 IFSC, which in Indian statements is often the reference of a UPI payment; a compact date (20260901) after a word,
@@ -116,8 +145,13 @@ which is masked; whether a date or an amount that directly follows a bank number
 For rules 6 and 7: "15 09 26" with nothing but spaces before a TFN; numbers written together without any sign between
 (eighteen digits); groups with one space here and two there; whether the last digits of a number are shown when
 another follows; whether a date whose own signs are percent-encoded (31%2F03%2F2027) stays readable beside a number;
-the account number behind a BSB in brackets ("BSB (062-000) 12345678"); "ACN number", ``acn_876543001`` and a
-fact named ``acn``; other nine-digit public numbers (ARBN).
+"ACN number", ``acn_876543001`` and a fact named ``acn``; other nine-digit public numbers (ARBN).
+For "_" in rule 3: a bank number grouped with it (``account_no_0012_3456_7201``), which has no check digits, so that
+nothing tells it from an account code and a date (``account_4010_2026_0901.pdf``) or from a number and a period
+(``account_123456_2026_09.pdf``: only 123456 is masked); a second number behind the first; a number behind a date that
+follows the word; "_" in an ABN or an ACN.
+For the number behind a BSB in rule 1: a second pair; brackets or quotes between the two (``"062-000","12345678"``); more
+than one sign (``062-000, / 12345678``); a second BSB without its dash.
 
 Forms of dates: "d/m/yyyy", "dd.mm.yyyy", "15 September 2026", and 2025–26 for a financial year (Australian Government
 Style Manual, https://www.stylemanual.gov.au/grammar-punctuation-and-conventions/numbers-and-measurements/dates-and-time);
@@ -334,6 +368,156 @@ JOINED: dict[str, list[str]] = {
     "year-behind": ["«ZZZPF3006Q»2026-27.pdf", "form16_«ZZZPG3007Q»2026.pdf"],
     "aadhaar": ["AADHAAR«234567890256» on file", "aadhar«2345 6789 0260».pdf", "UID«234567890273»"],
     "tfn": ["TFN«876543332» on file", "tfn«876 543 340».pdf"],
+}
+
+# "_" between the groups, directly after the word that names the number (ISS-0085)
+UNDERSCORES: dict[str, list[str]] = {
+    "tfn-in-a-file-name": [
+        "tfn_«876_549_005».pdf",
+        "TFN«876_549_013».pdf",
+        "TFN «876_549_021» ZZZ Pty Ltd.pdf",
+        "director_tfn_«876_549_048»_signed.pdf",
+        "tfn-«876_549_056»_2026_0915.pdf",
+    ],
+    "tfn-in-text": [
+        "TFN: «876_549_064», as the client wrote",
+        "TFN No. «876_549_072»",
+        "tfn_no=«876_549_080»&page=2",
+        "the TFN number «876_549_099» is wrong",
+        '{"tfn": "«876_549_100»"}',
+        "TFN #«876_549_119»",
+    ],
+    "aadhaar": [
+        "aadhaar_«2345_6789_2001».pdf",
+        "Aadhaar«2345_6789_2017»_front.jpg",
+        "aadhar_no_«2345_6789_2038».pdf",
+        "UID_«2345_6789_2040»",
+        "customer_uid: «2345_6789_2055»",
+        "AADHAAR No. «2345_6789_2064» seen",
+        '{"aadhaar": "«2345_6789_2072»"}',
+    ],
+    "mixed-signs": [
+        "TFN «876_549-127»",
+        "TFN_«876 549_135».pdf",
+        "tfn «876-549_143»",
+        "Aadhaar «2345_6789 2086»",
+        "uid-«2345-6789_2093».pdf",
+    ],
+    # an Aadhaar number can begin with a year, and the word says that it is one
+    "looks-like-a-date-and-time": ["UID_«2026_0915_1007».pdf", "aadhaar «2026_0916_0908»"],
+}
+# Readable today, and to stay so.
+NO_IDENTIFIER_WITH_UNDERSCORES: dict[str, list[str]] = {
+    # all of them have valid check digits
+    "without-the-word": [
+        "ZZZ_876_543_202.pdf",
+        "876_549_151.pdf",
+        "INV_876_549_178, invoice 876_549_186",
+        "scan_2345_6789_2103.pdf",
+        "scan_2026_0915_1200.pdf",
+        "2026_0915_0904.csv",
+        "bank_statement_2026_0915_1011.pdf",
+    ],
+    "another-word-between": [
+        "TFN_ZZZ_876_549_194.pdf",
+        "tfn declaration 876_549_206",
+        "aadhaar_scan_2345_6789_2119.jpg",
+        "uid of the file: 2026_0915_0915",
+    ],
+    "part-of-another-word": ["guid_2345_6789_2126", "fluid 2345_6789_2135"],
+    "wrong-check-digits": [
+        "TFN_876_549_006.pdf",
+        "tfn: 876_549_014",
+        "aadhaar_2345_6789_2002.pdf",
+        "UID_2026_0915_0900.pdf",
+        "tfn_2026_09_15.pdf",
+        "TFN_2026_0915_1201.pdf",
+    ],
+    "account-and-a-period": [
+        "account_«123756»_2026_09.pdf",
+        "account_4010_2026_0901.pdf",
+        "bank_account_2026_09_15.csv",
+    ],
+}
+
+# -- the account number behind a BSB (rule 1, ISS-0084) ---------------------------------------------
+
+BEHIND_A_BSB: dict[str, list[str]] = {
+    "comma": [
+        "BSB «062-701», «12345701»",
+        "BSB: «062-702», «123702», ZZZ Pty Ltd",
+        "bsb «062-703»,«12703»",
+        "BSB No. «062 704», «1234 5704»",
+        "BSB «062705», «1234567705» at ZZZ Bank",
+    ],
+    "slash": [
+        "BSB «062-706» / «12345706»",
+        "BSB «062-707»/«12345707»",
+        "BSB Number: «062-708» / «1234-5708»",
+    ],
+    "semicolon-and-bar": [
+        "BSB «062-709»; «12345709»",
+        "BSB «062-710»;«123710»;ZZZ Pty Ltd",
+        "BSB | «062-711» | «12345711» |",
+        "BSB|«062-712»|«12345712»",
+    ],
+    "tab-and-line-break": [
+        "BSB «062-713»\t«12345713»",
+        "BSB: «062-714»\n«12345714»\nZZZ Pty Ltd",
+        "BSB «062-715»\r\n«123715»",
+        "BSB\n«062-716»,\n«12345716»",
+        r"{'note': 'BSB «062-717»\t«12345717»'}",
+        r"{'note': 'BSB: «062-718»\n«12345718»'}",
+    ],
+    "joined-to-an-account-word": [
+        "BSB/Account: «062-719»/«12345719»",
+        "BSB-Acc: «062-720», «12345720»",
+        "BSB Acc «062-721» / «123721»",
+        "BSB/Account No.: «062-722»; «12345722»",
+        "BSB and account number: «062-723» / «12345723»",
+        "BSB & Account: «062-724», «12345724»",
+    ],
+}
+# As it is today: the BSB is masked, what follows it is not.
+NO_ACCOUNT_BEHIND_A_BSB: dict[str, list[str]] = {
+    "date-or-time": [
+        "BSB «062-725», 2026-09-15",
+        "BSB «062-726» / 15/09/2026",
+        "BSB «062-727»; 15.09.2026",
+        "BSB «062-728», 2026-09",
+        "BSB «062-729», 2026-27",
+        "BSB «062-730», 2026-2027",
+        "BSB «062-731» | 10:30:15 |",
+    ],
+    "amount-with-cents": [
+        "BSB «062-732», 12345.50",
+        "BSB «062-733» / 1,200.50",
+        "BSB «062-734»\t120000.50",
+        "BSB «062-735», $250000",
+    ],
+    "abn-or-longer": [
+        "BSB «062-736», 11 900 000 017",
+        "BSB «062-737» / 11900000017",
+        "BSB «062-738»; 17-900-000-076",
+        "BSB «062-739», 12345678901",
+        "BSB «062-740», 1234 5678 9012",
+    ],
+    "second-bsb": ["BSB «062-741», 062-742 and 062-743", "BSB «062-744»/062-745"],
+    "another-word-or-few-digits": [
+        "BSB «062-746», INV 1234567",
+        "BSB «062-747», INV1234567",
+        "BSB «062-748», ref 12345748",
+        "BSB «062-749», 4010",
+        "the BSB register, 12345749",
+        "account «123750», 12345750",
+    ],
+    # the user's decisions of 2026-12-23 and 2026-12-25: these two stay
+    "in-brackets-or-without-the-word": [
+        "BSB («062-751») 12345751",
+        "062-752 12345752",
+        "062-753, 12345753",
+        "062-754/12345754",
+    ],
 }
 
 # -- the cases of rule 6 ---------------------------------------------------------------------------
@@ -630,6 +814,7 @@ READABLE: dict[str, list[str]] = {
 GROUPS = (
     *(BANK_WORDS, SPACES_AND_DASHES, JOINED, WRONGLY_MASKED_TODAY, READABLE),
     *(BEHIND_OTHER_DIGITS, BESIDE_OTHER_DIGITS, DATES_BESIDE_FIGURES, NO_ACN),
+    *(UNDERSCORES, NO_IDENTIFIER_WITH_UNDERSCORES, BEHIND_A_BSB, NO_ACCOUNT_BEHIND_A_BSB),
 )
 ALL = [case for group in GROUPS for cases in group.values() for case in cases] + ACN_AFTER_ITS_NAME
 
@@ -811,6 +996,34 @@ def test_nine_digits_that_are_no_acn_stay_masked(shown: Shown, why: str) -> None
     assert faults(NO_ACN[why], *shown) == {}
 
 
+@pytest.mark.parametrize("form", UNDERSCORES)
+def test_number_grouped_with_underscores_is_masked(shown: Shown, form: str) -> None:
+    """Source: the user's decision of 2026-12-25 (ISS-0085) and CLAUDE.md "Data protection". Rule 3: "_" is what stands
+    between the groups in the name of a file; directly after the word that names the number it is masked."""
+    assert faults(UNDERSCORES[form], *shown) == {}
+
+
+@pytest.mark.parametrize("why", NO_IDENTIFIER_WITH_UNDERSCORES)
+def test_other_digits_grouped_with_underscores_stay_readable(shown: Shown, why: str) -> None:
+    """Source: the user's decision of 2026-12-25 (ISS-0085: "ZZZ_876_543_202.pdf stays readable"). Rule 3: without the
+    word directly before them, or with wrong check digits, nothing changes, dates and times least of all."""
+    assert faults(NO_IDENTIFIER_WITH_UNDERSCORES[why], *shown) == {}
+
+
+@pytest.mark.parametrize("sign", BEHIND_A_BSB)
+def test_account_number_behind_a_bsb_is_masked(shown: Shown, sign: str) -> None:
+    """Source: the user's decision of 2026-12-25 (ISS-0084) and CLAUDE.md "Data protection". Rule 1: a BSB and an account
+    number are written as a pair, and the word stands only before the first."""
+    assert faults(BEHIND_A_BSB[sign], *shown) == {}
+
+
+@pytest.mark.parametrize("what", NO_ACCOUNT_BEHIND_A_BSB)
+def test_what_else_stands_behind_a_bsb_stays_readable(shown: Shown, what: str) -> None:
+    """Source: the user's decisions of 2026-12-25 (ISS-0084, and the two rulings it leaves as they are) and
+    app/masking.py ("keep ordinary amounts readable"). Rule 1: the BSB is masked, as today, and nothing else."""
+    assert faults(NO_ACCOUNT_BEHIND_A_BSB[what], *shown) == {}
+
+
 # -- the other doors -------------------------------------------------------------------------------
 
 
@@ -932,6 +1145,82 @@ def test_number_beside_a_date_is_masked_in_a_file_name(harness: Harness) -> None
     assert leaks("\n".join(" ".join(row) for row in audit_rows(harness)), numbers) == []
 
 
+def _wrong_in_a_reason(h: Harness, reason: str) -> list[str]:
+    """What is shown wrongly of ``reason``, given for a withdrawal: in the answer, the list of documents and the
+    audit log."""
+    firm = seed_firm(h, IN_DATASET, PEOPLE_IN)
+    document_id = upload_as(h, firm.partner, firm.client_id, "note.txt", b"a synthetic note")
+    answer = withdraw_ok(h, firm.partner, firm.client_id, document_id, unmarked(reason))
+    listed = h.api.get(f"/api/clients/{firm.client_id}/documents", headers=firm.partner.auth).json()
+    _, action, _, data = audit_rows(h)[-1]
+    assert action == "document.withdrawn"
+    places = (answer["withdrawn"], listed[0]["withdrawn"], json.loads(data))
+    return [p["reason"] for p in places if wrong(reason, p["reason"])]
+
+
+def _wrong_in_file_names(h: Harness, names: list[str]) -> dict[str, list[str]]:
+    """The names that the upload or the list of documents shows wrongly. No number is in Intake's tasks or in the
+    audit log either."""
+    seed(h)
+    uploads = [upload_ok(h, FIRM, CLIENT, unmarked(n), f"file {i}".encode()) for i, n in enumerate(names)]
+    listed = h.api.get(f"/api/clients/{CLIENT}/documents", headers=h.headers(FIRM)).json()
+    by_id = {d["document_id"]: d["filename"] for d in listed}
+    shown = {n: [up["filename"], by_id[up["document_id"]]] for n, up in zip(names, uploads, strict=True)}
+    found = {n: places for n, places in shown.items() if any(wrong(n, p) for p in places)}
+    if not found:
+        numbers = tuple(number for name in names for number in _MARKED.findall(name))
+        tasks = json.dumps([h.task(FIRM, up["task_id"]) for up in uploads])
+        assert leaks(tasks, numbers) == []
+        assert leaks("\n".join(" ".join(row) for row in audit_rows(h)), numbers) == []
+    return found
+
+
+def test_number_grouped_with_underscores_is_masked_in_a_reason(harness: Harness) -> None:
+    """Source: README "Withdrawing a document" and the user's decision of 2026-12-25 (ISS-0085). Rule 3 in the answer, the
+    list of documents and the audit log."""
+    reason = (
+        "Wrong client: tfn_«876_549_214».pdf and Aadhaar «2345_6789_2142»; ZZZ_876_549_222.pdf of 2026_0915_0927"
+        " is the right one"
+    )
+    assert _wrong_in_a_reason(harness, reason) == []
+
+
+def test_number_grouped_with_underscores_is_masked_in_a_file_name(harness: Harness) -> None:
+    """Source: CLAUDE.md "Data protection" and the user's decision of 2026-12-25 (ISS-0085). Rule 3 in the name that the
+    upload and the list of documents show."""
+    names = [
+        "TFN_«876_549_230».pdf",
+        "aadhaar_«2345_6789_2157»_front.jpg",
+        "director%20tfn%20«876_549_249».pdf",
+        "UID«2345_6789_2161»_2026_0915.pdf",
+        "ZZZ_876_549_257.pdf",
+        "scan_2026_0915_0936.pdf",
+    ]
+    assert _wrong_in_file_names(harness, names) == {}
+
+
+def test_account_number_behind_a_bsb_is_masked_in_a_reason(harness: Harness) -> None:
+    """Source: README "Withdrawing a document" and the user's decision of 2026-12-25 (ISS-0084). Rule 1 in the answer, the
+    list of documents and the audit log."""
+    reason = (
+        "Shows BSB «062-755», «12345755» of another client and\nBSB/Account: «062-756»/«123757»;"
+        " BSB «062-758», 2026-09-15 is right"
+    )
+    assert _wrong_in_a_reason(harness, reason) == []
+
+
+def test_account_number_behind_a_bsb_is_masked_in_a_file_name(harness: Harness) -> None:
+    """Source: CLAUDE.md "Data protection" and the user's decision of 2026-12-25 (ISS-0084). Rule 1 in the name that the
+    upload and the list of documents show."""
+    names = [
+        "BSB «062-759», «12345759».pdf",
+        "BSB-Acc «062-760»; «123761» statement.pdf",
+        "BSB%20«062-762»%2C%20«12345762».pdf",
+        "BSB «062-763», 2026-09.pdf",
+    ]
+    assert _wrong_in_file_names(harness, names) == {}
+
+
 # -- client profiles (rule 2) ----------------------------------------------------------------------
 
 NAMED_FACTS: dict[str, dict[str, Any]] = {
@@ -972,6 +1261,18 @@ NAMED_FACTS: dict[str, dict[str, Any]] = {
     },
     # an ABN is no exception in a fact named for a bank account
     "abn-as-a-bank-number": {"settlement_account": "«59 900 000 092»", "trust_account": 53900000033},
+    # the name is the word before the value: "_" between the groups (ISS-0085), and the number behind a BSB (ISS-0084)
+    "underscores": {
+        "tfn_us": "«876_549_265»",
+        "trustee_tfn": ["«876_549_273»", "«876_549-281»"],
+        "spouse_aadhaar": "«2345_6789_2174»",
+        "partner_uid": "«2345_6789_2188»",
+    },
+    "behind-a-bsb": {
+        "refund_bsb": "«062-764»/«123764»",
+        "bsb_account": "«062-765», «12765»",
+        "bank_details": "BSB «062-766»; «12345766»",
+    },
     "as-before": {"tfn_text": "«876 543 438»", "aadhaar_text": "«2345 6789 0343»", "pan": "«ZZZPL3011Q»"},
 }
 
@@ -992,6 +1293,7 @@ OTHER_FACTS: dict[str, Any] = {
     "gstin": "29ZZZCK0001A1ZQ",
     "ifsc": "ZZZZ0001234",
     "gst_scheme": "monthly",
+    "scan_of_return": "ZZZ_876_549_301.pdf",  # "_" and no word that names a TFN
 }
 
 # An identifier in the name of a fact.
@@ -1000,6 +1302,10 @@ NUMBERS_IN_NAMES = {
     "tfn_«876543454»": "director",
     "aadhaar«234567890362»": "karta",
     "account_«001234567441»": "current",
+}
+NUMBERS_WITH_UNDERSCORES_IN_NAMES = {
+    "tfn_«876_549_328»": "trustee",
+    "aadhaar_no_«2345_6789_2190»": "spouse",
 }
 # Two of them that are the same once they are masked.
 SAME_ONCE_MASKED = {"zzzpn3013q": "wife", "zzzpp3013q": "husband"}
@@ -1015,7 +1321,7 @@ def _entered(marked: Any) -> Any:
 PROFILE: dict[str, Any] = {
     **{name: _entered(fact) for facts in NAMED_FACTS.values() for name, fact in facts.items()},
     **OTHER_FACTS,
-    **{unmarked(name): value for name, value in NUMBERS_IN_NAMES.items()},
+    **{unmarked(n): v for n, v in (NUMBERS_IN_NAMES | NUMBERS_WITH_UNDERSCORES_IN_NAMES).items()},
     **SAME_ONCE_MASKED,
 }
 
@@ -1085,6 +1391,13 @@ def test_identifier_in_the_name_of_a_fact_is_masked_in_the_audit_log(recorded: R
     recorded under the name is kept."""
     names = {value: name for name, value in recorded.audited.items() if isinstance(value, str)}
     seen = {name: names.get(value, "<absent>") for name, value in NUMBERS_IN_NAMES.items()}
+    assert {name: shown for name, shown in seen.items() if wrong(name, shown)} == {}
+
+
+def test_identifier_with_underscores_in_the_name_of_a_fact_is_masked(recorded: Recorded) -> None:
+    """Source: CLAUDE.md "Data protection" and the user's decision of 2026-12-25 (ISS-0085). Rules 2 and 3."""
+    names = {value: name for name, value in recorded.audited.items() if isinstance(value, str)}
+    seen = {name: names.get(v, "<absent>") for name, v in NUMBERS_WITH_UNDERSCORES_IN_NAMES.items()}
     assert {name: shown for name, shown in seen.items() if wrong(name, shown)} == {}
 
 
@@ -1168,8 +1481,22 @@ BESIDE_IN_ADDRESSES = {
     "acn": "/documents?q=ACN%20876%20545%20345",
 }
 BESIDE_IN_AN_ERROR = "15 Sep 24 «876 544 198», «2015 2345 6789 1390», ACN 876 545 416"
+# "_" between the groups (rule 3, ISS-0085), and the account number behind a BSB (rule 1, ISS-0084).
+UNDERSCORES_IN_ADDRESSES = {
+    "underscores-tfn": "/tfn_«876_549_336».pdf",
+    "underscores-aadhaar": "/documents?q=aadhaar%20«2345_6789_2208»&page=2",
+    "underscores-encoded": "/documents?q=TFN%5F«876%5F549%5F344»",
+    "underscores-no-word": "/documents?q=ZZZ_876_549_352.pdf",
+}
+BSB_IN_ADDRESSES = {
+    "bsb-comma": "/documents?bsb=«062-767»,«12345767»&page=2",
+    "bsb-encoded": "/documents?q=BSB%20«062-768»%20%2F%20«12345768»",
+    "bsb-query": "/documents?q=BSB+«062-769»%2C+«123769»",
+    "bsb-date": "/documents?q=BSB%20«062-770»,%202026-09-15",
+}
+MARKED_ADDRESSES = BESIDE_IN_ADDRESSES | UNDERSCORES_IN_ADDRESSES | BSB_IN_ADDRESSES
 BESIDE = [
-    *(Asked(case, f"/api/clients/{case}{unmarked(rest)}") for case, rest in BESIDE_IN_ADDRESSES.items()),
+    *(Asked(case, f"/api/clients/{case}{unmarked(rest)}") for case, rest in MARKED_ADDRESSES.items()),
     Asked("beside-in-an-error", "/probe/in_library_line", (), "POST", {"text": unmarked(BESIDE_IN_AN_ERROR)}),
 ]
 
@@ -1181,6 +1508,12 @@ def served(tmp_path_factory: pytest.TempPathFactory) -> Served:
     settings = make_settings(directory)
     new_database(settings, FIRM)
     return serve(SERVE_WITH_PROBES, settings, directory, [*ORDINARY, *ADDRESSES, *ERRORS, *BESIDE])
+
+
+def _logged_address(served: Served, case: str) -> str:
+    """What the log has of the address asked for in one of MARKED_ADDRESSES, behind its case."""
+    (line,) = re.findall(rf'"GET /api/clients/{case}(/\S+) HTTP/1.1" {served.answers[case]}\b', served.log)
+    return str(line)
 
 
 @pytest.mark.parametrize("asked", [*ADDRESSES, *ERRORS], ids=lambda a: a.case)
@@ -1202,8 +1535,24 @@ def test_address_with_an_ordinary_account_word_is_logged_as_it_came(served: Serv
 def test_number_beside_others_in_an_address_never_reaches_the_log(served: Served, case: str) -> None:
     """Source: CLAUDE.md "Data protection" ("never sent to logs") and ISS-0077. Rules 6 and 7 in the address of a
     request, percent-encoded or not: no more than the last four digits of a number, and the rest as it came."""
-    (line,) = re.findall(rf'"GET /api/clients/{case}(/\S+) HTTP/1.1" {served.answers[case]}\b', served.log)
+    line = _logged_address(served, case)
     assert not wrong(BESIDE_IN_ADDRESSES[case], line), line
+
+
+@pytest.mark.parametrize("case", UNDERSCORES_IN_ADDRESSES)
+def test_number_with_underscores_in_an_address_never_reaches_the_log(served: Served, case: str) -> None:
+    """Source: CLAUDE.md "Data protection" ("never sent to logs") and the user's decision of 2026-12-25 (ISS-0085). Rule 3
+    in the address of a request, also with an encoded "_"; without the word the address is logged as it came."""
+    line = _logged_address(served, case)
+    assert not wrong(UNDERSCORES_IN_ADDRESSES[case], line), line
+
+
+@pytest.mark.parametrize("case", BSB_IN_ADDRESSES)
+def test_account_number_behind_a_bsb_in_an_address_never_reaches_the_log(served: Served, case: str) -> None:
+    """Source: CLAUDE.md "Data protection" ("never sent to logs") and the user's decision of 2026-12-25 (ISS-0084). Rule 1
+    in the address of a request, percent-encoded or not; a date behind a BSB is logged as it came."""
+    line = _logged_address(served, case)
+    assert not wrong(BSB_IN_ADDRESSES[case], line), line
 
 
 def test_number_beside_others_in_an_error_never_reaches_the_log(served: Served) -> None:
@@ -1217,7 +1566,10 @@ def test_number_beside_others_in_an_error_never_reaches_the_log(served: Served) 
 # How long a text is, and the seconds of computing it may take. The longest address uvicorn accepts is 65535 bytes;
 # the short ones come first, so that a pattern that is far too slow fails here instead of running for hours.
 CPU_SECONDS = {500: 1.0, 8_000: 2.0, 65_000: 10.0}
-REPEATED = (" ", "_", "no ", "account ", "a/c ", "acc ", '="', "12 ", "1-", "\u00a0", "%C2%A0", r"\xa0")
+REPEATED = (
+    *(" ", "_", "no ", "account ", "a/c ", "acc ", '="', "12 ", "1-", "\u00a0", "%C2%A0", r"\xa0"),
+    *("tfn_", "tfn no ", "876_", "BSB ", "BSB/Acc ", "BSB 062-000, ", "\n"),
+)
 
 
 def test_long_text_does_not_hold_up_the_server(harness: Harness) -> None:
@@ -1246,6 +1598,9 @@ ROWS = (
     "876 544 226 ",
     "2026-09-14 ",
     "11 900 000 017 ",
+    "876_549_360_",
+    "tfn_876_549_379 ",
+    "BSB 062-771, 12345771 ",
 )
 
 

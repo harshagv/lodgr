@@ -3,7 +3,17 @@ title: 'The account number behind a BSB stays readable when a comma, "/", ";", "
 kind: feature
 milestone: M3
 failing_tests:
-- tests/canaries/test_number_spellings.py::test_account_number_behind_a_bsb_is_masked
+- tests/canaries/test_number_spellings.py::test_account_number_behind_a_bsb_is_masked[comma]
+- tests/canaries/test_number_spellings.py::test_account_number_behind_a_bsb_is_masked[slash]
+- tests/canaries/test_number_spellings.py::test_account_number_behind_a_bsb_is_masked[semicolon-and-bar]
+- tests/canaries/test_number_spellings.py::test_account_number_behind_a_bsb_is_masked[tab-and-line-break]
+- tests/canaries/test_number_spellings.py::test_account_number_behind_a_bsb_is_masked[joined-to-an-account-word]
+- tests/canaries/test_number_spellings.py::test_account_number_behind_a_bsb_is_masked_in_a_reason
+- tests/canaries/test_number_spellings.py::test_account_number_behind_a_bsb_is_masked_in_a_file_name
+- tests/canaries/test_number_spellings.py::test_number_in_a_client_profile_is_masked_in_the_audit_log[behind-a-bsb]
+- tests/canaries/test_number_spellings.py::test_account_number_behind_a_bsb_in_an_address_never_reaches_the_log[bsb-comma]
+- tests/canaries/test_number_spellings.py::test_account_number_behind_a_bsb_in_an_address_never_reaches_the_log[bsb-encoded]
+- tests/canaries/test_number_spellings.py::test_account_number_behind_a_bsb_in_an_address_never_reaches_the_log[bsb-query]
 expected: |
   Bank numbers are "never sent to logs" (CLAUDE.md "Data protection"), and how they are written does not matter
   (tests/canaries/test_server_log.py, rule 2). In Australia an account is a BSB and a number, and they are written as a pair.
@@ -41,8 +51,25 @@ notes: |
   such a BSB loses digits ("BSB 062-000, 250000"). Dates, amounts with cents, an ABN and "INV 1234567" stay.
   USER DECISION (2026-12-25): yes, as recommended, with that cost: also after "," "/" ";" "|", a tab and a line break,
   5 to 10 digits. The two rulings above stay. No question is open: needs_human is false. Next is Team 1.
-  ROUTE: the human, then Team 1 (the failing_tests id is NOT YET WRITTEN; rename freely, then update this list; rule 1 and
-  "NOT COVERED" of the docstring), then a fixer.
+  ROUTE: the human (done), Team 1 (done), then a fixer, with ISS-0085.
   FOR THE FIXER, tried on a throwaway copy (not committed): a pattern of its own, looked for once the BSB is found. The
   forms with "," "/" ";" "|" and a line break are masked, the tab and "BSB-Acc:" were not yet; the unit tests of the
   masker and all canaries pass (1,161).
+
+  TEAM 1 (2026-12-25): tests written with those of ISS-0085, 18 cases, of which 11 fail today; the 7 others pin what
+  has to stay readable (test_what_else_stands_behind_a_bsb_stays_readable and [bsb-date]). The contract is rule 1 of the
+  docstring, "The account number behind a BSB".
+
+  RULINGS of Team 1:
+  - "BSB" may be joined to one account word: "BSB/Account", "BSB-Acc", "BSB Acc", and also "BSB and account number:" and
+    "BSB & Account", as forms ask for the two. The BSB is masked there as well; today "BSB Acc 062-000" is not, because
+    "acc" and a space need 8 digits.
+  - One sign between the two, with spaces and line breaks around it. More than one, quotes and brackets are NOT COVERED.
+  - 11 digits and more stay whole (an ABN, or no account number): they are not cut to ten.
+  - A second BSB (NNN-NNN) stays readable, and so does what follows it.
+  - In the audit log a fact named for a BSB ("refund_bsb") counts as the word before its value.
+
+  FOR THE FIXER, tried on a throwaway copy (not committed), with ISS-0085: all cases pass, and the canaries and the unit
+  tests of the masker as before. One pattern for the pair, which finds the BSB and the number behind it, on the text
+  without dates and amounts (no_dates in _find). The slowest text of the speed tests is a row of such pairs; do not
+  compare every pair with every number found. _BEFORE is "account no: ", so a fact named bsb needs a word of its own.
