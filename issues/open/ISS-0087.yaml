@@ -104,3 +104,44 @@ notes: |
     (point 2).
   TRIED WRONGLY: 21 lazy or over-eager builds (only eight digits, no second BSB, a word may stand between, no check digits,
   a tight colon, only some of the signs, "card" alone, and so on). Each fails at least one case.
+
+  FIXER-60 (2026-12-26, branch fix/ISS-0087-more-spellings from 0b3d418):
+  - BUILT, app/masking.py, close to the trial build: ":" among the signs of _BEHIND_A_BSB, and the first group of 5 to 10
+    digits as a third form of the number; the longer names (_AADHAAR_WORD, _TFN_WORD) and more signs (_NAMING_SIGN) before
+    a number with "_". README "Logs" says what is masked and what stays.
+  - NOT AS IN THE TRIAL BUILD: that also counted any number directly behind a letter there, before dates and amounts are
+    taken out. So texts without a new form changed: "UID2026-2027 4504" and "TFN404 500 878.50" were masked. Instead the
+    names are in the patterns for the short ones (_JOINED in _aadhaar_and_tfn): TaxFileNumber876543202 is treated exactly
+    as TFN876543202 is. No canary holds this; unit tests do.
+  - THE NUMBER WORD of "tax file number" is a part of the name (_NUMBER in _TFN_WORD), so one more may follow, as after TFN:
+    "tax file number no. 876_543_202", TaxFileNumberNo876543202. In the trial build, and in my first version, it used up
+    the one that may follow, and these stayed readable (found in the orchestrator's review). No canary holds this
+    either. Two after a short name stay readable, as before: "TFN number no. 876_543_202".
+  - ONE FORM MORE: "BSB 062-000, 12345678 1,200.50" became "••••••781,200.50", a wrong amount, as "12345678 1" has nine
+    digits. The other figure stays as it is (point 1) and rule 6 has 1,200.50 as complete, so now "•••••••• 1,200.50".
+  - CHOICES the contract leaves open: "no", "num" and "number" belong to a name also where the number is joined to them
+    (tfn_no876543202, AadhaarNo234567890130; readable before); clientUid234567890130 counts, as clientUid_2345_6789_0130
+    did. In the name of a fact there may be more than one sign between the words ("Tax  File  Number").
+  - TESTS: all 17 ids of failing_tests pass. Existing unit cases changed: the 22 listed above, no others. New ones in
+    unit/test_masking_side_by_side.py. Of 50 ways to break the code the unit tests catch 49, the canaries 31. The one left
+    is no fault but another choice: whole amounts with commas as complete too (below).
+  - MEASURED with check-digit code of my own (scripts not committed), 64,000 numbers in nine ways to encode each. Readable
+    before, in %: behind ":" 98, behind a sign and with a figure behind it 59, a TFN or an Aadhaar number after the new
+    signs and names, or joined to them, 100. Now none. The same for 12,000 with a second number word: 100, now none.
+  - NEEDLESSLY MASKED, % before -> now, 8,000 each, as Team 1 has it above. Behind "BSB 062-000: " a whole amount or a date
+    like 20260915 0 -> 100. After both signs a mobile number written 61412 345 678 0 -> 100, a whole amount and a figure
+    0 or 27 -> 100. Any nine digits after "TFN (", "TFN, ", tax_file_number_ or joined to TaxFileNumber or tfn_no 0 -> 8 to
+    9; a year, a date and a time after Aadhaar_card_ or "UID, " 0 -> 10. Unchanged, mostly 0: dates, times, amounts with
+    cents, "$250000", ABNs, ACNs, a second BSB, 11 digits or more, 1234 5678 1200, "TFN (AU) ...", tax_file_, UID_card_.
+  - NOTHING ELSE CHANGES: of 1,000,000 random texts, half of them with encoded parts, 4,789 come out otherwise, and each of
+    these has a new form in it. Masking twice changes what it changed before (an ACN joined to a masked number), nothing more.
+  - TIME: ordinary lines 6 to 9 % more, lines in which something new is masked up to a third. 1,670 kinds of long texts:
+    64,000 characters take 0.16 s at most (0.15 before); twice the length takes twice the time.
+  - LESS HIDDEN THAN BEFORE, about one in 500,000 random texts full of "%": behind a BSB and ":", a "%" directly before the
+    number whose first two digits read as a code ("BSB 062-000: %093-082-183" shows 09 and 183). So it is behind ","
+    since ISS-0084.
+  - STILL READABLE: what NOT COVERED names, and TFN__876__543__202, tax_file_number_876543_202, a second number behind "_".
+  - FOR TEAM 1: a balance with commas and no cents still loses its first digits to the account number ("BSB 062-000,
+    12345678 1,200" -> "••••••781,200"), and after any account word one with cents does too ("account 12345678 1,200.50" ->
+    "account •••••6781,200.50"). Older than this fix and NOT COVERED. No number leaks, but the amount reads wrongly.
+    Recommended: such an amount is no part of the number before it.

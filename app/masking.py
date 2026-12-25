@@ -10,18 +10,20 @@ How a number is written does not matter (ISS-0071): in lower case, with any spac
 joined to an underscore, percent-encoded, with the "+" of a query for its spaces, or with the escapes of quoted
 data (\\n, \\xa0). ``_read`` undoes all that, and the numbers are looked for in what it returns. In the text
 itself only the number is replaced; the rest stays as it came, encoded where it was. A PAN, an Aadhaar number
-and a TFN are also found directly after the word that names them (PAN, Form16; Aadhaar, UID; TFN).
+and a TFN are also found joined to a name of them (PAN, Form16; Aadhaar, Aadhaar card, UID; TFN, tax file number).
 
 A bank number has no check digits, so it needs a word directly before it that calls it one (``_BANK``):
 "account", "a/c", "acct" or "BSB", also at the end of a longer name (bank_account), or "acc" or "ac"; with or
 without "no", "number", "#" and the like, and in the signs of Markdown or a key (**Account:**, [account] =>;
 ISS-0078). It has 6 digits or more; 8 where the word may mean something else ("paid on account, 120000", "AC 230000
 units"). A whole amount of that length is masked with it: nothing tells the two apart. "BSB" also names the account
-number behind the BSB, of 5 to 10 digits, after one of , / ; | or a tab or a line break (ISS-0084), and may be joined
-to one of the other words before the two ("BSB/Account: 062-000/12345678").
+number behind the BSB, of 5 to 10 digits, after one of , / ; : | or a tab or a line break (ISS-0084), and may be joined
+to one of the other words before the two ("BSB/Account: 062-000/12345678"). A figure behind that number, a balance say,
+does not keep it readable ("BSB 062-000: 12345678 1200"; ISS-0087).
 
-"_" between the groups of an Aadhaar number or a TFN counts only directly after the word that names it, or signs
-and "no" after that (TFN_876_543_202.pdf; ISS-0085): names of files have it between digits of any kind.
+"_" between the groups of an Aadhaar number or a TFN counts only directly after a name of it, or signs and "no" after
+that (TFN_876_543_202.pdf, "Aadhaar card (2345_6789_0130)"; ISS-0085, ISS-0087): names of files have it between digits
+of any kind.
 
 What is masked before it is stored is lost, so these stay readable, also after such a word: dates, months,
 financial years, amounts with two decimals (``_NO_ACCOUNT``), ids and hashes (``_ID``).
@@ -42,7 +44,7 @@ on what Python would print by itself: warnings, and errors nothing caught.
 Not masked: a GSTIN, an ACN after its name, or an ABN that does not follow such a word (public register numbers),
 and so one in 89 TFNs behind two digits that no date explains, which pass for an ABN with them; a bank number with
 no such word directly before it, as the second of two (but for the one behind a BSB), or with letters in it; a number
-joined to any other word (INV876543202), or with "_" between its groups and no word that names it
+joined to any other word (INV876543202), or with "_" between its groups and no name of it directly before
 (ZZZ_876_543_202.pdf); names and other words, which an error may quote. A database statement's values stay out of its
 error altogether (``hide_parameters``, app.db), but PostgreSQL may still quote a row in its own words.
 """
@@ -175,7 +177,8 @@ _PAN = re.compile(
 # ("ABSB0..." is an IFSC) and hexadecimal letters: they count at the start of a word, or of a part of a name
 # (clientBsb).
 _WORD = r"(?:(?<![A-Za-z\d])|(?<=[a-z])(?=[A-Z]))"
-_NO = r"[\s._-]*+(?i:numbers?|num|no(?:[\"']?s)?|#)"
+_NUMBER = r"(?:numbers?|num|no(?:[\"']?s)?)"
+_NO = rf"[\s._-]*+(?i:{_NUMBER}|#)"
 _SIGNS = r"[\s:;=,.#_(\[\]|>*\"'`-]*+"
 _MORE = r"(?=(?P<more>[ -]++\d|(?:  ?|-)\x01)?)"
 _DIGITS = rf"(?P<num>\d[\d -]{{4,22}}\d+){_MORE}"
@@ -194,10 +197,13 @@ _BANK = re.compile(
     rf"(?=[ABab])(?:(?P<account>{_ACCOUNT_WORD})|(?P<bsb>{_BSB_WORD})|{_SHORT_WORD}){_TO_NUMBER}{_DIGITS}"
 )
 # The account number behind the BSB that such a word names, after one sign, a tab or a line break. It has 5 to 10
-# digits: neither a second BSB (062-000) nor the first ten of more. Two spaces may stand in it, or end it.
+# digits: neither a second BSB (062-000) nor the first ten of more. Two spaces may stand in it, or end it. Of more than
+# ten digits in groups the first group alone is one, if it has as many: a balance may stand behind it. The first digits
+# of an amount with commas are none of its own either: of "12345678 1,200.50" only "1," is left here (_COMPLETE).
 _BEHIND_A_BSB = re.compile(
-    rf"(?=[Bb]){_BSB_WORD}{_TO_NUMBER}{_BSB}(?! *+\d)\s*+[,/;|]?+\s*+(?!\d{{3}}-\d{{3}}(?!-?\d))"
-    rf"(?P<num>\d(?:{_WIDE}\d){{4,9}}+(?!{_WIDE}\d)|\d(?:[ -]?\d){{4,9}}+(?![ -]?\d)){_MORE}"
+    rf"(?=[Bb]){_BSB_WORD}{_TO_NUMBER}{_BSB}(?! *+\d)\s*+[,/;:|]?+\s*+(?!\d{{3}}-\d{{3}}(?!-?\d))"
+    rf"(?P<num>\d(?:{_WIDE}\d){{4,9}}(?=(?:  ?|-)\d{{1,3}}(?:,\d\d\d?)*,\x01)"
+    rf"|\d(?:{_WIDE}\d){{4,9}}+(?!{_WIDE}\d)|\d(?:[ -]?\d){{4,9}}+(?![ -]?\d)|\d{{5,10}}(?!\d)){_MORE}"
 )
 _ANY_DIGITS = re.compile(rf"(?=\d){_START}{_DIGITS}")
 
@@ -209,9 +215,14 @@ def _three_groups(size: int, before: str, *gaps: str) -> re.Pattern[str]:
     return re.compile(rf"{before}(?P<num>{num}){_END}(?=(?P<more>(?:{_WIDE}\d{{{size}}}){{2}})?)")
 
 
-# What may stand between the word that names such a number and one with "_" between its groups.
-_NAMING_SIGN = r"[\s_:=#.\"'`-]"
+# The names of the two, also at the end of a longer one. "tax file" is none without "number", "num" or "no", which is a
+# part of the name: as after "TFN", one more may follow ("tax file number no. ").
+_AADHAAR_WORD = rf"(?:(?i:aadhaar|aadhar)(?i:[\s_-]*+card)?+|{_WORD}(?i:uid))"
+_TFN_WORD = rf"(?i:tfn|tax[\s_-]*+file[\s_-]*+{_NUMBER})"
+# What may stand between such a name and a number with "_" between its groups, and what where the two are joined.
+_NAMING_SIGN = r"[\s_:=#.,()\[\]{}*>\"'`-]"
 _NAMING_SIGNS = rf"{_NAMING_SIGN}*+(?:{_NO}{_NAMING_SIGN}*+)?+"
+_JOINED = rf"(?:{_NAMING_SIGN}*+{_NO})?+(?=\d)"
 
 
 # Public numbers: an ABN in one piece or in its groups, or in any directly after "ABN"; an ACN after "ACN".
@@ -375,9 +386,9 @@ def _valid(is_one: Callable[[str], bool]) -> Callable[[re.Match[str]], int | Non
 
 
 def _aadhaar_and_tfn(*gaps: str) -> tuple[_Kind, _Kind]:
-    """Anywhere, also directly after the word that names it."""
-    aadhaar = rf"(?=\d)(?:{_START}|(?i:(?<=aadhaar)|(?<=aadhar)|(?<=uid)(?<![a-z]uid)))"
-    tfn = rf"(?=\d)(?:{_START}|(?i:(?<=tfn)))"
+    """Anywhere, also joined to a name of it: here "uid" may stand behind a digit too (2026uid...)."""
+    aadhaar = rf"(?:(?=\d)(?:{_START}|(?i:(?<=\duid)))|{_AADHAAR_WORD}{_JOINED})"
+    tfn = rf"(?:(?=\d){_START}|{_TFN_WORD}{_JOINED})"
     return (
         (_three_groups(4, aadhaar, *gaps), _checked(is_aadhaar, 4)),
         (_three_groups(3, tfn, *gaps), _checked(is_tfn, 3)),
@@ -397,14 +408,14 @@ _EVEN = _aadhaar_and_tfn("[ -]?", "  ")
 # though the first nine pass for a TFN too.
 _UNEVEN = _aadhaar_and_tfn(_WIDE)
 # "_" is what the names of files have between any digits (scan_2026_0915_1200), so between the groups of a number it
-# counts only directly after the word that names that. There the check digits alone decide.
+# counts only directly after a name of that. There the check digits alone decide.
 _WITH_UNDERSCORES: tuple[_Kind, ...] = (
     (
-        _three_groups(4, rf"(?:(?i:aadhaar|aadhar)|{_WORD}(?i:uid)){_NAMING_SIGNS}", "(?:  ?|[_-])"),
+        _three_groups(4, rf"{_AADHAAR_WORD}{_NAMING_SIGNS}", "(?:  ?|[_-])"),
         _with_underscore(_checked(is_aadhaar, 4)),
     ),
     (
-        _three_groups(3, rf"(?i:tfn){_NAMING_SIGNS}", "(?:  ?|[_-])"),
+        _three_groups(3, rf"{_TFN_WORD}{_NAMING_SIGNS}", "(?:  ?|[_-])"),
         _with_underscore(_checked(is_tfn, 3)),
     ),
 )
@@ -537,7 +548,7 @@ _NAMES = {
         r"(?i:bank[\s_-]*+accounts)|(?i:account|acct)(?!s|an|ab|ed|ing|S(?![a-z])|AN|AB|ED|ING)"
         rf"|{_WORD}(?i:a/c|bsb|acc?|a[-_]c(?={_NO}))(?:(?![A-Za-z])|(?<=[a-z])(?=[A-Z])|(?={_NO}(?![A-Za-z])))"
     ),
-    _Said.TFN: re.compile(r"(?i:tfn|tax[ _-]?file[ _-]?n(?:o|um))"),
+    _Said.TFN: re.compile(_TFN_WORD),
     _Said.AADHAAR: re.compile(rf"(?i:aadhaar|aadhar)|{_WORD}(?i:uid)(?![a-z])"),
 }
 # What a text would have before such a value, all of one length: any of them may stand in the place of another.

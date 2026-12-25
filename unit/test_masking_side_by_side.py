@@ -1,5 +1,6 @@
 """Numbers beside other digits (ISS-0077), public numbers after their name (ISS-0078), "_" between the groups of a
-number (ISS-0085) and the account number behind a BSB (ISS-0084): rules 6, 7, 3 and 1 of the contract
+number (ISS-0085) and the account number behind a BSB (ISS-0084), with more spellings of both (ISS-0087): rules 6, 7, 3,
+4 and 1 of the contract
 (tests/canaries/test_number_spellings.py, module docstring), for many numbers where its cases have one.
 The check digits are worked out here from their definitions, not by the masker: a fault in it would choose the
 numbers that hide it (ISS-0080). All identifiers are synthetic."""
@@ -358,7 +359,8 @@ ENCODED: list[Callable[[str], str]] = [
 
 @pytest.mark.parametrize(
     "naming",
-    ["", "_", " ", "-", ": ", "=", " #", " No. #", '": "', "_no_", " No. ", " number: ", " num ", ":\n", "\u00a0", "__"],
+    ["", "_", " ", "-", ": ", "=", " #", " No. #", '": "', "_no_", " No. ", " number: ", " num ", ":\n", "\u00a0", "__",
+     " (", "(", ", ", ",", ":** ", " => ", "> ", " [", "'] => ('", ") * ", " No. (", " (no. ", "), num, ["],
 )  # fmt: skip
 def test_underscores_between_the_groups_count_after_the_word(naming: str) -> None:
     rand = random.Random(naming)  # noqa: S311 - a sample, the same each time
@@ -416,7 +418,21 @@ def test_underscores_count_nowhere_else() -> None:
         ("TFN 876_543  202", "TFN ••••••202"),
         # a longer number, a sign missing or doubled, other signs before it: not what the rule names
         *((same, same) for same in ("tfn_876_543_2021", "tfn_876_543_202x", "tfn_876543_202", "tfn_876__543_202")),
-        *((same, same) for same in ("TFN (876_543_202)", "TFN, 876_543_202", "tfn\0876_543_202", "tfn_876.543_202")),
+        *((same, same) for same in ("tfn\0876_543_202", "tfn_876.543_202")),
+        ("TFN (876_543_202)", "TFN (••••••202)"),
+        ("TFN, 876_543_202", "TFN, ••••••202"),
+        ("{uid: {2345_6789_0130}}", "{uid: {••••••••0130}}"),
+        ("{tfn} 876_543_202", "{tfn} ••••••202"),
+        # the number word of the longer name is a part of it: one more may follow, as after "TFN"
+        ("tax file number no. 876_543_202", "tax file number no. ••••••202"),
+        ("tax_file_no_no_876_543_202.pdf", "tax_file_no_no_••••••202.pdf"),
+        ("Tax File No. (number: 876_543_202)", "Tax File No. (number: ••••••202)"),
+        *((same, same) for same in ("TFN number no. 876_543_202", "tax file number no. no. 876_543_202")),
+        # a word between, or a part of a name only
+        *((same, same) for same in ("TFN (AU) 876_543_202", "TFN, see 876_543_202", "tax_file_number_x_876_543_202")),
+        *((same, same) for same in ("tax_file_876_543_202", "tax file: 876_543_202", "file_number_876_543_202")),
+        *((same, same) for same in ("tax file notes 876_543_202", "tax-return-file no. 876_543_202")),
+        *((same, same) for same in ("UID card 2345_6789_0130", "card_2345_6789_0130", "Aadhaar cards 2345_6789_0130")),
     ],
 )  # fmt: skip
 def test_which_groups_with_underscores_are_a_number(raw: str, masked: str) -> None:
@@ -441,10 +457,17 @@ def test_which_groups_with_underscores_are_a_number(raw: str, masked: str) -> No
         ({"tfn_or_bsb": ["876-543_202", "062-000/12345"]}, {"tfn_or_bsb": ["••••••202", "••2000/••345"]}),
         ({"tfn_account": "025-422%202026-27"}, {"tfn_account": "••••••%••••2627"}),  # as with "account" alone
         ({"uid_2345_6789_0130": "x"}, {"uid_••••••••0130": "x"}),
+        ({"trustee_tax_file_no": "(876_543_202)"}, {"trustee_tax_file_no": "(••••••202)"}),
+        ({"Tax  File  Number": ["876_543_202", 876543202]}, {"Tax  File  Number": ["••••••202"] * 2}),
+        ({"spouse_aadhaar_card": "[2345_6789_0130]"}, {"spouse_aadhaar_card": "[••••••••0130]"}),
+        ({"tax_file_number_876_543_202": "x"}, {"tax_file_number_••••••202": "x"}),
+        ({"tax_file_no_no_876_543_202": "x"}, {"tax_file_no_no_••••••202": "x"}),
+        ({"note": "tax file number no. 876_543_202"}, {"note": "tax file number no. ••••••202"}),
         # not directly behind the name, or behind another one
         ({"tfn": "ZZZ_876_543_202"}, {"tfn": "ZZZ_876_543_202"}),
         ({"guid": "2345_6789_0130"}, {"guid": "2345_6789_0130"}),
         ({"scan": "876_543_202"}, {"scan": "876_543_202"}),
+        ({"tax_file": ["876_543_202", 876543202]}, {"tax_file": ["876_543_202", 876543202]}),
     ],
 )
 def test_underscores_after_the_name_of_a_fact(fact: dict[str, Any], audited: dict[str, Any]) -> None:
@@ -452,7 +475,72 @@ def test_underscores_after_the_name_of_a_fact(fact: dict[str, Any], audited: dic
     assert mask_data(audited) == audited
 
 
-# -- the account number behind a BSB (ISS-0084) ----------------------------------------------------
+# -- the longer names, and numbers joined to a name (ISS-0087) --------------------------------------
+
+LONGER_NAMES = {
+    "TFN": [
+        "tax file number", "Tax File No.", "tax_file_num", "TAX-FILE-NUMBER", "TaxFileNumber", "taxfileno", "tax  file\nno",
+        "director_tax_file_number", "Tax\u00a0File\u00a0Number",
+    ],
+    "Aadhaar": ["Aadhaar card", "aadhar_card", "AADHAAR-CARD", "AadhaarCard", "aadharcard", "spouse_aadhaar  card"],
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("name", LONGER_NAMES)
+def test_a_longer_name_counts_as_the_short_one_does(name: str) -> None:
+    """Whatever follows, with valid check digits and without, and in an address too."""
+    rand = random.Random(name)  # noqa: S311 - a sample, the same each time
+    size, is_one = (3, _tfn_ok) if name == "TFN" else (4, _aadhaar_ok)
+    masked = 0
+    for longer in LONGER_NAMES[name]:
+        for _ in range(250):
+            number = _some(rand, 3 * size, is_one) if rand.random() < 0.7 else _digits(rand, 3 * size)
+            gaps = rand.choice(
+                [("", ""), ("_", "_"), (" ", "-"), ("  ", " "), ("_", " "), ("", "_"), ("__", "_")]
+            )
+            groups = f"{number[:size]}{gaps[0]}{number[size : 2 * size]}{gaps[1]}{number[2 * size :]}"
+            what = rand.choice([groups, groups, groups, rand.choice(FORMS), _digits(rand, 8)])
+            sign = rand.choice(["", "", "_", " ", ": ", " (", ", ", " => ", " AU ", "/", "x"])
+            sign += rand.choice(["", "", "no. ", "No", "num_", "number ", "number no. "])
+            rest = f"{sign}{what}{rand.choice(['', '.pdf', ' 2026-09-15', '_2026', ' 543 876', 'x'])}"
+            for encode in ENCODED:
+                shown = mask_text(encode(name + rest))
+                assert mask_text(encode(longer + rest)) == encode(longer) + shown[len(encode(name)) :], rest
+                masked += "•" * 2 * size in shown
+    assert masked > 1000
+
+
+@pytest.mark.parametrize(
+    ("raw", "masked"),
+    [
+        ("TaxFileNumber876543202.pdf", "TaxFileNumber••••••202.pdf"),
+        ("tax_file_no876 543 202", "tax_file_no••••••202"),
+        ("AadhaarCard2345-6789-0130", "AadhaarCard••••••••0130"),
+        ("Tax File Number (TFN)876_543_202", "Tax File Number (TFN)••••••202"),
+        # "no" and the like belong to the name, and "uid" may end a longer one
+        ("tfn_no876543202", "tfn_no••••••202"),
+        ("Aadhaar card No234567890130", "Aadhaar card No••••••••0130"),
+        ("TaxFileNumberNo876543202", "TaxFileNumberNo••••••202"),
+        ("/tax_file_no_no876%20543%20202", "/tax_file_no_no••••••202"),
+        ("UID (number2345 6789 0130)", "UID (number••••••••0130)"),
+        ("clientUid234567890130", "clientUid••••••••0130"),
+        ("2026uid234567890130", "2026uid••••••••0130"),
+        # what a date or an amount takes is no part of the number, as before
+        *((same, same) for same in ("UID2026-2027 4504", "AadhaarCard2026-2027 4504", "TFN404 500 878.50")),
+        *((same, same) for same in ("aadhaar2345-6789-2029-10-09", "TaxFileNumber404 500 878.50")),
+        # wrong check digits, a part of a name, or another word
+        *((same, same) for same in ("TaxFileNumber876543203", "AadhaarCard234567890131", "tfn_no876543203")),
+        *((same, same) for same in ("tax_file876543202", "TaxFile876543202", "FileNumber876543202")),
+        *((same, same) for same in ("UIDcard234567890130", "guid_no234567890130", "TaxFileNumberX876543202")),
+    ],
+)  # fmt: skip
+def test_a_number_joined_to_its_name(raw: str, masked: str) -> None:
+    assert _aadhaar_ok("202620274504") and _tfn_ok("404500878") and _aadhaar_ok("234567892029")
+    assert mask_text(raw) == masked
+    assert mask_text(masked) == masked
+
+
+# -- the account number behind a BSB (ISS-0084, ISS-0087) ------------------------------------------
 
 BEFORE_A_BSB = [
     "BSB ", "bsb=", "BSB No. ", "BSB: ", "client_bsb:", "**BSB:** ", "BSB|", "BSB\n",
@@ -460,17 +548,20 @@ BEFORE_A_BSB = [
     "BSB No. / Account No.: ", "BSB,Acct\n", "BSB | Account number | ",
 ]  # fmt: skip
 BETWEEN = [",", "/", ";", "|", "\t", "\n", "\r\n", ", ", " / ", " ; ", " | ", " \t ", ",\n", "\n\n  "]
+COLONS = [":", ": ", " : ", ":\n"]
 
 
 @pytest.mark.parametrize("before", BEFORE_A_BSB)
 def test_the_account_number_behind_a_bsb_is_masked(before: str) -> None:
     rand = random.Random(before)  # noqa: S311 - a sample, the same each time
-    for between in BETWEEN:
+    for between in BETWEEN + COLONS:
         for length in range(4, 13):
             bsb, number = _digits(rand, 6), _some(rand, length, lambda n: not (_tfn_ok(n) or _aadhaar_ok(n)))
-            groups = _grouped(number, rand.choice([4, 5, 20]), rand.choice([" ", "-"]))
+            groups = _grouped(number, size := rand.choice([4, 5, 20]), rand.choice([" ", "-"]))
             after = rand.choice(["", ", ZZZ Pty Ltd", ".pdf", "\n", " |", "; 2026-09-15"])
             shown = f"•{'•' * (length - 4)}{number[-3:]}" if 5 <= length <= 10 else groups
+            if length > 10 and size == 5:  # the first group alone counts
+                shown = "•••••" + groups[5:]
             for sign in ("-", " ", ""):
                 text = f"{before}{bsb[:3]}{sign}{bsb[3:]}{between}{groups}{after}"
                 assert mask_text(text) == f"{before}••{bsb[2:]}{between}{shown}{after}", text
@@ -479,15 +570,39 @@ def test_the_account_number_behind_a_bsb_is_masked(before: str) -> None:
                 assert mask_text(mask_text(encoded)) == mask_text(encoded)
 
 
+@pytest.mark.parametrize("between", [", ", "/", ";", "|", "\t", "\n", *COLONS])
+def test_a_figure_behind_the_account_number_stays_and_does_not_keep_that_readable(between: str) -> None:
+    rand = random.Random(between)  # noqa: S311 - a sample, the same each time
+    for length in range(5, 11):
+        for sign in (" ", "-", "  ", " - ", "\u00a0"):
+            before, number = rand.choice(BEFORE_A_BSB), _digits(rand, length)
+            size = rand.randrange(11 - length, 9)
+            # none that is a part of a number itself, with the 20 of "%2520" either
+            figure = _some(
+                rand, size, lambda n, number=number: not (_aadhaar_ok(number + n) or _tfn_ok("20" + n))
+            )  # type: ignore[misc]
+            after = rand.choice(["", " CR", " 45", " 2026-09-15", ".pdf"])
+            for encode in ENCODED:
+                shown = encode(f"{before}XX2000{between}{'X' * length}{sign}{figure}{after}").replace(
+                    "X", "•"
+                )
+                assert mask_text(encode(f"{before}062-000{between}{number}{sign}{figure}{after}")) == shown
+                assert mask_text(shown) == shown
+
+
 @pytest.mark.parametrize(
     "behind",
     [
         *(f", {form}" for form in FORMS if not form.startswith(("120000", "FY", "AY"))),
         *("/120000.50", ", FY 26-27", " | AY 2027-28", ", 11 900 000 017", ";11900000017", ", ABN 11 900000017"),
         *(", ACN 876 543 001", ", 062-001", "/062-001 and 062-002", ", 062-001 12345", "; 062-001, 12345678"),
-        *(", 1234", ", 12345678901", ", 1234 5678 9012", ", 61412 345 678", ", INV 1234567", ", INV1234567"),
-        *(", $250000", ", 250,000", ": 12345678", ". 12345678", " (12345678)", ',"12345678"', ", / 12345678"),
+        *(", 1234", ", 12345678901", ", 1234 5678 9012", ", INV 1234567", ", INV1234567"),
+        *(", $250000", ", 250,000", ". 12345678", " (12345678)", ',"12345678"', ", / 12345678"),
         *(") 12345678", " and 12345678", ", -12345678"),
+        *(f": {form}" for form in FORMS), ":10:30", ":2026-09-15 1200", ": 11 900 000 017", ":11900000017",
+        *(": 062-001", ": 062-001 12345678", ": 1234", ": 12345678901", ": 1234 5678 9012", ": INV 1234567", ": $250000"),
+        # a figure behind what is no account number
+        *(", 12345678901 1200", ", 123456789012-1200", ", 17 900 000 076 1200", ", 11900000017 1200", ", 1234 1200 450"),
     ],
 )  # fmt: skip
 def test_what_else_stands_behind_a_bsb(behind: str) -> None:
@@ -513,6 +628,20 @@ def test_what_else_stands_behind_a_bsb(behind: str) -> None:
         # it may be a TFN as well, or have one in it
         ("BSB 062-000, 876 543 202", "BSB ••2000, ••••••202"),
         ("BSB 062-000, 1 876 543 202", "BSB ••2000, •••••••202"),
+        ("BSB 062-000: 12345678", "BSB ••2000: •••••678"),
+        # of more than ten digits the first group alone: what follows stays, or is masked as what it is itself
+        ("BSB 062-000, 61412 345 678", "BSB ••2000, ••••• 345 678"),
+        ("BSB 062-000, 14702-88106-83", "BSB ••2000, •••••-88106-83"),
+        ("BSB 062-000: 12345678 17 900 000 076", "BSB ••2000: •••••••• 17 900 000 076"),
+        ("BSB 062-000, 12345678 876 543 202", "BSB ••2000, •••••••• ••••••202"),
+        ("BSB 062-000, 12345678 2345 6789 0130", "BSB ••2000, •••••••• ••••••••0130"),
+        ("BSB 062-000, 876543 202 1200", "BSB ••2000, ••••••202 1200"),
+        ("BSB 062-000, 12345678 45", "BSB ••2000, •••••••845"),  # ten digits in all are one number
+        # but the first digits of an amount are none of it
+        ("BSB 062-000, 12345678 1,200.50", "BSB ••2000, •••••••• 1,200.50"),
+        ("BSB 062-000: 1234 5678  45,300.75", "BSB ••2000: ••••••••  45,300.75"),
+        ("BSB 062-000, 1234567-1,20,000.50 CR", "BSB ••2000, •••••••-1,20,000.50 CR"),
+        ("BSB 062-000, 1234 567,200.50", "BSB ••2000, ••••567,200.50"),  # four digits are too few without them
         ("BSB 062-000, 12345678; BSB 062-001, 12345", "BSB ••2000, •••••678; BSB ••2001, ••345"),
         # "ACN" joined to it begins no word, and an ABN does not begin inside it (900 000 017 passes for a TFN)
         ("BSB 062-000, 12345678ACN 876 543 001", "BSB ••2000, •••••678ACN ••••••001"),
@@ -538,6 +667,11 @@ def test_which_number_is_behind_a_bsb(raw: str, masked: str) -> None:
         ({"bsbAccountNo": "Acc 062-000; 12345"}, {"bsbAccountNo": "Acc ••2000; ••345"}),
         ({"bsb": "062-000, 2026-09-15"}, {"bsb": "••2000, 2026-09-15"}),
         ({"bsb": 62000123}, {"bsb": "••••0123"}),
+        (
+            {"payee_bsb": ["062-000: 123456", "062-000: 10:30"]},
+            {"payee_bsb": ["••2000: •••456", "••2000: 10:30"]},
+        ),
+        ({"note": "BSB 062-000, 12345 678900"}, {"note": "BSB ••2000, ••••• 678900"}),
         # only the name directly before the value, and only a BSB
         ({"bsb": {"text": "062-000, 12345"}}, {"bsb": {"text": "062-000, 12345"}}),
         ({"bsb_register": "062-000, 12345"}, {"bsb_register": "062-000, 12345"}),
@@ -577,6 +711,52 @@ def test_masking_pairs_and_underscores_twice_changes_nothing_more() -> None:
         assert mask_text(once) == once, text
         fact = {rand.choice(names): text, text: [text]}
         assert mask_data(mask_data(fact)) == mask_data(fact), fact
+
+
+def test_masking_more_spellings_twice_changes_nothing_more() -> None:
+    """The same for the longer names, the signs before "_" and figures behind an account number."""
+    rand = random.Random(87)  # noqa: S311 - a sample, the same each time
+    names = [*LONGER_NAMES["TFN"], *LONGER_NAMES["Aadhaar"], "TFN", "tfn_no", "clientUid", *BEFORE_A_BSB]
+    signs = [*" _-,:;(", "", "", ") ", " => ", ": ", "  "]
+    codes = ["%20", "%5F", "%3A", "%28", "%252C", "+", r"\n"]
+    for _ in range(2500):
+        pieces = [
+            rand.choice(
+                [
+                    lambda: rand.choice(names),
+                    lambda: _grouped(_some(rand, 9, _tfn_ok), 3, rand.choice(["_", " ", "-", ""])),
+                    lambda: _grouped(_some(rand, 12, _aadhaar_ok), 4, rand.choice(["_", " ", "-", ""])),
+                    lambda: (
+                        f"BSB {_digits(rand, 6)}{rand.choice(COLONS)}{_digits(rand, 8)} {_digits(rand, 4)}"
+                    ),
+                    lambda: rand.choice([*FORMS, _digits(rand, rand.randrange(1, 11))]),
+                ]
+            )()
+            for _ in range(rand.randrange(2, 7))
+        ]
+        some = signs if rand.random() < 0.5 else signs + codes
+        text = rand.choice(["", "/a?q="]) + "".join(piece + rand.choice(some) for piece in pieces)
+        once = mask_text(text)
+        assert mask_text(once) == once, text
+        fact = {rand.choice(["tax_file_no", "aadhaar_card", "payee_bsb", "note"]): text, text: [text]}
+        assert mask_data(mask_data(fact)) == mask_data(fact), fact
+
+
+def test_the_time_for_more_spellings_grows_with_the_length() -> None:
+    """Counted is the time this process computes: some 0.1 seconds for the longest."""
+    parts = [
+        "tax ", "tax file ", "tax_file_no", "tax file no ", "tax file no no no ", "no no_", "aadhaar card ", "aadhaar ",
+        "tfn(", "tfn no(", "tfn_no876 ",
+        "(", ",", "* ", "no ", "BSB 062-000: ", "BSB 062-000:12345 ", "BSB 062-000: 12345678 1200 ", "12345678 1200 ",
+        "tax_file_number_876_549_005 ", "TaxFileNumber876543202", " ", "_", ".",
+    ]  # fmt: skip
+    for length, seconds in ((4_000, 1.0), (65_000, 3.0)):
+        for part in parts:
+            for start in ("", "/?q=tax file no", "aadhaar", "BSB 062-000: 12345678"):
+                text = start + part * (length // len(part)) + "z"
+                began = time.process_time()
+                mask_text(text)
+                assert time.process_time() - began < seconds, f"{start!r} and {part!r} repeated to {length}"
 
 
 def test_the_time_for_pairs_and_underscores_grows_with_the_length() -> None:
