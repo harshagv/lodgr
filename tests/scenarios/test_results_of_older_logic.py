@@ -12,10 +12,20 @@ Interface (Team 1, 2026-12-25)
 
 1. **Computations and their revisions.** ``app.computations.REVISIONS`` is a dict with a whole number for each
    computation that gives figures: the reconciliations by their ``kind`` (``bank``, ``gstr2b_itc``,
-   ``ledger_vs_feed``) and the returns by their ``form`` (``GSTR-3B``, ``BAS``); one built later is added with it. A
-   fix that changes what a computation gives for the same documents, facts and rules (a figure, or whether there
-   is one) raises its number by one, and no other change does. The dict is read each time a result is made and
-   each time one is shown. That is how these tests make a result look old: they raise the number afterwards.
+   ``ledger_vs_feed``) and the returns by their ``form`` (``GSTR-3B``, ``BAS``); one built later is added with it. The
+   dict is read each time a result is made and each time one is shown. That is how these tests make a result look
+   old: they raise the number afterwards.
+   A fix raises the number of a computation by one, whatever it changes in it, when for the same documents, facts and
+   rules it changes
+
+   - a figure, or whether there is one; or
+   - which figures carry a red flag that has to be acknowledged, so that one carries a flag it did not carry before
+     (the user's decision of 2026-12-25, ISS-0086: whoever approves an older draft would never see it). A new code
+     does, and so does an old one on another figure, in more cases, or beside another flag: the approver
+     acknowledges a figure for what it carries.
+
+   No other change does: a flag taken away, the lines a flag cites, a wording, a longer ``not_prepared``, or a new category
+   of mismatch or finding of a reconciliation whose figures stay, because nobody acknowledges those.
 
 2. **Older.** A result is older when a computation that made it had a lower revision then than it has now, or when
    nothing about it is on record: then code from before ISS-0081 made it.
@@ -26,6 +36,9 @@ Interface (Team 1, 2026-12-25)
      older, whatever older match there is for its month; and running the match again does nothing for an
      older draft.
    - What counts is the run, not the request: work queued before a correction and done after it is new.
+   - A changed rule pack makes nothing older, for now (the user's decision of 2026-12-25): most changes of a pack touch
+     no figure, and a flag on every return would soon mean nothing. After one that does, a person has to know that
+     the return needs a redraft (README says so).
    The record is made with the result and stands beside it, never in what a version hashes, because approvals name
    the version. It is in a table of its own, so that an existing database needs no more than a start. All else about
    how it is kept is up to the build.
@@ -70,23 +83,23 @@ Interface (Team 1, 2026-12-25)
 6. **Still allowed** on an older return: reading, dry runs, edits, reopening, redrafting, and downloading an export
    made before.
 
-OPEN, and not tested either way: whether a changed rule pack should flag a result. It was not put to the user; until
-it is, it flags nothing.
-
 NOT COVERED: calendars, digests and health checks, whose key is false whatever made them: nothing of theirs is
 approved or exported, and they are made again as a matter of course. Results of newer code read by older code (an
-upgrade taken back). And that a fix raises the number: no test can tell that a figure was meant to change.
+upgrade taken back). And that a fix raises the number: no test can tell that a figure was meant to change, or that
+an old flag now stands in more cases. One can tell that a code is new: ``FLAG_CODES`` below.
 """
 
 from __future__ import annotations
 
+import shutil
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import httpx
 import pytest
 
-from tests.acceptance_support import Harness, golden, upgraded_from_before_iss_0081
+from tests.acceptance_support import ROOT, Harness, golden, upgraded_from_before_iss_0081
 from tests.m2_support import document_bytes
 from tests.m3_support import (
     AU_DATASET,
@@ -367,8 +380,8 @@ CORRECTED = {
 def test_a_correction_flags_what_its_computation_made_and_nothing_else(
     firm_for: Callable[[str], tuple[Harness, Firm]], monkeypatch: pytest.MonkeyPatch, dataset: str
 ) -> None:
-    """Golden: in-reco-2026q2 and au-bas-2026q1. Source: ISS-0081 ("raised by the fix that changes a figure, and by no
-    other"); app/returns/gstr3b.py (Table 4(A)(5) is the GSTR-2B match). One result of each computation, and each
+    """Golden: in-reco-2026q2 and au-bas-2026q1. Source: item 1 (ISS-0081);
+    app/returns/gstr3b.py (Table 4(A)(5) is the GSTR-2B match). One result of each computation, and each
     computation corrected in turn: a correction of the match flags the GSTR-3B too, whose credit it computed; one of
     the GSTR-3B, the bank reconciliation or an Australian computation flags only its own."""
     h, firm = firm_for(dataset)
@@ -419,6 +432,71 @@ def test_every_computation_has_a_revision(
         REVISIONS = {}
     without = sorted(name for name in computed if type(REVISIONS.get(name)) is not int)
     assert without == [], "app.computations.REVISIONS has no whole number for these (item 1)"
+
+
+# Each code a red flag can have (``app.returns.content.FlagCode``; what they mean: tests/m3_support.py, item 6), with the
+# computations whose figures can carry it and the number each had, or will have, when the code was added. Team 1 adds
+# the line with the tests of a new flag, before it is built: one more than the computation's number at that time.
+# Whoever raises that number for another reason first asks Team 1 to raise the line of a code that is still to come.
+FLAG_CODES: dict[str, dict[str, int]] = {
+    "differs_from_computation": {"GSTR-3B": 1, "BAS": 1},
+    "untraced": {"GSTR-3B": 1, "BAS": 1},
+    "gst_coding_mismatch": {"BAS": 1},
+    "gst_coding_unchecked": {"BAS": 1},
+    "tax_head_place_of_supply_mismatch": {"GSTR-3B": 2},  # ISS-0038, not built yet
+}
+
+
+def test_a_new_red_flag_raises_the_number() -> None:
+    """Source: the user's decision of 2026-12-25 (ISS-0086: "a fix that adds a red flag to a figure raises the number of its
+    computation too"). Item 1. Every code there is has its line above, and its computations have at least the number
+    it came with. Otherwise a draft from before it goes through approval and nobody sees what the flag says."""
+    from app.computations import REVISIONS
+    from app.returns.content import FlagCode
+
+    codes = {code.value for code in FlagCode}
+    assert codes - FLAG_CODES.keys() == set(), (
+        "a new code needs its line in FLAG_CODES (Team 1) and a raised number"
+    )
+    not_raised = {
+        code: {name: number for name, number in FLAG_CODES[code].items() if REVISIONS[name] < number}
+        for code in codes
+    }
+    assert {code: names for code, names in not_raised.items() if names} == {}, (
+        "raise these in app.computations.REVISIONS"
+    )
+
+
+def test_a_changed_rule_pack_makes_nothing_older(
+    harness_factory: Callable[..., Harness], tmp_path: Path
+) -> None:
+    """Golden: in-gstr3b-2026-09. Source: the user's decision of 2026-12-25 (ISS-0086: "a changed rule pack marks no older
+    result as old, for now"). Item 2. The rule of a row changes after the draft was made: the draft, its task and its
+    entry in the list are not flagged, and it goes on. A redraft uses the changed pack."""
+    packs = tmp_path / "packs"
+    shutil.copytree(ROOT / "packs", packs)
+    h = harness_factory(LODGR_PACKS_DIR=str(packs))
+    firm = seed_firm(h, IN_DATASET, PEOPLE_IN)
+    put_documents(h, firm, {name: in_document(name) for name in IN_DOCS})
+    task = _draft(h, firm, "GSTR-3B")
+    return_id = return_id_of(task)
+    before = get_return(h, firm.preparer, return_id)
+
+    rule = packs / "in/gst/gstr3b_tables/table_3_1_c.yaml"
+    text = rule.read_text(encoding="utf-8")
+    assert "supply_types: [Nil Rated, Exempted]" in text
+    rule.write_text(text.replace("[Nil Rated, Exempted]", "[Nil Rated]"), encoding="utf-8")
+    after = get_return(h, firm.preparer, return_id)
+    assert after == before
+    shown = (after, _listed(h, firm)[return_id], task_as(h, firm.preparer, task["id"]))
+    assert [body for body in shown if is_older(body)] == []
+    run_id = dry_run(h, firm.preparer, return_id, after["version"])["dry_run_id"]
+    ok(take_step(h, firm.partner2, after, run_id), STEP_STATUS["draft"], "send for review")
+
+    ok(reopen(h, firm.preparer, return_id), 200, "reopen")
+    _draft(h, firm, "GSTR-3B")
+    redrafted = get_return(h, firm.preparer, return_id)
+    assert redrafted["content"]["pack_version"] != before["content"]["pack_version"]
 
 
 def test_a_task_without_figures_is_not_flagged(harness: Harness) -> None:

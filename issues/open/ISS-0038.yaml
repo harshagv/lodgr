@@ -130,3 +130,7 @@ notes: |
   TEAM 2 (2026-12-25, main 6d14422): nothing changed here; both tests still fail, on both databases. Since 27d021e (ISS-0081)
   a fix that changes a figure raises REVISIONS["GSTR-3B"] in app/computations.py in the same commit; this one does. If the
   flag for the place of supply is built by itself, it raises it too, by the user's decision in ISS-0086.
+
+  TEAM 1 (2026-12-25): the table FLAG_CODES in tests/scenarios/test_results_of_older_logic.py has the line for this flag:
+  GSTR-3B at 2. test_a_new_red_flag_raises_the_number fails if the flag is built and the number is still 1. If GSTR-3B has
+  been raised for something else by then, ask Team 1 to raise the line first.
