@@ -46,3 +46,24 @@ notes: |
   FOR ISS-0077 AND ISS-0078: another part of the same file; neither waits for the other.
   FIX (2026-12-25, branch fix/ISS-0080-aadhaar-check-digit): the two digits. unit/test_masking_audit.py now works
   both tables out from their definition.
+resolved_on: 2026-12-25
+resolved_by_commit: 6abbb33b2726f48de2e2bca19cef2bdaa61aa878
+resolution: |
+  Fixed in 6abbb33; tests in 76f08ed. app/masking.py, the last row of _P, now at :268. unit/test_masking_audit.py works
+  both tables out from their definition.
+
+  TEAM 2 (2026-12-25): full runs on main 807fc9d: unit 2,165 passed, PostgreSQL unit 144 passed, acceptance 799 passed /
+  30 failed on SQLite and on PostgreSQL, the same tests. Each failure belongs to one open issue (ISS-0059 x13, ISS-0060
+  x13, ISS-0038 x2, ISS-0039 x2).
+  All 4 ids of failing_tests pass on both databases.
+
+  CHECKED with check-digit code of my own, worked out from the definition of Verhoeff's method and not from the app
+  (script not committed): 3,000 numbers for each possible fifth digit, 30,000 in all, after "Aadhaar" and in groups of
+  four. None shows more than its last four digits. Of 30,000 with a wrong check digit in one piece none is masked.
+  The same script on be788f4, before the fix: with an 8 or a 9 as the fifth digit 6,000 of 6,000 are readable, and 11 %
+  of those with a wrong check digit are masked.
+  Through the product, on SQLite and PostgreSQL: such numbers in the name of an upload, the reason of a withdrawal and
+  a client's profile, then every table but the profile's own searched; and, on SQLite, in addresses sent to python -m
+  app serve, then its log. None is left. The probe is one with ISS-0077's.
+
+  WHAT WAS STORED BEFORE THE FIX stays as it is (notes above). The user was told; it needs no code.

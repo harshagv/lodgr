@@ -179,3 +179,33 @@ notes: |
     (0.06), growing with the length.
   FOR TEAM 2, older than this and not changed: app/model_adapter.py:73 cuts a prompt to 60 characters before it masks, so
   a number cut in two stays readable (nothing calls it yet).
+resolved_on: 2026-12-25
+resolved_by_commit: d862337fc743350f9fe11d133eafce866ebaf47c
+resolution: |
+  Fixed in d862337 (fixer-56, claim 6b51efc), together with ISS-0078; tests in ce24f2f, user decisions in a139835. Lines
+  are those of main 807fc9d: app/masking.py _find (:411) looks for every number, _united (:396) lays the masks over each
+  other, _COMPLETE (:238) and _PUBLIC (:357) say what stays readable.
+
+  TEAM 2 (2026-12-25): full runs on main 807fc9d: unit 2,165 passed, PostgreSQL unit 144 passed, acceptance 799 passed /
+  30 failed on SQLite and on PostgreSQL, the same tests. Each failure belongs to one open issue (ISS-0059 x13, ISS-0060
+  x13, ISS-0038 x2, ISS-0039 x2).
+  All 20 ids of failing_tests pass on both databases.
+
+  CHECKED with check-digit code of my own (script not committed), 20,000 random numbers for each form of "actual":
+  - 1, a TFN behind 2026-09-15, 2026-27 and 15/09/26; 2, an Aadhaar number behind a year, 21-10-2026, 21/10/2026 and four
+    digits; 3, a TFN behind three and six digits; 4, an Aadhaar number behind an account number of 18 digits, or 16 in
+    groups of four, and a TFN behind one of 20, or 18 in groups of three: none whole, none with more than four digits.
+    A TFN in one piece behind 20 digits of an account shows its last four, not three: the two share one mask.
+  - The same script on 6b51efc, before the fix: 1 whole in 1.0 to 1.3 %, 2 in part in 8 to 10 %, 3 in 7 and 11 %, 4 always
+    (but for the TFN behind 18 digits in threes: none). So the script sees what the issue describes.
+  - Through the product, on SQLite and PostgreSQL: 51 numbers in these forms and those of ISS-0078 and ISS-0080, in names
+    of uploads, reasons of withdrawals and a client's profile, then every table but the profile's own searched: none
+    left, and the audit log verifies. On SQLite three times, with 17 more in addresses sent to python -m app serve each
+    time: none in its log. On 6b51efc 14 of 51 and 5 of 17 are left.
+
+  WHAT WAS STORED BEFORE THIS FIX IS NOT MASKED AFTERWARDS, as for ISS-0071.
+  WHAT IS LEFT:
+  - Accepted by the user, no issue: "15 876 543 742", where two digits and the TFN pass for an ABN.
+  - ISS-0083: that case also where the two digits begin with 0, although no ABN does.
+  - ISS-0082: fixer-56's last note, a prompt cut before it is masked.
+  - ISS-0085: "_" between the groups of a number, found while looking at what the contract does not cover.

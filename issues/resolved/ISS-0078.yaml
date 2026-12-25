@@ -89,3 +89,29 @@ notes: |
   3. "*" and "]" are signs, "=>" counts as "=", "no's" with either apostrophe; "**Account** 123456" is masked from 6
   digits, "account * 120000" is not. 4. "BSB" and any sign from 6 digits. Unit test changed: "bsb;" from FROM_8 to
   FROM_6. Still readable, as ruled: the account number in "BSB (062-000) 12345678". All six failing tests pass.
+resolved_on: 2026-12-25
+resolved_by_commit: d862337fc743350f9fe11d133eafce866ebaf47c
+resolution: |
+  Fixed in d862337 (fixer-56), together with ISS-0077; tests and the contract in ce24f2f, user decision in f32c088. Lines
+  are those of main 807fc9d: app/identifiers.py acn_is_valid (:56); app/masking.py _NAMED_ACN (:201), _SIGNS (:173) and
+  _bank_said (:313).
+
+  TEAM 2 (2026-12-25): full runs on main 807fc9d: unit 2,165 passed, PostgreSQL unit 144 passed, acceptance 799 passed /
+  30 failed on SQLite and on PostgreSQL, the same tests. Each failure belongs to one open issue (ISS-0059 x13, ISS-0060
+  x13, ISS-0038 x2, ISS-0039 x2).
+  All 6 ids of failing_tests pass on both databases.
+
+  CHECKED with a probe of my own (script not committed; its own check digits):
+  - 1: rule 5 says it now. "account 79 900 000 009" is masked, the same number after "ABN" or alone is not.
+  - 2: 20,000 valid ACNs after "ACN", "A.C.N.", "ACN:", "ACN no." or "acn no": none changed (1,812 on 6b51efc, before the
+    fix). Without the name each that passes for a TFN is masked, and so is every TFN after "ACN" that is no ACN.
+  - 3: the five forms of "actual" and "A/c No’s." are masked, none was on 6b51efc.
+  - 4: "BSB (062-000)" and "BSB, 062-000" are masked.
+  Through the product: with ISS-0077, there.
+
+  WHAT IS LEFT:
+  - Accepted by the user, no issue: the account number in "BSB (062-000) 12345678" stays readable.
+  - ISS-0084: the same after a comma, "/", ";", "|", a tab or a line break, which that ruling does not name.
+  - OPEN QUESTION, not urgent and in no other issue: may an ACN stay readable after "ACN number", in a file name
+    (acn_876543001) and in a fact named acn too? Today 1 in 11 of them loses digits there. That is the safe side, so no
+    issue; Team 1 and this team recommend yes. If the answer is yes, it needs one.
