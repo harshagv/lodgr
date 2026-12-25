@@ -16,8 +16,8 @@ expected: |
     state) is flagged red on its row with lineage to the register line, never silently summed.
 actual: |
   Checked on main da573ee. app/returns/sales_register.py:31 reads "Invoice", "Credit Note" and
-  "Debit Note", but app/returns/gstr3b.py:180 SalesRegisterRows sums only the document types of the
-  computes: block of the rule version in effect (converted by from_computes, gstr3b.py:226), and
+  "Debit Note", but app/returns/gstr3b.py:186 SalesRegisterRows sums only the document types of the
+  computes: block of the rule version in effect (converted by from_computes, gstr3b.py:233), and
   the 3.1(a)/(b) blocks in packs/in/gst/gstr3b_tables/ are invoice-only (`document_types:
   {Invoice: add}`, ISS-0045 STEP A interim). A credit or debit note on a selected supply type yields
   `missing: mapping.sales_register:<Document Type>/<Supply Type>` and the row is unknown (correct
@@ -30,7 +30,7 @@ suspected_root_cause: |
   exist (notes below); a CA ruling is still pending. The mapping change is: a `subtract` effect in
   app/rules_engine/schema.py SalesRegisterRows.document_types (today Literal["add"], schema.py:104)
   with _no_credit_note_added (schema.py:108) lifted; gstr3b.from_computes / SalesRegisterRows
-  (gstr3b.py:226, :180) applying the sign; and the 3.1(a)/(b) computes: blocks in
+  (gstr3b.py:233, :186) applying the sign; and the 3.1(a)/(b) computes: blocks in
   packs/in/gst/gstr3b_tables/table_3_1_a.yaml and table_3_1_b.yaml changed to the ruling (e.g.
   {Invoice: add, Debit Note: add, Credit Note: subtract}), with the proven entries in
   unit/test_rules_computes.py GSTR3B_ENTRIES updated. The POS check is new code (no tax-head
@@ -122,3 +122,7 @@ notes: |
   Both tests still fail with the same messages (3.1 rows unknown with
   mapping.sales_register:Credit Note/Taxable, Debit Note/Taxable, Credit Note/Zero Rated; no flag on
   3.1(a)), on SQLite and on PostgreSQL (make acceptance-postgres).
+
+  TEAM 2 (2026-12-25, main 807fc9d): gstr3b.py line references updated (:180 -> :186, :226 -> :233, moved by 12611d5,
+  ISS-0013). Both tests still fail, on SQLite and on PostgreSQL. That fix reads "Debit Note" for the ITC match (purchases)
+  only; Table 3.1 (sales) is unchanged.

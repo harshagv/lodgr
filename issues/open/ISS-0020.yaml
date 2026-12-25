@@ -19,8 +19,8 @@ actual: |
   register_itc - eligible_itc per head, so an unmatched register credit note with all invoices
   matched makes itc_on_hold negative.
 suspected_root_cause: |
-  Unruled tax treatment, not a code defect yet: app/reconcile/gstr2b_itc.py totals() (lines
-  201-230) and itc_total(). The golden in-reco-2026q2 has no case that exercises either choice.
+  Unruled tax treatment, not a code defect yet: app/reconcile/gstr2b_itc.py totals() (:334)
+  and itc_total() (:319). The golden in-reco-2026q2 has no case that exercises either choice.
 related:
 - ISS-0011
 - ISS-0013
@@ -39,3 +39,6 @@ notes: |
   ::test_itc_totals_are_exact_to_the_paisa. If the ruling matches today's behaviour for itcavl
   "N", that test passes as written and only the credit-note case needs a fixer. Then Team 1 sets
   claimed_by to null and a fixer claims it.
+
+  TEAM 2 (2026-12-25, main 807fc9d): line references updated (moved by 12611d5, ISS-0013). By reading, totals() still counts
+  as described. Its GSTR-2B documents now also hold debit notes, and none that ISS-0013 sets aside.

@@ -10,10 +10,10 @@ expected: |
   when two partners demote each other concurrently; a firm that has had a partner never re-enters
   the bootstrap state.
 actual: |
-  app/identity.py:508 change_role checks only the membership rules; app/api.py:769 update_user lets
+  app/identity.py:522 change_role checks only the membership rules; app/api.py:839 update_user lets
   any partner change any user's role, including their own and the last partner's. After that:
   - no user of the firm can manage users or tokens of others (_require_partner), and
-  - app/identity.py:596 bootstrap_partner finds no partner and will mint a new partner and token for
+  - app/identity.py:610 bootstrap_partner finds no partner and will mint a new partner and token for
     whoever runs `python -m app bootstrap-partner` on the host (tests/m3_support.py item 3 refuses
     bootstrap only "when the firm ... already has a partner").
 suspected_root_cause: |
@@ -74,3 +74,5 @@ notes: |
 
   TEAM 2 (2026-12-19, main 76ca325): line reference to update_user in actual updated (app/api.py
   moved in 76ca325, ISS-0054); the behaviour described is unchanged.
+
+  TEAM 2 (2026-12-25, main 807fc9d): line references in actual updated (app/api.py and app/identity.py moved).

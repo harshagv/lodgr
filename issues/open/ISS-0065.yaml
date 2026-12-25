@@ -5,6 +5,7 @@ milestone: M3
 failing_tests:
 - tests/scenarios/test_flagged_return_refusals.py::test_hand_entry_lifts_it_when_the_wrong_file_was_uploaded_twice
 - tests/scenarios/test_flagged_return_refusals.py::test_hand_entry_lifts_it_while_another_figure_is_still_unknown
+- tests/scenarios/test_flagged_return_refusals.py::test_hand_entry_lifts_it_when_a_ruling_was_missing
 expected: |
   When a withdrawn document gave no figure and was only why some were unknown, entering those by hand takes it
   out of withdrawn_documents, and so lifts the refusal of ISS-0064 (user decision 7 of 2026-12-23, ISS-0062).
@@ -22,16 +23,21 @@ actual: |
      same the other way: with everything entered, clearing one 3.1 figure flags a withdrawn GSTR-2B again
      although 4(A)(5) is still entered by hand.
   With two GSTR-2Bs case a does not occur (identical files after the first are not recorded as used).
+  d. New since 12611d5 (ISS-0013); main 807fc9d, golden in-reco-2026q2, reverse-charge variant. 4(A)(5) is unknown for
+     ruling.gstr2b_reverse_charge. The four figures are entered by hand, nothing is missing; then the GSTR-2B is
+     withdrawn: it is in withdrawn_documents, the review is refused (409 "redraft it"), and so is the redraft.
 suspected_root_cause: |
   app/withdrawals.py after_edit() (:214) takes "why a figure was unknown" from the version's missing, which
   does not say enough:
   a. missing names each different register once. The run records every upload of it as used
-     (app/reconcile/gstr2b_itc.py _registers_disagree, :320), and nothing marks the second as a reason only,
+     (app/reconcile/gstr2b_itc.py _registers_disagree, :420), and nothing marks the second as a reason only,
      so after_edit keeps it like a document that gave a figure.
   c. missing is one list for the whole return. app/returns/workflow.py edit() (:195) carries all of it on while
      any figure is unknown, so its documents are named again whatever was entered.
-  Recording with a draft which documents are only a reason, and for which figures, would settle both.
+  d. missing names the ruling, not the document, so after_edit keeps the GSTR-2B like one that gave a figure.
+  Recording with a draft which documents are only a reason, and for which figures, would settle all three.
 related:
+- ISS-0013
 - ISS-0062
 - ISS-0063
 - ISS-0064
@@ -57,3 +63,8 @@ notes: |
   item 6 says at its end that these cases are not tested. Then a fixer. After ISS-0066: after_edit reads the
   missing that issue corrects. The refusal of ISS-0064 follows the flag by itself, nothing to change there.
   KEEP: a document that gave any figure stays flagged until a redraft, also one with no line to cite.
+
+  TEAM 2 (2026-12-25, main 807fc9d): case d added, seen by fixer-55 in ISS-0013 (WITHDRAWALS) and reproduced through the
+  API. Its test is NOT YET WRITTEN either. It is the likeliest of the three: any month with a reverse-charge invoice, an
+  amendment, an ISD credit or an import needs 4(A)(5) by hand until a CA has ruled. The way out is the same. Line
+  reference to _registers_disagree updated; a and c not tried again.
