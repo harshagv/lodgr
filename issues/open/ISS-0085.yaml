@@ -39,7 +39,7 @@ related:
 - ISS-0077
 severity: high
 needs_human: false
-claimed_by: null
+claimed_by: fixer-59
 attempts: []
 notes: |
   Found by Team 2 (2026-12-25) while looking for gaps that no issue has. Not a duplicate: ISS-0068 and ISS-0071 have the

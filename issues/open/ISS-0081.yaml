@@ -89,7 +89,7 @@ related:
 - ISS-0064
 severity: high
 needs_human: false
-claimed_by: null
+claimed_by: fixer-58
 attempts: []
 notes: |
   Raised by fixer-55 in ISS-0013 ("a new issue, if wanted"); reproduced by Team 2 (2026-12-25). Not a duplicate:
