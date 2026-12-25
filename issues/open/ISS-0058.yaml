@@ -152,3 +152,94 @@ notes: |
   - test_the_balance_that_a_copy_fills_in_counts_for_the_next_one
   TRIED WRONGLY: 14 lazy or over-eager builds. 13 fail at least one case. The other (any blank, also where the direction is
   shown, makes all ways be compared) gave a few more unknowns and no more wrong results, so no case pins it.
+
+  FIXER-61 (2026-12-26, branch fix/ISS-0058-single-days, from main 0b3d418), with the texts left over from ISS-0086:
+  All 16 failing cases pass, and the 20 guards. Points 1, 4, 5 and 8 needed no code; 9 is a sentence in the README.
+  - app/reconcile/statement_run.py, points 2 and 3, _relate(): as Team 1 wrote it down.
+  - Point 7, _ways(): likewise. "Shows its direction" is: by its dates or balances, or it has a balance on every line.
+  - Point 6, _group() and _closed(): statements without balances are also tried in each gap they close, one or several,
+    and the orders with the fewest gaps stay. So of two gaps the one that is closed is no longer named. More than 64
+    ways to close gaps on one day are not tried; the opening and closing balance are then left open.
+  - app/computations.py: REVISIONS["ledger_vs_feed"] is 2. README as listed above.
+  THREE THINGS THAT THE TRIAL BUILD DID NOT HAVE:
+  - A dispute between two statements stays when one of them is joined to a third (_Block.doubted, _assemble()). Without
+    it the doubt vanished, and right results became wrong: 28 of 120,000 accounts of +10 and -10, all balances stated.
+  - On a day of the period where two one-day statements are in doubt, no break is named (build_run(), "crowded"): both
+    are in the run then, and that alone makes a gap. A break on another day is named beside the doubt as before.
+  - A doubt outside the period hides no missing statement at its edge (_breaks(), _Beside; found in the orchestrator's
+    review). 1 July -22.00 (78.00), 22.00 (100.00), and another file with that -22.00 (78.00): the day ends at 78.00 or
+    at 100.00. If the period begins on 2 July at 150.00, balances_do_not_run_on is named; at 78.00 or 100.00 nothing is.
+    The rule: whichever lines are one, the last line of a day is the last one there of some statement. So the balances
+    that the statements have at the end of that day are all there can be (at the other edge, at its start). If none runs
+    on, the break is named. THE LINES CITED are those next to each other in the run, in which the lines in doubt are
+    counted twice: here 78.00 and 150.00, difference 72.00. Under the other reading it would be 50.00.
+    Not worked out, and then nothing is named, as before: when a statement without any balance may share lines on that
+    day or a later one before the edge, when there are more than 256 balances to choose from, or when not every order of
+    the day on the other side of the edge was tried.
+  UNIT TESTS: the two listed cases became repeat_not_settled. Each also has a form in which the direction is shown, and
+  that one is counted once as before. No other expected result changed. 68 new cases.
+
+  MEASURED, 40,000 random accounts each in two to four files, old code -> new code; kinds as in Team 1's table, but with
+  up to 12 lines on fewer days, so more often in doubt. "Refunds": amounts with cents, equal receipts, and fees refunded
+  and charged again:
+    statements                                    accounts    wrong in an ok run    right
+    cut anywhere, all balances stated             returning   2,457 -> 1,263        36,530 -> 33,888
+    cut anywhere, all balances stated             refunds     1,238 -> 582          38,579 -> 36,984
+    cut anywhere, all balances stated             ordinary       12 -> 2            39,981 -> 39,891
+    cut anywhere, some balances blank             returning     413 -> 198          16,377 -> 15,656
+    cut anywhere, some balances blank             refunds       226 -> 97           17,818 -> 17,387
+    cut anywhere, some balances blank             ordinary        9 -> 4            19,623 -> 19,550
+    from the start of a day, all stated           returning       0 -> 0            39,953 -> 39,491
+    from the start of a day, all stated           refunds         0 -> 0            39,992 -> 39,665
+    from the start of a day, all stated           ordinary        0 -> 0            40,000 -> 40,000
+    from the start of a day, some blank           returning       0 -> 0            30,761 -> 30,620
+    from the start of a day, some blank           refunds         0 -> 0            31,135 -> 31,013
+    from the start of a day, some blank           ordinary        0 -> 0            31,450 -> 31,420
+    whole days only, all balances stated          all three       0 -> 0            40,000 -> 40,000
+    whole days only, some balances blank          returning       0 -> 0            30,665 -> 30,606
+    whole days only, some balances blank          refunds         0 -> 0            30,955 -> 30,902
+    whole days only, some balances blank          ordinary        0 -> 0            31,583 -> 31,548
+  Edges of the period, one file missing (whole days, split or overlapping; all stated or some blank), runs in which the
+  old code named the break. "Silent" is ok with a wrong total and no finding but repeated_lines:
+    accounts     named by the old code    edges no longer named    silent, without the third point above -> with it
+    refunds      89,462                   81                       222 -> 32
+    returning    50,920                   315                      409 -> 121
+  Of these 396 edges, a reading connects at 380 (compared with a search through every order and overlay of that day's
+  lines). At 12 the search gave no answer, because of a statement without balances. At 4, all returning, no reading
+  connects: one statement ends at the balance that is looked for, but it cannot be the last of its day. Only a search
+  through the orders would rule that out, so nothing is named.
+  With nothing missing (2,627,194 runs of whole accounts) the old code named a false break at an edge in 3,150, the new
+  one in 1,279. In one of these the old code named none: three files, and a line that by the contract counts once.
+  Point 6, 1,280,000 accounts in four to six files that do not overlap, a third of them without balances: 23,148 false
+  breaks before; now 6,122 of them are right, 16,999 unknown and 27 wrong (all 27: two files with the same blank lines).
+  The advice, followed in 220,396 results with repeat_not_settled: a statement with every balance from before the first
+  line to after the last settled every one, with the right result. The shortest one it allows (from the last line of the
+  day before to the first of a day after), repeated while something is asked: all 29,133 ordinary accounts right after
+  one to three uploads; of 72,883 others 74 wrong and 7 unknown with a break (these have the faults named below).
+  Every upload order of 360,000 accounts gave the same result.
+  60 ways to break the new code: the unit tests catch 59, the acceptance tests 22. The one left shows only where
+  statements contradict each other.
+  TIME: 60,000 lines of one day on two statements take about a second. Two slow inputs got faster (21 s -> 1.5 s,
+  10 s -> 1 s). SLOWER: 30 one-day files cut from 20,000 equal lines with one balance take 60 s instead of 3 s, because
+  nothing shows their direction and every pair is compared in both. The time grows with the lines times the pairs.
+
+  WHAT STAYS WRONG:
+  - What Team 1 names above. Of 2,880,000 accounts 6 right and 6 unknown results became wrong, all in accounts of +10
+    and -10 only. In 11 of them two of the files are already read that way by themselves: a one-day file with every
+    balance lies by chance whole inside another at a place where it does not belong, and by the contract is a copy. The
+    other one needs more than two files.
+  - A FALSE BREAK THAT BECAME A WRONG OK RUN, also in ordinary accounts. One day: -13.00 (87.00), 2.00 (89.00), 11.00
+    (100.00), -13.00 (87.00), 5.00 (92.00). The files: 2.00 (89.00); -13.00 and 5.00; 11.00 blank; -13.00 (87.00). Only
+    the 11.00, which states no balance, stands between the two -13.00. So by the stated balances neither goes on where
+    the other ends, and they are one line, as the contract says. Before, the gap that this leaves was named; now the
+    11.00 closes it, and the run is ok and 13.00 off. How often, in accounts cut into four to six files that do not
+    overlap, a third of them blank: all lines on one day 34 of 640,000, on up to two days 4, on up to three days 2;
+    none in the 1,280,000 above. In the same accounts 61,544 false breaks are now right.
+    TRIED, NOT TAKEN: on a day with a statement without any balance, also asking whether other statements fit between
+    two that state a line alike (_room(), as for blank lines). It stops all of these (22 of 22). But the contract counts
+    such lines once, it makes about 40 right results in 40,000 unknown where statements overlap, and 241 files of one
+    day take 10 s instead of 0.1 s. It belongs to ISS-0061, with a ruling by Team 1.
+  - A MISSING STATEMENT AT AN EDGE that nothing names, beside a doubt outside the period: the 32 and 121 runs above, of
+    140,382. In 144 of these 153 one reading connects, so nothing shows that a statement is missing.
+  ISS-0061: both its examples give the same as before. It is a little easier now: two statements that state a line alike
+  can stay apart as "in dispute", and that lasts through later joints. What is missing is when to do so.

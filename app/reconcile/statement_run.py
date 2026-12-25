@@ -1,4 +1,5 @@
-"""One continuous run of bank statement lines out of a client's uploaded statements (ISS-0056, ISS-0059).
+"""One continuous run of bank statement lines out of a client's uploaded statements (ISS-0056, ISS-0058,
+ISS-0059).
 
 The contract is tests/scenarios/au/test_ledger_vs_feed_au.py, "The bank statements": put the lines in
 the bank's order, count a line that two statements share once, and check that every stated balance
@@ -9,17 +10,22 @@ follows from the stated balance before it. This module is pure: no I/O, no text 
    ways the statement is kept as *undirected* and step 3 looks for evidence around it.
 2. **Overlaps** (:func:`_assemble`). Two statements share lines when one lies whole inside the other,
    or the end of one is the start of the other, compared as sequences of (date, amount); a blank balance
-   says nothing. A shared line that both state proves it (:func:`_relate`). Else the other stated
-   balances decide, if they leave room for one count only: the shared lines once, or one statement
-   after the other, also with a third one of that day between them (:func:`_room`). What is settled is
-   joined into one block, in which each line has the balance that any copy states. The rest stays
-   apart, and the lines in doubt are unsettled (:func:`_unsettled`). A statement joins a block at one
-   place only, so two of its own lines are never merged.
+   says nothing. A shared line that both state proves it (:func:`_relate`), but not where the account
+   came back to a balance it had: if one statement may as well go on where the other ends, they share
+   lines only if those net to nil, so that no total depends on it. Where no shared line is stated on
+   both, the other stated balances decide, if they leave room for one count only: the shared lines
+   once, or one statement after the other, also with a third one of that day between them
+   (:func:`_room`). What is settled is joined into one block, in which each line has the balance that
+   any copy states. The rest stays apart, and the lines in doubt are unsettled (:func:`_unsettled`).
+   A statement joins a block at one place only, so two of its own lines are never merged.
 3. **Order** (:func:`_arrange`). Blocks follow each other by date. Several blocks of one day are put in
-   the order in which their balances run on. What the blocks before and after rule out is dropped, but
-   not by a block that may share lines with another. If more than one order is left, no figure that
-   depends on it is given.
-4. **Checks** (:func:`build_run`), on the lines of the period and what they are measured against.
+   the order in which their balances run on; one that states none goes before or after all others, or
+   between two if it closes the gap between them (:func:`_closed`). What the blocks before and after
+   rule out is dropped, but not by a block that may share lines with another. If more than one order is
+   left, no figure that depends on it is given.
+4. **Checks** (:func:`build_run`), on the lines of the period and what they are measured against. A
+   doubt just outside the period hides no missing statement: where none of the balances it leaves at
+   that edge runs on, the break is named (:func:`_breaks`).
 
 Nothing depends on the upload order except which copy of a shared line is kept: the first uploaded.
 
@@ -28,7 +34,8 @@ common a linear scan of the days both cover (the Z algorithm), however often lin
 statement's balances run on, so all of them imply the same balance before its first line, and whether
 one way to lay it over another fits is one comparison. Only where they do not run on is each way
 checked by itself. More than MAX_WAYS ways to choose from, or MAX_LINKS steps to look for a third
-statement in between, are not tried: what they would settle is then unsettled.
+statement in between, are not tried: what they would settle is then unsettled. Nor are more than
+MAX_CLOSED ways to close the gaps of a day: the balances before and after that day are then not settled.
 """
 
 from __future__ import annotations
@@ -50,11 +57,12 @@ UNSETTLED = "repeat_not_settled"
 EMPTY = "no_line_in_period"
 REPEATED = "repeated_lines"
 UNCHECKED = "balance_not_stated"
-ORDER = "line_order_not_settled"  # Lodgr's own: the contract leaves this case unruled
+ORDER = "line_order_not_settled"
 
 ZERO = Decimal(0)
 MAX_READINGS = 8
 MAX_COMPARED = 16
+MAX_CLOSED = 64  # ways to close the gaps of one day
 MAX_WAYS = 64  # for one pair of statements
 MAX_LINKS = 256
 Copy = tuple[int, StatementLine]  # upload position of the statement, and the line on it
@@ -85,7 +93,7 @@ class StatementRun:
 class _Block:
     """Consecutive lines, oldest first. ``ids[i]`` stands for the i-th line's (date, amount, balance)
     and ``keys[i]`` for its (date, amount); ``copies[i]`` holds that line on every statement that has
-    it, and ``balances[i]`` is the balance any of them states. Never changed once made."""
+    it, and ``balances[i]`` is the balance any of them states. Only ``doubted`` changes once it is made."""
 
     ids: list[int]
     keys: list[int]
@@ -94,6 +102,7 @@ class _Block:
     dates: list[date]
     directed: bool  # False: read the other way round (within each day) it would do as well
     aside: list[Copy] = field(default_factory=list)  # copies of lines of this block, of which is open
+    doubted: set[int] = field(default_factory=set)  # ids once in dispute between it and another block
 
     @cached_property
     def lines(self) -> list[StatementLine]:
@@ -141,6 +150,7 @@ class _Block:
             self.dates,
             self.directed,
             self.aside,
+            self.doubted,
         )
 
 
@@ -241,6 +251,11 @@ class _Way:
         return self.at + len(self.inner.ids) <= len(self.outer.ids)
 
     @property
+    def net(self) -> Decimal:
+        """The movement of the shared lines."""
+        return self.inner.moved[self.shared]
+
+    @property
     def keys(self) -> list[int]:
         """The lines that are left, by date and amount."""
         return self.outer.keys + self.inner.keys[self.shared :]
@@ -311,6 +326,7 @@ class _Way:
             outer.dates + inner.dates[shared:],
             outer.directed or inner.directed,
             outer.aside + inner.aside,
+            outer.doubted | inner.doubted,
         )
         if not block.directed:
             block.directed = not _runs_on(block.flipped().lines)
@@ -330,25 +346,28 @@ def _overlays(outer: _Block, inner: _Block) -> Iterator[_Way]:
     alike = _agreeing(inner.keys[:head], outer.keys[low:end])
     same = _agreeing(inner.ids[:head], outer.ids[low:end])
     for at in range(low, high):
-        way = _Way(outer, inner, at)
-        if at == 0 and not way.whole:
+        shared = min(len(outer.ids) - at, len(inner.ids))
+        if alike[at - low] < shared or (at == 0 and shared < len(inner.ids)):
             continue
-        if alike[at - low] >= way.shared:
-            exact = same[at - low] >= way.shared and way.both_state()
-            yield replace(way, exact=exact)
+        exact = same[at - low] >= shared
+        if exact:  # every cell is the same, so a balance that one states is stated on both
+            exact = bisect_left(outer.stated, at) < bisect_left(outer.stated, at + shared)
+        yield _Way(outer, inner, at, exact)
 
 
 def _ways(a: _Block, b: _Block) -> list[_Way] | None:
     """The ways to lay one of the blocks over the other that fit; None when there are too many to try.
-    One in which a block lies whole inside the other with the same Balance cells is taken at once, and
-    one that agrees in every cell is taken before any with fewer lines shared."""
+    One in which a block lies whole inside the other with the same Balance cells is taken at once, but
+    not if either has a blank and nothing shows its direction: then its other reading counts as much.
+    One that agrees in every cell is taken before any with fewer lines shared."""
+    shown = all(block.directed or len(block.stated) == len(block.ids) for block in (a, b))
     found: list[_Way] = []
     tried = 0
     for x, y in product(a.readings, b.readings):
         for outer, inner in ((x, y), (y, x)):
             partial = 0
             for way in _overlays(outer, inner):
-                if way.exact and way.whole:
+                if way.exact and way.whole and shown:
                     return [way]
                 if not way.exact:
                     fits = way.fits()
@@ -438,11 +457,13 @@ def _relate(a: _Block, b: _Block) -> _Relation:
     ways = _ways(a, b)
     if ways == []:
         return _Relation()
-    if ways is None or not _same_lines(ways):
+    proof = next((way for way in ways or () if way.exact or way.both_state()), None)
+    # A balance that both state proves nothing where the account came back to it and one block may as well
+    # follow the other. Then the total depends on it, unless the shared lines net to nil.
+    if ways is None or not _same_lines(ways) or (proof and proof.net and _may_follow(a, b)):
         return _Relation(open=True, disputed=frozenset(_stated_ids(a) & _stated_ids(b)))
-    for way in ways:
-        if way.exact or way.both_state():
-            return _Relation(way, proven=True)
+    if proof:
+        return _Relation(proof, proven=True)
     # No shared line is stated on both. They are one set if the balances leave room for one only: not
     # when nothing is stated on or around them, and not when one block may as well follow the other.
     if _may_follow(a, b) or not any(way.checked() for way in ways):
@@ -477,7 +498,7 @@ def _assemble(blocks: list[_Block]) -> tuple[list[_Block], Relations]:
     """Join every two blocks that share lines, until none do, and say how those left lie to each other.
     A shared line that both state joins at once; what only the balances around settle waits until
     then, so that the longest blocks decide. Undirected blocks come last, so that they meet those that
-    can show their direction."""
+    can show their direction. A dispute between two blocks ends only when both are in one."""
     todo = deque(sorted(blocks, key=lambda b: (not b.directed, b.dates[0], b.dates[-1], b.ids)))
     placed: dict[int, _Block] = {}  # by when they were placed: nothing depends on the upload order
     relations: Relations = {}
@@ -503,6 +524,8 @@ def _assemble(blocks: list[_Block]) -> tuple[list[_Block], Relations]:
         found = []
         for i, other in placed.items():
             relation = _relate(other, block)
+            other.doubted |= relation.disputed
+            block.doubted |= relation.disputed
             if relation.way is not None and relation.proven:
                 del placed[i]
                 todo.appendleft(relation.way.merged())
@@ -517,7 +540,13 @@ def _assemble(blocks: list[_Block]) -> tuple[list[_Block], Relations]:
     for i, j in held:
         relations[placed[i], placed[j]] = _Relation(open=True)
     left = list(placed.values())
-    return left, {(a, b): relations[a, b] for a, b in combinations(left, 2)}
+    pairs = {(a, b): relations[a, b] for a, b in combinations(left, 2)}
+    for (a, b), relation in pairs.items():
+        # Once one of them is joined to a third, they may no longer fit over each other. That proves
+        # nothing: if they are one, the third belongs somewhere else.
+        if not relation.open and (disputed := a.doubted & b.doubted):
+            pairs[a, b] = _Relation(open=True, disputed=frozenset(disputed))
+    return left, pairs
 
 
 # -- 3. Order --------------------------------------------------------------------------------------
@@ -532,7 +561,7 @@ class _Option:
 
     opening: Decimal
     closing: Decimal
-    stated: tuple[_Block, ...]  # begun at ``turn``, for a circuit that may begin at any balance
+    order: tuple[_Block, ...]  # begun at ``turn``, for a circuit that may begin at any balance
     turn: int = 0
     blanks_first: bool = False
 
@@ -556,9 +585,16 @@ class _Group:
         return self.untried or len(self.options) > 1
 
     def lines(self, option: _Option | None) -> list[StatementLine]:
-        blocks = option.stated[option.turn :] + option.stated[: option.turn] if option else ()
-        blocks = self.blank + blocks if option and option.blanks_first else blocks + self.blank
+        blocks = option.order[option.turn :] + option.order[: option.turn] if option else ()
+        rest = _others(self.blank, blocks)
+        blocks = rest + blocks if option and option.blanks_first else blocks + rest
         return [line for block in blocks for line in block.lines]
+
+
+def _others(blank: tuple[_Block, ...], order: tuple[_Block, ...]) -> tuple[_Block, ...]:
+    """Those without a balance that have no place in ``order``."""
+    placed = set(order)
+    return tuple(b for b in blank if b not in placed)
 
 
 def _net(blocks: Iterable[_Block]) -> Decimal:
@@ -568,6 +604,10 @@ def _net(blocks: Iterable[_Block]) -> Decimal:
 def _stated(lines: Iterable[StatementLine]) -> list[tuple[int, Decimal]]:
     """The position and balance of each line that states one."""
     return [(i, line.balance) for i, line in enumerate(lines) if line.balance is not None]
+
+
+def _date(line: StatementLine) -> date:
+    return line.date
 
 
 def _ends(block: _Block) -> tuple[Decimal, Decimal]:
@@ -599,39 +639,54 @@ def _chain(ends: Ends, start: Decimal) -> tuple[_Block, ...]:
     return tuple(order)
 
 
-def _orders(blocks: tuple[_Block, ...]) -> tuple[bool, list[_Option]]:
-    """The orders in which these blocks, each read as given, run on, and True; or one that does not."""
-    ends = {b: _ends(b) for b in blocks}
+def _closed(ends: Ends, blank: tuple[_Block, ...]) -> Iterator[Ends]:
+    """``ends`` with one or more of the ``blank`` blocks as well, each where it closes a gap: from the
+    balance at which one block ends to that at which another begins."""
+    openings = {opening for opening, _ in ends.values()}
+    closings = sorted({closing for _, closing in ends.values()})
+    for i, block in enumerate(blank):
+        for balance in closings:
+            after = balance + block.moved[-1]
+            if after in openings:
+                more = {**ends, block: (balance, after)}
+                yield more
+                yield from _closed(more, blank[i + 1 :])
+
+
+def _orders(ends: Ends) -> tuple[int, list[_Option]]:
+    """The orders in which these blocks run on, and 0; or one that does not, and its number of gaps."""
     surplus = Counter(opening for opening, _ in ends.values())
     surplus.subtract(closing for _, closing in ends.values())
     start = min((v for v, n in surplus.items() if n > 0), default=None)
     walk = _chain(ends, min(surplus) if start is None else start)
-    runs_on = all(ends[x][1] == ends[y][0] for x, y in pairwise(walk))
-    if start is not None or not runs_on:
-        return runs_on, [_Option(ends[walk[0]][0], ends[walk[-1]][1], walk)]
+    gaps = sum(ends[x][1] != ends[y][0] for x, y in pairwise(walk))
+    if start is not None or gaps:
+        return gaps, [_Option(ends[walk[0]][0], ends[walk[-1]][1], walk)]
     # They come back to the balance they began at, so any balance on the way may be the first.
     turns: dict[Decimal, int] = {}
     for i, block in enumerate(walk):
         turns.setdefault(ends[block][0], i)
-    return True, [_Option(v, v, walk, turn) for v, turn in turns.items()]
+    return 0, [_Option(v, v, walk, turn) for v, turn in turns.items()]
 
 
 def _group(blocks: list[_Block]) -> _Group:
-    """The orders of the blocks that their own balances allow."""
+    """The orders of the blocks that their own balances allow: those with the fewest gaps. One without
+    balances goes before or after all others, or between two where it closes a gap."""
     blank = tuple(b for b in blocks if not b.stated)
     stated = [b for b in blocks if b.stated]
     if not stated:
         return _Group(blank, [])
     # Each way to read the undirected ones; only the first MAX_READINGS, as they double with each.
     ways = list(islice(product(*(b.readings for b in stated)), MAX_READINGS + 1))
-    tried = [_orders(way) for way in ways[:MAX_READINGS]]
-    good = any(runs_on for runs_on, _ in tried)
-    options = [o for runs_on, found in tried if runs_on is good for o in found]
-    if blank:
-        net = _net(blank)
-        first = [replace(o, opening=o.opening - net, blanks_first=True) for o in options]
-        options = [replace(o, closing=o.closing + net) for o in options] + first
-    return _Group(blank, options, untried=len(ways) > MAX_READINGS)
+    read = [{b: _ends(b) for b in way} for way in ways[:MAX_READINGS]]
+    closed = list(islice((more for ends in read for more in _closed(ends, blank)), MAX_CLOSED + 1))
+    tried = [_orders(ends) for ends in (*read, *closed[:MAX_CLOSED])]
+    fewest = min(gaps for gaps, _ in tried)
+    found = [(o, _others(blank, o.order)) for gaps, orders in tried if gaps == fewest for o in orders]
+    options = [replace(o, closing=o.closing + _net(rest)) for o, rest in found]
+    options += [replace(o, opening=o.opening - _net(rest), blanks_first=True) for o, rest in found if rest]
+    untried = len(ways) > MAX_READINGS or len(closed) > MAX_CLOSED
+    return _Group(blank, options, untried)
 
 
 def _narrow(groups: list[_Group], way: int) -> None:
@@ -651,9 +706,10 @@ def _narrow(groups: list[_Group], way: int) -> None:
         known = set() if group.loose else likely
 
 
-def _arrange(
-    blocks: list[_Block], relations: Relations
-) -> tuple[list[StatementLine], list[tuple[_Group, _Option]]]:
+Undecided = list[tuple[_Group, _Option]]
+
+
+def _arrange(blocks: list[_Block], relations: Relations) -> tuple[list[StatementLine], Undecided]:
     """All lines in run order, and each group for which more than one order is left, with the one used."""
     loose = {block for pair, relation in relations.items() if relation.open for block in pair}
     days: list[list[_Block]] = []
@@ -668,7 +724,7 @@ def _arrange(
     _narrow(groups, -1)
 
     lines: list[StatementLine] = []
-    undecided: list[tuple[_Group, _Option]] = []
+    undecided: Undecided = []
     current: Decimal | None = None
     for group in groups:
         if not group.options:
@@ -681,7 +737,7 @@ def _arrange(
         if group.undecided:
             undecided.append((group, used))
     # Blocks that cover the same days without sharing their lines are interleaved by date.
-    return sorted(lines, key=lambda s: s.date), undecided
+    return sorted(lines, key=_date), undecided
 
 
 # -- 4. Checks -------------------------------------------------------------------------------------
@@ -743,17 +799,78 @@ class _Apart:
         return self.broken[bisect_left(self.stated, i)] == self.broken[bisect_left(self.stated, j)]
 
 
-def _breaks(lines: list[StatementLine], low: int, high: int, unsettled: set[StatementLine]) -> list[Finding]:
+class _Beside:
+    """What the balance may be at the end or start of a day next to an edge of the period."""
+
+    def __init__(self, blocks: list[_Block], relations: Relations, undecided: Undecided) -> None:
+        self.blocks = blocks
+        self.loose = {block for pair, relation in relations.items() if relation.open for block in pair}
+        self.undecided = undecided
+
+    def in_doubt(self, day: date, way: int) -> set[Decimal] | None:
+        """The balances at the end of ``day`` (``way`` 1) or at its start (-1), whichever of its lines are
+        one; None if that cannot be told. The last line of a day is the last one there of some statement
+        (the first one, the first), so they are the balances that the statements have at that place."""
+        here = [b for b in self.blocks if b.dates[0] <= day <= b.dates[-1]]
+        found = set()
+        for x in (x for b in here if b.stated for x in b.readings):
+            at = bisect_right(x.dates, day) if way == 1 else bisect_left(x.dates, day)
+            k = bisect_left(x.stated, at)  # of the stated balances the next one; k - 1 is the one before
+            k = max(k - 1, 0) if way == 1 else min(k, len(x.stated) - 1)
+            found.add(x.openings[k] + x.moved[at])
+        for b in here:
+            if not b.stated:  # it comes before those or after them; anywhere, if it may share lines
+                if b in self.loose or len(found) > MAX_LINKS:
+                    return None
+                net = b.moved[bisect_right(b.dates, day)] - b.moved[bisect_left(b.dates, day)]
+                found |= {balance + way * net for balance in found}
+        return found
+
+    def settled(self, line: StatementLine, way: int) -> set[Decimal] | None:
+        """How far that balance may be from the one in the run, for the day of a line that is not in doubt:
+        not at all, unless its lines run on in several orders. None if not all of those are known."""
+        for group, used in self.undecided:
+            if line in group.lines(used):
+                return None if group.untried else {o.side(-way) - used.side(-way) for o in group.options}
+        return {ZERO}
+
+
+def _breaks(
+    lines: list[StatementLine], low: int, high: int, unsettled: set[StatementLine], beside: _Beside
+) -> list[Finding]:
     """Each stated balance that does not follow from the one before it, with a line of the period
-    (``lines[low:high]``) at either end or between them. Not across an unsettled line: one that may be
-    there twice proves nothing about the balances around it."""
+    (``lines[low:high]``) at either end or between them. Not across an unsettled line of the period: one
+    that may be there twice proves nothing about the balances around it. Across those outside it only if
+    the balances do not run on whichever of them are one: then a statement is missing all the same."""
     moved = list(accumulate((line.amount for line in lines), initial=ZERO))
     doubts = list(accumulate((line in unsettled for line in lines), initial=0))
+
+    def openings(i: int, balance: Decimal, way: int) -> set[Decimal] | None:
+        """What the balance stated on line ``i``, the nearest to an edge, may make the one before
+        ``lines[0]``; None if that cannot be told."""
+        day = lines[i].date
+        doubtful = [s for s in (lines[i:low] if way == 1 else lines[high : i + 1]) if s in unsettled]
+        if not doubtful:
+            others = beside.settled(lines[i], way)
+            return None if others is None else {balance - moved[i + 1] + other for other in others}
+        if any(s.date != day for s in doubtful):  # on a day for which no balance is stated
+            return None
+        at = bisect_right(lines, day, key=_date) if way == 1 else bisect_left(lines, day, key=_date)
+        possible = beside.in_doubt(day, way)
+        return None if possible is None else {there - moved[at] for there in possible}
+
     found = []
     for (i, balance), (j, later) in pairwise(_stated(lines)):
         implied = later - (moved[j + 1] - moved[i + 1])
-        if implied != balance and i < high and j >= low and doubts[j + 1] == doubts[i]:
-            found.append(Finding(BREAK, (lines[i], lines[j]), (balance, implied)))
+        if implied == balance or i >= high or j < low:
+            continue
+        if doubts[j + 1] > doubts[i]:
+            if doubts[min(high, j + 1)] > doubts[max(low, i)]:
+                continue
+            before, after = openings(i, balance, 1), openings(j, later, -1)
+            if before is None or after is None or not before.isdisjoint(after):
+                continue
+        found.append(Finding(BREAK, (lines[i], lines[j]), (balance, implied)))
     return found
 
 
@@ -766,9 +883,7 @@ class _Doubt:
     lines: list[StatementLine] = field(default_factory=list)
 
 
-def _doubt(
-    undecided: list[tuple[_Group, _Option]], period: list[StatementLine], breaks: list[Finding], usable: bool
-) -> _Doubt:
+def _doubt(undecided: Undecided, period: list[StatementLine], breaks: list[Finding], usable: bool) -> _Doubt:
     """Whether another order would give another opening or closing balance, or another break.
     A run that is not ``usable`` has no opening or closing balance to doubt."""
     doubt = _Doubt()
@@ -780,7 +895,6 @@ def _doubt(
         if not usable:
             doubt.lines += [s for s in lines if s.date in days]
             continue
-        # Two orders of a circuit never give one balance, so a few of them stand for all.
         others = (group.lines(o) for o in group.options if o is not used)
         ways = [
             [s for s in way if first.date <= s.date <= last.date]
@@ -788,10 +902,11 @@ def _doubt(
         ]
         openings = {None if s.balance is None else s.balance - s.amount for way in ways for s in way[:1]}
         closings = {s.balance for way in ways for s in way[-1:]}
-        if ways[0][:1] == [first] and (group.untried or len(openings) > 1):
+        unseen = group.untried or len(group.options) > len(ways)
+        if ways[0][:1] == [first] and (unseen or len(openings) > 1):
             doubt.opening = True
             days.add(first.date)
-        if ways[0][-1:] == [last] and (group.untried or len(closings) > 1):
+        if ways[0][-1:] == [last] and (unseen or len(closings) > 1):
             doubt.closing = True
             days.add(last.date)
         doubt.lines += [s for s in lines if s.date in days]
@@ -810,14 +925,21 @@ def build_run(statements: Sequence[Sequence[StatementLine]], start: date, end: d
     lists them, in upload order) form, and what is to be said about it."""
     blocks, relations = _assemble(_blocks(statements))
     lines, undecided = _arrange(blocks, relations)
-    low = bisect_left(lines, start, key=lambda s: s.date)
-    high = bisect_right(lines, end, key=lambda s: s.date)
+    low = bisect_left(lines, start, key=_date)
+    high = bisect_right(lines, end, key=_date)
     period = lines[low:high]
     if not period:
         return StatementRun((), (Finding(EMPTY),), usable=False)
 
     unsettled = _unsettled(blocks, relations, lines, start, end)
-    breaks = _breaks(lines, low, high, unsettled)
+    # Two blocks in doubt are both in the run. If they lie within one day, that alone makes gaps there.
+    crowded = {
+        a.dates[0]
+        for (a, b), relation in relations.items()
+        if relation.open and start <= a.dates[0] == a.dates[-1] == b.dates[0] == b.dates[-1] <= end
+    }
+    unproven = unsettled | {s for s in lines if s.date in crowded}
+    breaks = _breaks(lines, low, high, unproven, _Beside(blocks, relations, undecided))
     inside = [f for f in breaks if all(start <= s.date <= end for s in f.lines)]
     in_doubt = [s for s in period if s in unsettled]
     usable = not (inside or in_doubt)

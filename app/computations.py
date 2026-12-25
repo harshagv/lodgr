@@ -3,12 +3,14 @@ docstring of tests/scenarios/test_results_of_older_logic.py).
 
 **When to raise a number.** ``REVISIONS`` has a whole number for each computation that gives figures: the
 reconciliations by their ``kind``, the returns by their ``form``. A fix that changes what a computation gives
-for the same documents, facts and rules (a figure, or whether there is one) raises its number by one, in the
-same commit. No other change does: if every release raised them, every result would be flagged and the flag
-would mean nothing. A fix in code that two computations share raises both (``parse_xero``: ``ledger_vs_feed``
-and ``BAS``). **No test can force this,** because none can tell that a figure was meant to change. If it is
-forgotten, the old, wrong figures look like new ones, so whoever writes such a fix and whoever reviews it has to
-think of it. A computation built later is added at 1; without a number its results are not stored.
+for the same documents, facts and rules (a figure, whether there is one, or a red flag on a figure that did not
+carry it) raises its number by one, in the same commit. No other change does, not even a flag taken away or
+reworded: if every release raised them, every result would be flagged and the flag would mean nothing. A fix in
+code that two computations share raises both (``parse_xero``: ``ledger_vs_feed`` and ``BAS``). **Only a new flag
+code is noticed by a test** (``FLAG_CODES`` in the contract); none can tell that a figure was meant to change, or
+that an old flag stands in more cases. If it is forgotten, the old, wrong figures look like new ones, or an
+approver never sees the flag, so whoever writes such a fix and whoever reviews it has to think of it. A
+computation built later is added at 1; without a number its results are not stored.
 
 **Older.** A result is stored with the revisions that made it, in the same transaction: for each run
 (``TaskComputations``), each time a version becomes a return's current one, and for each export
@@ -40,7 +42,7 @@ from app.schemas import Outcome
 REVISIONS: dict[str, int] = {
     "bank": 1,
     "gstr2b_itc": 1,
-    "ledger_vs_feed": 1,
+    "ledger_vs_feed": 2,
     "GSTR-3B": 1,
     "BAS": 1,
 }

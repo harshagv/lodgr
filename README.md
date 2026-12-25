@@ -127,11 +127,11 @@ POST /api/clients/{client_id}/documents/{document_id}/withdraw   {"reason": "...
   `withdrawn_documents` does not prove that no withdrawn document was used; run or redraft them again to be
   sure.
 
-**Results of an older computation.** A fix can change how a figure is computed. Each task, return and export
-record therefore says in `older_computation` whether the computation that made it has been corrected since. It
-also says `true` when Lodgr has no record of which one made it: that is so for every reconciliation, draft and
-export from before this was added (December 2026), so at the first start after that upgrade all of them are
-flagged.
+**Results of an older computation.** A fix can change how a figure is computed, or add a red flag to it. Each
+task, return and export record therefore says in `older_computation` whether the computation that made it has
+been corrected since. It also says `true` when Lodgr has no record of which one made it: that is so for every
+reconciliation, draft and export from before this was added (December 2026), so at the first start after that
+upgrade all of them are flagged.
 
 - **A flagged return goes no further:** nobody can send it for review, approve it, export it or export it again
   (`409`, with what to do) until it is redrafted. A return in review has to be reopened first; one that was
@@ -163,13 +163,14 @@ which replaces the whole profile):
 The bank statements are CSV files with the columns `Date,Description,Debit,Credit,Balance` (dates
 DD/MM/YYYY), oldest or newest line first, uploaded in any order. Together they must be one continuous
 record of the one account: each stated balance follows from the one before it. They may overlap (a
-quarter on top of its months, or the same export twice); shared lines are counted once. A blank balance
-says nothing: a line that only one copy states has that balance, and where no shared line is stated on
-both, the balances around them decide whether it is one payment or two. Still keep the Balance column
-filled: without it Lodgr cannot check the lines, and often cannot tell a repeated line from a second
-payment. Also upload a statement that reaches past each end of the period if there is one: only then
-does a missing first or last month show. `data.statement_findings` says what was found, with the lines
-concerned and what to do:
+quarter on top of its months, or the same export twice); shared lines are counted once, unless the
+balance came back to where it was (a fee refunded and charged again) and both counts fit: then the run
+is `unknown`, except where the shared lines net to nil. A blank balance says nothing: a line that only
+one copy states has that balance, and where no shared line is stated on both, the balances around them
+decide whether it is one payment or two. Still keep the Balance column filled: without it Lodgr cannot
+check the lines, and often cannot tell a repeated line from a second payment. Also upload a statement
+with balances that reaches past each end of the period if there is one: only then does a missing first or
+last month show. `data.statement_findings` says what was found, with the lines concerned and what to do:
 
 | Finding | Run | Meaning |
 |---|---|---|
