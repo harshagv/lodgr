@@ -16,7 +16,12 @@ A bank number has no check digits, so it needs a word directly before it that ca
 "account", "a/c", "acct" or "BSB", also at the end of a longer name (bank_account), or "acc" or "ac"; with or
 without "no", "number", "#" and the like, and in the signs of Markdown or a key (**Account:**, [account] =>;
 ISS-0078). It has 6 digits or more; 8 where the word may mean something else ("paid on account, 120000", "AC 230000
-units"). A whole amount of that length is masked with it: nothing tells the two apart.
+units"). A whole amount of that length is masked with it: nothing tells the two apart. "BSB" also names the account
+number behind the BSB, of 5 to 10 digits, after one of , / ; | or a tab or a line break (ISS-0084), and may be joined
+to one of the other words before the two ("BSB/Account: 062-000/12345678").
+
+"_" between the groups of an Aadhaar number or a TFN counts only directly after the word that names it, or signs
+and "no" after that (TFN_876_543_202.pdf; ISS-0085): names of files have it between digits of any kind.
 
 What is masked before it is stored is lost, so these stay readable, also after such a word: dates, months,
 financial years, amounts with two decimals (``_NO_ACCOUNT``), ids and hashes (``_ID``).
@@ -36,8 +41,9 @@ on what Python would print by itself: warnings, and errors nothing caught.
 
 Not masked: a GSTIN, an ACN after its name, or an ABN that does not follow such a word (public register numbers),
 and so one in 89 TFNs behind two digits that no date explains, which pass for an ABN with them; a bank number with
-no such word directly before it, as the second of two, or with letters in it; a number joined to any other word
-(INV876543202); names and other words, which an error may quote. A database statement's values stay out of its
+no such word directly before it, as the second of two (but for the one behind a BSB), or with letters in it; a number
+joined to any other word (INV876543202), or with "_" between its groups and no word that names it
+(ZZZ_876_543_202.pdf); names and other words, which an error may quote. A database statement's values stay out of its
 error altogether (``hide_parameters``, app.db), but PostgreSQL may still quote a row in its own words.
 """
 
@@ -171,24 +177,41 @@ _PAN = re.compile(
 _WORD = r"(?:(?<![A-Za-z\d])|(?<=[a-z])(?=[A-Z]))"
 _NO = r"[\s._-]*+(?i:numbers?|num|no(?:[\"']?s)?|#)"
 _SIGNS = r"[\s:;=,.#_(\[\]|>*\"'`-]*+"
-_DIGITS = r"(?P<num>\d[\d -]{4,22}\d+)(?=(?P<more>[ -]++\d|(?:  ?|-)\x01)?)"
-_BANK = re.compile(
-    rf"(?=[ABab])(?:(?P<account>(?i:bank[\s_-]*+accounts|account|acct)|{_WORD}(?i:a/c))|(?P<bsb>{_WORD}(?i:bsb))"
-    rf"|{_WORD}(?i:acc?|a[-_]c(?={_NO})))"  # A-c, A_c: "A/c" in the name of a file
+_MORE = r"(?=(?P<more>[ -]++\d|(?:  ?|-)\x01)?)"
+_DIGITS = rf"(?P<num>\d[\d -]{{4,22}}\d+){_MORE}"
+_ACCOUNT_WORD = rf"(?:(?i:bank[\s_-]*+accounts|account|acct)|{_WORD}(?i:a/c))"
+_SHORT_WORD = rf"{_WORD}(?i:acc?|a[-_]c(?={_NO}))"  # A-c, A_c: "A/c" in the name of a file
+_TO_NUMBER = (
     rf"(?P<no>{_NO}\.?)?+"
     r"(?:[ _-]?[1-9]\d?(?=[\"'`*\]]*+\s*+[:=]))?+"  # the 2 of "bank_account_2: "
-    rf"(?P<signs>{_SIGNS}(?:(?i:is)(?![A-Za-z]){_SIGNS})?+){_DIGITS}"
+    rf"(?P<signs>{_SIGNS}(?:(?i:is)(?![A-Za-z]){_SIGNS})?+)"
+)
+# "BSB" may be joined to one of the other words, as forms ask for the two: "BSB/Account No.: ", "BSB and Acc ".
+_AND = r"[\s_]*+(?:[/&+,;:|.-]|(?i:and))?+[\s_]*+"
+_BSB_WORD = rf"{_WORD}(?i:bsb)(?P<joined>(?:{_NO}\.?)?+{_AND}(?:{_ACCOUNT_WORD}|{_SHORT_WORD}))?+"
+_BSB = rf"\d{{3}}{_WIDE}\d{{3}}(?!\d)"
+_BANK = re.compile(
+    rf"(?=[ABab])(?:(?P<account>{_ACCOUNT_WORD})|(?P<bsb>{_BSB_WORD})|{_SHORT_WORD}){_TO_NUMBER}{_DIGITS}"
+)
+# The account number behind the BSB that such a word names, after one sign, a tab or a line break. It has 5 to 10
+# digits: neither a second BSB (062-000) nor the first ten of more. Two spaces may stand in it, or end it.
+_BEHIND_A_BSB = re.compile(
+    rf"(?=[Bb]){_BSB_WORD}{_TO_NUMBER}{_BSB}(?! *+\d)\s*+[,/;|]?+\s*+(?!\d{{3}}-\d{{3}}(?!-?\d))"
+    rf"(?P<num>\d(?:{_WIDE}\d){{4,9}}+(?!{_WIDE}\d)|\d(?:[ -]?\d){{4,9}}+(?![ -]?\d)){_MORE}"
 )
 _ANY_DIGITS = re.compile(rf"(?=\d){_START}{_DIGITS}")
 
 
-def _three_groups(size: int, word: str, *gaps: str) -> re.Pattern[str]:
-    """An Aadhaar number or a TFN: three groups of ``size`` digits, with one of ``gaps`` between them, also
-    directly after the ``word`` that names it. "more" is what would make another one with its last group."""
+def _three_groups(size: int, before: str, *gaps: str) -> re.Pattern[str]:
+    """An Aadhaar number or a TFN: three groups of ``size`` digits, with one of ``gaps`` between them, after
+    ``before``. "more" is what would make another one with its last group."""
     num = "|".join(rf"\d{{{size}}}(?:{gap}\d{{{size}}}){{2}}" for gap in gaps)
-    return re.compile(
-        rf"(?=\d)(?:{_START}|(?i:{word}))(?P<num>{num}){_END}(?=(?P<more>(?:{_WIDE}\d{{{size}}}){{2}})?)"
-    )
+    return re.compile(rf"{before}(?P<num>{num}){_END}(?=(?P<more>(?:{_WIDE}\d{{{size}}}){{2}})?)")
+
+
+# What may stand between the word that names such a number and one with "_" between its groups.
+_NAMING_SIGN = r"[\s_:=#.\"'`-]"
+_NAMING_SIGNS = rf"{_NAMING_SIGN}*+(?:{_NO}{_NAMING_SIGN}*+)?+"
 
 
 # Public numbers: an ABN in one piece or in its groups, or in any directly after "ABN"; an ACN after "ACN".
@@ -293,7 +316,7 @@ def is_tfn(text: str) -> bool:
 
 def _tail(value: str, keep: int) -> str:
     """A mark for each character of a number but the last ``keep``, without what stands between its groups."""
-    value = value.replace(" ", "").replace("-", "")
+    value = re.sub("[ _-]", "", value)
     return "•" * max(len(value) - keep, 0) + value[max(len(value) - keep, 0) :]
 
 
@@ -313,6 +336,8 @@ def _bank_shown(m: re.Match[str], least: int = 8) -> int | None:
 def _bank_said(m: re.Match[str]) -> int | None:
     """For ``_BANK``: how many digits it takes depends on how clearly the words and signs before them say what
     they are."""
+    if m["joined"] and not re.match(_BSB, m["num"]):
+        return None  # what the other word says counts
     # The "*" of Markdown says nothing (**Account** 123456); one between spaces does (a fee per account * 120000).
     signs = re.sub(r"(?<!\s)\*|\*(?!\s)", "", m["signs"])
     if clear := ":" in signs or "=" in signs:
@@ -350,8 +375,17 @@ def _valid(is_one: Callable[[str], bool]) -> Callable[[re.Match[str]], int | Non
 
 
 def _aadhaar_and_tfn(*gaps: str) -> tuple[_Kind, _Kind]:
-    aadhaar = _three_groups(4, r"(?<=aadhaar)|(?<=aadhar)|(?<=uid)(?<![a-z]uid)", *gaps)
-    return (aadhaar, _checked(is_aadhaar, 4)), (_three_groups(3, "(?<=tfn)", *gaps), _checked(is_tfn, 3))
+    """Anywhere, also directly after the word that names it."""
+    aadhaar = rf"(?=\d)(?:{_START}|(?i:(?<=aadhaar)|(?<=aadhar)|(?<=uid)(?<![a-z]uid)))"
+    tfn = rf"(?=\d)(?:{_START}|(?i:(?<=tfn)))"
+    return (
+        (_three_groups(4, aadhaar, *gaps), _checked(is_aadhaar, 4)),
+        (_three_groups(3, tfn, *gaps), _checked(is_tfn, 3)),
+    )
+
+
+def _with_underscore(shown: Callable[[re.Match[str]], int | None]) -> Callable[[re.Match[str]], int | None]:
+    return lambda m: shown(m) if "_" in m["num"] else None
 
 
 _PUBLIC: tuple[_Kind, ...] = (
@@ -362,6 +396,18 @@ _EVEN = _aadhaar_and_tfn("[ -]?", "  ")
 # Two spaces in one place only. These come last: in "048  876 543 202" they set a number apart from other digits,
 # though the first nine pass for a TFN too.
 _UNEVEN = _aadhaar_and_tfn(_WIDE)
+# "_" is what the names of files have between any digits (scan_2026_0915_1200), so between the groups of a number it
+# counts only directly after the word that names that. There the check digits alone decide.
+_WITH_UNDERSCORES: tuple[_Kind, ...] = (
+    (
+        _three_groups(4, rf"(?:(?i:aadhaar|aadhar)|{_WORD}(?i:uid)){_NAMING_SIGNS}", "(?:  ?|[_-])"),
+        _with_underscore(_checked(is_aadhaar, 4)),
+    ),
+    (
+        _three_groups(3, rf"(?i:tfn){_NAMING_SIGNS}", "(?:  ?|[_-])"),
+        _with_underscore(_checked(is_tfn, 3)),
+    ),
+)
 
 
 def _search(text: str, *kinds: _Kind, inside: bool = False) -> list[_Number]:
@@ -408,9 +454,9 @@ def _united(found: list[_Number]) -> list[_Number]:
 _Found = list[tuple[int, int, str]]  # start, end, what to show there
 
 
-def _find(plain: str, in_bank_fact: bool = False) -> _Found:
+def _find(plain: str, in_bank_fact: bool = False, or_before: Iterable[str] = ()) -> _Found:
     """The identifiers in ``plain``. Each is looked for whatever other number stands beside it or shares digits
-    with it; only what stays readable is out of the way before."""
+    with it; only what stays readable is out of the way before. ``or_before``: what ``plain`` may as well begin with."""
     tokens = _search(plain, (_API_TOKEN, lambda m: 0))
     text = _covered(plain, tokens)
     text = _covered(text, _search(text, (_ID, lambda m: 0)))
@@ -421,17 +467,23 @@ def _find(plain: str, in_bank_fact: bool = False) -> _Found:
     no_abn = [(start, _row_end(no_dates, end), 0) for start, end, _ in found]
     if in_bank_fact:
         found += _search(_covered(no_dates, found), (_ANY_DIGITS, _bank_shown))
-    no_banks = _covered(text, found)
+    dates = _search(text, (_COMPLETE, _complete))
+    # Three of its digits are shown, not four: it may have five only, or pass for a TFN as well.
+    behind = _search(_covered(no_dates, dates), (_BEHIND_A_BSB, lambda m: 0 if m["more"] else 3))
+    no_banks = _covered(text, found + behind)
     pans = _search(no_banks, (_PAN, lambda m: 4))
 
-    dates = _search(text, (_COMPLETE, _complete))
+    # With ``behind`` uncovered: "ACN" joined to its last digit begins no word, now or when masked again.
     public = _search(_covered(text, no_abn + found + dates), *_PUBLIC)
+    named = [n for word in ("", *or_before) for n in _search(word + text[len(word) :], *_WITH_UNDERSCORES)]
+    found += behind
     # Not a date that a bank number has begun: what is left of it may be a part of the next number.
-    text = _covered(text, public + [n for n in dates if _TAKEN not in no_banks[n[0] : n[1]]])
+    text = _covered(text, [n for n in public + dates if _TAKEN not in no_banks[n[0] : n[1]]])
     for kinds in (_EVEN, _UNEVEN) if "  " in text else (_EVEN,):
         numbers = _search(text, *kinds, inside=True)
         text = _covered(text, numbers)
         found += numbers
+    found += named
 
     masks = [(start, end, _tail(plain[start:end], shown)) for start, end, shown in _united(found + pans)]
     return sorted([(start, end, "lodgr_[token]") for start, end, _ in tokens] + masks)
@@ -445,7 +497,7 @@ def _replace(text: str, found: _Found) -> str:
     return "".join([*parts, text[at:]])
 
 
-def _mask(text: str, in_bank_fact: bool = False) -> str:
+def _mask(text: str, in_bank_fact: bool = False, or_before: Iterable[str] = ()) -> str:
     # Before _read, which would take the last digits of a token for a part of the number behind it.
     text = _API_TOKEN.sub("lodgr_[token]", text)
     # Fully decoded first. A browser encodes a space but no dash: as it stands, only the second number is found in
@@ -454,7 +506,7 @@ def _mask(text: str, in_bank_fact: bool = False) -> str:
     for sign, encoded in (("%", _ENCODED_AGAIN), ("", None), ("%", _ENCODED), ("%25", _ENCODED_AGAIN)):
         if sign in text:
             plain, origin = _read(text, encoded)
-            found = _find(plain, in_bank_fact)
+            found = _find(plain, in_bank_fact, or_before)
             text = _replace(text, [(origin(start), origin(end), shown) for start, end, shown in found])
     return text
 
@@ -473,6 +525,8 @@ class _Said(Flag):
     BANK = auto()
     # It ends with one, as a text does before a number: so the value may begin with one of 6 digits.
     ACCOUNT = auto()
+    # The same, and that word is "BSB": so an account number may stand behind that one.
+    BSB = auto()
     TFN = auto()
     AADHAAR = auto()
 
@@ -486,7 +540,13 @@ _NAMES = {
     _Said.TFN: re.compile(r"(?i:tfn|tax[ _-]?file[ _-]?n(?:o|um))"),
     _Said.AADHAAR: re.compile(rf"(?i:aadhaar|aadhar)|{_WORD}(?i:uid)(?![a-z])"),
 }
-_BEFORE = "account no: "
+# What a text would have before such a value, all of one length: any of them may stand in the place of another.
+_BEFORE = {
+    _Said.BSB: "       bsb: ",
+    _Said.ACCOUNT: "account no: ",
+    _Said.TFN: "       tfn: ",
+    _Said.AADHAAR: "   aadhaar: ",
+}
 
 
 def _said_by(name: str) -> _Said:
@@ -495,18 +555,21 @@ def _said_by(name: str) -> _Said:
     for what, pattern in _NAMES.items():
         if pattern.search(plain):
             said |= what
-    # Ask the rule for text, so that there is only one: would it mask a number of 6 digits after this name?
-    after = f"{plain}: 000000"
-    if _Said.BANK in said and any(end == len(after) for _, end, _ in _find(after)):
-        said |= _Said.ACCOUNT
+    # Ask the rule for text, so that there is only one: would it mask a number of 6 digits after this name, and
+    # another one behind that?
+    if _Said.BANK in said:
+        first = f"{plain}: 000000"
+        ends = {end for _, end, _ in _find(f"{first}/000000")}
+        if len(first) in ends:
+            said |= _Said.ACCOUNT
+        if len(f"{first}/000000") in ends:
+            said |= _Said.BSB
     return said
 
 
 def _mask_fact(text: str, said: _Said) -> str:
-    if _Said.BANK not in said:
-        return mask_text(text)
-    before = _BEFORE if _Said.ACCOUNT in said else ""
-    return _mask(before + text, in_bank_fact=True)[len(before) :]
+    before, *others = [word for what, word in _BEFORE.items() if what in said] or [""]
+    return _mask(before + text, _Said.BANK in said, others)[len(before) :]
 
 
 def _mask_number(value: int | float, said: _Said) -> int | float | str:
@@ -553,7 +616,7 @@ def _mask_value(value: Any, said: _Said) -> Any:
     if isinstance(value, int | float):  # True is 1: never masked
         return _mask_number(value, said)
     if isinstance(value, dict):
-        within = said & ~_Said.ACCOUNT  # that is only for the name directly before a value
+        within = said & ~(_Said.ACCOUNT | _Said.BSB)  # these are only for the name directly before a value
         return {
             shown: _mask_value(v, within | _said_by(str(name)))
             for shown, (name, v) in zip(_mask_names(value), value.items(), strict=True)

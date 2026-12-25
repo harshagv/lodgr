@@ -82,3 +82,34 @@ notes: |
   FOR THE FIXER, tried on a throwaway copy (not committed), with ISS-0084: all cases pass, and the canaries and the unit
   tests of the masker as before. Two patterns of their own, looked for last, on what the others leave. For facts, _mask_fact
   has to put "tfn: " or "aadhaar: " before the value, as it does "account no: ". _tail leaves out "_" too.
+
+  FIXER-59 (2026-12-25, branch fix/ISS-0085-underscores-and-bsb from 7c71b69), for this issue and ISS-0084:
+  - BUILT, app/masking.py: _WITH_UNDERSCORES, two patterns of their own: the word, signs with one "no", three groups
+    with at least one "_" between them, the check digits. They are looked for before dates are taken out, as the word
+    decides (ruling on UID_2026_0915_1200.pdf). For facts, _mask_fact puts the word before the value (_BEFORE); a fact
+    named for more than one kind (tfn_or_aadhaar) counts for each. README "Logs" says what is masked and what is not.
+  - TESTS: all 12 ids of failing_tests pass. New ones in unit/test_masking_side_by_side.py, with its own check digits;
+    no existing unit test changed. Of 54 ways to break the code (both issues) the unit tests catch 54, the canaries 27.
+  - MEASURED with check-digit code of my own (scripts not committed). 150,000 valid numbers with "_" after such a word,
+    in eight spellings (plain, encoded once, twice, whole, in part, with "+", as a file name, quoted): readable before
+    149,789, now none. The script still flags 7: a last group, which is shown, that repeats digits of the first ones.
+  - NEEDLESSLY MASKED, % before -> now, 8,000 each: a year, date and time after "UID_" or "Aadhaar_" 0 -> 10.0, any
+    three groups of three after "tfn_" 0 -> 8.5 (both as ruled); tfn_2026_09_15.pdf, wrong check digits,
+    scan_2026_0915_1200.pdf, ZZZ_876_543_202.pdf, ZZZ_nnnn_nnnn_nnnn.pdf, an account code and a period: 0 -> 0.
+  - NOTHING ELSE CHANGES: of 250,000 random texts, half of them encoded in part or whole, the 123,282 without either
+    form come out byte for byte as before. Masking twice changed 2 texts and 2 of 83,335 facts, the same ones as before
+    (last point). In one of 119,525 texts compared digit by digit one digit more is shown: see ISS-0084, "joined".
+  - TIME, both issues, CPU time in one run: ordinary lines 11 to 25 % more (an access line 30 -> 33 microseconds),
+    facts 30 %. 434 kinds of long texts: 64,000 characters take 0.19 s at most (0.19 before) and 8.5 times as long as
+    8,000 at most, so it grows with the length.
+  - CHOICES the contract leaves open: each gap has a sign (tfn_876543_202 stays); signs may be line breaks; "clientUid"
+    is "uid", as in names of facts; tfn_876_543_202.50 is masked, the word comes first.
+  - STILL READABLE, always: "TFN (876_543_202)", "TFN, 876_543_202", "**TFN:** 876_543_202", "TFN => 876_543_202" (with
+    spaces for "_" these are masked); tax_file_number_876_543_202.pdf and Aadhaar_card_2345_6789_1077.pdf (as the name
+    of a fact "tax_file_number" does count); TFN__876__543__202; the second number in TFN_876_543_202_876_549_013.pdf;
+    in a fact "tfn_note" the value "old 876_543_202". Recommended: brackets, comma, "*" and ">" as signs, and the two
+    longer names as words. The check digits keep that cheap. It takes a ruling and tests of Team 1.
+  - OLDER THAN THIS, not changed: an ACN joined to a masked number ("... 7922ACN 858 334 148") changes when it is
+    masked twice; "510268372026-09-15 876 543 742", an Aadhaar number that runs into a date, leaves the TFN readable
+    the first time, as 15 and the TFN pass for an ABN.
+  - WHAT WAS STORED BEFORE THIS FIX stays as it is.

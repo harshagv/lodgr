@@ -74,6 +74,12 @@ or from 8 where the word may mean something else ("paid on account, 12000000"). 
 masked there too. Dates, amounts with two decimals, ids and GSTINs stay readable, and so does an ABN, except
 directly after such a word. An ACN stays readable directly after "ACN" if its check digit is right.
 
+The account number behind a BSB, 5 to 10 digits, is masked too when a comma, "/", ";", "|", a tab or a line break
+stands between the two ("BSB/Account: 062-000/12345678"), and so is a whole amount there; it stays readable when the
+BSB is in brackets or no word stands before it. "_" between the groups of an Aadhaar number or a TFN counts only
+directly after Aadhaar, Aadhar, UID or TFN: TFN_876_543_202.pdf is masked, ZZZ_876_543_202.pdf is not. A bank number
+with "_" between its groups is not recognised as one.
+
 What stands beside a number does not keep it from being masked, also with only a space between. A date, a time
 or an amount beside it stays readable. Where digits in a row could be two numbers that overlap, all of both is
 hidden but the last three or four digits, so a year or a figure beside a number may be hidden with it. One case
