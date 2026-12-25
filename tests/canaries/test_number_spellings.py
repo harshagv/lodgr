@@ -1,12 +1,13 @@
 """Identifiers are masked however people write them, and ordinary text is not (ISS-0071, ISS-0077, ISS-0078,
-ISS-0084, ISS-0085).
+ISS-0084, ISS-0085, ISS-0087).
 
 Sources: CLAUDE.md "Data protection" (PAN, Aadhaar, TFN and bank numbers "masked in the UI and never sent to
 logs, alerts or model prompts") and "Canary tests"; the user's decisions of 2026-12-23 (ISS-0068: more words
 announce a bank number, for every use of the masker; a GSTIN stays readable, though it holds its owner's PAN;
 names and other words may stay), of 2026-12-24 (ISS-0071: the rulings below) and of 2026-12-25 (ISS-0071: an ABN
 directly after an account word is masked; ISS-0078: an ACN stays readable after "ACN"; ISS-0084: the account number
-behind a BSB; ISS-0085: "_" between the groups of a number, only after the word that names it). It goes on from
+behind a BSB; ISS-0085: "_" between the groups of a number, only after the word that names it; ISS-0087: ":" and another
+figure behind that account number, more signs and longer names before a number with "_"). It goes on from
 tests/canaries/test_server_log.py, rule 2: how a number is written does not matter. What bank wording was checked is
 under "Wording" below.
 
@@ -37,15 +38,19 @@ THE CONTRACT, for whatever is masked before it is stored, shown or logged: agent
    space on both sides it is one of the other signs of (c). It says nothing by itself: a number after "*" and no such
    word stays as it is. The rest of the text stays as it is.
 
-   **The account number behind a BSB** (ISS-0084). When ``BSB`` and the BSB, six digits (``062-000``, ``062 000``,
-   ``062000``), stand as in (a) or (b), the next number is masked too, from 5 to 10 digits, in one piece or in groups
-   with a space or a dash. Between the two stands one of ``,`` ``/`` ``;`` ``|``, a tab or a line break, with any spaces and line
-   breaks around it. ``BSB`` may be joined to one account or short word, by a space, a sign, "and" or "&"
-   (``BSB/Account:``, ``BSB-Acc:``, "BSB Acc", "BSB and account number:"). Both are masked, each by itself, also the BSB
-   where a short word stands between ("BSB Acc 062-000 / 123456"), and what stands between them stays.
+   **The account number behind a BSB** (ISS-0084, ISS-0087). When ``BSB`` and the BSB, six digits (``062-000``,
+   ``062 000``, ``062000``), stand as in (a) or (b), the next number is masked too, from 5 to 10 digits, in one piece or in
+   groups with a space or a dash. When more than ten digits stand there with nothing but spaces and dashes between,
+   the first group alone counts: with 5 to 10 digits it is masked, and what follows it, a balance say, stays as it is
+   or is masked by a rule of its own ("062-000, 12345678 1200"). Between the two stands one of ``,`` ``/`` ``;`` ``:``
+   ``|``, a tab or a line break, with any spaces and line breaks around it. ``BSB`` may be joined to one account or
+   short word, by a space, a sign, "and" or "&" (``BSB/Account:``, ``BSB-Acc:``, "BSB Acc", "BSB and account
+   number:"). Both are masked, each by itself, also the BSB where a short word stands between ("BSB Acc 062-000 /
+   123456"), and what stands between them stays.
    In the audit log the name of a fact is such a word before its value (rule 2: ``refund_bsb``, ``bsb_account``).
-   Readable there: the forms of rule 6, an ABN and any other number of 11 digits or more (whole, not cut to ten),
-   fewer than 5 digits, a second BSB (``062-000``), and whatever a word or another sign separates ("INV 1234567", "$250000").
+   Readable there: the forms of rule 6, an ABN, a number of 11 digits or more in one piece (whole, not cut to ten), more
+   than ten digits whose first group has fewer than 5 ("1234 5678 1200"), fewer than 5 digits, a second BSB (``062-000``),
+   and whatever a word or another sign separates ("INV 1234567", "$250000").
    And as the user decided before: "BSB (062-000) 12345678", and every pair without the word ("062-000 12345678").
 
 2. **Client profiles, and any other data in the audit log.** The name of a fact counts as the word before its
@@ -64,18 +69,21 @@ THE CONTRACT, for whatever is masked before it is stored, shown or logged: agent
    The same when they are percent-encoded (``%C2%A0``) or written as quoted data has them (``\\xa0``, ``\\u202f``).
    An ABN written so stays readable.
 
-   **"_"** (ISS-0085) counts as a dash between the groups of an Aadhaar number or a TFN only directly after the word that
-   names it: ``Aadhaar``, ``Aadhar``, ``UID`` or ``TFN``, also at the end of a longer name (``director_tfn``; "guid" is another
-   word). Between the word and the number may stand nothing or signs (spaces, ``_ - : = # .`` and quotes), and "no",
-   "num" or "number" among them. Each gap may be "_", a space or a dash ("876_549-021"). In the audit log the name of a
+   **"_"** (ISS-0085, ISS-0087) counts as a dash between the groups of an Aadhaar number or a TFN only directly after the
+   name of it: ``Aadhaar``, ``Aadhar``, ``UID``, ``TFN``, ``Aadhaar card``, ``Aadhar card`` or ``tax file number`` (``no``, ``num``),
+   the last three also with "_", "-" or nothing between their words (``tax_file_number``, ``TaxFileNo``, ``AadhaarCard``);
+   also at the end of a longer name (``director_tfn``; "guid" is another word). Between the name and the number may stand
+   nothing or signs, as many as there are (spaces, ``_ - : = # . , * > ( ) [ ] { }`` and quotes), and "no", "num" or "number"
+   among them. Each gap may be "_", a space or a dash ("876_549-021"). In the audit log the name of a
    fact is such a word before its value (rule 2), and an identifier written so in a name is masked too.
    There the check digits alone decide: with a wrong one the digits stay readable, with the right ones they are
    masked, also when they look like a date and a time (``UID_2026_0915_1200``; rule 6: a number can begin with a
-   year). Without the word, or with another one between (``TFN_ZZZ_876_549_143.pdf``), "_" stays what it is in the name of
+   year). Without the name, with a part of it (``tax_file_876_549_143.pdf``, "UID card"), or with another word between
+   (``TFN_ZZZ_876_549_143.pdf``, "TFN (AU) ..."), "_" stays what it is in the name of
    a file: ``ZZZ_876_543_202.pdf`` and ``scan_2026_0915_1200.pdf`` stay readable, whatever their digits.
 
-4. **Joined to the word that names it:** a PAN directly after ``PAN`` or ``Form16`` (``Form16A``), an Aadhaar number
-   after ``Aadhaar``, ``Aadhar`` or ``UID``, a TFN after ``TFN``; and a PAN with a year (20xx) directly behind.
+4. **Joined to the word that names it:** a PAN directly after ``PAN`` or ``Form16`` (``Form16A``), an Aadhaar number or a
+   TFN after any of its names in rule 3 (``TaxFileNumber876543202``); and a PAN with a year (20xx) directly behind.
 
 5. **What stays readable,** also after a word of rule 1 or 2:
    dates (2026-09-01, 01-09-2026), months (2026-09), financial years (2026-27, 2026-2027, 2026–27); amounts with
@@ -136,7 +144,9 @@ RULINGS on "_" and on the number behind a BSB (2026-12-25; ISS-0085 and ISS-0084
 "Aadhaar", "UID" or "TFN" is masked when it has the check digits, about one in ten: a word that names the number is
 better evidence than the look of a date. "BSB and account number:" counts as ``BSB`` before the pair, since that is
 how forms ask for the two. The user accepted that a whole amount directly behind such a BSB loses digits ("BSB
-062-000, 250000").
+062-000, 250000"), and behind ":" it does too. ISS-0087: of a mobile number there ("61412 345 678") the first group is
+masked, as nothing tells it from an account number and a balance. A longer name counts joined to the number as well (rule
+4), as the short ones do: the check digits decide.
 
 NOT COVERED, and not tested: a bank number with no such word before it, with other words or a date between ("A/c with
 ZZZ Bank 0012..."), the second of two ("from A/c 0012... to 0013..."), or with letters in it; the number after an
@@ -146,12 +156,12 @@ For rules 6 and 7: "15 09 26" with nothing but spaces before a TFN; numbers writ
 (eighteen digits); groups with one space here and two there; whether the last digits of a number are shown when
 another follows; whether a date whose own signs are percent-encoded (31%2F03%2F2027) stays readable beside a number;
 "ACN number", ``acn_876543001`` and a fact named ``acn``; other nine-digit public numbers (ARBN).
-For "_" in rule 3: a bank number grouped with it (``account_no_0012_3456_7201``), which has no check digits, so that
-nothing tells it from an account code and a date (``account_4010_2026_0901.pdf``) or from a number and a period
-(``account_123456_2026_09.pdf``: only 123456 is masked); a second number behind the first; a number behind a date that
-follows the word; "_" in an ABN or an ACN.
+For "_" in rule 3: ";", "|" and "/" between the name and the number; a bank number grouped with it
+(``account_no_0012_3456_7201``), which has no check digits, so that nothing tells it from an account code and a date
+(``account_4010_2026_0901.pdf``) or from a number and a period (``account_123456_2026_09.pdf``: only 123456 is
+masked); a second number behind the first; a number behind a date that follows the word; "_" in an ABN or an ACN.
 For the number behind a BSB in rule 1: a second pair; brackets or quotes between the two (``"062-000","12345678"``); more
-than one sign (``062-000, / 12345678``); a second BSB without its dash.
+than one sign (``062-000, / 12345678``, ":-"); a second BSB without its dash.
 
 Forms of dates: "d/m/yyyy", "dd.mm.yyyy", "15 September 2026", and 2025–26 for a financial year (Australian Government
 Style Manual, https://www.stylemanual.gov.au/grammar-punctuation-and-conventions/numbers-and-measurements/dates-and-time);
@@ -365,6 +375,11 @@ SPACES_AND_DASHES: dict[str, list[str]] = {
 JOINED: dict[str, list[str]] = {
     "pan": ["PAN«ZZZPA3001Q» on file", "pan«zzzpb3002q».pdf"],
     "form16": ["form16«ZZZPC3003Q».pdf", "Form 16«ZZZPD3004Q» of the client", "FORM16A«ZZZPE3005Q».pdf"],
+    "longer-name": [
+        "TaxFileNumber«876549553».pdf",
+        "tax_file_no«876549561».pdf",
+        "AadhaarCard«234567892310».jpg",
+    ],
     "year-behind": ["«ZZZPF3006Q»2026-27.pdf", "form16_«ZZZPG3007Q»2026.pdf"],
     "aadhaar": ["AADHAAR«234567890256» on file", "aadhar«2345 6789 0260».pdf", "UID«234567890273»"],
     "tfn": ["TFN«876543332» on file", "tfn«876 543 340».pdf"],
@@ -405,6 +420,39 @@ UNDERSCORES: dict[str, list[str]] = {
     ],
     # an Aadhaar number can begin with a year, and the word says that it is one
     "looks-like-a-date-and-time": ["UID_«2026_0915_1007».pdf", "aadhaar «2026_0916_0908»"],
+    # ISS-0087
+    "brackets-and-other-signs": [
+        "TFN («876_549_387»)",
+        "TFN, «876_549_395», ZZZ Pty Ltd",
+        "**TFN:** «876_549_407»",
+        "TFN => «876_549_415»",
+        "Aadhaar [«2345_6789_2212»]",
+        "uid: {«2345_6789_2220»}",
+        "<TFN>«876_549_423»</TFN>",
+        '{"tfn": ["«876_549_431»"]}',
+        "['aadhaar'] => ('«2345_6789_2231»')",
+        "TFN No. («876_549_458»).pdf",
+        "**Aadhaar** «2345_6789_2249»",
+    ],
+    "longer-name-in-a-file-name": [
+        "tax_file_number_«876_549_466».pdf",
+        "Tax-File-Number-«876_549_474».pdf",
+        "director_tax_file_no_«876_549_482»_signed.pdf",
+        "TaxFileNumber_«876_549_490».pdf",
+        "Aadhaar_card_«2345_6789_2254».pdf",
+        "aadhar-card-«2345_6789_2265»_front.jpg",
+        "AadhaarCard«2345_6789_2277»_2026_0915.jpg",
+    ],
+    "longer-name-in-text": [
+        "tax file number «876_549_502», as the client wrote",
+        "Tax File No. «876_549_510»",
+        "Tax File Number (TFN): «876_549_529»",
+        "taxFileNumber=«876_549_537»&page=2",
+        "Tax file num: «876_549_545»",
+        "Aadhaar card «2345_6789_2283» seen",
+        "Aadhar Card No.: «2345_6789_2296»",
+        '{"aadhaarCard": "«2345_6789_2306»"}',
+    ],
 }
 # Readable today, and to stay so.
 NO_IDENTIFIER_WITH_UNDERSCORES: dict[str, list[str]] = {
@@ -437,6 +485,29 @@ NO_IDENTIFIER_WITH_UNDERSCORES: dict[str, list[str]] = {
         "account_«123756»_2026_09.pdf",
         "account_4010_2026_0901.pdf",
         "bank_account_2026_09_15.csv",
+    ],
+    # ISS-0087; all but those of the last list have valid check digits
+    "a-part-of-the-longer-name": [
+        "tax_file_876_549_588.pdf",
+        "tax file 876_549_596",
+        "file_number_876_549_608.pdf",
+        "UID card 2345_6789_2323",
+        "ZZZ_card_2345_6789_2334.jpg",
+    ],
+    "a-word-behind-the-name-or-the-sign": [
+        "TFN (AU) 876_549_616",
+        "tax_file_number_declaration_876_549_624.pdf",
+        "Tax file number: see 876_549_632.pdf",
+        "Aadhaar_card_front_2345_6789_2347.jpg",
+        "Aadhaar card (back) 2345_6789_2352",
+    ],
+    "wrong-check-digits-behind-the-new-names-and-signs": [
+        "TFN (876_549_015)",
+        "TFN, 876_549_023",
+        "tax_file_number_876_549_031.pdf",
+        "tax_file_number_2026_09_15.pdf",
+        "Aadhaar_card_2345_6789_2003.jpg",
+        "Aadhaar_card_2026_0915_1202.jpg",
     ],
 }
 
@@ -477,6 +548,26 @@ BEHIND_A_BSB: dict[str, list[str]] = {
         "BSB and account number: «062-723» / «12345723»",
         "BSB & Account: «062-724», «12345724»",
     ],
+    # ISS-0087
+    "colon": [
+        "BSB «062-772»: «12345772»",
+        "bsb «062773»:«123773»",
+        "BSB No.: «062-774» : «1234 5774» at ZZZ Bank",
+        "BSB/Account «062-775»: «12775», ZZZ Pty Ltd",
+        "BSB «062-776»:\n«1234567776»",
+    ],
+    "another-figure-behind-it": [
+        "BSB «062-777», «12345777» 1200",
+        "BSB «062-778» / «123456778» 45",
+        "BSB: «062-779»; «1234567779» 5 000 CR",
+        "BSB «062-780», «12780» 1200 450",
+        "BSB | «062-781» | «12345781»-1200 |",
+        "BSB «062-782», «12345782»\u00a01200 closing",
+        "BSB «062-783»: «123783» 120000",
+        "BSB/Account: «062-784»\t«12345784» 250000 2026-09-15",
+        "BSB «062-785», «12345785» 17 900 000 076",
+        "BSB «062-786», «12345786» «876 549 640»",
+    ],
 }
 # As it is today: the BSB is masked, what follows it is not.
 NO_ACCOUNT_BEHIND_A_BSB: dict[str, list[str]] = {
@@ -510,6 +601,29 @@ NO_ACCOUNT_BEHIND_A_BSB: dict[str, list[str]] = {
         "BSB «062-749», 4010",
         "the BSB register, 12345749",
         "account «123750», 12345750",
+    ],
+    # ISS-0087
+    "behind-a-colon": [
+        "BSB «062-787»: 2026-09-15",
+        "BSB «062-788»: 10:30:15",
+        "BSB «062-789»: 12345.50",
+        "BSB «062-790»: $250000",
+        "BSB «062-791»: 11 900 000 017",
+        "BSB «062-792»: 12345678901",
+        "BSB «062-793»: 062-742",
+        "BSB «062-794»: 4010",
+        "BSB «062-795»: INV 1234567",
+        "BSB «062-796» at ZZZ Bank: 12345796",
+        "062-755: 12345756",
+    ],
+    "no-group-of-five-to-ten-digits-first": [
+        "BSB «062-797», 1234 5678 1200",
+        "BSB «062-798», 12345678901 1200",
+        "BSB «062-799»: 123456789012-1200",
+        "BSB «062-800», 17 900 000 076 1200",
+        "BSB «062-801», 11900000017 1200",
+        "BSB «062-802», 062-743 12345802",
+        "BSB «062-803», 4010 1200 450",
     ],
     # the user's decisions of 2026-12-23 and 2026-12-25: these two stay
     "in-brackets-or-without-the-word": [
@@ -1199,6 +1313,32 @@ def test_number_grouped_with_underscores_is_masked_in_a_file_name(harness: Harne
     assert _wrong_in_file_names(harness, names) == {}
 
 
+def test_longer_name_or_bracket_before_a_number_with_underscores_in_a_reason(harness: Harness) -> None:
+    """Source: README "Withdrawing a document" and the user's decision of 2026-12-25 (ISS-0087). Rules 3 and 4 in the
+    answer, the list of documents and the audit log."""
+    reason = (
+        "TFN («876_549_659») and Aadhaar card «2345_6789_2368» are another client's; tax_file_number_«876_549_667».pdf"
+        " too; ZZZ_876_549_675.pdf is the right one"
+    )
+    assert _wrong_in_a_reason(harness, reason) == []
+
+
+def test_longer_name_or_bracket_before_a_number_with_underscores_in_a_file_name(harness: Harness) -> None:
+    """Source: CLAUDE.md "Data protection" and the user's decision of 2026-12-25 (ISS-0087). Rules 3 and 4 in the name that
+    the upload and the list of documents show."""
+    names = [
+        "tax_file_number_«876_549_683».pdf",
+        "Aadhaar_card_«2345_6789_2375».pdf",
+        "TFN («876_549_691»).pdf",
+        "TFN, «876_549_703».pdf",
+        "Aadhaar%20card%20%28«2345_6789_2381»%29.jpg",
+        "TaxFileNumber«876549711».pdf",
+        "tax_file_876_549_738.pdf",
+        "Aadhaar_card_2026_0915_1203.jpg",
+    ]
+    assert _wrong_in_file_names(harness, names) == {}
+
+
 def test_account_number_behind_a_bsb_is_masked_in_a_reason(harness: Harness) -> None:
     """Source: README "Withdrawing a document" and the user's decision of 2026-12-25 (ISS-0084). Rule 1 in the answer, the
     list of documents and the audit log."""
@@ -1217,6 +1357,27 @@ def test_account_number_behind_a_bsb_is_masked_in_a_file_name(harness: Harness) 
         "BSB-Acc «062-760»; «123761» statement.pdf",
         "BSB%20«062-762»%2C%20«12345762».pdf",
         "BSB «062-763», 2026-09.pdf",
+    ]
+    assert _wrong_in_file_names(harness, names) == {}
+
+
+def test_account_number_before_a_colon_or_a_balance_is_masked_in_a_reason(harness: Harness) -> None:
+    """Source: README "Withdrawing a document" and the user's decision of 2026-12-25 (ISS-0087). Rule 1 in the answer, the
+    list of documents and the audit log."""
+    reason = (
+        "Another client's BSB «062-804»: «12345804», paid to BSB «062-805», «12345805» 1200;"
+        " BSB «062-806»: 2026-09-15 is right"
+    )
+    assert _wrong_in_a_reason(harness, reason) == []
+
+
+def test_account_number_before_a_colon_or_a_balance_is_masked_in_a_file_name(harness: Harness) -> None:
+    """Source: CLAUDE.md "Data protection" and the user's decision of 2026-12-25 (ISS-0087). Rule 1 in the name that the
+    upload and the list of documents show."""
+    names = [
+        "BSB «062-807», «12345807» 1200.pdf",
+        "BSB%20«062-808»%3A%20«12345808».pdf",
+        "BSB «062-809», 12345678901 1200.pdf",
     ]
     assert _wrong_in_file_names(harness, names) == {}
 
@@ -1273,6 +1434,15 @@ NAMED_FACTS: dict[str, dict[str, Any]] = {
         "bsb_account": "«062-765», «12765»",
         "bank_details": "BSB «062-766»; «12345766»",
     },
+    # ISS-0087
+    "colon-balance-and-longer-names": {
+        "payee_bsb": "«062-810»: «123810»",
+        "payment_details": ["BSB «062-811»: «12345811»", "BSB «062-812», «12345812» 1200"],
+        "identity_details": "Aadhaar card «2345_6789_2399»",
+        "tax_details": ["tax file number «876_549_746»", "TFN («876_549_754»)"],
+        "trustee_tax_file_no": "(«876_549_762»)",
+        "spouse_aadhaar_card": "[«2345_6789_2404»]",
+    },
     "as-before": {"tfn_text": "«876 543 438»", "aadhaar_text": "«2345 6789 0343»", "pan": "«ZZZPL3011Q»"},
 }
 
@@ -1294,6 +1464,7 @@ OTHER_FACTS: dict[str, Any] = {
     "ifsc": "ZZZZ0001234",
     "gst_scheme": "monthly",
     "scan_of_return": "ZZZ_876_549_301.pdf",  # "_" and no word that names a TFN
+    "scan_of_tax_file": "tax_file_876_549_770.pdf",
 }
 
 # An identifier in the name of a fact.
@@ -1306,6 +1477,10 @@ NUMBERS_IN_NAMES = {
 NUMBERS_WITH_UNDERSCORES_IN_NAMES = {
     "tfn_«876_549_328»": "trustee",
     "aadhaar_no_«2345_6789_2190»": "spouse",
+}
+NUMBERS_AFTER_LONGER_NAMES_IN_NAMES = {
+    "tax_file_number_«876_549_789»": "settlor",
+    "aadhaar_card_«2345_6789_2415»": "guardian",
 }
 # Two of them that are the same once they are masked.
 SAME_ONCE_MASKED = {"zzzpn3013q": "wife", "zzzpp3013q": "husband"}
@@ -1321,7 +1496,15 @@ def _entered(marked: Any) -> Any:
 PROFILE: dict[str, Any] = {
     **{name: _entered(fact) for facts in NAMED_FACTS.values() for name, fact in facts.items()},
     **OTHER_FACTS,
-    **{unmarked(n): v for n, v in (NUMBERS_IN_NAMES | NUMBERS_WITH_UNDERSCORES_IN_NAMES).items()},
+    **{
+        unmarked(n): v
+        for names in (
+            NUMBERS_IN_NAMES,
+            NUMBERS_WITH_UNDERSCORES_IN_NAMES,
+            NUMBERS_AFTER_LONGER_NAMES_IN_NAMES,
+        )
+        for n, v in names.items()
+    },
     **SAME_ONCE_MASKED,
 }
 
@@ -1398,6 +1581,13 @@ def test_identifier_with_underscores_in_the_name_of_a_fact_is_masked(recorded: R
     """Source: CLAUDE.md "Data protection" and the user's decision of 2026-12-25 (ISS-0085). Rules 2 and 3."""
     names = {value: name for name, value in recorded.audited.items() if isinstance(value, str)}
     seen = {name: names.get(v, "<absent>") for name, v in NUMBERS_WITH_UNDERSCORES_IN_NAMES.items()}
+    assert {name: shown for name, shown in seen.items() if wrong(name, shown)} == {}
+
+
+def test_identifier_after_a_longer_name_in_the_name_of_a_fact_is_masked(recorded: Recorded) -> None:
+    """Source: CLAUDE.md "Data protection" and the user's decision of 2026-12-25 (ISS-0087). Rules 2 and 3."""
+    names = {value: name for name, value in recorded.audited.items() if isinstance(value, str)}
+    seen = {name: names.get(v, "<absent>") for name, v in NUMBERS_AFTER_LONGER_NAMES_IN_NAMES.items()}
     assert {name: shown for name, shown in seen.items() if wrong(name, shown)} == {}
 
 
@@ -1494,7 +1684,19 @@ BSB_IN_ADDRESSES = {
     "bsb-query": "/documents?q=BSB+«062-769»%2C+«123769»",
     "bsb-date": "/documents?q=BSB%20«062-770»,%202026-09-15",
 }
-MARKED_ADDRESSES = BESIDE_IN_ADDRESSES | UNDERSCORES_IN_ADDRESSES | BSB_IN_ADDRESSES
+# ISS-0087
+MORE_SPELLINGS_IN_ADDRESSES = {
+    "colon-behind-a-bsb": "/documents?q=BSB%20«062-813»%3A%20«12345813»&page=2",
+    "balance-behind-the-account": "/documents?q=BSB+«062-814»%2C+«12345814»+1200",
+    "brackets-before-a-tfn": "/documents?q=TFN%20%28«876_549_797»%29",
+    "longer-name-of-a-tfn": "/tax_file_number_«876_549_809».pdf",
+    "longer-name-encoded": "/documents?q=Aadhaar%5Fcard%20«2345%5F6789%5F2427»",
+    "colon-and-a-time": "/documents?q=BSB%20«062-815»%3A%2010:30",
+    "part-of-a-longer-name": "/tax_file_876_549_817.pdf",
+}
+MARKED_ADDRESSES = (
+    BESIDE_IN_ADDRESSES | UNDERSCORES_IN_ADDRESSES | BSB_IN_ADDRESSES | MORE_SPELLINGS_IN_ADDRESSES
+)
 BESIDE = [
     *(Asked(case, f"/api/clients/{case}{unmarked(rest)}") for case, rest in MARKED_ADDRESSES.items()),
     Asked("beside-in-an-error", "/probe/in_library_line", (), "POST", {"text": unmarked(BESIDE_IN_AN_ERROR)}),
@@ -1555,6 +1757,14 @@ def test_account_number_behind_a_bsb_in_an_address_never_reaches_the_log(served:
     assert not wrong(BSB_IN_ADDRESSES[case], line), line
 
 
+@pytest.mark.parametrize("case", MORE_SPELLINGS_IN_ADDRESSES)
+def test_number_in_more_spellings_in_an_address_never_reaches_the_log(served: Served, case: str) -> None:
+    """Source: CLAUDE.md "Data protection" ("never sent to logs") and the user's decision of 2026-12-25 (ISS-0087). Rules 1
+    and 3 in the address of a request, percent-encoded or not; a time and a part of a name are logged as they came."""
+    line = _logged_address(served, case)
+    assert not wrong(MORE_SPELLINGS_IN_ADDRESSES[case], line), line
+
+
 def test_number_beside_others_in_an_error_never_reaches_the_log(served: Served) -> None:
     """Source: CLAUDE.md "Data protection" and ISS-0077. Rules 6 and 7 in a line that a library logs."""
     (line,) = re.findall(r"skipped a line it could not parse: (.+)", served.log)
@@ -1569,6 +1779,7 @@ CPU_SECONDS = {500: 1.0, 8_000: 2.0, 65_000: 10.0}
 REPEATED = (
     *(" ", "_", "no ", "account ", "a/c ", "acc ", '="', "12 ", "1-", "\u00a0", "%C2%A0", r"\xa0"),
     *("tfn_", "tfn no ", "876_", "BSB ", "BSB/Acc ", "BSB 062-000, ", "\n"),
+    *("tax file ", "tax_file_no", "aadhaar card ", "tfn(", "(", ","),
 )
 
 
@@ -1601,6 +1812,8 @@ ROWS = (
     "876_549_360_",
     "tfn_876_549_379 ",
     "BSB 062-771, 12345771 ",
+    "BSB 062-816: 12345816 1200 ",
+    "tax_file_number_876_549_825 ",
 )
 
 
