@@ -66,3 +66,8 @@ notes: |
   For a draft one redraft. For an approved return: reopen, redraft, dry run, send for review, approve, export; for each
   figure entered by hand also note it down, clear it and enter it again. What was exported stays, with older_computation
   true. The user has accepted this for figures (ISS-0081) and now for flags.
+
+  USER DECISION (2026-12-25), the question left over from ISS-0081: a changed rule pack marks no older result as old, for
+  now. Most changes of a pack do not touch a return's figures, and the flag would soon mean nothing. The cost was named:
+  after a change that does alter a figure, a person has to know that the return needs a redraft (README says so).
+  FOR TEAM 1: with item 1, take the question out of OPEN in the contract and state it as decided.

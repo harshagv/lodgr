@@ -97,3 +97,9 @@ notes: |
     accounts with a statement cut out and half of the balances blank, all 146,000 gaps with a stated balance on both sides
     were found; of the 87,000 others 12 periods had any break. README then needs the word "balances".
   Point 9 and point 8 need no test that fails first; the other two do.
+
+  USER DECISION (2026-12-25), point 7: a one-day statement with a blank balance that may repeat a part of another one is
+  repeat_not_settled when nothing shows in which direction one of them runs and the readings leave different lines; it is
+  not counted once. The cost was named (890 right results unknown for 13 wrong ones fewer, in 240,000 accounts).
+  NEXT for point 7: Team 1 (the contract's sentence and a test), then a fixer, who changes the unit case that pins the
+  other reading. The other points are Team 1's to rule.
