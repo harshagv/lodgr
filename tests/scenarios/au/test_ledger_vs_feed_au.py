@@ -1382,8 +1382,10 @@ def test_one_day_statement_that_fits_in_two_places(
     """Golden: au-reco-2026q1 README "ISS-0058 variants" (w). On 31 July a fee is charged, refunded and
     charged again, so two of its lines have one date, amount and Balance. A file of a part of that day
     and one that goes on to September share one such line: the same one, or the first and the last of
-    the three. The stated balances fit both, and the totals differ by 22.00. Source: CLAUDE.md
-    non-negotiable 5: unknown, not counted once on a guess, and no break where nothing is missing."""
+    the three. The balances of the two files fit both, and the totals differ by 22.00. A file of the days
+    before could tell which, but files of other days are not asked (contract, "Which statements are
+    uploaded decides"). Source: CLAUDE.md non-negotiable 5: unknown, not counted once on a guess, and no
+    break where nothing is missing."""
     task, files = run_statements(_upload_orders(statements)[order])
     _assert_unknown(task)
     assert _findings(task, files) == [_finding("repeat_not_settled", in_doubt)]

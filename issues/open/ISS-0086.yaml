@@ -67,17 +67,8 @@ notes: |
     that an old flag stands in more cases."
   - A FIXER, README, "Results of an older computation". Instead of "A fix can change how a figure is computed.": "A fix can
     change how a figure is computed, or add a red flag to it."
-  - THE ORCHESTRATOR, agents/team3.md, instead of the point "A corrected computation gets a new number": "**A corrected
-    computation gets a new number.** A fix that, for the same documents, facts and rules, changes a figure, or whether
-    there is one, or puts a red flag on a figure that did not carry it (a new code, or an old one in more cases) raises
-    that computation's number in `REVISIONS` (`app/computations.py`) by one in the same commit; a fix in shared code
-    raises it for every computation it changes. No other change raises one: not a wording, a flag taken away, a longer
-    `not_prepared`, or a finding of a reconciliation whose figures stay. A test notices only a new flag code. If the rest
-    is forgotten, old wrong figures look new, or an approver never sees the flag (ISS-0081, ISS-0086)."
-  - THE ORCHESTRATOR, agents/reviewers/accuracy.md, instead of the point about REVISIONS: "The change alters a figure, or
-    whether there is one, or puts a red flag on a figure that did not carry it, for the same documents, facts and rules
-    and does not raise that computation's number in `REVISIONS` (`app/computations.py`), or raises one without such a
-    change. A test catches only a new flag code (ISS-0081, ISS-0086)."
+  DONE by the orchestrator (2026-12-25): the point in agents/team3.md and the one in agents/reviewers/accuracy.md say the same as
+  item 1 now.
 
   COST OF RAISING A NUMBER, for a firm: every stored return of that form is flagged, also where the flag would not appear.
   For a draft one redraft. For an approved return: reopen, redraft, dry run, send for review, approve, export; for each

@@ -45,11 +45,14 @@ fixer starts ahead of you.
 - **No tax number from a model.** Figures come from the rules engine and source documents; the model
   adapter may read, classify, extract and draft only.
 - **Unknown means unknown.** Never fill a missing value with a default that looks like data.
-- **A corrected computation gets a new number.** A fix that changes a figure, or whether there is one,
-  for the same documents, facts and rules raises that computation's number in `REVISIONS`
+- **A corrected computation gets a new number.** A fix that, for the same documents, facts and rules,
+  changes a figure, or whether there is one, or puts a red flag on a figure that did not carry it (a
+  new code, or an old one in more cases) raises that computation's number in `REVISIONS`
   (`app/computations.py`) by one in the same commit; a fix in shared code raises it for every
-  computation it changes. No other change raises one. No test can tell that this was forgotten, and
-  then old, wrong figures look like new ones (ISS-0081).
+  computation it changes. No other change raises one: not a wording, a flag taken away, a longer
+  `not_prepared`, or a finding of a reconciliation whose figures stay. A test notices only a new flag
+  code. If the rest is forgotten, old wrong figures look new, or an approver never sees the flag
+  (ISS-0081, ISS-0086).
 - **Connectors refuse rather than pretend.** Do not mark a connector `verified_live`; only a human
   does that after testing against a live account.
 - **Libraries over hand-rolled code** for OCR, PDF parsing, XBRL and bank-statement parsing. A new

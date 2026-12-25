@@ -13,8 +13,9 @@ Return `pass` or `fail` with blocking findings. Blocking:
 - The change makes tests pass by a route other than correct behaviour (special-cased inputs,
   constants that match a golden file, rounding chosen to hit an expected value).
 - A figure in an output that does not carry its lineage (source document/ledger line and rule id).
-- The change alters a figure, or whether there is one, for the same documents, facts and rules and does
-  not raise that computation's number in `REVISIONS` (`app/computations.py`), or raises one without
-  such a change. No test can catch this (ISS-0081).
+- The change alters a figure, or whether there is one, or puts a red flag on a figure that did not carry
+  it, for the same documents, facts and rules and does not raise that computation's number in
+  `REVISIONS` (`app/computations.py`), or raises one without such a change. A test catches only a new
+  flag code (ISS-0081, ISS-0086).
 - Changed rounding, date or currency handling without a test citing the source for it. File a
   request for Team 1 in your verdict rather than approving.
