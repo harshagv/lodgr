@@ -23,7 +23,7 @@ related:
 - ISS-0071
 - ISS-0078
 severity: low
-needs_human: true
+needs_human: false
 claimed_by: null
 attempts: []
 notes: |
@@ -39,6 +39,8 @@ notes: |
   QUESTION for the human: mask the number behind a BSB that the word BSB names, also after one of these signs?
   Recommended: yes, for , / ; | tab and line break, 5 to 10 digits. COST: a whole amount or a compact date directly behind
   such a BSB loses digits ("BSB 062-000, 250000"). Dates, amounts with cents, an ABN and "INV 1234567" stay.
+  USER DECISION (2026-12-25): yes, as recommended, with that cost: also after "," "/" ";" "|", a tab and a line break,
+  5 to 10 digits. The two rulings above stay. No question is open: needs_human is false. Next is Team 1.
   ROUTE: the human, then Team 1 (the failing_tests id is NOT YET WRITTEN; rename freely, then update this list; rule 1 and
   "NOT COVERED" of the docstring), then a fixer.
   FOR THE FIXER, tried on a throwaway copy (not committed): a pattern of its own, looked for once the BSB is found. The

@@ -32,7 +32,7 @@ related:
 - ISS-0062
 - ISS-0064
 severity: high
-needs_human: true
+needs_human: false
 claimed_by: null
 attempts: []
 notes: |
@@ -48,6 +48,11 @@ notes: |
      withdrawn document (decisions of 2026-12-23), so both. What was exported stays, with its flag.
   2. The same when the rule pack was changed since? Recommended: not now. Most changes of a pack do not touch the
      figures of a return, and then the flag would soon mean nothing.
+
+  USER DECISION (2026-12-25), question 1: both. A result made by an older computation is flagged, and a return that rests
+  on one is refused for review, approval and export until it is redrafted, as for a withdrawn document. What was
+  exported stays, with its flag. Question 2 was not put to the user; until it is, a changed rule pack flags nothing.
+  No question is open: needs_human is false. Next is Team 1.
 
   ROUTE: the human first, then Team 1 (the failing_tests ids are NOT YET WRITTEN; rename freely, then update this list),
   then a fixer.

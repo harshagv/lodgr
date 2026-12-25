@@ -27,7 +27,7 @@ related:
 - ISS-0071
 - ISS-0077
 severity: high
-needs_human: true
+needs_human: false
 claimed_by: null
 attempts: []
 notes: |
@@ -43,6 +43,8 @@ notes: |
   Recommended: only after the word. File names are full of digits with "_" between them, and what is masked before it is
   stored is lost: of names with a time in them (2026_0915_1200) 10 % would pass for an Aadhaar number, and 9 % of three
   groups of three digits for a TFN. Price: "ZZZ_876_543_202.pdf" stays readable.
+  USER DECISION (2026-12-25): only directly after a word that names the number, as recommended. "ZZZ_876_543_202.pdf"
+  stays readable. No question is open: needs_human is false. Next is Team 1, with ISS-0084.
   ROUTE: the human, then Team 1 (the failing_tests id is NOT YET WRITTEN; rename freely, then update this list; rule 3 of the
   docstring), then a fixer. With ISS-0084, if both are wanted: the same docstring and the same file.
   FOR TEAM 1: a bank number so ("account_no_0012_3456_7201") only if it is cheap. In "account_123456_2026_09.pdf" the
