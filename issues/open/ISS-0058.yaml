@@ -1,16 +1,32 @@
 id: ISS-0058
-title: 'ledger_vs_feed contract: line_order_not_settled is not in it, and single days whose order or copies nothing settles, gaps at the edge and the fixers'' other choices for bank statements are unruled'
+title: 'ledger_vs_feed: on a single day whose balance comes back to where it was, or that has a blank, two bank statements are counted once on a guess, or a break is named where nothing is missing'
 kind: feature
 milestone: M2
 failing_tests:
-- tests/scenarios/au/test_ledger_vs_feed_au.py::test_day_that_runs_on_both_ways
-- tests/scenarios/au/test_ledger_vs_feed_au.py::test_one_day_statement_that_fits_in_two_places
-- tests/scenarios/au/test_ledger_vs_feed_au.py::test_one_day_statement_without_balances_between_two_others
-- tests/scenarios/au/test_ledger_vs_feed_au.py::test_one_day_statement_that_lies_in_another_cell_by_cell
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_one_day_statement_that_fits_in_two_places[either-direction-later-last]
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_one_day_statement_that_fits_in_two_places[either-direction-later-first]
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_one_day_statement_that_fits_in_two_places[either-direction-and-the-days-before-later-last]
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_one_day_statement_that_fits_in_two_places[either-direction-and-the-days-before-later-first]
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_one_day_statement_that_fits_in_two_places[first-or-last-of-three-later-last]
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_one_day_statement_that_fits_in_two_places[first-or-last-of-three-later-first]
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_one_day_statement_that_fits_in_two_places[first-or-last-of-three-and-the-days-before-later-last]
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_one_day_statement_that_fits_in_two_places[first-or-last-of-three-and-the-days-before-later-first]
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_one_day_statement_without_balances_between_two_others[three-files-blank-last]
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_one_day_statement_without_balances_between_two_others[three-files-blank-first]
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_one_day_statement_without_balances_between_two_others[with-the-days-before-blank-last]
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_one_day_statement_without_balances_between_two_others[with-the-days-before-blank-first]
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_one_day_statement_that_lies_in_another_cell_by_cell[alone-longer-first]
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_one_day_statement_that_lies_in_another_cell_by_cell[alone-longer-last]
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_one_day_statement_that_lies_in_another_cell_by_cell[with-the-days-around-longer-first]
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_one_day_statement_that_lies_in_another_cell_by_cell[with-the-days-around-longer-last]
 expected: |
-  The contract (docstring of tests/scenarios/au/test_ledger_vs_feed_au.py) names every finding the agent
-  can report and rules on the cases below, so a preparer and a reviewer can rely on them. It now says
-  "Not ruled: a statement of a single day whose lines run on in both directions".
+  The contract (docstring of tests/scenarios/au/test_ledger_vs_feed_au.py, "The bank statements", as ruled on 2026-12-25;
+  figures in the au-reco-2026q1 README, "ISS-0058 variants"):
+  - A line that two statements state alike is one line. But where the stated balances also let one statement go on where
+    the other ends, only if the shared lines net to nil; else repeat_not_settled (points 2 and 3).
+  - A one-day statement with a blank that lies in another cell by cell is repeat_not_settled when nothing shows in which
+    direction one of them runs and the readings leave different lines (point 7, the user's decision).
+  - A statement without balances goes between two others of its day if it closes the gap between them (point 6).
 actual: |
   Through the task API; amounts are synthetic. Points 1 to 5 found on 7c8297d and tried again on main 6d14422, 6 to 9 there:
   1. line_order_not_settled (ok) is reported for such a day and the opening or closing balance is null.
@@ -48,8 +64,8 @@ actual: |
      found. "Not detectable, so not promised" names two cases near it, not this one. README advises a statement that
      reaches past each end of the period and does not say that it needs balances.
 suspected_root_cause: |
-  Spec gap (Team 1). The choices are in app/reconcile/statement_run.py _relate() (:435, points 2, 3 and 7), _read() (:162,
-  point 4), _doubt() (:769, point 1), _group() (:619, point 6: it puts what states no balance before all others of the day
+  Was a spec gap, ruled since. The choices are in app/reconcile/statement_run.py _relate() (:435, points 2, 3 and 7),
+  _read() (:162, point 4), _doubt() (:769, point 1), _group() (:619, point 6: it puts what states no balance before all others of the day
   or after them, never between), _breaks() (:746, point 9), and app/reconcile/ledger_vs_feed.py _breaks_named() (:388, point 5).
 related:
 - ISS-0056
@@ -59,7 +75,7 @@ related:
 - ISS-0061
 severity: medium
 needs_human: false
-claimed_by: team1
+claimed_by: null
 attempts: []
 notes: |
   Fixer-48 listed its choices in ISS-0056 and asked Team 1 to confirm them; reproduced by Team 2
@@ -73,33 +89,66 @@ notes: |
   statement begins or ends within that day. In 977,714 random complete accounts built to do this all the
   time, point 3 gave about 64,000 ok runs with a line too few and point 2 about 2,300 false unknowns.
 
-  ROUTE: Team 1. The failing_tests ids are NOT YET WRITTEN and may pass at once where the ruling is
-  today's behaviour (rename, merge or drop freely, then update this list). FOR THE RULING: keep, rename
-  or drop line_order_not_settled; for points 2 and 3, whether two readings that both fit are decided (by
-  which rule) or reported as not settled; confirm or change 4 and 5.
-  What a preparer sees for point 1 is sound: the advice (upload a statement that also covers the day
-  before or after) settles it, checked both ways.
-
   TEAM 1 (2026-12-23): the point about blank copies is settled by the ruling for ISS-0059 and ISS-0060. (It was the sixth;
   built in 641e30a and taken out.)
 
   TEAM 2 (2026-12-25, main 6d14422): points 1 to 5 tried again after 641e30a, unchanged. 6 to 8 are what fixer-57 left for
   Team 1 in ISS-0059 and ISS-0060; 9 is new. All reproduced. Severity unchanged: 6 makes a complete record unknown and 7
-  gives a wrong bank total, neither a tax figure. FOR THE RULING, recommended:
-  - 6: no break is named while a file of the same day without balances fits between the two lines and closes the gap. The
-    contract's own meaning of a break ("a statement is missing, or one is of another account") says so already. RARE: it
-    takes three files of one and the same day.
-  - 7: the second sentence, repeat_not_settled; the unit case then changes. Fixer-57 measured it in 240,000 random accounts:
-    13 wrong results fewer, 890 right ones become unknown. An unknown says what to upload; a wrong total says nothing. The
-    orchestrator and fixer-57 lean the same way.
-  - 8: "starts on an earlier day than the lines in doubt and goes on to a later one".
-  - 9: name it under "Not detectable": when no line before the gap, or none after it, states a balance. In 233,000 random
-    accounts with a statement cut out and half of the balances blank, all 146,000 gaps with a stated balance on both sides
-    were found; of the 87,000 others 12 periods had any break. README then needs the word "balances".
-  Point 9 and point 8 need no test that fails first; the other two do.
+  gives a wrong bank total, neither a tax figure.
 
   USER DECISION (2026-12-25), point 7: a one-day statement with a blank balance that may repeat a part of another one is
   repeat_not_settled when nothing shows in which direction one of them runs and the readings leave different lines; it is
   not counted once. The cost was named (890 right results unknown for 13 wrong ones fewer, in 240,000 accounts).
-  NEXT for point 7: Team 1 (the contract's sentence and a test), then a fixer, who changes the unit case that pins the
-  other reading. The other points are Team 1's to rule.
+
+  TEAM 1 (2026-12-25, branch tests/2026-12-25-masking-flags-statements): all nine points ruled. READY FOR A FIXER.
+  1. line_order_not_settled stays as built and is in the table of findings now.
+  2, 3. One rule, under "expected". A refund makes a balance come back, so the same balance on both is no proof while both
+     counts fit. If the shared lines net to nil no total can be wrong, and they are counted once as before. Statements of
+     other days are not asked: in point 2, A, B and C are repeat_not_settled and no longer a break; so are A and C alone.
+  4. Dates in neither order: sorted by date, as built. The unknown for balances in the listed order stays.
+  5. 250 dates in the summary, as built.
+  6, 8, 9. As Team 2 recommended. 7. As the user decided.
+  16 cases fail today: points 2 and 3 (8), 6 (4), 7 (4). 20 new ones are guards that pass: the day that runs on both ways,
+  receipts listed before payments, the advice followed, lines that net to nil, a gap that nothing closes, and blanks where
+  the direction is shown.
+  They do not contradict ISS-0061 (three statements joined at the wrong place): both its examples give the same with the
+  trial build as today, so it stays open and can be built after this. ISS-0057 is India's, which is not ruled yet.
+
+  THE COST, 40,000 random accounts each, today -> trial build. "Returning": every amount is +10 or -10, so that balances come
+  back all the time; "ordinary": eight different small amounts.
+    statements                                    accounts    wrong in an ok run    right
+    cut anywhere, all balances stated             returning   1,461 -> 542          38,333 -> 35,696
+    cut anywhere, all balances stated             ordinary       32 -> 10           39,961 -> 39,643
+    cut anywhere, some balances blank             returning     361 -> 185          19,470 -> 18,837
+    cut anywhere, some balances blank             ordinary       23 -> 20           23,255 -> 23,162
+    from the start of a day, all stated           returning       0 -> 0            39,940 -> 38,201
+    from the start of a day, all stated           ordinary        0 -> 0            40,000 -> 39,821
+    whole days only, all stated                   either          0 -> 0            40,000 -> 40,000
+    whole days only, some balances blank          returning       0 -> 0            29,684 -> 29,607
+    whole days only, some balances blank          ordinary        0 -> 0            28,447 -> 28,407
+  What was right and is not any more is repeat_not_settled. The advice, followed in 15,807 such results, settled every one.
+  Every upload order of 56,127 accounts gave the same result.
+  TRIED AND NOT TAKEN: also asking the statements of other days which count fits. It needs a search over all pairs in
+  doubt, and gave back only 354 right results of the 4,453 that an earlier, stricter form of the rule had cost.
+  WHAT STAYS WRONG: two one-day files with the same lines (a re-upload by the contract); a one-day file with every balance
+  that lies whole in another but was listed the other way round; three files of one day (ISS-0061 is near it).
+
+  FOR THE FIXER. app/reconcile/statement_run.py, about 45 lines. The trial build passes all of tests/ but the two cases of
+  ISS-0038:
+  - Points 2 and 3, _relate(): where a way is exact or both state a shared line, it is open, with the lines stated on both as
+    disputed, if the shared lines do not sum to zero and _may_follow(a, b). Without "disputed" nothing is reported.
+  - Point 7, _ways(): a whole, exact way is returned at once only if each block shows its direction or has no blank. Else
+    go on and compare all ways. Not "all one-day blanks are open": four guards catch that.
+  - Point 6, _group(): if no order of the stated blocks runs on, try each blank one with the balances of a gap as its ends;
+    _Group.lines() must then not add that block a second time at the edge.
+  - RAISE REVISIONS["ledger_vs_feed"] to 2 in app/computations.py in the same commit: runs that had figures become unknown,
+    and the other way round. No test notices if it is forgotten, and raising it breaks none.
+  - README: "a statement that reaches past each end of the period" needs "with balances" (point 9), and "shared lines are
+    counted once" an "unless the balance came back to where it was and both counts fit".
+  - The texts of the findings fit as they are.
+  UNIT CASES THAT MAY CHANGE, both in unit/test_statement_run.py, no others; both have a one-day file with a blank whose
+  direction nothing shows, and become repeat_not_settled:
+  - test_lines_two_statements_share_are_counted_once[a8-b8-a:2 a:3 a:4-b:2 b:3]
+  - test_the_balance_that_a_copy_fills_in_counts_for_the_next_one
+  TRIED WRONGLY: 14 lazy or over-eager builds. 13 fail at least one case. The other (any blank, also where the direction is
+  shown, makes all ways be compared) gave a few more unknowns and no more wrong results, so no case pins it.

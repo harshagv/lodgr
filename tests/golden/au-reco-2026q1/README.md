@@ -164,6 +164,37 @@ Rulings and reasons (the full contract is in the test module's docstring):
 - **The advice has to work.** "Upload a statement with balances" used to turn a usable result into an
   unknown for good.
 
+## ISS-0058 variants (added 2026-12-25, awaiting CPA sign-off)
+
+`checked_by` stays null for these too. Single days whose order or copies the balances do not settle. "Line
+n", "second fee", "card fee" and "Blank" are as in the sections above; the Xero organisation is unchanged.
+Synthetic data. Every file named "31 July" has lines of that day only.
+
+| Extra line | Date | Amount | Balance | So the balance before it was |
+|---|---|---|---|---|
+| refund | 31 Jul | +22.00 | 23,938.00 | 23,916.00 (the second fee's balance) |
+| refund of line 5 | 31 Jul | +22.00 | 23,960.00 | 23,938.00 (line 5's balance) |
+| refund after the card fee | 31 Jul | +22.00 | 23,933.00 | 23,911.00 = 23,916.00 - 5.00 |
+| card fee after two fees | 31 Jul | -5.00 | 23,911.00 | 23,916.00 (the second fee's balance) |
+| fee, refund and card fee of August | 3 Aug | -22.00, +22.00, -5.00 | 23,916.00; 23,938.00; 23,933.00 | 23,938.00 (line 5's balance) before the first |
+
+| Variant | Statements | Expected |
+|---|---|---|
+| (v) both ways | 31 July: second fee, refund. Alone; with July (2-5); with August (6-7) | **ok**, net of the two 0.00. Alone: opening and closing null, `line_order_not_settled`: both lines. With July: 20,000.00 and 23,938.00; with August: 23,938.00 and 23,938.00; no finding |
+| (w) two places | 31 July: second fee, refund; and second fee, then lines 6-10 after two fees. Or 31 July: line 5; and refund of line 5, line 5 again, lines 6-10. Each also with the days before | **unknown**, `repeat_not_settled`: the line on both. First pair: one fee 23,938.00 -> 23,916.00 on both, or two with the refund between. Second pair: line 5 again, or the first of two. Counted once or twice the net differs by 22.00. With a statement from 15 July to 12 August: 3,938.00 - 22.00 + 22.00 - 22.00 + 6,050.00 - 2,090.00 = **7,876.00**, `missing_in_feed` 3,300.00 - 22.00 + 22.00 - 22.00 = **3,278.00**; and 7,898.00 + 22.00 - 22.00 = **7,898.00**, 3,300.00 |
+| (x) nets to nil | July (2-5), fee and refund of August; and the same two, with the card fee of August on either file or not at all, or listed newest first | to 3 August: closing 23,933.00, net **3,933.00**; without the card fee 23,938.00, **3,938.00**. `repeated_lines`: the two lines on the later upload |
+| (y) a gap that is closed | three files of 31 July: second fee; card fee, blank; refund after the card fee. Alone, or with July | **ok**, closing 23,933.00, no finding. Alone: 23,938.00 - 22.00 - 5.00 + 22.00, net **-5.00**. With July: 3,938.00 - 5.00 = **3,933.00**. With a card fee of 8.00, one of 30 July, or +5.00 instead: **unknown**, `balances_do_not_run_on` |
+| (z) cell by cell | 31 July: fee and fee, blank, card fee after two fees; and fee, blank, card fee after two fees | **unknown**, `repeat_not_settled`: all five lines. Listed oldest first the second is the end of the first (net -49.00); newest first it goes on after it: -22.00 - 22.00 - 5.00 - 22.00 = -71.00, 23,960.00 to 23,889.00. The same with the days around it. Counted once, net **-49.00**, where dates or balances show how both run, where the files are the same, or where both readings leave the same lines (fee, card fee, fee) |
+
+Rulings and reasons (the full contract is in the test module's docstring):
+
+- **A balance stated alike on both is proof only while the balances rule out the other reading.** After a
+  refund they do not. A wrong total in an ok run says nothing; an unknown says what to upload, and that
+  statement settles it.
+- **Lines that net to nil are counted once all the same**: an export made during a day and a later one are
+  ordinary, and no total can be wrong.
+- **(z) is the user's decision** of 2026-12-25 (ISS-0058, point 7).
+
 ## ISS-0055 variants (added 2026-12-22, awaiting CPA sign-off)
 
 Feed lines of 25 September with no transaction and no statement line, added to `sim/xero.json` in the
