@@ -1,0 +1,58 @@
+id: ISS-0082
+title: 'Text that is cut before it is masked: a number cut in two is not recognised, and up to eight of nine digits of a TFN stay readable (prompts in an error of the model adapter, agent results that pydantic refuses)'
+kind: bug
+milestone: M4
+failing_tests:
+- unit/test_log_masking.py::test_a_prompt_is_masked_before_it_is_cut
+- unit/test_queue_orchestrator.py::test_a_refused_result_is_not_quoted
+expected: |
+  Text is masked first and cut afterwards, "so a cut cannot split an identifier out of the pattern" (app/queue.py fail,
+  docstring). At most the last three or four digits of a number are shown.
+actual: |
+  On main 807fc9d, with synthetic numbers:
+  1. app/model_adapter.py:73, RecordedAdapter.complete: mask_text(request.prompt[:60]). A number across the 60th character
+     stays in part: "TFN 876 543 20", "Aadhaar 2345 6789 107", "A/c No. 50100". Of 20,000 TFNs that begin at a random
+     place from 30 to 59, 3,981 show more than three digits.
+  2. pydantic shortens what it quotes in an error to about 50 characters, its beginning and its end. An agent whose
+     summary is too long (over 4,000) and has "Please see TFN 876 543 202: ..." in front leaves
+     input_value='Please see TFN 876 543 2...ext a model may write. ' in the task's error (GET /api/tasks/{id}), in the
+     audit log and in the worker's log. Seven of nine digits; eight if it begins one character earlier. The same for
+     any text of more than 50 characters in a field that is refused.
+  3. PostgreSQL shortens each column to 64 characters in "Failing row contains (...)". In Lodgr's own log such a row had
+     "tfn": "876 543 2... (tried with a client's profile without its firm).
+  CAN IT HAPPEN TODAY: hardly. 1: no agent calls the adapter. 2: every summary of today's agents is a sentence of
+  their own with counts and dates, and no way for a client to make a result invalid is known. 3: see ISS-0073.
+suspected_root_cause: |
+  1: the order of the two steps. 2: app/orchestrator.py _in_short (:189), _run_agent (:356), _check_emits (:380) and
+  _read_classification (:93), and app/returns/service.py:162 put the text of a ValidationError into the error, and the
+  traceback in the log has it too; app.masking gets it when it is cut already.
+related:
+- ISS-0068
+- ISS-0073
+- ISS-0077
+severity: low
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  1 was seen by fixer-56 (ISS-0077); 2 and 3 found by Team 2 (2026-12-25). Not a duplicate. ONE ISSUE: one rule, mask
+  before cutting, also where a library does the cutting.
+  SEVERITY low, as ISS-0073: no request known today does it. IT BECOMES high, a data leak, with the first agent that
+  calls a model: prompts hold what clients wrote, and answers of a model are checked by pydantic (CLAUDE.md "Model
+  guardrails"), whose error then quotes them. DO IT BEFORE THAT AGENT.
+
+  SEARCHED: every slice, split and shortening format in app/, scripts/ and sim/ (web/ has no code yet). RIGHT AS IT IS:
+  app/queue.py fail masks, then cuts to 4,000; app/api.py:615 masks a file name before its length is looked at;
+  _in_short keeps the first line of a database error, and a line break is never inside a number for the masker;
+  the log is masked record by record, with its traceback. scripts/gate.py:113 cuts lines of test code.
+
+  ROUTE: fixer. The failing_tests ids are NOT YET WRITTEN: the fixer adds them in unit/ (rename freely, then update
+  this list).
+  FOR THE FIXER, tried on a throwaway copy (not committed; all 2,165 unit tests pass with it):
+  - 1: mask_text(request.prompt)[:60]. None of the 20,000 is left.
+  - 2: hide_input_in_errors=True in the model_config of AgentResult, ModelResponse and _Frozen (app/returns/content.py).
+    The error then says which field and why, and quotes nothing, in the log as well. The payloads of
+    app/task_types.py and DocumentClassified need it too; not tried. A test over all models that hold a client's or a
+    model's text would keep it so.
+  - 3: nothing here. ISS-0073 takes the row out of PostgreSQL's log only; Lodgr's own still has it. Leaving DETAIL out of
+    what is logged would lose the reason of a refused row. Decide there.

@@ -1,0 +1,46 @@
+id: ISS-0084
+title: 'The account number behind a BSB stays readable when a comma, "/", ";", "|", a tab or a line break stands between the two ("BSB/Account: 062-000/12345678")'
+kind: feature
+milestone: M3
+failing_tests:
+- tests/canaries/test_number_spellings.py::test_account_number_behind_a_bsb_is_masked
+expected: |
+  Bank numbers are "never sent to logs" (CLAUDE.md "Data protection"), and how they are written does not matter
+  (tests/canaries/test_server_log.py, rule 2). In Australia an account is a BSB and a number, and they are written as a pair.
+actual: |
+  On main 807fc9d, in mask_text:
+  - MASKED: "BSB 062-000 12345678", "BSB: 062-000 Acc: 12345678", "BSB 062-000-12345678", "BSB 062-000 - 12345678",
+    "BSB/Acc 062-000 12345678", and any form with a word of rule 1 before the second number.
+  - THE BSB IS MASKED AND THE ACCOUNT NUMBER IS NOT: "BSB 062-000, 12345678", "BSB 062-000 / 12345678",
+    "BSB 062-000/12345678", "BSB/Account: 062-000/12345678", "BSB-Acc: 062-000, 12345678", the same with ";", "|", a tab or a
+    line break; and "BSB 062-000 AN 12345678".
+  - NEITHER: "062-000 12345678". No word, so nothing says what it is.
+  What is hidden is the less secret half: a BSB names a branch.
+suspected_root_cause: |
+  app/masking.py: _DIGITS (:174) goes on over spaces and dashes only, and what stands behind it needs a word of _BANK
+  (:175) of its own. As the contract has it: "the second of two" is not covered.
+related:
+- ISS-0071
+- ISS-0078
+severity: low
+needs_human: true
+claimed_by: null
+attempts: []
+notes: |
+  Found by Team 2 (2026-12-25) while checking ISS-0078. Not a duplicate.
+  WHAT WAS RULED ALREADY, and stays:
+  - ISS-0078: "Still readable, as ruled: the account number in "BSB (062-000) 12345678"". Accepted by the user. The
+    brackets are not part of this issue.
+  - ISS-0071, user decision of 2026-12-24: "A number with none of them [the words] before it stays readable". So
+    "062-000 12345678" is not part of it either.
+  The forms above were not named in either. Here a word does stand before the pair.
+  SEVERITY low, as point 4 of ISS-0078: most people write the second word too, and that is masked.
+
+  QUESTION for the human: mask the number behind a BSB that the word BSB names, also after one of these signs?
+  Recommended: yes, for , / ; | tab and line break, 5 to 10 digits. COST: a whole amount or a compact date directly behind
+  such a BSB loses digits ("BSB 062-000, 250000"). Dates, amounts with cents, an ABN and "INV 1234567" stay.
+  ROUTE: the human, then Team 1 (the failing_tests id is NOT YET WRITTEN; rename freely, then update this list; rule 1 and
+  "NOT COVERED" of the docstring), then a fixer.
+  FOR THE FIXER, tried on a throwaway copy (not committed): a pattern of its own, looked for once the BSB is found. The
+  forms with "," "/" ";" "|" and a line break are masked, the tab and "BSB-Acc:" were not yet; the unit tests of the
+  masker and all canaries pass (1,161).

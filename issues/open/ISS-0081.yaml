@@ -1,0 +1,61 @@
+id: ISS-0081
+title: 'A match or a draft made before a fix to its computation looks like any other: a GSTR-3B with the old, too high ITC can be reviewed, approved and exported, and nothing says it is out of date'
+kind: feature
+milestone: M3
+failing_tests:
+- tests/scenarios/test_results_of_older_logic.py::test_a_match_made_by_older_logic_is_flagged
+- tests/scenarios/test_results_of_older_logic.py::test_a_return_made_by_older_logic_goes_no_further
+expected: |
+  Whoever reads, reviews or approves a figure can see that the way it is computed has been corrected since, as they
+  can see today that a document it used has been withdrawn (ISS-0062, ISS-0064). No tax figure known to be wrong is
+  approved without a word (CLAUDE.md non-negotiables 1 and 3).
+actual: |
+  Tried on SQLite and PostgreSQL: a database written by f911361, the last code before 12611d5 (ISS-0013), then read
+  by main 807fc9d. Golden in-reco-2026q2, September 2026, with the reverse-charge variant of its two files.
+  1. Written by the old code: the match is ok, eligible ITC 64,040.00, and the draft GSTR-3B is ok, 4(A)(5) 46,400.00 /
+     8,820.00 / 8,820.00. One invoice under reverse charge is counted in both.
+  2. Read by main: both as before. withdrawn_documents is empty, sources_recorded true, no red flag, nothing missing.
+     Then dry run, review, approval by a manager and export: all accepted, with the old figures in the file.
+  3. Main itself, on the same documents: unknown, ruling.gstr2b_reverse_charge, and no figure in 4(A)(5).
+  WHAT IS STORED: of the program nothing, neither with a task, a version of a return, nor in the audit log. The content
+  of a return has the pack_version, but nothing compares it with the pack of today. The time a version was made is
+  in the database (return_versions.created_at), and GET /api/returns/{id} does not show it.
+  ONLY REVERSE CHARGE. Months with amendments, ISD credits or imports have no old figure: the old code refused such a
+  GSTR-2B, so match and draft are unknown there (tried: b2ba, cdnra, isd, impg, impgsez).
+  There are no web pages yet (web/ is a README), so the API is all there is to look at. README says what to do by hand.
+suspected_root_cause: |
+  Not built. app/withdrawals.py check_task and check_return flag by document only, and app/returns/workflow.py
+  _require_no_withdrawn_document (:181) is the one place that stops a return. app/models.py ReturnDocumentsUsed (:403)
+  and TaskDocumentsUsed (:135) record what a result rests on, but not which computation made it.
+related:
+- ISS-0013
+- ISS-0062
+- ISS-0064
+severity: high
+needs_human: true
+claimed_by: null
+attempts: []
+notes: |
+  Raised by fixer-55 in ISS-0013 ("a new issue, if wanted"); reproduced by Team 2 (2026-12-25). Not a duplicate:
+  ISS-0062 and ISS-0064 are about documents. It will come back with every fix that changes a figure.
+
+  SEVERITY high, by agents/team2.md and as ISS-0064: a wrong tax figure can be approved and exported. LESS URGENT than
+  that sounds: it takes a result stored before 12611d5, and as far as we know Lodgr has only run with demo data
+  (production is refused, app/config.py:324). It has to be there before a firm's real data is.
+
+  QUESTIONS for the human:
+  1. Only a flag, or no review, approval and export either until the return is redrafted? Recommended: as for a
+     withdrawn document (decisions of 2026-12-23), so both. What was exported stays, with its flag.
+  2. The same when the rule pack was changed since? Recommended: not now. Most changes of a pack do not touch the
+     figures of a return, and then the flag would soon mean nothing.
+
+  ROUTE: the human first, then Team 1 (the failing_tests ids are NOT YET WRITTEN; rename freely, then update this list),
+  then a fixer.
+  FOR TEAM 1: a result without a record of its computation is an old one, so a test can remove the record.
+  FOR THE FIXER, proposed, not tried:
+  - A number for each computation (gstr2b_itc, GSTR-3B, BAS ...), raised by the fix that changes a figure, and by no
+    other. Not the commit: every release would then flag every result.
+  - Beside the result, as ReturnDocumentsUsed is, not in the content: that would change the version, and approvals name
+    it. In a table of its own, because init_db creates missing tables, not columns.
+  - The refusal in the one place that exists for a withdrawn document, and in its order.
+  - A redraft is refused while figures are set by hand (CLAUDE.md "Redrafting over hand edits"): the answer must say so.

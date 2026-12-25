@@ -1,0 +1,53 @@
+id: ISS-0085
+title: 'An Aadhaar number or a TFN with "_" between its groups, as file names have it, is not masked ("Aadhaar_2345_6789_1077.pdf")'
+kind: bug
+milestone: M3
+failing_tests:
+- tests/canaries/test_number_spellings.py::test_number_grouped_with_underscores_is_masked
+expected: |
+  PAN, Aadhaar, TFN and bank numbers are "masked in the UI and never sent to logs" (CLAUDE.md "Data protection"). How a
+  number is written does not matter, "joined to an underscore as in a file name" included
+  (tests/canaries/test_server_log.py, rule 2). A name of an uploaded file is masked before it is stored.
+actual: |
+  On main 807fc9d, through the API as a client user who uploads a file, then read by a preparer:
+    Aadhaar 2345 6789 1077.txt     ->  Aadhaar ••••••••1077.txt
+    Aadhaar_2345_6789_1077.txt     ->  as it was
+    TFN-876-543-202.txt            ->  TFN-••••••202.txt
+    TFN_876_543_202.txt            ->  as it was
+    account_no_0012_3456_7201.txt  ->  as it was
+  The name stands so in the documents table, in the payload of the task and in what GET
+  /api/clients/{id}/documents/{document_id} answers. The upload's audit event leaves names out. The reason of a withdrawal
+  is in the audit log: "TFN_876_543_202.pdf is another client's" stands there whole.
+  In one piece, tfn_876543202.pdf, the number is masked.
+suspected_root_cause: |
+  app/masking.py _three_groups (:185) and _aadhaar_and_tfn (:352) take nothing, spaces or a dash between groups, and
+  _DIGITS (:174) spaces and dashes. The contract (tests/canaries/test_number_spellings.py, rule 3) names no "_", neither as
+  covered nor under "NOT COVERED".
+related:
+- ISS-0071
+- ISS-0077
+severity: high
+needs_human: true
+claimed_by: null
+attempts: []
+notes: |
+  Found by Team 2 (2026-12-25) while looking for gaps that no issue has. Not a duplicate: ISS-0068 and ISS-0071 have the
+  "_" before a number, not inside one. Older than all fixes of the masker.
+  SEVERITY high, by agents/team2.md, as ISS-0071: a data leak (canary), in what is stored for good. It takes no odd
+  typing: many programs put "_" for the spaces of a file name, and clients upload files with such names.
+  Not as urgent as the word sounds: only the firm and that client see the name.
+  WHAT WAS STORED BEFORE A FIX stays as it is, as for ISS-0071.
+
+  QUESTION for the human (needs_human also because it is a high-severity security finding): "_" between groups
+  everywhere, as a space or a dash, or only directly after a word that names the number (Aadhaar, Aadhar, UID, TFN)?
+  Recommended: only after the word. File names are full of digits with "_" between them, and what is masked before it is
+  stored is lost: of names with a time in them (2026_0915_1200) 10 % would pass for an Aadhaar number, and 9 % of three
+  groups of three digits for a TFN. Price: "ZZZ_876_543_202.pdf" stays readable.
+  ROUTE: the human, then Team 1 (the failing_tests id is NOT YET WRITTEN; rename freely, then update this list; rule 3 of the
+  docstring), then a fixer. With ISS-0084, if both are wanted: the same docstring and the same file.
+  FOR TEAM 1: a bank number so ("account_no_0012_3456_7201") only if it is cheap. In "account_123456_2026_09.pdf" the
+  period would be taken for a part of it.
+  FOR THE FIXER, tried on a throwaway copy (not committed): two patterns of their own, the word, "_" or nothing, and three
+  groups with "_" between them, with the check digit. The names above are masked but for the bank number,
+  tfn_876_543_203.pdf (wrong check digit) stays, and the unit tests of the masker and all canaries pass (1,161). _tail
+  makes a "•" of each "_"; leave them out as it does spaces and dashes.
