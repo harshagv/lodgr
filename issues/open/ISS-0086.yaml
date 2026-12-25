@@ -78,3 +78,11 @@ notes: |
   USER DECISION (2026-12-25), the question left over from ISS-0081: a changed rule pack marks no older result as old, for
   now. Most changes of a pack do not touch a return's figures, and the flag would soon mean nothing. The cost was named:
   after a change that does alter a figure, a person has to know that the return needs a redraft (README says so).
+
+  FIXER-61 (2026-12-26, commit 915de53, together with the fix for ISS-0058): the texts under LEFT TO DO are in. No code
+  and no test changed for this issue.
+  - app/computations.py, docstring: both sentences as Team 1 worded them. The rest of the paragraph follows from them:
+    if the number is forgotten, "the old, wrong figures look like new ones, or an approver never sees the flag".
+  - README, "Results of an older computation": "A fix can change how a figure is computed, or add a red flag to it."
+  The same commit raises REVISIONS["ledger_vs_feed"] to 2, for ISS-0058 (figures, not a flag). No flag was added.
+  Nothing is left to do here. The two tests named above pass, as before.
