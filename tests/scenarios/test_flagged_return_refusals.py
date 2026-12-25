@@ -42,31 +42,36 @@ from tests.m3_support import (
     GSTR2B,
     IN_DATASET,
     IN_DOCS,
+    MAY_TAKE_STEP,
     PEOPLE_IN,
     PURCHASE_REGISTER,
     SALES_REGISTER,
+    STEP_EVENT,
+    STEP_STATUS,
+    UNKNOWN_ID,
     Actor,
     Firm,
-    approve,
+    answers_to_others,
     audit_rows,
     australia_draft,
     bootstrap_partner,
+    bring_to,
+    bring_to_prepared_by_two,
     draft_payload,
     dry_run,
     during,
     edit,
     expected,
-    export,
-    export_content,
+    export_again,
+    exported_files,
     figures,
-    flagged_fields,
+    finish,
     get_return,
     golden_figure,
     in_document,
     india_draft,
     nil_gstr2b,
     ok,
-    post,
     project_figure,
     put_documents,
     reopen,
@@ -74,8 +79,8 @@ from tests.m3_support import (
     return_id_of,
     seed_firm,
     submit_as,
+    take_step,
     task_as,
-    to_approved,
     to_review,
     upload_as,
     withdraw,
@@ -84,23 +89,7 @@ from tests.m3_support import (
 )
 
 SEPTEMBER = ("2026-09-01", "2026-09-30")
-UNKNOWN_ID = "0" * 32
 PAN = "ZZZPK1234Q"  # synthetic, as in tests/canaries/test_document_pii.py
-# The step each state allows next (an exported return may be exported again): its status when it succeeds,
-# and who may take it.
-STEP = {"draft": 200, "in_review": 201, "approved": 201, "exported": 201}
-MAY = {
-    "draft": ("partner", "manager", "preparer", "article"),
-    "in_review": ("partner", "manager", "partner2", "manager2"),
-    "approved": ("partner", "manager", "preparer", "article"),
-    "exported": ("partner", "manager", "preparer", "article"),
-}
-EVENT = {
-    "draft": "return.review_requested",
-    "in_review": "return.approved",
-    "approved": "return.exported",
-    "exported": "return.exported",
-}
 WRONG_SALES = in_document(SALES_REGISTER).replace(b"240000.00", b"204000.00")
 UNREADABLE_SALES = in_document(SALES_REGISTER).replace(b"240000.00", b"24OOOO.OO")
 ITC = [f"4(A)(5).{column}" for column in ("integrated_tax", "central_tax", "state_ut_tax", "cess")]
@@ -116,37 +105,6 @@ def _seeded(h: Harness, files: dict[str, bytes]) -> tuple[Firm, dict[str, str], 
     firm = seed_firm(h, IN_DATASET, PEOPLE_IN)
     ids = put_documents(h, firm, files)
     return firm, ids, return_id_of(_draft(h, firm.preparer, firm))
-
-
-def _bring_to(h: Harness, firm: Firm, return_id: str, state: str) -> str:
-    """Take the draft to ``state``; the dry run of its version."""
-    if state == "draft":
-        version = get_return(h, firm.preparer, return_id)["version"]
-        return str(dry_run(h, firm.preparer, return_id, version)["dry_run_id"])
-    if state == "in_review":
-        return to_review(h, firm, return_id)[1]
-    version, run_id, _ = to_approved(h, firm, return_id)
-    if state == "exported":
-        ok(export(h, firm.manager, return_id, version, run_id), 201, "export")
-    return run_id
-
-
-def _step(
-    h: Harness, actor: Actor, ret: dict[str, Any], run_id: str, state: str | None = None, **change: Any
-) -> httpx.Response:
-    """The request that takes a return in ``state`` (its own, unless given) one state on, complete and
-    correct for the version in ``ret`` unless ``change`` says otherwise."""
-    state = state or ret["state"]
-    body = {"version": ret["version"]}
-    if state == "draft":
-        return post(h, actor, ret["return_id"], "request-review", body | {"dry_run_id": run_id} | change)
-    if state == "in_review":
-        return post(
-            h, actor, ret["return_id"], "approve", body | {"acknowledged_flags": flagged_fields(ret)} | change
-        )
-    return post(
-        h, actor, ret["return_id"], "exports", body | {"dry_run_id": run_id, "format": "json"} | change
-    )
 
 
 def _refused(r: httpx.Response, state: str, documents: list[str]) -> str:
@@ -165,7 +123,7 @@ def _refused(r: httpx.Response, state: str, documents: list[str]) -> str:
 def _refused_now(h: Harness, firm: Firm, return_id: str, run_id: str, documents: list[str]) -> None:
     """The step the return is waiting for is refused to a partner who prepared nothing."""
     ret = get_return(h, firm.partner2, return_id)
-    _refused(_step(h, firm.partner2, ret, run_id), ret["state"], documents)
+    _refused(take_step(h, firm.partner2, ret, run_id), ret["state"], documents)
 
 
 def _projected(ret: dict[str, Any], firm: Firm) -> dict[str, Any]:
@@ -174,16 +132,6 @@ def _projected(ret: dict[str, Any], firm: Firm) -> dict[str, Any]:
 
 def _golden_draft() -> dict[str, Any]:
     return {f["field"]: golden_figure(f) for f in expected(IN_DATASET, "gstr3b_draft.json")["figures"]}
-
-
-def _exported_file(h: Harness, firm: Firm, return_id: str, export_id: str) -> bytes:
-    r = export_content(h, firm.preparer, return_id, export_id)
-    assert r.status_code == 200, r.text[:300]
-    return r.content
-
-
-def _exported_files(h: Harness, firm: Firm, ret: dict[str, Any]) -> dict[str, bytes]:
-    return {e["export_id"]: _exported_file(h, firm, ret["return_id"], e["export_id"]) for e in ret["exports"]}
 
 
 def _is_golden_export(file: bytes) -> bool:
@@ -203,35 +151,10 @@ def _without_itc() -> dict[str, str]:
     return {field: f["amount"] for field, f in _golden_draft().items()} | dict.fromkeys(ITC, "0.00")
 
 
-def _finish(h: Harness, firm: Firm, return_id: str) -> tuple[bytes, dict[str, Any]]:
-    """The whole way out of a draft: dry run, review, approval by someone who did not prepare it and who
-    acknowledges its red flags, never by the one who did, and export. The exported file and the new
-    approval."""
-    version, run_id = to_review(h, firm, return_id)
-    ret = get_return(h, firm.manager, return_id)
-    assert _step(h, firm.preparer, ret, run_id).status_code == 403, "nobody approves their own work"
-    assert _step(h, firm.manager, ret, run_id, "approved").status_code == 409, "not approved again yet"
-    if flagged_fields(ret):
-        assert _step(h, firm.manager, ret, run_id, acknowledged_flags=[]).status_code == 409, "red flags"
-    approval = ok(_step(h, firm.manager, ret, run_id), 201, "approve")
-    record = ok(export(h, firm.preparer, return_id, version, run_id), 201, "export")
-    assert record["approval_id"] == approval["approval_id"]
-    assert withdrawn_ids(record) == []
-    return _exported_file(h, firm, return_id, record["export_id"]), approval
-
-
-def _export_again(h: Harness, firm: Firm, return_id: str) -> None:
-    """An exported return that is not flagged is exported once more in each format, as always."""
-    ret = get_return(h, firm.partner2, return_id)
-    assert (ret["state"], withdrawn_ids(ret)) == ("exported", [])
-    for fmt in ("csv", "json"):
-        ok(_step(h, firm.partner2, ret, ret["dry_runs"][-1]["dry_run_id"], format=fmt), 201, "export again")
-
-
 # -- 1. the refusal --------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("state", list(STEP))
+@pytest.mark.parametrize("state", list(STEP_STATUS))
 @pytest.mark.parametrize("used", ["cited", "nothing-to-cite", "both"])
 def test_flagged_return_goes_no_further(harness: Harness, state: str, used: str) -> None:
     """Golden: in-gstr3b-2026-09, with a September GSTR-2B that has no document in it (4(A)(5) is 0.00 and
@@ -247,8 +170,8 @@ def test_flagged_return_goes_no_further(harness: Harness, state: str, used: str)
     assert b"-10-2026," in lines[-1]
     contents = [in_document(SALES_REGISTER), in_document(PURCHASE_REGISTER), nil_gstr2b(), lines[0] + lines[-1]]  # fmt: skip
     firm, ids, return_id = _seeded(harness, dict(zip(names, contents, strict=True)))
-    run_id = _bring_to(harness, firm, return_id, state)
-    files = _exported_files(harness, firm, get_return(harness, firm.partner, return_id))
+    run_id = bring_to(harness, firm, return_id, state)
+    files = exported_files(harness, firm, get_return(harness, firm.partner, return_id))
     gone = {"cited": names[:1], "nothing-to-cite": names[2:3], "both": [names[0], names[2]]}[used]
     for name in [*gone, "october.csv"]:
         withdraw_ok(harness, firm.manager, firm.client_id, ids[name], f"Belongs to ZZZ Kaveri, PAN {PAN}")
@@ -258,15 +181,15 @@ def test_flagged_return_goes_no_further(harness: Harness, state: str, used: str)
     log = audit_rows(harness)
     stored = {p: p.read_bytes() for p in harness.settings.documents_dir.rglob("*") if p.is_file()}
 
-    answers = [_step(harness, getattr(firm, who), before, run_id) for who in MAY[state]]
+    answers = [take_step(harness, getattr(firm, who), before, run_id) for who in MAY_TAKE_STEP[state]]
     if state in ("approved", "exported"):
-        answers.append(_step(harness, firm.partner2, before, run_id, format="csv"))
+        answers.append(take_step(harness, firm.partner2, before, run_id, format="csv"))
     details = " ".join(_refused(r, state, [ids[name] for name in gone]) for r in answers)
     people = [p for a in (firm.manager, firm.partner, firm.preparer) for p in (a.user_id, a.name)]
     private = ["Kaveri", PAN, *names, *people, *(i for n, i in ids.items() if n not in gone)]
     assert [text for text in private if text in details] == []
     assert get_return(harness, firm.partner, return_id) == before
-    assert _exported_files(harness, firm, before) == files
+    assert exported_files(harness, firm, before) == files
     assert audit_rows(harness) == log
     assert harness.drain() == []
     assert {p: p.read_bytes() for p in harness.settings.documents_dir.rglob("*") if p.is_file()} == stored
@@ -275,7 +198,7 @@ def test_flagged_return_goes_no_further(harness: Harness, state: str, used: str)
     _refused_now(harness, firm, return_id, again, [ids[name] for name in gone])
 
 
-@pytest.mark.parametrize("state", list(STEP))
+@pytest.mark.parametrize("state", list(STEP_STATUS))
 def test_refusal_tells_nobody_more_than_before(harness: Harness, state: str) -> None:
     """Golden: in-gstr3b-2026-09. Sources: decisions 1, 2 and 6; CLAUDE.md "Human-in-the-loop" (roles),
     non-negotiable 2, "Data protection" (tenancy). Whoever was refused before the withdrawal gets the
@@ -288,21 +211,13 @@ def test_refusal_tells_nobody_more_than_before(harness: Harness, state: str) -> 
     _draft(harness, firm.manager, firm)
     harness.seed_tenant("firm-other-in", "Another CA firm on the same deployment (synthetic)")
     stranger = bootstrap_partner(harness, "firm-other-in", PEOPLE_IN["partner"])
-    nobody = Actor("", "lodgr_made-up", "partner", "")
     target = next(i for i, name in firm.files.items() if name == SALES_REGISTER)
-    run_id = _bring_to_prepared_by_two(harness, firm, return_id, state)
+    run_id = bring_to_prepared_by_two(harness, firm, return_id, state)
     ret = get_return(harness, firm.partner, return_id)
     assert ret["state"] == state
 
     def others() -> list[tuple[int, str]]:
-        answers = [_step(harness, a, ret, run_id) for a in (nobody, firm.viewer, firm.client, stranger)]
-        answers.append(_step(harness, firm.partner, ret | {"return_id": UNKNOWN_ID}, run_id))
-        answers.append(_step(harness, firm.partner2, ret, run_id, version="0" * 64))
-        elsewhere = [s for s in ("draft", "in_review", "approved") if EVENT[s] != EVENT[state]]
-        answers += [_step(harness, firm.partner2, ret, run_id, other) for other in elsewhere]
-        if state == "in_review":
-            answers += [_step(harness, a, ret, run_id) for a in (firm.preparer, firm.article, firm.manager)]
-        return [(r.status_code, r.text) for r in answers]
+        return answers_to_others(harness, firm, stranger, ret, run_id)
 
     before = others()
     assert [status for status, _ in before[:8]] == [401, 403, 403, 404, 404, 409, 409, 409]
@@ -312,24 +227,13 @@ def test_refusal_tells_nobody_more_than_before(harness: Harness, state: str) -> 
     wrong: dict[str, Any] = (
         {"acknowledged_flags": ["3.1(a).cess"]} if state == "in_review" else {"dry_run_id": UNKNOWN_ID}
     )
-    _refused(_step(harness, firm.partner2, ret, run_id, **wrong), state, [target])
-
-
-def _bring_to_prepared_by_two(h: Harness, firm: Firm, return_id: str, state: str) -> str:
-    """As ``_bring_to``, for a return the manager prepared too, so that another manager approves it."""
-    run_id = _bring_to(h, firm, return_id, "draft" if state == "draft" else "in_review")
-    if state in ("approved", "exported"):
-        version = get_return(h, firm.manager2, return_id)["version"]
-        ok(approve(h, firm.manager2, return_id, version), 201, "the other manager approves")
-    if state == "exported":
-        ok(export(h, firm.manager2, return_id, version, run_id), 201, "export")
-    return run_id
+    _refused(take_step(harness, firm.partner2, ret, run_id, **wrong), state, [target])
 
 
 # -- 2. the way out --------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("state", list(STEP))
+@pytest.mark.parametrize("state", list(STEP_STATUS))
 def test_redraft_is_the_way_out(harness: Harness, state: str) -> None:
     """Golden: in-gstr3b-2026-09 (expected/gstr3b_draft.json, gstr3b_export.json). Source: decisions 1 to 3
     and 6; CLAUDE.md non-negotiables 1 and 2. A sales register with a wrong amount is behind a return that is a
@@ -342,9 +246,9 @@ def test_redraft_is_the_way_out(harness: Harness, state: str) -> None:
     firm, ids, return_id = _seeded(
         harness, {n: in_document(n) for n in IN_DOCS} | {SALES_REGISTER: WRONG_SALES}
     )
-    run_id = _bring_to(harness, firm, return_id, state)
+    run_id = bring_to(harness, firm, return_id, state)
     old = get_return(harness, firm.partner, return_id)
-    files = _exported_files(harness, firm, old)
+    files = exported_files(harness, firm, old)
     gone = [ids[SALES_REGISTER]]
     withdraw_ok(harness, firm.manager, firm.client_id, gone[0], "3 September invoice was wrong")
     put_documents(harness, firm, {SALES_REGISTER: in_document(SALES_REGISTER)})
@@ -361,13 +265,13 @@ def test_redraft_is_the_way_out(harness: Harness, state: str) -> None:
     history = [a | {"status": "invalidated"} for a in old["approvals"]]
     assert ret["approvals"] == history and len(history) == (state in ("approved", "exported"))
 
-    file, approval = _finish(harness, firm, return_id)
+    file, approval = finish(harness, firm, return_id)
     assert _is_golden_export(file)
     done = get_return(harness, firm.partner, return_id)
     assert (done["state"], done["approvals"]) == ("exported", [*history, approval])
-    assert _exported_files(harness, firm, old) == files
+    assert exported_files(harness, firm, old) == files
     assert [withdrawn_ids(e) for e in done["exports"]] == [gone] * len(files) + [[]]
-    _export_again(harness, firm, return_id)
+    export_again(harness, firm, return_id)
 
 
 @pytest.mark.parametrize("name", [SALES_REGISTER, GSTR2B], ids=["new-version", "same-version"])
@@ -378,7 +282,7 @@ def test_same_file_uploaded_again_and_redrafted(harness: Harness, name: str) -> 
     redraft lifts the refusal, also when it gives the very same version, because nothing of an empty
     GSTR-2B is in the figures. The approval of that same version from before is not used again."""
     firm, ids, return_id = _seeded(harness, {n: in_document(n) for n in IN_DOCS} | {GSTR2B: nil_gstr2b()})
-    run_id = _bring_to(harness, firm, return_id, "approved")
+    run_id = bring_to(harness, firm, return_id, "approved")
     old = get_return(harness, firm.partner, return_id)
     withdraw_ok(harness, firm.manager, firm.client_id, ids[name], "Wrong client, I thought")
     put_documents(harness, firm, {name: nil_gstr2b() if name == GSTR2B else in_document(name)})
@@ -389,8 +293,8 @@ def test_same_file_uploaded_again_and_redrafted(harness: Harness, name: str) -> 
     _draft(harness, firm.preparer, firm)
     ret = get_return(harness, firm.preparer, return_id)
     assert (ret["version"] == old["version"], withdrawn_ids(ret)) == (name == GSTR2B, [])
-    assert _step(harness, firm.partner2, ret, run_id, "approved").status_code == 409
-    file, approval = _finish(harness, firm, return_id)
+    assert take_step(harness, firm.partner2, ret, run_id, "approved").status_code == 409
+    file, approval = finish(harness, firm, return_id)
     assert _amounts(file) == _without_itc()
     [first] = old["approvals"]
     done = get_return(harness, firm.partner, return_id)
@@ -403,7 +307,7 @@ def test_redraft_without_the_document_is_an_ordinary_draft(harness: Harness) -> 
     only what always did: 4(A)(5) is unknown, and the answer names those figures, not the document. With
     the four entered by hand (red-flagged, and acknowledged) the return goes through to export."""
     firm, ids, return_id = _seeded(harness, {n: in_document(n) for n in IN_DOCS})
-    run_id = _bring_to(harness, firm, return_id, "draft")
+    run_id = bring_to(harness, firm, return_id, "draft")
     gone = ids[PURCHASE_REGISTER]
     withdraw_ok(harness, firm.manager, firm.client_id, gone, "Another client's")
     _refused_now(harness, firm, return_id, run_id, [gone])
@@ -411,13 +315,13 @@ def test_redraft_without_the_document_is_an_ordinary_draft(harness: Harness) -> 
     assert (task["outcome"], task["result"]["missing"]) == ("unknown", ["document.purchase_register"])
 
     ret = get_return(harness, firm.preparer, return_id)
-    run_id = _bring_to(harness, firm, return_id, "draft")
-    unknown = _step(harness, firm.preparer, ret, run_id)
+    run_id = bring_to(harness, firm, return_id, "draft")
+    unknown = take_step(harness, firm.preparer, ret, run_id)
     assert unknown.status_code == 409 and gone not in unknown.text
     assert [field for field in ITC if field not in unknown.text] == []
     by_hand = [{"field": field, "amount": "0.00", "note": "No credit claimed"} for field in ITC]
     ok(edit(harness, firm.preparer, return_id, ret["version"], by_hand), 200, "enter by hand")
-    file, approval = _finish(harness, firm, return_id)
+    file, approval = finish(harness, firm, return_id)
     assert approval["acknowledged_flags"] == sorted(ITC)
     assert _amounts(file) == _without_itc()
 
@@ -447,7 +351,7 @@ def test_hand_edit_is_not_a_redraft(harness: Harness, name: str, table: str) -> 
     entries = [{"field": f, "amount": "1.00", "note": "As per books"} for f in fields]
 
     def still_refused() -> None:
-        run_id = _bring_to(harness, firm, return_id, "draft")
+        run_id = bring_to(harness, firm, return_id, "draft")
         _refused_now(harness, firm, return_id, run_id, gone)
 
     changed = ok(edit(harness, firm.preparer, return_id, first["version"], entries), 200, "edit")
@@ -480,11 +384,11 @@ def test_redraft_that_had_read_the_document_does_not_lift_it(harness: Harness) -
     )
     assert Orchestrator(harness.factory, harness.settings, agents=agents).run_once() == task_id
     assert task_as(harness, firm.preparer, task_id)["outcome"] == "ok"
-    run_id = _bring_to(harness, firm, return_id, "draft")
+    run_id = bring_to(harness, firm, return_id, "draft")
     _refused_now(harness, firm, return_id, run_id, [gone])
     put_documents(harness, firm, {SALES_REGISTER: in_document(SALES_REGISTER)})
     _draft(harness, firm.preparer, firm)
-    assert _is_golden_export(_finish(harness, firm, return_id)[0])
+    assert _is_golden_export(finish(harness, firm, return_id)[0])
 
 
 def test_draft_unknown_because_of_the_document_is_sent_to_redraft(harness: Harness) -> None:
@@ -494,10 +398,10 @@ def test_draft_unknown_because_of_the_document_is_sent_to_redraft(harness: Harne
     firm, ids, return_id = _seeded(harness, {"wrong.csv": WRONG_SALES} | {n: in_document(n) for n in IN_DOCS})
     assert get_return(harness, firm.preparer, return_id)["outcome"] == "unknown"
     withdraw_ok(harness, firm.manager, firm.client_id, ids["wrong.csv"], "Superseded")
-    run_id = _bring_to(harness, firm, return_id, "draft")
+    run_id = bring_to(harness, firm, return_id, "draft")
     _refused_now(harness, firm, return_id, run_id, [ids["wrong.csv"]])
     _draft(harness, firm.preparer, firm)
-    assert _is_golden_export(_finish(harness, firm, return_id)[0])
+    assert _is_golden_export(finish(harness, firm, return_id)[0])
 
 
 # -- 4. figures the document had only made unknown --------------------------------------------------
@@ -543,11 +447,11 @@ def test_figures_the_document_only_made_unknown_can_be_entered_by_hand(
 
     some = _enter(harness, firm, return_id, {f: a for f, a in amounts.items() if f != last})
     assert withdrawn_ids(some) == [gone]
-    run_id = _bring_to(harness, firm, return_id, "draft")
+    run_id = bring_to(harness, firm, return_id, "draft")
     _refused_now(harness, firm, return_id, run_id, [gone])
 
     assert withdrawn_ids(_enter(harness, firm, return_id, {last: amounts[last]})) == []
-    file, approval = _finish(harness, firm, return_id)
+    file, approval = finish(harness, firm, return_id)
     assert approval["acknowledged_flags"] == sorted(unknown)
     assert _amounts(file) == {field: f["amount"] for field, f in _golden_draft().items()} | amounts
     exported = {f["field"]: (f["status"], f["flags"]) for f in json.loads(file)["figures"]}
@@ -581,18 +485,18 @@ def test_hand_entry_does_not_lift_it_when_a_document_gave_a_figure(harness: Harn
     amounts = {field: "1.00" for field in figures(ret) if field.startswith(table)}
     entered = _enter(harness, firm, return_id, amounts)
     assert withdrawn_ids(entered) == [ids[SALES_REGISTER]]
-    run_id = _bring_to(harness, firm, return_id, "draft")
-    answer = _refused(_step(harness, firm.partner2, entered, run_id), "draft", [ids[SALES_REGISTER]])
+    run_id = bring_to(harness, firm, return_id, "draft")
+    answer = _refused(take_step(harness, firm.partner2, entered, run_id), "draft", [ids[SALES_REGISTER]])
     assert [name for name in withdrawn[1:] if ids[name] in answer] == []
 
     cleared = [{"field": field, "clear": True} for field in amounts]
     ok(edit(harness, firm.preparer, return_id, entered["version"], cleared), 200, "clear")
     put_documents(harness, firm, {SALES_REGISTER: register})
     assert _draft(harness, firm.preparer, firm)["outcome"] == "ok"
-    assert _is_golden_export(_finish(harness, firm, return_id)[0])
+    assert _is_golden_export(finish(harness, firm, return_id)[0])
 
 
-@pytest.mark.parametrize("state", list(STEP))
+@pytest.mark.parametrize("state", list(STEP_STATUS))
 def test_figures_entered_before_the_withdrawal_block_nothing(harness: Harness, state: str) -> None:
     """Golden: in-gstr3b-2026-09. Sources: decisions 1 ("whose current version used") and 7. Two registers left
     Table 3.1 unknown and the preparer entered it by hand. Only then, with the return in each state, is
@@ -601,11 +505,11 @@ def test_figures_entered_before_the_withdrawal_block_nothing(harness: Harness, s
     firm, ids, return_id = _seeded(harness, {n: in_document(n) for n in IN_DOCS} | {"wrong.csv": WRONG_SALES})
     ret = get_return(harness, firm.preparer, return_id)
     _enter(harness, firm, return_id, {field: "1.00" for field in figures(ret) if field.startswith("3.1")})
-    run_id = _bring_to(harness, firm, return_id, state)
+    run_id = bring_to(harness, firm, return_id, state)
     withdraw_ok(harness, firm.manager, firm.client_id, ids["wrong.csv"], "Superseded")
     ret = get_return(harness, firm.partner2, return_id)
     assert (ret["state"], withdrawn_ids(ret)) == (state, [])
-    ok(_step(harness, firm.partner2, ret, run_id), STEP[state], "the next step")
+    ok(take_step(harness, firm.partner2, ret, run_id), STEP_STATUS[state], "the next step")
 
 
 # -- 5. what is not blocked ------------------------------------------------------------------------
@@ -640,13 +544,13 @@ def test_document_the_return_did_not_use_blocks_nothing(
     assert request_draft(h, firm.preparer, firm, *period)["outcome"] == "ok"
     for client_id, document_id in targets:
         withdraw_ok(h, firm.manager, client_id, document_id, "Uploaded by mistake")
-    file, _ = _finish(h, firm, return_id)
+    file, _ = finish(h, firm, return_id)
     if jurisdiction == "in":
         assert _is_golden_export(file)
     else:
         want = expected(AU_DATASET, "bas_draft.json")["figures"]
         assert _amounts(file) == {f["field"]: f["amount"] for f in want}
-    _export_again(h, firm, return_id)
+    export_again(h, firm, return_id)
 
 
 def test_new_results_say_what_they_used_is_on_record(harness: Harness) -> None:
@@ -663,7 +567,7 @@ def test_new_results_say_what_they_used_is_on_record(harness: Harness) -> None:
     by_hand = [{"field": ITC[0], "amount": "46000.00", "note": "As per books"}]
     version = get_return(harness, firm.preparer, return_id)["version"]
     edited = ok(edit(harness, firm.preparer, return_id, version, by_hand), 200, "edit")
-    _bring_to(harness, firm, return_id, "exported")
+    bring_to(harness, firm, return_id, "exported")
 
     def recorded() -> list[Any]:
         ret = get_return(harness, firm.preparer, return_id)
@@ -680,7 +584,7 @@ def test_new_results_say_what_they_used_is_on_record(harness: Harness) -> None:
 # -- 6. at the same moment -------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("state", list(STEP))
+@pytest.mark.parametrize("state", list(STEP_STATUS))
 def test_withdrawal_at_the_same_moment_leaves_one_outcome(harness: Harness, state: str) -> None:
     """Golden: in-gstr3b-2026-09. Sources: decisions 1, 2 and 6; CLAUDE.md "Audit trail". The sales register is
     withdrawn at the moment the return is sent for review, approved, exported or exported again. The withdrawal always
@@ -689,7 +593,7 @@ def test_withdrawal_at_the_same_moment_leaves_one_outcome(harness: Harness, stat
     an order: that needs the fixer's PostgreSQL unit tests."""
     firm, ids, return_id = _seeded(harness, {n: in_document(n) for n in IN_DOCS})
     gone = ids[SALES_REGISTER]
-    run_id = _bring_to(harness, firm, return_id, state)
+    run_id = bring_to(harness, firm, return_id, state)
     ret = get_return(harness, firm.partner2, return_id)
     log = audit_rows(harness)
     start = threading.Barrier(2)
@@ -699,7 +603,7 @@ def test_withdrawal_at_the_same_moment_leaves_one_outcome(harness: Harness, stat
         return act()
 
     with ThreadPoolExecutor(2) as pool:
-        step = pool.submit(at_once, lambda: _step(harness, firm.partner2, ret, run_id))
+        step = pool.submit(at_once, lambda: take_step(harness, firm.partner2, ret, run_id))
         withdrawal = pool.submit(
             at_once, lambda: withdraw(harness, firm.manager, firm.client_id, gone, "Wrong")
         )
@@ -707,8 +611,8 @@ def test_withdrawal_at_the_same_moment_leaves_one_outcome(harness: Harness, stat
     new = [action for _, action, _, _ in audit_rows(harness)[len(log) :]]
     after = get_return(harness, firm.partner, return_id)
     assert withdrawn_ids(after) == [gone]
-    if step.result().status_code == STEP[state]:
-        assert new == [EVENT[state], "document.withdrawn"]
+    if step.result().status_code == STEP_STATUS[state]:
+        assert new == [STEP_EVENT[state], "document.withdrawn"]
     else:
         _refused(step.result(), state, [gone])
         assert new == ["document.withdrawn"] and after["state"] == state

@@ -8,7 +8,9 @@ One exception, because M0 has no API for it: firms (tenants) and bare client row
 the ORM models from ``app.models``, exactly as the demo seed does. Everything a test asserts on,
 including client profiles, goes through the API. A second, narrower exception:
 ``Harness.store_profile_row`` writes a ``client_profiles`` row directly, only to model a profile
-already stored that the PUT would now refuse (ISS-0043); no API can create such a row.
+already stored that the PUT would now refuse (ISS-0043); no API can create such a row. A third:
+``upgraded_from_before_iss_0081`` drops the tables an older installation does not have; no API can make a
+result look as if older code had made it.
 
 Tests never read ``sim/data``; each one starts the simulator against a dataset under
 ``tests/golden/<dataset-id>/sim``.
@@ -88,6 +90,55 @@ def empty_database(database_url: str) -> None:
                 # for ever; fail loudly instead.
                 conn.execute(text("SET LOCAL lock_timeout = '30s'"))
             Base.metadata.drop_all(conn)
+        init_db(engine)
+    finally:
+        engine.dispose()
+
+
+# The tables of main 94551f5, the last code that kept no record of the computation that made a result (ISS-0081).
+TABLES_BEFORE_ISS_0081 = frozenset(
+    [
+        "api_tokens",
+        "audit_events",
+        "client_profiles",
+        "clients",
+        "document_withdrawals",
+        "documents",
+        "membership_holders",
+        "return_approval_invalidations",
+        "return_approvals",
+        "return_documents_used",
+        "return_dry_runs",
+        "return_exports",
+        "return_preparers",
+        "return_reopenings",
+        "return_versions",
+        "returns",
+        "task_documents_used",
+        "task_requesters",
+        "tasks",
+        "tenants",
+        "user_memberships",
+        "users",
+    ]
+)
+
+
+def upgraded_from_before_iss_0081(h: Harness) -> None:
+    """Make the database what an installation of main 94551f5 has once this code has started on it: every table
+    added since is dropped, with what it holds, and created again, empty, as a start does (``app.db.init_db``).
+
+    Why the database is touched: every result a test can make is made by the code under test, so none can lack
+    the record. Dropping what is new needs no knowledge of how the record is kept, only that it is in a table
+    of its own, which it has to be: ``init_db`` creates missing tables, not missing columns."""
+    newer = [t for name, t in Base.metadata.tables.items() if name not in TABLES_BEFORE_ISS_0081]
+    assert newer, "the record of the computation that made a result needs a table of its own (ISS-0081)"
+    engine = make_engine(h.settings.database_url)
+    try:
+        with engine.begin() as conn:
+            if conn.dialect.name == "postgresql":
+                conn.execute(text("SET LOCAL lock_timeout = '30s'"))
+            Base.metadata.drop_all(conn, tables=newer)
         init_db(engine)
     finally:
         engine.dispose()

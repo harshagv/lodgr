@@ -175,6 +175,7 @@ from tests.m3_support import (
     ok,
     project_figure,
     put_documents,
+    reconciled,
     reopen,
     request_draft,
     return_id_of,
@@ -195,21 +196,6 @@ AU_STATEMENT = "bank_statement_2026q1.csv"
 SEPTEMBER, QUARTER = ("2026-09-01", "2026-09-30"), ("2026-07-01", "2026-09-30")
 BANK_DOCS = ["bank_2026-07.csv", "bank_2026-08.csv", "bank_2026-09.csv", TALLY]
 AU_HEADER = "Date,Description,Debit,Credit,Balance"
-
-
-def _reconcile(h: Harness, firm: Firm, kind: str, period: tuple[str, str]) -> dict[str, Any]:
-    payload = {
-        "client_id": firm.client_id,
-        "kind": kind,
-        "period_start": period[0],
-        "period_end": period[1],
-    }
-    r = submit_as(h, firm.preparer, "reconcile.requested", payload)
-    assert r.status_code == 202, r.text[:300]
-    h.drain()
-    task = task_as(h, firm.preparer, r.json()["id"])
-    assert task["status"] == "done", task["error"]
-    return task
 
 
 def _document(h: Harness, actor: Actor, firm: Firm, document_id: str) -> dict[str, Any]:
@@ -391,10 +377,10 @@ def test_wrongly_uploaded_document_can_be_set_right(
     bad = put_documents(h, firm, {"wrong" + (".xml" if b"ENVELOPE" in wrong else ".csv"): wrong})
     put_documents(h, firm, {name: document_bytes(dataset, name) for name in names})
     [wrong_id] = bad.values()
-    before = _reconcile(h, firm, kind, period)
+    before = reconciled(h, firm, kind, period)
     assert not _is_golden(before, firm.files, dataset, expected_name, keys), "the case shows nothing"
     withdraw_ok(h, firm.manager, firm.client_id, wrong_id, "Uploaded by mistake")
-    after = _reconcile(h, firm, kind, period)
+    after = reconciled(h, firm, kind, period)
     assert _is_golden(after, firm.files, dataset, expected_name, keys), after["summary"]
     assert wrong_id not in json.dumps(after["result"])
     assert withdrawn_ids(after) == []
@@ -439,7 +425,7 @@ def test_unreadable_document_can_be_withdrawn(harness: Harness) -> None:
     put_documents(
         harness, firm, {name: document_bytes(IN_RECO, name) for name in (PURCHASE_REGISTER, GSTR2B)}
     )
-    task = _reconcile(harness, firm, "gstr2b_itc", SEPTEMBER)
+    task = reconciled(harness, firm, "gstr2b_itc", SEPTEMBER)
     assert _is_golden(task, firm.files, IN_RECO, "gstr2b_itc.json", ITC_KEYS), task["summary"]
 
 
@@ -456,7 +442,7 @@ def test_the_same_bytes_as_another_upload_are_read(harness: Harness, copy: str) 
         ids |= put_documents(harness, firm, {PURCHASE_REGISTER: register})
     gone = withdraw_ok(harness, firm.manager, firm.client_id, ids["first.csv"], "Wrong file")
     if copy == "uploaded-again-after":
-        unknown = _reconcile(harness, firm, "gstr2b_itc", SEPTEMBER)
+        unknown = reconciled(harness, firm, "gstr2b_itc", SEPTEMBER)
         assert (unknown["outcome"], unknown["result"]["missing"]) == (
             "unknown",
             ["document.purchase_register"],
@@ -465,7 +451,7 @@ def test_the_same_bytes_as_another_upload_are_read(harness: Harness, copy: str) 
     again = _document(harness, firm.manager, firm, ids[PURCHASE_REGISTER])
     assert (again["withdrawn"], again["doc_type"]) == (None, "purchase_register")
     assert ids[PURCHASE_REGISTER] != ids["first.csv"]
-    task = _reconcile(harness, firm, "gstr2b_itc", SEPTEMBER)
+    task = reconciled(harness, firm, "gstr2b_itc", SEPTEMBER)
     assert _is_golden(task, firm.files, IN_RECO, "gstr2b_itc.json", ITC_KEYS), task["summary"]
     assert _document(harness, firm.manager, firm, ids["first.csv"]) == gone
 
@@ -666,7 +652,7 @@ def test_past_reconciliation_is_flagged_and_unchanged(harness: Harness, name: st
     ).json()
     ids[name] = up["document_id"]
     harness.drain()
-    itc, bank = _reconcile(harness, firm, "gstr2b_itc", SEPTEMBER), _reconcile(harness, firm, "bank", QUARTER)
+    itc, bank = reconciled(harness, firm, "gstr2b_itc", SEPTEMBER), reconciled(harness, firm, "bank", QUARTER)
     assert (withdrawn_ids(itc), withdrawn_ids(bank)) == ([], [])
     gone = withdraw_ok(harness, firm.manager, firm.client_id, ids[name], "Wrong file")["withdrawn"]
     flag = [{"document_id": ids[name], "withdrawn_at": gone["withdrawn_at"]}]
@@ -684,7 +670,7 @@ def test_result_that_was_unknown_because_of_it_is_flagged(harness: Harness) -> N
     firm = seed_firm(harness, IN_RECO, PEOPLE_IN)
     files = {PURCHASE_REGISTER: document_bytes(IN_RECO, PURCHASE_REGISTER), "older.json": _older_gstr2b(), GSTR2B: document_bytes(IN_RECO, GSTR2B)}  # fmt: skip
     ids = put_documents(harness, firm, files)
-    task = _reconcile(harness, firm, "gstr2b_itc", SEPTEMBER)
+    task = reconciled(harness, firm, "gstr2b_itc", SEPTEMBER)
     assert (task["outcome"], withdrawn_ids(task)) == ("unknown", [])
     withdraw_ok(harness, firm.manager, firm.client_id, ids[GSTR2B], "First")
     assert withdrawn_ids(task_as(harness, firm.preparer, task["id"])) == [ids[GSTR2B]]
@@ -710,7 +696,7 @@ def test_document_with_nothing_to_cite_still_flags_the_result(harness: Harness) 
     }
     files |= {n: document_bytes(IN_RECO, n) for n in BANK_DOCS[:3]} | {"june.xml": tally.encode()}
     ids = put_documents(harness, firm, files)
-    itc, bank = _reconcile(harness, firm, "gstr2b_itc", SEPTEMBER), _reconcile(harness, firm, "bank", QUARTER)
+    itc, bank = reconciled(harness, firm, "gstr2b_itc", SEPTEMBER), reconciled(harness, firm, "bank", QUARTER)
     assert (itc["outcome"], itc["result"]["data"]["totals"]["eligible_itc"]["total"]) == ("ok", "0.00")
     assert (bank["outcome"], bank["result"]["data"]["matched"]) == ("ok", [])
     return_id = return_id_of(request_draft(harness, firm.preparer, firm, "GSTR-3B", *SEPTEMBER))

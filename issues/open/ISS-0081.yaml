@@ -3,8 +3,64 @@ title: 'A match or a draft made before a fix to its computation looks like any o
 kind: feature
 milestone: M3
 failing_tests:
-- tests/scenarios/test_results_of_older_logic.py::test_a_match_made_by_older_logic_is_flagged
-- tests/scenarios/test_results_of_older_logic.py::test_a_return_made_by_older_logic_goes_no_further
+- tests/scenarios/test_results_of_older_logic.py::test_no_result_of_todays_code_is_flagged[GSTR-3B]
+- tests/scenarios/test_results_of_older_logic.py::test_no_result_of_todays_code_is_flagged[BAS]
+- tests/scenarios/test_results_of_older_logic.py::test_a_match_made_by_older_logic_is_flagged[gstr2b_itc-before-the-record]
+- tests/scenarios/test_results_of_older_logic.py::test_a_match_made_by_older_logic_is_flagged[gstr2b_itc-corrected-since]
+- tests/scenarios/test_results_of_older_logic.py::test_a_match_made_by_older_logic_is_flagged[bank-before-the-record]
+- tests/scenarios/test_results_of_older_logic.py::test_a_match_made_by_older_logic_is_flagged[bank-corrected-since]
+- tests/scenarios/test_results_of_older_logic.py::test_a_match_made_by_older_logic_is_flagged[ledger_vs_feed-before-the-record]
+- tests/scenarios/test_results_of_older_logic.py::test_a_match_made_by_older_logic_is_flagged[ledger_vs_feed-corrected-since]
+- tests/scenarios/test_results_of_older_logic.py::test_a_return_made_by_older_logic_is_flagged_and_unchanged[GSTR-3B-before-the-record-exported]
+- tests/scenarios/test_results_of_older_logic.py::test_a_return_made_by_older_logic_is_flagged_and_unchanged[GSTR-3B-GSTR-3B-exported]
+- tests/scenarios/test_results_of_older_logic.py::test_a_return_made_by_older_logic_is_flagged_and_unchanged[GSTR-3B-gstr2b_itc-exported]
+- tests/scenarios/test_results_of_older_logic.py::test_a_return_made_by_older_logic_is_flagged_and_unchanged[BAS-before-the-record-exported]
+- tests/scenarios/test_results_of_older_logic.py::test_a_return_made_by_older_logic_is_flagged_and_unchanged[BAS-BAS-exported]
+- tests/scenarios/test_results_of_older_logic.py::test_a_return_made_by_older_logic_is_flagged_and_unchanged[GSTR-3B-before-the-record-draft]
+- tests/scenarios/test_results_of_older_logic.py::test_a_return_made_by_older_logic_is_flagged_and_unchanged[GSTR-3B-before-the-record-in_review]
+- tests/scenarios/test_results_of_older_logic.py::test_a_return_made_by_older_logic_is_flagged_and_unchanged[GSTR-3B-before-the-record-approved]
+- tests/scenarios/test_results_of_older_logic.py::test_a_correction_flags_what_its_computation_made_and_nothing_else[in-reco-2026q2]
+- tests/scenarios/test_results_of_older_logic.py::test_a_correction_flags_what_its_computation_made_and_nothing_else[au-bas-2026q1]
+- tests/scenarios/test_results_of_older_logic.py::test_every_computation_has_a_revision[in]
+- tests/scenarios/test_results_of_older_logic.py::test_every_computation_has_a_revision[au]
+- tests/scenarios/test_results_of_older_logic.py::test_a_task_without_figures_is_not_flagged
+- tests/scenarios/test_results_of_older_logic.py::test_a_return_made_by_older_logic_goes_no_further[GSTR-3B-before-the-record-draft]
+- tests/scenarios/test_results_of_older_logic.py::test_a_return_made_by_older_logic_goes_no_further[GSTR-3B-before-the-record-in_review]
+- tests/scenarios/test_results_of_older_logic.py::test_a_return_made_by_older_logic_goes_no_further[GSTR-3B-before-the-record-approved]
+- tests/scenarios/test_results_of_older_logic.py::test_a_return_made_by_older_logic_goes_no_further[GSTR-3B-before-the-record-exported]
+- tests/scenarios/test_results_of_older_logic.py::test_a_return_made_by_older_logic_goes_no_further[GSTR-3B-gstr2b_itc-draft]
+- tests/scenarios/test_results_of_older_logic.py::test_a_return_made_by_older_logic_goes_no_further[GSTR-3B-gstr2b_itc-in_review]
+- tests/scenarios/test_results_of_older_logic.py::test_a_return_made_by_older_logic_goes_no_further[GSTR-3B-gstr2b_itc-approved]
+- tests/scenarios/test_results_of_older_logic.py::test_a_return_made_by_older_logic_goes_no_further[GSTR-3B-gstr2b_itc-exported]
+- tests/scenarios/test_results_of_older_logic.py::test_a_return_made_by_older_logic_goes_no_further[BAS-BAS-draft]
+- tests/scenarios/test_results_of_older_logic.py::test_a_return_made_by_older_logic_goes_no_further[BAS-BAS-in_review]
+- tests/scenarios/test_results_of_older_logic.py::test_a_return_made_by_older_logic_goes_no_further[BAS-BAS-approved]
+- tests/scenarios/test_results_of_older_logic.py::test_a_return_made_by_older_logic_goes_no_further[BAS-BAS-exported]
+- tests/scenarios/test_results_of_older_logic.py::test_refusal_of_an_older_return_tells_nobody_more[draft]
+- tests/scenarios/test_results_of_older_logic.py::test_refusal_of_an_older_return_tells_nobody_more[in_review]
+- tests/scenarios/test_results_of_older_logic.py::test_refusal_of_an_older_return_tells_nobody_more[approved]
+- tests/scenarios/test_results_of_older_logic.py::test_refusal_of_an_older_return_tells_nobody_more[exported]
+- tests/scenarios/test_results_of_older_logic.py::test_a_redraft_makes_the_return_new[GSTR-3B-before-the-record-draft]
+- tests/scenarios/test_results_of_older_logic.py::test_a_redraft_makes_the_return_new[GSTR-3B-before-the-record-in_review]
+- tests/scenarios/test_results_of_older_logic.py::test_a_redraft_makes_the_return_new[GSTR-3B-before-the-record-approved]
+- tests/scenarios/test_results_of_older_logic.py::test_a_redraft_makes_the_return_new[GSTR-3B-before-the-record-exported]
+- tests/scenarios/test_results_of_older_logic.py::test_a_redraft_makes_the_return_new[BAS-BAS-approved]
+- tests/scenarios/test_results_of_older_logic.py::test_a_redraft_makes_the_return_new[BAS-before-the-record-exported]
+- tests/scenarios/test_results_of_older_logic.py::test_a_redraft_makes_the_return_new[GSTR-3B-gstr2b_itc-exported]
+- tests/scenarios/test_results_of_older_logic.py::test_a_draft_does_not_rest_on_a_stored_match[before-the-record]
+- tests/scenarios/test_results_of_older_logic.py::test_a_draft_does_not_rest_on_a_stored_match[gstr2b_itc]
+- tests/scenarios/test_results_of_older_logic.py::test_work_queued_before_the_correction_and_done_after_it_is_new
+- tests/scenarios/test_results_of_older_logic.py::test_a_redraft_makes_no_other_return_new
+- tests/scenarios/test_results_of_older_logic.py::test_an_edit_is_not_a_redraft[edited-before]
+- tests/scenarios/test_results_of_older_logic.py::test_an_edit_is_not_a_redraft[edited-before-and-approved]
+- tests/scenarios/test_results_of_older_logic.py::test_an_edit_is_not_a_redraft[edited-after]
+- tests/scenarios/test_results_of_older_logic.py::test_an_edit_is_not_a_redraft[every-figure-edited-after]
+- tests/scenarios/test_results_of_older_logic.py::test_unknown_figures_are_not_entered_into_an_older_draft
+- tests/scenarios/test_results_of_older_logic.py::test_an_older_return_that_used_a_withdrawn_document[draft]
+- tests/scenarios/test_results_of_older_logic.py::test_an_older_return_that_used_a_withdrawn_document[in_review]
+- tests/scenarios/test_results_of_older_logic.py::test_an_older_return_that_used_a_withdrawn_document[approved]
+- tests/scenarios/test_results_of_older_logic.py::test_an_older_return_that_used_a_withdrawn_document[exported]
+- tests/scenarios/test_results_of_older_logic.py::test_entering_figures_by_hand_settles_the_document_and_not_the_older_draft
 expected: |
   Whoever reads, reviews or approves a figure can see that the way it is computed has been corrected since, as they
   can see today that a document it used has been withdrawn (ISS-0062, ISS-0064). No tax figure known to be wrong is
@@ -54,8 +110,7 @@ notes: |
   exported stays, with its flag. Question 2 was not put to the user; until it is, a changed rule pack flags nothing.
   No question is open: needs_human is false. Next is Team 1.
 
-  ROUTE: the human first, then Team 1 (the failing_tests ids are NOT YET WRITTEN; rename freely, then update this list),
-  then a fixer.
+  ROUTE: the human (done), Team 1 (done), then a fixer.
   FOR TEAM 1: a result without a record of its computation is an old one, so a test can remove the record.
   FOR THE FIXER, proposed, not tried:
   - A number for each computation (gstr2b_itc, GSTR-3B, BAS ...), raised by the fix that changes a figure, and by no
@@ -64,3 +119,42 @@ notes: |
     it. In a table of its own, because init_db creates missing tables, not columns.
   - The refusal in the one place that exists for a withdrawn document, and in its order.
   - A redraft is refused while figures are set by hand (CLAUDE.md "Redrafting over hand edits"): the answer must say so.
+
+  TEAM 1 (2026-12-25): tests written, 58 cases, all of them fail today: no task, return or export record says anything
+  about its computation. The contract is the docstring of tests/scenarios/test_results_of_older_logic.py. In short: one
+  key, older_computation, beside every withdrawn_documents; 409 in the place of the refusal for a withdrawn document,
+  which comes first when both hold; only a recorded redraft clears a return, only a new run a match.
+
+  RULINGS of Team 1, where the decision left room:
+  - WHAT A GSTR-3B RESTS ON. Its credit in 4(A)(5) is computed by gstr2b_itc from the documents while the draft is made
+    (app/returns/gstr3b.py, match_period). A stored match is never read. So a correction of gstr2b_itc makes GSTR-3B
+    drafts older too, a draft made today is new whatever older match there is, and a match run again helps no draft.
+    A BAS rests on BAS alone: ledger_vs_feed does not compute any of its labels. (Both read Xero with parse_xero: a fix
+    there that changes both raises both numbers.)
+  - AN EDIT keeps the age of the version it was made from, also when every figure was set by hand: the rest of the
+    draft, its labels and its missing list still come from the older computation. Only a redraft helps, as decided.
+    So entering by hand the figures that a withdrawn document made unknown settles the document (ISS-0062, item 7) and
+    not this.
+  - THE SAME VERSION AGAIN: a redraft that gives the very same figures clears the return, and the approval from before
+    does not come back. An export made before stays flagged, although its version has the same name.
+  - CALENDARS, DIGESTS and HEALTH CHECKS are never flagged. Nothing of theirs is approved or exported.
+  - NOT AUDITED, like the refusal for a withdrawn document; ISS-0042 changes both.
+
+  QUESTIONS, none of which holds up the fixer:
+  - Question 2 above (a changed rule pack) is still open. Nothing tests it either way.
+  - Nothing can force a fixer to raise the number, and a forgotten one brings this issue back unseen. Recommended to the
+    coordinator: a line in agents/team3.md and in agents/reviewers/accuracy.md ("a fix that changes a figure, or whether
+    there is one, raises its revision in app/computations.py").
+
+  FOR THE FIXER, tried on a throwaway copy (not committed): all 58 pass, and every other acceptance test does as before.
+  - app/computations.py with REVISIONS, a dict that is read at each use (the tests raise a number in it), all at 1. What
+    is there today needs no number of its own: without a record it is older.
+  - Two new tables, rows only added: the revisions behind a task, written where app/queue.py complete records its
+    documents; and those behind a version of a return and behind an export. Put them in app/db.py _APPEND_ONLY.
+  - For a return the LAST record counts, not one for each version: a redraft to the same version reuses the row in
+    return_versions, and has to leave a new record. store_version serves drafts and edits, so it needs to be told: a
+    draft passes today's revisions, an edit those of the version before it, or none.
+  - The export copies the record of the return at that moment.
+  - The refusal in _require_no_withdrawn_document, after the one for documents (a better name for it is welcome).
+  - unit/test_returns.py pins the keys of a listed return: add older_computation there.
+  - web/, README and docs: README says today what to do by hand; it can say what Lodgr does now.

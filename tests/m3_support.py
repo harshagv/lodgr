@@ -248,6 +248,10 @@ Interfaces (defined by Team 1 for M3; Team 3 builds them)
     key of a document, and the ``withdrawn_documents`` and ``sources_recorded`` keys of tasks, returns and
     export records are defined in tests/scenarios/test_document_withdrawal.py. Its item 6 adds one check to
     item 7: 409 for a review request, an approval or an export of a version that used a withdrawn document.
+
+11. Results of an older computation (ISS-0081): the ``older_computation`` key of tasks, returns and export records
+    is defined in tests/scenarios/test_results_of_older_logic.py. Its item 4 adds one more check to item 7: 409
+    for a review request, an approval or an export of a version made by an older computation.
 """
 
 from __future__ import annotations
@@ -617,6 +621,22 @@ def flagged_fields(ret: dict[str, Any]) -> list[str]:
     return sorted(field for field, f in figures(ret).items() if f.get("flags"))
 
 
+def reconciled(h: Harness, firm: Firm, kind: str, period: tuple[str, str]) -> dict[str, Any]:
+    """Queue ``reconcile.requested`` as the preparer, run the worker, return the finished task."""
+    payload = {
+        "client_id": firm.client_id,
+        "kind": kind,
+        "period_start": period[0],
+        "period_end": period[1],
+    }
+    r = submit_as(h, firm.preparer, "reconcile.requested", payload)
+    assert r.status_code == 202, r.text[:300]
+    h.drain()
+    task = task_as(h, firm.preparer, r.json()["id"])
+    assert task["status"] == "done", task["error"]
+    return task
+
+
 # -- whole workflows ------------------------------------------------------------------------------
 
 
@@ -680,6 +700,17 @@ def withdrawn_ids(body: dict[str, Any]) -> list[str]:
     return [entry["document_id"] for entry in found]
 
 
+def is_older(body: dict[str, Any]) -> bool:
+    """Whether a task, a return, an entry of the list or an export record says that an older computation made
+    it (``older_computation``; interface: tests/scenarios/test_results_of_older_logic.py)."""
+    said = body.get("older_computation")
+    assert isinstance(said, bool), (
+        f"every task, return and export record says whether an older computation made it: older_computation "
+        f"must be true or false, got {said!r} (tests/scenarios/test_results_of_older_logic.py, item 3)"
+    )
+    return said
+
+
 def during(agent: str, act: Callable[[], object]) -> dict[str, Any]:
     """The registered agents, with ``agent`` doing ``act`` after its work and before it hands its result
     to the queue worker: what happens when a manager acts while the task runs."""
@@ -694,6 +725,125 @@ def during(agent: str, act: Callable[[], object]) -> dict[str, Any]:
             return result
 
     return {**AGENTS, agent: Interrupted()}
+
+
+# -- the next step of a return in each state --------------------------------------------------------
+
+UNKNOWN_ID = "0" * 32
+# The step each state allows next (an exported return may be exported again): its status when it succeeds,
+# and who may take it.
+STEP_STATUS = {"draft": 200, "in_review": 201, "approved": 201, "exported": 201}
+MAY_TAKE_STEP = {
+    "draft": ("partner", "manager", "preparer", "article"),
+    "in_review": ("partner", "manager", "partner2", "manager2"),
+    "approved": ("partner", "manager", "preparer", "article"),
+    "exported": ("partner", "manager", "preparer", "article"),
+}
+STEP_EVENT = {
+    "draft": "return.review_requested",
+    "in_review": "return.approved",
+    "approved": "return.exported",
+    "exported": "return.exported",
+}
+
+
+def bring_to(h: Harness, firm: Firm, return_id: str, state: str) -> str:
+    """Take the draft to ``state``; the dry run of its version."""
+    if state == "draft":
+        version = get_return(h, firm.preparer, return_id)["version"]
+        return str(dry_run(h, firm.preparer, return_id, version)["dry_run_id"])
+    if state == "in_review":
+        return to_review(h, firm, return_id)[1]
+    version, run_id, _ = to_approved(h, firm, return_id)
+    if state == "exported":
+        ok(export(h, firm.manager, return_id, version, run_id), 201, "export")
+    return run_id
+
+
+def take_step(
+    h: Harness, actor: Actor, ret: dict[str, Any], run_id: str, state: str | None = None, **change: Any
+) -> httpx.Response:
+    """The request that takes a return in ``state`` (its own, unless given) one state on, complete and
+    correct for the version in ``ret`` unless ``change`` says otherwise."""
+    state = state or ret["state"]
+    body = {"version": ret["version"]}
+    if state == "draft":
+        return post(h, actor, ret["return_id"], "request-review", body | {"dry_run_id": run_id} | change)
+    if state == "in_review":
+        return post(
+            h, actor, ret["return_id"], "approve", body | {"acknowledged_flags": flagged_fields(ret)} | change
+        )
+    return post(
+        h, actor, ret["return_id"], "exports", body | {"dry_run_id": run_id, "format": "json"} | change
+    )
+
+
+def bring_to_prepared_by_two(h: Harness, firm: Firm, return_id: str, state: str) -> str:
+    """As ``bring_to``, for a return the manager prepared too, so that another manager approves it."""
+    run_id = bring_to(h, firm, return_id, "draft" if state == "draft" else "in_review")
+    if state in ("approved", "exported"):
+        version = get_return(h, firm.manager2, return_id)["version"]
+        ok(approve(h, firm.manager2, return_id, version), 201, "the other manager approves")
+    if state == "exported":
+        ok(export(h, firm.manager2, return_id, version, run_id), 201, "export")
+    return run_id
+
+
+def answers_to_others(
+    h: Harness, firm: Firm, stranger: Actor, ret: dict[str, Any], run_id: str
+) -> list[tuple[int, str]]:
+    """What those get who may not take the next step of ``ret``, or ask for it wrongly: no token, a viewer, a
+    client user, another firm's partner (``stranger``), an unknown return, a version that is not the current
+    one, the two steps of other states; in review also a preparer, an article, and a manager who prepared
+    it too (:func:`bring_to_prepared_by_two`)."""
+    nobody = Actor("", "lodgr_made-up", "partner", "")
+    answers = [take_step(h, a, ret, run_id) for a in (nobody, firm.viewer, firm.client, stranger)]
+    answers.append(take_step(h, firm.partner, ret | {"return_id": UNKNOWN_ID}, run_id))
+    answers.append(take_step(h, firm.partner2, ret, run_id, version="0" * 64))
+    elsewhere = [s for s in ("draft", "in_review", "approved") if STEP_EVENT[s] != STEP_EVENT[ret["state"]]]
+    answers += [take_step(h, firm.partner2, ret, run_id, other) for other in elsewhere]
+    if ret["state"] == "in_review":
+        answers += [take_step(h, a, ret, run_id) for a in (firm.preparer, firm.article, firm.manager)]
+    return [(r.status_code, r.text) for r in answers]
+
+
+def exported_file(h: Harness, firm: Firm, return_id: str, export_id: str) -> bytes:
+    r = export_content(h, firm.preparer, return_id, export_id)
+    assert r.status_code == 200, r.text[:300]
+    return r.content
+
+
+def exported_files(h: Harness, firm: Firm, ret: dict[str, Any]) -> dict[str, bytes]:
+    return {e["export_id"]: exported_file(h, firm, ret["return_id"], e["export_id"]) for e in ret["exports"]}
+
+
+def finish(h: Harness, firm: Firm, return_id: str) -> tuple[bytes, dict[str, Any]]:
+    """The whole way out of a draft: dry run, review, approval by someone who did not prepare it and who
+    acknowledges its red flags, never by the one who did, and export. The exported file and the new
+    approval."""
+    version, run_id = to_review(h, firm, return_id)
+    ret = get_return(h, firm.manager, return_id)
+    assert take_step(h, firm.preparer, ret, run_id).status_code == 403, "nobody approves their own work"
+    assert take_step(h, firm.manager, ret, run_id, "approved").status_code == 409, "not approved again yet"
+    if flagged_fields(ret):
+        assert take_step(h, firm.manager, ret, run_id, acknowledged_flags=[]).status_code == 409, "red flags"
+    approval = ok(take_step(h, firm.manager, ret, run_id), 201, "approve")
+    record = ok(export(h, firm.preparer, return_id, version, run_id), 201, "export")
+    assert record["approval_id"] == approval["approval_id"]
+    assert withdrawn_ids(record) == []
+    return exported_file(h, firm, return_id, record["export_id"]), approval
+
+
+def export_again(h: Harness, firm: Firm, return_id: str) -> None:
+    """An exported return that is not flagged is exported once more in each format, as always."""
+    ret = get_return(h, firm.partner2, return_id)
+    assert (ret["state"], withdrawn_ids(ret)) == ("exported", [])
+    for fmt in ("csv", "json"):
+        ok(
+            take_step(h, firm.partner2, ret, ret["dry_runs"][-1]["dry_run_id"], format=fmt),
+            201,
+            "export again",
+        )
 
 
 # -- canaries -------------------------------------------------------------------------------------
