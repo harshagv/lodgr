@@ -73,3 +73,28 @@ notes: |
   tests of the masker as before. One pattern for the pair, which finds the BSB and the number behind it, on the text
   without dates and amounts (no_dates in _find). The slowest text of the speed tests is a row of such pairs; do not
   compare every pair with every number found. _BEFORE is "account no: ", so a fact named bsb needs a word of its own.
+
+  FIXER-59 (2026-12-25, branch fix/ISS-0085-underscores-and-bsb from 7c71b69), with ISS-0085, whose note has the
+  figures for both (time, tests against broken code, texts without either form):
+  - BUILT, app/masking.py: _BEHIND_A_BSB, one pattern for the word, the BSB, one sign and the number, on the text
+    without dates and amounts. "BSB" may be joined to an account word (_BSB_WORD); then the BSB itself is masked too. A
+    fact named for a BSB has "bsb: " put before its value (_BEFORE).
+  - TESTS: all 11 ids of failing_tests pass; new ones in unit/test_masking_side_by_side.py, no existing one changed.
+  - MEASURED: 150,000 account numbers of 5 to 10 digits behind a BSB, in the 22 ways to write "BSB", 17 signs and eight
+    encodings, but for the two forms of six digits named below: readable before 148,158, now none. The script still
+    flags 3, where the digits shown and the text behind them repeat a part of the number. None of them changes when it
+    is masked twice.
+  - NEEDLESSLY MASKED directly behind such a BSB, % before -> now, 8,000 each: a whole amount and a date like 20260915
+    0 -> 100 (the cost the user accepted). Dates, times, amounts with cents, with commas or "$", an ABN, an ACN after
+    "ACN", "INV 123456", a second BSB: 0 -> 0. 11 to 14 digits: 1.8 -> 1.8, as before, by check digits of their own.
+  - THREE DIGITS ARE SHOWN, not four: the number may have only five, or pass for a TFN, which shows three. In a fact
+    that is named for a bank account a number of 8 digits or more shows four, as before. None is shown where more
+    digits follow after two spaces or a date does ("BSB 062-000, 12345678 2026-09-15").
+  - JOINED: also with a number word between ("BSB No./Acc No.:") and with any one of / & + , ; : | . - or "and". After
+    it only what looks like a BSB counts, so "BSB/Acc, 09-2026" and "BSB Acc 1234567" stay. A longer number there is
+    one bank number now, as after "BSB" alone: "BSB/Acc720914-380-939-277" shows 9277, before 720914 and 277.
+  - STILL READABLE: "BSB 062-000, 12345678 1200" (a figure of four digits after one space: 12 digits in a row, which
+    the contract leaves whole; so with 92 % of such figures); "BSB 062-000: 12345678" and "BSB 062-000. 12345678"; a
+    pair in quotes, as in a CSV file; six digits written 123-456, which look like a second BSB; "1956-01", which is a
+    month; in a fact "bank_details" or inside {"bsb": {...}} the number behind the BSB.
+    Recommended: a ruling on the first, as a statement has a balance there; ":" as one more sign.
