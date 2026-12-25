@@ -98,3 +98,11 @@ notes: |
     pair in quotes, as in a CSV file; six digits written 123-456, which look like a second BSB; "1956-01", which is a
     month; in a fact "bank_details" or inside {"bsb": {...}} the number behind the BSB.
     Recommended: a ruling on the first, as a statement has a balance there; ":" as one more sign.
+
+  USER DECISION (2026-12-25), on two of the forms still readable: mask both.
+  - A ":" between the BSB and the account number counts as "," does ("BSB 062-000: 12345678").
+  - Another figure behind the account number does not keep it readable: "BSB 062-000, 12345678 1200", as a statement
+    has with a balance. The first group is masked when it has 5 to 10 digits by itself. An ABN, and a number of 11
+    digits or more in one piece, stay whole as before. What the other figure shows is for Team 1 to rule.
+  NEXT: Team 1 (rule 1 of the contract, and tests), then a fixer. The other forms named above stay as they are. This
+  issue is built otherwise; Team 2 may carry these two over to an issue of their own.

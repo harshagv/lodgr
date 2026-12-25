@@ -113,3 +113,12 @@ notes: |
     masked twice; "510268372026-09-15 876 543 742", an Aadhaar number that runs into a date, leaves the TFN readable
     the first time, as 15 and the TFN pass for an ABN.
   - WHAT WAS STORED BEFORE THIS FIX stays as it is.
+
+  USER DECISION (2026-12-25), on the forms still readable: the recommendation is accepted, and the check digits decide.
+  - Brackets, a comma, "*" and ">" count as signs between the word and a number with "_" between its groups:
+    "TFN (876_543_202)", "TFN, 876_543_202", "**TFN:** 876_543_202", "TFN => 876_543_202".
+  - "tax file number" and "Aadhaar card", also with "_" or "-" between their words, name such a number in texts and in the
+    names of files: tax_file_number_876_543_202.pdf, Aadhaar_card_2345_6789_1077.pdf.
+  NEXT: Team 1 (rule 3 of the contract, and tests), then a fixer. TFN__876__543__202, and the second of two numbers
+  joined with "_", were not put to the user and stay readable. This issue is built otherwise; Team 2 may carry these
+  forms over to an issue of their own.

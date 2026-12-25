@@ -200,3 +200,11 @@ notes: |
     the same task (ISS-0076). It leaves no row, so the last row is the newer one's and the match looks new. A draft it
     stores is flagged, unless it is the very version that today's code made too. It cannot happen between two
     versions of Lodgr that both leave rows.
+
+  USER DECISION (2026-12-25), on the question above: a fix that adds a red flag to a figure raises the number of its
+  computation too, though no figure changes. Otherwise whoever approves an older draft never sees that flag. The reason
+  holds for a flag that has to be acknowledged; a changed wording, or a longer list of labels, raises none.
+  Nothing has to be raised for ISS-0039: every draft from before it is without a record, and so flagged.
+  NEXT, in this order: Team 1 changes item 1 of the contract (tests/scenarios/test_results_of_older_logic.py), then the
+  docstring of app/computations.py (a fixer) and the two sentences in agents/team3.md and agents/reviewers/accuracy.md
+  (orchestrator). This issue is built otherwise; Team 2 may carry the rest over to an issue of its own.
