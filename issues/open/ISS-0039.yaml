@@ -1,48 +1,61 @@
 id: ISS-0039
-title: 'BAS: the not_prepared label list was written from memory (1C-1F, 7C/7D absent) and a line whose account is missing from the chart is counted with no flag'
+title: 'BAS: a practising CPA has to confirm the 41 labels Lodgr says it does not prepare, and rule on lines whose GST coding cannot be checked; one that no label counts is flagged nowhere'
 kind: feature
 milestone: M3
 failing_tests:
-- tests/scenarios/au/test_bas_draft_au.py::test_not_prepared_lists_every_label_not_drafted
-- tests/scenarios/au/test_bas_draft_au.py::test_line_on_an_account_missing_from_the_chart_is_flagged
+- tests/scenarios/au/test_bas_draft_au.py::test_labels_not_prepared_as_confirmed_by_a_cpa
+- tests/scenarios/au/test_bas_draft_au.py::test_unchecked_line_that_no_label_counts_as_ruled
 expected: |
-  - The BAS draft's not_prepared lists exactly the labels of the BAS (for the client's reporting
-    method) this pass does not draft, taken from the ATO's BAS instructions and confirmed by a
-    practising CPA, so no label is silently absent from both the figures and not_prepared.
-  - A Xero line counted in G1, 1A or 1B whose account is not in the chart of accounts (so its GST
-    coding cannot be checked against the account's default tax type) carries a flag (e.g.
-    gst_coding_unchecked) the approver must acknowledge, as gst_coding_mismatch does.
+  - not_prepared lists exactly the labels of the BAS, for every reporting option, that Lodgr does not draft, confirmed by a
+    practising CPA against the ATO's instructions.
+  - What a line does to the figures when its account is not in the chart, so that its coding cannot be checked, is ruled by a
+    CPA, whether a label counts it or not.
 actual: |
-  - app/returns/bas.py:77 NOT_PREPARED lists G2, G3, G10, G11, W1-W5, 4, T1-T4, T7-T9, T11, 5A, 5B,
-    8A, 8B, 9; 1C-1F (WET, LCT, fuel tax credit adjustments) and 7C/7D (fuel tax credit) are
-    absent. The golden test checks only a subset (EXPECTED["not_prepared_includes"] <= not_prepared,
-    test_bas_draft_au.py:94), so the code list is not pinned by any source.
-  - app/returns/bas.py:232: `default = xero.account_tax_types.get(line.account_code)`; when the
-    account is missing, default is None, `miscoded` is False, and the line is summed with no flag.
+  On main 6d14422. The interim the user asked for is built (ccc711b); both of its tests pass on SQLite and PostgreSQL.
+  1. app/returns/bas.py NOT_PREPARED (:82) has the 41 labels of expected/bas_draft.json. They are Team 1's transcription, NOT
+     read off the official pages, which refused automated reading (golden README, "Labels of the BAS").
+  2. A line that a label counts, on an account that is not in the chart or with no account: counted as coded, and the label
+     carries gst_coding_unchecked, which the approver has to acknowledge.
+  3. A line on such an account that NO label counts as coded is flagged nowhere. Tried through the API with the golden
+     quarter: a receipt of 330.00 coded BASEXCLUDED on account 205, which is not in the chart: G1 and 1A as without it, no flag
+     on either. If it was a sale, 1A is 30.00 too low and nothing says so. The same receipt on a sales account of the chart
+     flags G1 and 1A (gst_coding_mismatch). So with a purchase and 1B.
 suspected_root_cause: |
-  Spec gaps, not code bugs: golden au-bas-2026q1 README ("Not prepared in this pass: G2, G3, G10,
-  G11 ..., PAYG withholding and instalments, the summary labels") does not enumerate the labels,
-  and there is no flag code for an unchecked coding in tests/m3_support.py. Needs a CPA and Team 1
-  first.
+  Rulings that are missing, not a code defect. app/returns/bas.py tally() (:204, the check at :231) flags what the contract
+  names, a line "counted in" a label.
 related:
+- ISS-0016
 - ISS-0026
 - ISS-0030
-- ISS-0016
+- ISS-0086
+- ISS-0088
 severity: high
 needs_human: true
-claimed_by: fixer-57
+claimed_by: team1
 attempts: []
 notes: |
-  High with needs_human: a 1B or 1A figure whose GST coding was never checked reaches approval
-  without a red flag (model-guardrail spirit: every unchecked number is flagged), and the label
-  list must be confirmed by a practising CPA against the ATO BAS instructions.
+  QUESTIONS for a practising CPA (Team 2, 2026-12-25). Until they are answered the interim stays; nothing waits for it.
+  1. Is the list right and complete, whichever way the client reports? It is in tests/golden/au-bas-2026q1/README.md, "Labels
+     of the BAS": G2, G3, G10, G11; G21-G24; W1-W5; T1-T4, T7-T9, T11; F1-F4; 1C-1F; 4, 5A, 5B, 6A, 6B, 7, 7A, 7C, 7D, 8A, 8B, 9.
+     Recommended: none; Team 2 has not read the ATO's pages either. COST of a wrong list: a label too many costs a line of
+     text; one that is absent is a field the preparer is not told about.
+  2. May a line whose coding cannot be checked stay in the figure, with a red flag?
+     Recommended: YES, as now and as for a line coded other than its account. COST: an approver who acknowledges the flag
+     without looking signs an unchecked amount. With NO, one such line makes G1, 1A or 1B unknown until the account is put
+     right in Xero or the figure is entered by hand.
+  3. Should such a line be flagged when no label counts it (3 above), on 1B if it is a payment and on G1 and 1A if it is a
+     receipt? Recommended: YES. A missed sale is the worse mistake, and on an account of the chart Lodgr flags the same line.
+     COST: a loan or a payment to the ATO that is rightly left out is flagged too, if its account is not in the chart.
 
-  ROUTE: Team 1 / CPA first (claimed_by team1): a CPA confirms the full label list and whether an
-  unchecked coding is a flag or makes the labels unknown; Team 1 records the list in the golden
-  README / expected file, adds the flag code to tests/m3_support.py and writes the tests. Both
-  failing_tests ids are NOT YET WRITTEN (rename freely and update this list). Team 1 sets
-  claimed_by back to null once the tests exist.
+  ROUTE: the CPA, then Team 1 (the failing_tests ids are NOT YET WRITTEN; rename freely, then update this list), then a fixer.
+  - Yes to 1 and 2 needs no code: Team 1 records who confirmed it, and the reservations in bas.py and README go.
+  - No to 2, or yes to 3, changes what a BAS gives: REVISIONS["BAS"] goes up (for 3, a flag alone, after ISS-0086).
+  SEVERITY stays high, by agents/team2.md, for 3: a tax figure can be wrong with nothing said. It takes two mistakes in one
+  line, the account and the code. needs_human: only a CPA can rule this.
+  Resolved with ccc711b and out of this issue: the labels that were absent, the flag on counted lines. That the marketing
+  site still shows four labels is ISS-0088.
 
+  WHAT WAS SAID BEFORE, without what no longer holds (it is in the history of this file):
   Reported by the M3 fixers and reviewers (relayed by the orchestrator, 2026-12-04); checked against main a945e4a by Team 2.
 
   TEAM 1 (2026-12-07, branch tests/2026-12-07-followups): both tests written (ids unchanged).
@@ -52,28 +65,6 @@ notes: |
   must still confirm it (README "Labels of the BAS"). New flag code gst_coding_unchecked
   (tests/m3_support.py item 6) on every label a line on an account missing from the chart is
   counted in; amounts not pinned (counted-with-flag vs unknown awaits a CPA ruling). Both fail now.
-
-  TEAM 2 (2026-12-08, main c87f010): actual rechecked; both tests still fail as described
-  (not_prepared lacks 1C-1F, 6A/6B, 7, 7A, 7C, 7D, F1-F4, G21-G24; no gst_coding_unchecked flag).
-  Line numbers updated for the ISS-0040 step-1 commit, which added 13 lines to bas.py (72 -> 73,
-  238 -> 251; the code there is unchanged).
-
-  TEAM 2 (2026-12-09, main da573ee): actual rechecked; both tests still fail as described
-  (not_prepared lacks 1C-1F, 6A/6B, 7, 7A, 7C, 7D, F1-F4, G21-G24; G1/1A/1B carry no
-  gst_coding_unchecked flag). Line numbers updated for ISS-0045 STEP B (da573ee deleted bas.py's
-  MAPPINGS table): NOT_PREPARED 73 -> 76, the account default lookup 251 -> 228 (code unchanged).
-  This issue never depended on MAPPINGS.
-
-  TEAM 2 (2026-12-10, main aacfc8f): actual rechecked; both tests still fail as described
-  (not_prepared lacks 1C-1F, 6A/6B, 7, 7A, 7C, 7D, F1-F4, G21-G24; G1/1A/1B carry no
-  gst_coding_unchecked flag). Line numbers updated for ISS-0046 (2b249e4 read the round block,
-  aacfc8f deleted bas.ROUNDING): NOT_PREPARED 76 -> 77, the account default lookup 228 -> 232
-  (code unchanged). This issue never depended on the rounding.
-
-  TEAM 2 (2026-12-11, main 781603b): rechecked. Both still fail as in the 2026-12-08 note (not_prepared
-  lacks 1C-1F, 6A/6B, 7, 7A, 7C, 7D, F1-F4, G21-G24; no gst_coding_unchecked flag on G1). They
-  fail identically on PostgreSQL (make acceptance-postgres). bas.py :77 NOT_PREPARED and :232 are
-  where named.
 
   USER DECISION (2026-12-11, recorded by the orchestrator): go ahead with Team 1's interim now,
   before the CPA confirms: a fixer makes both written tests pass (not_prepared equal to the 41
