@@ -1,14 +1,12 @@
 id: ISS-0013
-title: 'GSTR-2B ITC match covers only B2B invoices and CDNR credit notes: debit notes, amendments, ISD, imports are refused and reverse-charge invoices are counted as ordinary ITC'
+title: 'GSTR-2B ITC match: reverse charge, amendments, ISD credits and imports are set aside as unknown until a practising CA has ruled on them; debit notes count, with figures no CA has checked'
 kind: feature
 milestone: M2
 failing_tests:
-- tests/scenarios/in/test_itc_match_in.py::test_debit_notes_increase_itc
-- tests/scenarios/in/test_itc_match_in.py::test_register_debit_note_is_read
-- tests/scenarios/in/test_itc_match_in.py::test_reverse_charge_invoice_is_not_ordinary_itc
-- tests/scenarios/in/test_itc_match_in.py::test_amended_documents_are_set_aside_for_a_ruling
-- tests/scenarios/in/test_itc_match_in.py::test_isd_credit_is_set_aside_for_a_ruling
-- tests/scenarios/in/test_itc_match_in.py::test_import_of_goods_itc_is_set_aside_for_a_ruling
+- tests/scenarios/in/test_itc_match_in.py::test_reverse_charge_itc_as_ruled
+- tests/scenarios/in/test_itc_match_in.py::test_amended_documents_as_ruled
+- tests/scenarios/in/test_itc_match_in.py::test_isd_credit_as_ruled
+- tests/scenarios/in/test_itc_match_in.py::test_import_of_goods_itc_as_ruled
 expected: |
   A real GSTR-2B download reconciles, or is reported unknown section by section, for every
   document kind a CA firm's clients routinely have, with treatment and figures fixed by golden
@@ -20,56 +18,70 @@ expected: |
     the tax is paid under reverse charge, GSTR-3B Table 4(A)(3)), not as ordinary B2B ITC;
   - the purchase register's "Debit Note" document type is read.
 actual: |
-  Checked on main 819eb1f (after the ISS-0014 fix aa796e0). Every golden variant statement carries
-  the client's own data.gstin (29ZZZFN4321K1ZH), so it now passes the GSTIN check in
-  app/reconcile/gstr2b_itc.py _gstr2b_rows() and fails only afterwards, when
-  app/reconcile/gstr2b_documents.py gstr2b_documents() reads its sections:
-  - b2ba, cdnra, isd, impg, impgsez: "has a section other than b2b and cdnr" -> UnreadableDocument,
-    the run is unknown with missing [document:<id>] instead of the expected ruling.gstr2b_<topic>
-    with the B2B/CDNR match kept (5 cases fail on that assertion).
-  - typ "D" notes: _gstr2b_document() refuses any typ other than "C"; the debit-note tests fail even
-    earlier, because read_purchase_register() refuses the register's "Debit Note" row ("line 9:
-    Document Type is neither Invoice nor Credit Note"; REGISTER_TYPES has only Invoice and Credit
-    Note), so the outcome is unknown, not ok.
-  - `rev` is never read: the rev "Y" invoice is matched as ordinary ITC, outcome ok (eligible ITC
-    INR 64040.00) where unknown with ruling.gstr2b_reverse_charge is expected. This is the possible
-    wrong eligible_itc figure; the same match_period() also feeds GSTR-3B Table 4(A)(5).
-  Rechecked on main b9d93e6 (after the ISS-0018 refactor 544567b, which moved the money and lineage
-  helpers into app/reconcile/shared.py): all 8 cases fail with the same messages; GSTR2B_SECTIONS,
-  _gstr2b_document, REGISTER_TYPES, read_purchase_register, _gstr2b_rows, totals and match_period
-  are still where named above.
+  On main 807fc9d (since 12611d5), each variant of golden in-reco-2026q2, September 2026, tried through the API:
+  - Debit notes: match ok, eligible ITC 63,500.00 (62,600.00 without the note), and 4(A)(5) has figures. The figures are
+    Team 1's, from the CGST Act and rule 36(4); no CA has checked them.
+  - Reverse charge, b2ba, cdnra, isd, impg, impgsez: match and draft are unknown and name ruling.gstr2b_<topic>. The
+    documents are in data.not_matched and in no total, the rest is matched as usual (eligible 62,600.00), and 4(A)(5) is
+    empty. No wrong figure, but for a client with one such document Lodgr gives no ITC for the month.
+  - The preparer enters 4(A)(5) by hand; it is flagged, and the approver has to acknowledge that.
 suspected_root_cause: |
-  Missing golden cases and spec (Team 1), then app code. app/reconcile/gstr2b_documents.py:
-  GSTR2B_SECTIONS lists only b2b and cdnr, _gstr2b_document refuses typ other than "C" and never
-  reads `rev`; REGISTER_TYPES has no "Debit Note". app/reconcile/gstr2b_itc.py totals() has no
-  sign or treatment for debit notes, amendments, ISD, imports or reverse charge.
+  No defect: the tax treatment is not ruled. Where the ruling will go: app/reconcile/gstr2b_documents.py SECTIONS (:70)
+  says what is set aside and why, app/reconcile/gstr2b_itc.py totals() (:334) and match_period() (:562) make the
+  figures, app/returns/gstr3b.py EligibleItc (:214) gives 4(A)(5); 4(A)(1), (3), (4) and 3.1(d) are not prepared yet.
 related:
 - ISS-0011
 - ISS-0014
 - ISS-0020
+- ISS-0038
+- ISS-0081
 severity: high
-claimed_by: fixer-55
+claimed_by: team1
 attempts: []
 needs_human: true
 notes: |
+  STATUS (TEAM 2, 2026-12-25)
+  DONE, merged in 12611d5: the interim the user asked for on 2026-12-11. The six tests that were listed here pass, on SQLite
+  and on PostgreSQL (8 cases): test_debit_notes_increase_itc, test_register_debit_note_is_read,
+  test_reverse_charge_invoice_is_not_ordinary_itc, test_amended_documents_are_set_aside_for_a_ruling,
+  test_isd_credit_is_set_aside_for_a_ruling, test_import_of_goods_itc_is_set_aside_for_a_ruling. A reverse-charge invoice no
+  longer counts as ordinary ITC.
+  OPEN:
+  1. A PRACTISING CA answers the questions a to h below. Nobody else can: they are questions of tax law.
+  2. Then TEAM 1: golden cases with the CA's figures and the tests. The failing_tests ids above are NOT YET WRITTEN (rename
+     freely, then update this list); they stand for the four treatments. Then claimed_by back to null, and a fixer.
+     The three set-aside tests above say the opposite of a ruling with figures, so Team 1 replaces them then.
+  3. TEAM 1, without waiting for the CA: confirm the CHOICES 1 to 8 below. No answer is on record.
+  NOT FOR A FIXER NOW: claimed_by is team1, as in ISS-0020, so that nobody takes it before the ruling. ISS-0020 waits for the
+  same CA; ask both at once, with ISS-0038.
+  SEVERITY stays high: debit notes are part of eligible ITC today, with figures no CA has checked (question g), and what
+  the ruling brings are ITC figures. The first reason, reverse charge as ordinary ITC, is gone.
+  Results stored before 12611d5: ISS-0081.
+
+  QUESTIONS FOR A PRACTISING CA (fixer-55, 2026-12-25)
+  a. Reverse charge: is the credit taken in 4(A)(3) in the month the tax is paid, and what shows Lodgr that it was
+     paid? Which GSTR-2B documents belong in 3.1(d)? How do reverse-charge credit and debit notes adjust it?
+  b. Table 4(A)(5) is "other than reverse charge" on the form, ISD goes to 4(A)(4), imports to 4(A)(1). May 4(A)(5)
+     be given while only such documents are undecided? Today any of them makes it unknown.
+  c. Amendments: does the amended document replace the original or is only the difference taken, in which period,
+     and what if the original was never matched, is in the same statement, or has another number?
+  d. ISD: is the credit matched with a register row at all, on which document and type, and what of ISD credit notes?
+  e. Imports: which register row is a bill of entry matched with, and what of one amended or under another GSTIN?
+  f. A row that looks like a set-aside document booked under another GSTIN: should it stay in the ITC on hold?
+  g. Debit notes: are 3a and 3b of the golden README (in-reco-2026q2) right, also when the note is of an earlier year's
+     invoice (CGST Act s.16(4))?
+  h. The GSTR-2B field names, best from a real download with the identifiers replaced: rev, typ, itcavl, doclist,
+     docnum, boe, boenum (text or number?), and the sections listed above as refused.
+
+  HISTORY
+  Before 12611d5 (checked on 819eb1f, b9d93e6 and 781603b): b2ba, cdnra, isd, impg, impgsez and typ "D" notes made the whole
+  GSTR-2B unreadable, the register's "Debit Note" made the register unreadable, and rev was never read: the rev "Y"
+  invoice was matched as ordinary ITC, eligible 64,040.00, and went into 4(A)(5) too.
+
   Reported by the ISS-0011 fixer and reviewers after merge (8c2d14f). Severity high because of
   the reverse-charge case: rev "Y" invoices flow into eligible_itc today without any check, a
   possible wrong tax figure. The refused sections are not wrong figures (the run is unknown) but
   block real use.
-
-  ROUTE: Team 1 first (claimed_by team1). The failing_tests above are NOT YET WRITTEN; they are
-  the tests Team 1 is asked to add (rename freely, then update this list), each with a golden case
-  in tests/golden/in-reco-2026q2 (or a new dataset) and a cited source (GSTN GSTR-2B
-  manual/FAQ, CGST Act s.9(3)/9(4), CGST Rules rule 36). Closest existing tests:
-  tests/scenarios/in/test_itc_match_in.py::test_credit_notes_reduce_itc and
-  ::test_itc_match_matches_golden. When the tests exist, Team 1 sets claimed_by back to null and
-  a fixer claims it. Until then this issue cannot be resolved (its tests do not exist, so they
-  cannot pass).
-
-  needs_human: the treatment of each section (especially reverse charge, ISD and amendments) and
-  the GSTR-2B field names (still unverified against an official GSTN schema, see ISS-0011) need
-  a practising CA's ruling before Team 1 fixes expected figures. Whether rev "Y" should be
-  refused (unknown) until ruled is a decision Team 1 can make now with a smaller test.
 
   TEAM 1 (2026-12-07, branch tests/2026-12-07-followups): tests written (ids above; amendments
   parametrised over b2ba/cdnra, imports over impg/impgsez), golden variants in
@@ -81,12 +93,6 @@ notes: |
   (contract in the test module docstring and tests/m2_support.py). A practising CA's ruling is
   still needed on those four treatments before Team 1 turns them into figures. All 8 fail now
   (typ D / Debit Note / extra sections refused as unreadable; rev Y counted as ordinary ITC).
-
-  TEAM 2 (2026-12-11, main 781603b): rechecked. All 8 cases still fail with the messages in actual
-  (unknown with missing [document:<id>] for b2ba, cdnra, isd, impg and impgsez; "Document Type is
-  neither Invoice nor Credit Note" for the two debit-note cases; the rev "Y" invoice matched as
-  ordinary ITC, eligible INR 64040.00). They fail identically on PostgreSQL (make acceptance-postgres).
-  No app/reconcile change since the last check.
 
   USER DECISION (2026-12-11, recorded by the orchestrator): go ahead with Team 1's interim now,
   before the CA ruling: a fixer makes the 8 written tests pass (debit notes counted with the figures
@@ -129,26 +135,6 @@ notes: |
   STILL REFUSED as unreadable, because no contract names them: ISD amendments (isda), amended imports (impga,
   impgseza) and documents through e-commerce operators (ecom, ecoma). Names as I know them, not verified; the
   GSTN FAQ lists these kinds. A supplier entry without its list of documents is refused in the new sections.
-  RESULTS STORED BEFORE THIS (user, Team 2): a match or a draft may hold a rev "Y" invoice as eligible ITC, or a
-  rev "Y" credit note as a reduction. They are not changed, and nothing in Lodgr tells the firm: results carry no
-  version of the code, and an old draft can still be sent for review (tried on a database written by f911361;
-  a new match and a redraft then gave unknown). The firm runs the match again and redrafts every month whose
-  GSTR-2B has rev "Y" in b2b or cdnr; a return in review, approved or exported is reopened first, and what was
-  filed is for its CA. README says so. Whether Lodgr should flag such results is a new issue, if wanted.
   WITHDRAWALS (Team 1): a preparer enters 4(A)(5) by hand because of a ruling, then the GSTR-2B is withdrawn: the
   return stays flagged until it is redrafted, although the document gave no figure. A third case of "Not tested"
   in tests/scenarios/test_document_withdrawal.py; it errs on the side of a redraft.
-  FOR A PRACTISING CA:
-  a. Reverse charge: is the credit taken in 4(A)(3) in the month the tax is paid, and what shows Lodgr that it was
-     paid? Which GSTR-2B documents belong in 3.1(d)? How do reverse-charge credit and debit notes adjust it?
-  b. Table 4(A)(5) is "other than reverse charge" on the form, ISD goes to 4(A)(4), imports to 4(A)(1). May 4(A)(5)
-     be given while only such documents are undecided? Today any of them makes it unknown.
-  c. Amendments: does the amended document replace the original or is only the difference taken, in which period,
-     and what if the original was never matched, is in the same statement, or has another number?
-  d. ISD: is the credit matched with a register row at all, on which document and type, and what of ISD credit notes?
-  e. Imports: which register row is a bill of entry matched with, and what of one amended or under another GSTIN?
-  f. A row that looks like a set-aside document booked under another GSTIN: should it stay in the ITC on hold?
-  g. Debit notes: are 3a and 3b of the golden README (in-reco-2026q2) right, also when the note is of an earlier year's
-     invoice (CGST Act s.16(4))?
-  h. The GSTR-2B field names, best from a real download with the identifiers replaced: rev, typ, itcavl, doclist,
-     docnum, boe, boenum (text or number?), and the sections listed above as refused.
