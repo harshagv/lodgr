@@ -16,7 +16,10 @@ no version in effect the figure is unknown (``rule.<id>``), and a label version 
 
 A line whose ``TaxType`` differs from its account's default (M2's ``gst_coding_mismatch``) is counted
 as coded, never recoded, and flags every label the coding affects: the labels it is counted in, and
-the labels it would be counted in under the account's default.
+the labels it would be counted in under the account's default. A line whose account is not in the
+chart Xero returned (or that names none) has no default to check against: it is counted as coded too,
+and flags every label it is counted in as ``gst_coding_unchecked`` (ISS-0039; whether it should make
+them unknown instead is a practising CPA's to rule).
 
 Unknown means unknown: no organisation, no answer from Xero, a currency other than AUD, transactions
 on a bank account the connector does not read (ISS-0016), an unmapped line, a negative sum (the pack
@@ -72,31 +75,18 @@ LABELS = (
     Label("1B", "GST on purchases", LABEL_1B),
 )
 
-# Labels on the BAS this pass does not draft: no figure, never zero (golden au-bas-2026q1 README:
-# G2, G3, G10, G11, PAYG withholding and instalments, the summary labels).
+# Labels on the BAS this pass does not draft: no figure, never zero. Every other label a BAS can carry,
+# whichever reporting option the client uses, in the order of golden au-bas-2026q1 ("Labels of the BAS"
+# in its README). NOT CONFIRMED: the list is Team 1's transcription, not read off the ATO's
+# instructions; a practising CPA still has to check it (ISS-0039).
 NOT_PREPARED = (
-    "G2",
-    "G3",
-    "G10",
-    "G11",
-    "W1",
-    "W2",
-    "W4",
-    "W3",
-    "W5",
-    "4",
-    "T1",
-    "T2",
-    "T3",
-    "T11",
-    "T7",
-    "T8",
-    "T9",
-    "T4",
-    "5A",
-    "5B",
-    "8A",
-    "8B",
+    *("G2", "G3", "G10", "G11"),  # GST
+    *("G21", "G22", "G23", "G24"),  # GST instalment
+    *("W1", "W2", "W4", "W3", "W5"),  # PAYG tax withheld
+    *("T1", "T2", "T3", "T11", "T7", "T8", "T9", "T4"),  # PAYG income tax instalment
+    *("F1", "F2", "F3", "F4"),  # FBT instalment
+    *("1C", "1E", "4", "5A", "6A", "7", "7A", "7C", "8A"),  # summary: owed to the ATO
+    *("1D", "1F", "5B", "6B", "7D", "8B"),  # summary: owed to the business
     "9",
 )
 
@@ -188,6 +178,7 @@ class _Tally:
     exact: Decimal = Decimal("0.00")
     lineage: list[ConnectorLine] = dataclass_field(default_factory=list)
     miscoded: list[ConnectorLine] = dataclass_field(default_factory=list)
+    unchecked: list[ConnectorLine] = dataclass_field(default_factory=list)
 
 
 def sale_value(
@@ -210,7 +201,7 @@ def tally(
     mappings: Mapping[str, LabelMapping],
     includes_gst: bool | None,
 ) -> tuple[dict[str, _Tally], list[str]]:
-    """Each label's sum, lineage and miscoded lines over the period, and what is unmapped.
+    """Each label's sum, lineage, miscoded and unchecked lines over the period, and what is unmapped.
 
     ``mappings`` holds the mapping of every label (field -> mapping). G1's sale values are summed
     only when ``includes_gst`` is known. An unmapped line, currency or bank account makes the whole
@@ -237,6 +228,8 @@ def tally(
                     sums[name].miscoded.append(_ref(txn, line))
                 if not counted:
                     continue
+                if default is None:
+                    sums[name].unchecked.append(_ref(txn, line))
                 if mapping.value is LineValue.TAX_AMOUNT:
                     value: Decimal | str = line.tax_amount
                 elif includes_gst is None:
@@ -251,15 +244,25 @@ def tally(
     return sums, list(dict.fromkeys(gaps))
 
 
-def _flag(lines: list[ConnectorLine]) -> tuple[Flag, ...]:
-    if not lines:
-        return ()
-    message = (
-        f"{len(lines)} Xero line(s) that this figure counts, or would count under the account's "
-        "default tax type, carry a tax type other than their account's default. Lodgr takes each "
-        "line as coded and has not recoded it: check the coding."
-    )
-    return (Flag(code=FlagCode.GST_CODING_MISMATCH, message=message, lineage=tuple(lines)),)
+def _flags(total: _Tally) -> tuple[Flag, ...]:
+    flags = []
+    if total.miscoded:
+        message = (
+            f"{len(total.miscoded)} Xero line(s) that this figure counts, or would count under the "
+            "account's default tax type, carry a tax type other than their account's default. Lodgr "
+            "takes each line as coded and has not recoded it: check the coding."
+        )
+        flags.append(Flag(code=FlagCode.GST_CODING_MISMATCH, message=message, lineage=tuple(total.miscoded)))
+    if total.unchecked:
+        message = (
+            f"{len(total.unchecked)} Xero line(s) that this figure counts have no account in the chart "
+            "of accounts Xero returned, so their GST coding could not be checked against an account's "
+            "default tax type. Lodgr counts each line as coded: check the account and the coding in Xero."
+        )
+        flags.append(
+            Flag(code=FlagCode.GST_CODING_UNCHECKED, message=message, lineage=tuple(total.unchecked))
+        )
+    return tuple(flags)
 
 
 def _read_xero(request: DraftRequest, organisation: str) -> XeroBank | None:
@@ -349,7 +352,7 @@ def compute(request: DraftRequest) -> FormDraft:
             rules[label.field],
             tuple(total.lineage),
             amount=shown,
-            flags=_flag(total.miscoded),
+            flags=_flags(total),
         )
     return _draft(figures, missing)
 

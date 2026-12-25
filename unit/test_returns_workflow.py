@@ -982,6 +982,50 @@ def test_a_return_without_flags_is_approved_with_an_empty_list(
     assert r.status_code == 201 and r.json()["acknowledged_flags"] == []
 
 
+@pytest.mark.parametrize(
+    "codes",
+    [
+        (FlagCode.GST_CODING_MISMATCH,),
+        (FlagCode.GST_CODING_UNCHECKED,),
+        (FlagCode.GST_CODING_MISMATCH, FlagCode.GST_CODING_UNCHECKED),
+    ],
+)
+def test_a_flag_the_computation_raised_is_acknowledged_and_exported(
+    api: TestClient,
+    factory: sessionmaker[Session],
+    settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+    codes: tuple[FlagCode, ...],
+) -> None:
+    """ISS-0039: each GST-coding flag stops an approval that does not name its figure, and is in both
+    export formats. Two flags on one figure are acknowledged by naming the figure once."""
+    line = ConnectorLine(connector="xero", locator="BankTransactions/1/LineItems/0")
+    flags = tuple(Flag(code=c, message="check the coding", lineage=(line,)) for c in codes)
+
+    def one_flagged_figure(request: drafting.DraftRequest) -> drafting.FormDraft:
+        ref = request.rule(RULE).ref
+        assert ref is not None
+        fig = Figure.computed(KNOWN, "A figure", Decimal("5.00"), (ref,), (line,), flags=flags)
+        return drafting.FormDraft((fig,), ("6.1",))
+
+    monkeypatch.setitem(drafting.COMPUTATIONS, ("in", "GSTR-3B"), one_flagged_figure)
+    flow = Flow(api, factory, settings)
+    version = flow.get()["version"]
+    run = flow.dry_run(version)["dry_run_id"]
+    assert flow.post("request-review", {"version": version, "dry_run_id": run}).status_code == 200
+    manager = _auth(factory, _user(factory, Role.MANAGER, number="990002"))
+    refused = _approve(flow, manager, version, [])
+    assert refused.status_code == 409 and KNOWN in refused.text
+    approval = _approve(flow, manager, version, [KNOWN])
+    assert approval.status_code == 201 and approval.json()["acknowledged_flags"] == [KNOWN]
+    names = [c.value for c in codes]
+    record = _export(flow, manager, version, run).json()
+    assert json.loads(_content(flow, record["export_id"]).content)["figures"][0]["flags"] == names
+    record = _export(flow, manager, version, run, "csv").json()
+    rows = list(csv.DictReader(io.StringIO(_content(flow, record["export_id"]).content.decode("utf-8"))))
+    assert [r["flags"] for r in rows] == [";".join(names)]
+
+
 def test_another_firm_gets_404_approving_or_reopening(flow: Flow, factory: sessionmaker[Session]) -> None:
     version = _in_review(flow)
     other = {

@@ -81,3 +81,26 @@ notes: |
   account missing from the chart is counted in). Both make the draft more cautious. needs_human
   stays true: a practising CPA must still confirm the label list against the ATO BAS instructions
   and rule whether an unchecked coding is a flag or makes the label unknown. ROUTE: fixer now.
+
+  FIXER-57 (2026-12-25, branch fix/ISS-0039-bas-labels): the interim of the user's decision is built; both tests pass.
+  NOTHING IS CONFIRMED BY IT: the 41 labels are Team 1's transcription, copied as they stand in the golden file, and the
+  code and README say that a practising CPA still has to check them. needs_human stays true.
+  - app/returns/bas.py: NOT_PREPARED has the 41 labels. A line whose account is not in the chart Xero returned is counted
+    as coded, as before, and flags every label it is counted in as gst_coding_unchecked, with the lines and what to do.
+    No amount changes. A figure can have this flag and gst_coding_mismatch side by side, each with its own lines.
+  - app/returns/content.py: the new flag code. Review, approval, dry run and both exports needed no change: approval asks
+    for every figure with any flag (named once, also with two flags), an export lists the codes it finds.
+  - README: a section "BAS draft (Australia)".
+  CHOICE, not in the contract: a line that names no account at all is flagged too. It cannot be checked either, and
+  ledger_vs_feed has always called it gst_coding_unchecked.
+  UNIT TESTS: new ones only, none changed. Of 13 ways of breaking the code, all are caught.
+  FOR A PRACTISING CPA:
+  a. Is the list of labels right and complete, for every reporting option?
+  b. May a line whose coding cannot be checked be counted with a flag, or does it make its labels unknown?
+  c. A line on such an account that no label counts as coded (BASEXCLUDED, or a purchase coded INPUTTAXED) is flagged
+     nowhere, as the contract says "counted in". Under the account's real default it might belong in a label. For an
+     account that is in the chart, gst_coding_mismatch does flag that case. Should this one be flagged as well, and on
+     which labels?
+  LEFT: drafts made before this have neither the flag nor the full list, and Lodgr does not say so; README tells the firm to
+  redraft (ISS-0081 is to flag them, and this fix changes what a BAS draft holds). The marketing site shows "Not prepared
+  by Lodgr: G2, G3, G10, G11" from not_prepared_includes of the golden file, not all 41 (scripts/build_site_data.py).

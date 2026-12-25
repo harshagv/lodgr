@@ -204,6 +204,38 @@ def test_a_coding_override_flags_the_labels_it_affects_and_is_counted_as_coded()
     assert [x.locator for x in sums["1B"].miscoded] == refs("s9/LineItems/0")
 
 
+NOT_IN_THE_CHART = (
+    txn("u1", "2026-07-11", "RECEIVE", item("205", "OUTPUT", 330, 30)),
+    txn("u2", "2026-07-12", "SPEND", item("469", "INPUT", 110, 10), item("310", "INPUT", 11, 1)),
+    txn("u3", "2026-07-13", "SPEND", item(None, "INPUT", 55, 5)),
+    txn("u4", "2026-07-14", "RECEIVE", item("206", "EXEMPTOUTPUT", 70, 0)),
+    txn("u5", "2026-07-15", "SPEND", item("469", "BASEXCLUDED", 900, 0)),
+    txn("u6", "2026-10-01", "SPEND", item("469", "INPUT", 110, 10)),
+)
+
+
+def test_a_line_whose_account_is_not_in_the_chart_is_counted_and_flags_the_labels_it_is_counted_in() -> None:
+    """ISS-0039: also a line that names no account; not a line no label counts, or of another period."""
+    alone, _ = bas.tally(parse_xero(body(*SALES_AND_PURCHASES)), START, END, mappings(), True)
+    assert all(t.unchecked == [] for t in alone.values())
+    xero = parse_xero(body(*SALES_AND_PURCHASES, *NOT_IN_THE_CHART))
+    sums, gaps = bas.tally(xero, START, END, mappings(), True)
+    assert gaps == []
+    assert {f: [x.locator for x in t.unchecked] for f, t in sums.items()} == {
+        "G1": refs("u1/LineItems/0", "u4/LineItems/0"),
+        "1A": refs("u1/LineItems/0"),
+        "1B": refs("u2/LineItems/0", "u3/LineItems/0"),
+    }
+    # Counted as coded: G1 + 330 + 70, 1A + 30, 1B + 10 + 1 + 5; and never called miscoded.
+    assert {f: sums[f].exact - alone[f].exact for f in sums} == {
+        "G1": Decimal("400.00"),
+        "1A": Decimal("30.00"),
+        "1B": Decimal("16.00"),
+    }
+    assert all(set(t.unchecked) <= set(t.lineage) for t in sums.values())
+    assert {f: t.miscoded for f, t in sums.items()} == {f: t.miscoded for f, t in alone.items()}
+
+
 @pytest.mark.parametrize(
     ("extra", "gap"),
     [
@@ -308,6 +340,34 @@ def test_compute_rounds_each_label_down_and_cites_its_rules(
     assert flags == {"G1": [], "1A": [], "1B": [("gst_coding_mismatch", refs("s2/LineItems/0"))]}
     assert {"G2", "G3", "G10", "G11"} <= set(draft.not_prepared)
     assert not {f.field for f in draft.figures} & set(draft.not_prepared)
+
+
+def test_the_two_coding_flags_stand_side_by_side_each_with_its_own_lines(
+    factory: sessionmaker[Session], settings: Settings, xero: list[Any]
+) -> None:
+    xero[0] = body(*SALES_AND_PURCHASES, *NOT_IN_THE_CHART)
+    draft = bas.compute(request(factory, settings))
+    assert draft.missing == ()
+    flags = {
+        f.field: [(x.code.value, [r.locator for r in x.lineage]) for x in f.flags] for f in draft.figures
+    }
+    assert flags == {
+        "G1": [("gst_coding_unchecked", refs("u1/LineItems/0", "u4/LineItems/0"))],
+        "1A": [("gst_coding_unchecked", refs("u1/LineItems/0"))],
+        "1B": [
+            ("gst_coding_mismatch", refs("s2/LineItems/0")),
+            ("gst_coding_unchecked", refs("u2/LineItems/0", "u3/LineItems/0")),
+        ],
+    }
+    messages = [x.message for f in draft.figures if f.field == "1B" for x in f.flags]
+    assert [m.split()[0] for m in messages] == ["1", "2"]  # each counts its own lines
+    assert "could not be checked" in messages[1]
+
+
+def test_every_label_is_drafted_or_not_prepared_once() -> None:
+    drafted = [label.field for label in bas.LABELS]
+    assert len(set(bas.NOT_PREPARED)) == len(bas.NOT_PREPARED)
+    assert set(drafted).isdisjoint(bas.NOT_PREPARED)
 
 
 def test_g1_is_unknown_without_the_gst_inclusive_choice(

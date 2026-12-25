@@ -69,7 +69,8 @@ HAND_SET = frozenset({FigureStatus.EDITED, FigureStatus.PREPARER_ENTERED})
 class FlagCode(StrEnum):
     DIFFERS_FROM_COMPUTATION = "differs_from_computation"
     UNTRACED = "untraced"
-    GST_CODING_MISMATCH = "gst_coding_mismatch"
+    GST_CODING_MISMATCH = "gst_coding_mismatch"  # a BAS line coded other than its account's default
+    GST_CODING_UNCHECKED = "gst_coding_unchecked"  # a BAS line whose account is not in the chart
 
 
 class _Frozen(BaseModel):

@@ -201,6 +201,20 @@ them:
   the GSTR-3B for every month whose GSTR-2B has an invoice or note with `rev` "Y"; a return that is in review,
   approved or exported has to be reopened first.
 
+**BAS draft (Australia).** Lodgr drafts three labels from the client's Xero bank transactions: G1, 1A and
+1B. `content.not_prepared` names the labels it does not draft; they have no figure, never zero, and a person
+has to fill them in where they apply.
+
+- **The list of labels is not confirmed yet.** It was put together without the ATO's own instructions at
+  hand, and a practising CPA still has to check it. Until then compare it with the client's own BAS.
+- **Lines whose GST coding could not be checked**, because their account is not in the chart of accounts
+  Xero returned or because they name none, are counted as they are coded. Each label they are counted in is
+  flagged `gst_coding_unchecked`, with the lines. The approver has to acknowledge the flag, like
+  `gst_coding_mismatch` (a line coded other than its account's default), and the export has it. Whether such
+  a line may be counted at all is still a CPA's to rule.
+- **Drafts from before this was added (December 2026)** have neither the flag nor the full list, and Lodgr
+  does not say so. Redraft them; a return that is in review, approved or exported has to be reopened first.
+
 ## How it is built
 
 Three agent teams with one job each (see `CLAUDE.md` and `agents/`): Team 1 writes tests from
