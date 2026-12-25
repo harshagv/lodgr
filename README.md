@@ -121,6 +121,27 @@ POST /api/clients/{client_id}/documents/{document_id}/withdraw   {"reason": "...
   `withdrawn_documents` does not prove that no withdrawn document was used; run or redraft them again to be
   sure.
 
+**Results of an older computation.** A fix can change how a figure is computed. Each task, return and export
+record therefore says in `older_computation` whether the computation that made it has been corrected since. It
+also says `true` when Lodgr has no record of which one made it: that is so for every reconciliation, draft and
+export from before this was added (December 2026), so at the first start after that upgrade all of them are
+flagged.
+
+- **A flagged return goes no further:** nobody can send it for review, approve it, export it or export it again
+  (`409`, with what to do) until it is redrafted. A return in review has to be reopened first; one that was
+  approved or exported has to be reopened, redrafted and approved again.
+- **Only a redraft clears it,** also when it gives the very same figures. Entering figures by hand does not,
+  not even all of them, and a redraft is refused while there are any. The answer names them: note them down,
+  clear them, redraft, and enter them again if they still apply.
+- **A reconciliation** is not redrafted. Ask for it again: the new result is not flagged, the old one stays so.
+  Running it again does nothing for a draft, which does its own match.
+- **Nothing stored changes:** the old figures, approvals and exported files stay as they were, and a file
+  exported before can still be downloaded, with its flag.
+- **What a person still has to do:** the flag does not say which figure was wrong, or whether any was. If a
+  flagged export has already been filed, redraft the return and make a dry run: its report compares the new
+  figures with the ones last exported. If they differ, correct the filing through the portal; Lodgr cannot.
+- **A changed rule pack does not set the flag.** Redraft a return yourself if a rule it uses has changed.
+
 **Xero bank reconciliation (Australia).** `reconcile.requested` with kind `ledger_vs_feed` reads these
 facts from the client's profile (`PUT /api/clients/{client_id}/profile`, body `{"profile": {...}}`,
 which replaces the whole profile):
@@ -199,9 +220,9 @@ them:
 - A GSTR-2B with any other kind of document in it, or with an invoice or note that does not say whether it is
   under reverse charge, is not read: the run is `unknown` and names the file.
 - **Results from before this was added (December 2026)** may count a reverse-charge invoice or note as ordinary
-  ITC, in the match and in Table 4(A)(5). Lodgr does not change or flag them. Run the match again and redraft
-  the GSTR-3B for every month whose GSTR-2B has an invoice or note with `rev` "Y"; a return that is in review,
-  approved or exported has to be reopened first.
+  ITC, in the match and in Table 4(A)(5). Lodgr flags them and stops such a return until it is redrafted (see
+  "Results of an older computation"). It does not look for the months concerned: if a GSTR-3B was already filed
+  for a month whose GSTR-2B has an invoice or note with `rev` "Y", check its ITC with the CA.
 
 **BAS draft (Australia).** Lodgr drafts three labels from the client's Xero bank transactions: G1, 1A and
 1B. `content.not_prepared` names the labels it does not draft; they have no figure, never zero, and a person
@@ -214,8 +235,9 @@ has to fill them in where they apply.
   flagged `gst_coding_unchecked`, with the lines. The approver has to acknowledge the flag, like
   `gst_coding_mismatch` (a line coded other than its account's default), and the export has it. Whether such
   a line may be counted at all is still a CPA's to rule.
-- **Drafts from before this was added (December 2026)** have neither the flag nor the full list, and Lodgr
-  does not say so. Redraft them; a return that is in review, approved or exported has to be reopened first.
+- **Drafts from before this was added (December 2026)** have neither the flag nor the full list. Lodgr flags
+  them as results of an older computation and stops them until they are redrafted (see there). If a BAS was
+  already lodged from such a draft, compare it with the new one.
 
 ## How it is built
 

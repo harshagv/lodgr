@@ -443,6 +443,7 @@ def test_return_routes_need_a_token_and_hide_other_firms(
         "version",
         "withdrawn_documents",  # ISS-0062
         "sources_recorded",
+        "older_computation",  # ISS-0081
     }
     assert api.get("/api/returns?client_id=a-client", headers=auth).json() == [listed]
     body = api.get(f"/api/returns/{listed['return_id']}", headers=auth).json()

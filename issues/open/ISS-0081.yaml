@@ -158,3 +158,45 @@ notes: |
   - The refusal in _require_no_withdrawn_document, after the one for documents (a better name for it is welcome).
   - unit/test_returns.py pins the keys of a listed return: add older_computation there.
   - web/, README and docs: README says today what to do by hand; it can say what Lodgr does now.
+
+  FIXER-58 (2026-12-25, branch fix/ISS-0081-older-computation from 7c71b69): built to the contract, as is.
+  - app/computations.py: REVISIONS (all at 1), when to raise a number, what is recorded, and is_older, the one rule.
+  - Two tables, append-only: task_computations (one row for each run that gave a match or a draft) and
+    return_computations (one row each time a version becomes the current one, one for each export). A row holds
+    the revisions, such as {"GSTR-3B": 1, "gstr2b_itc": 1}. Nothing in the hashed content, nothing in the audit log.
+  - An edit always leaves a row, an empty one when the version it changed has none. Otherwise an edit of a version from
+    an old worker could come out as a version that today's code made before, and look new.
+  - app/withdrawals.py SourceCheck has the flag, so older_computation is wherever withdrawn_documents is. The list reads
+    it in the query it already had: still two queries.
+  - app/returns/workflow.py _require_no_redraft_due: called by request_review, approve and export; first
+    _require_no_withdrawn_document, unchanged, then the refusal for an older computation. For ISS-0042 this is the place.
+  - Changed unit test: unit/test_returns.py, the one key named above. New: unit/test_computations.py and
+    unit/test_computations_postgres.py.
+
+  MEASURED (scripts not committed):
+  - A database written by 134f773, then opened by this code, on SQLite and PostgreSQL. In it: four returns, one in each
+    state, with the tasks of their drafts; a match (ok), a bank and a ledger run (both unknown); a queued match; a task
+    of Intake. The two tables are there after the start. The returns, the export and the seven finished runs are
+    flagged, the other two tasks are not, and all are otherwise word for word as they were. Each next step is 409, a
+    redraft clears each return and not the old export, and the match queued before and run after is new.
+  - Two starts at once on such a database: SQLite 10 of 10 fine. PostgreSQL: one of the two ended each time (10 of 10,
+    "duplicate key value"), and a start afterwards was fine. Main 7c71b69 does the same with two tables missing (10 of
+    10): that is ISS-0075, no better and no worse.
+  - Six threads redrafting, editing, reviewing, approving, reopening and exporting three returns at once on PostgreSQL,
+    32 rounds in 40 s with a revision raised before each: no step of a return before its redraft, every flag right after
+    each round, no database error, the audit chain intact.
+  - The code broken in 30 ways: unit/test_computations.py catches 28 and this issue's acceptance tests 19; one is caught by
+    neither because it changes nothing (an export's row says what its version's says). Locks and order broken in 5
+    more ways: unit/test_computations_postgres.py catches all 5.
+  - 5000 returns with eight versions each, listed by main and by this code in turn: PostgreSQL about 60 and 92 ms,
+    SQLite about 560 ms with both.
+  - Acceptance suite: 898 pass and 25 fail, before 840 and 83. The 25 are ISS-0084 and ISS-0085 (23) and ISS-0038 (2).
+
+  WHAT IS LEFT:
+  - Nothing forces a fixer to raise a number, and no test can tell that it was forgotten. It has to be in the briefs of
+    those who fix and review. A fix that only adds a red flag or a label, as ISS-0039 did, raises none by the
+    contract: a question for Team 1.
+  - While an upgrade is under way, a worker from before this fix can still store a match over one that today's code made for
+    the same task (ISS-0076). It leaves no row, so the last row is the newer one's and the match looks new. A draft it
+    stores is flagged, unless it is the very version that today's code made too. It cannot happen between two
+    versions of Lodgr that both leave rows.

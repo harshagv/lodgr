@@ -29,7 +29,7 @@ canonical JSON text whose SHA-256 is the version, so an approval can name exactl
 from __future__ import annotations
 
 import json
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from datetime import UTC
 from enum import StrEnum
 from typing import Any
@@ -38,7 +38,7 @@ from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app import audit, withdrawals
+from app import audit, computations, withdrawals
 from app.db import is_postgres
 from app.identity import PREPARING_ROLES
 from app.models import (
@@ -235,6 +235,7 @@ def record_draft(session: Session, task: Task, draft: DraftReturn) -> AgentResul
         created_by=preparer.id,
         task_id=task_id,
         documents=draft.documents,
+        revisions=computations.revisions_now(ret.form),
     )
     audit.append(
         session,
@@ -280,12 +281,14 @@ def store_version(
     created_by: str,
     task_id: str | None,
     documents: Collection[str] | None,
+    revisions: Mapping[str, int],
 ) -> tuple[str, bool]:
     """Make ``content`` the return's current version, adding an immutable ``ReturnVersion`` row
     unless one with that hash exists, and add ``created_by`` to ``prepared_by``. Returns the version
     and whether its row is new. ``task_id`` is null for a user's edit (app.returns.workflow).
     ``documents`` are those it rests on beside the ones it names, recorded for app.withdrawals; None
-    when that is not known, and then nothing is recorded."""
+    when that is not known, and then nothing is recorded. ``revisions`` are those of the computations that
+    made it (app.computations): today's for a draft, for an edit those of the version it changed."""
     data = content.as_json()
     text, version = canonical_json(data), version_of(data)
     new_version = version_row(session, ret.tenant_id, ret.id, version) is None
@@ -306,6 +309,7 @@ def store_version(
     add_preparer(session, ret, created_by)
     if documents is not None:
         withdrawals.record_version(session, ret, {*documents, *withdrawals.named_documents(data, missing)})
+    computations.record_version(session, ret, revisions)
     session.flush()
     return version, new_version
 
@@ -504,7 +508,8 @@ def find_export(session: Session, ret: Return, export_id: str) -> ReturnExportRe
 def export_records(
     session: Session, ret: Return, rows: Collection[ReturnExportRecord]
 ) -> list[dict[str, Any]]:
-    """The records of ``ret``'s exports ``rows``, each with the withdrawn documents its version used."""
+    """The records of ``ret``'s exports ``rows``, each with the withdrawn documents its version used and
+    whether an older computation made it."""
     checks = withdrawals.check_exports(session, ret, rows)
     return [export_record(row, checks[row.id]) for row in rows]
 

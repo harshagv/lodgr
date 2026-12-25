@@ -14,7 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
-from app import audit, withdrawals
+from app import audit, computations, withdrawals
 from app.db import is_postgres
 from app.masking import mask_text
 from app.models import Task, TaskRequester, Tenant, utcnow
@@ -124,7 +124,8 @@ def complete(session: Session, task: Task, result: AgentResult, *, actor: str) -
     column and in the stored result alike, so the tasks table never holds a raw identifier.
 
     ``data`` and ``emits`` are stored as returned: whether structured data may carry identifiers
-    is a pending human decision. The documents the result used are recorded beside it (app.withdrawals).
+    is a pending human decision. The documents the result used are recorded beside it (app.withdrawals), and
+    so are the computations that made it (app.computations).
     """
     summary = mask_text(result.summary)
     stored = result.model_copy(update={"summary": summary, "missing": [mask_text(m) for m in result.missing]})
@@ -137,6 +138,7 @@ def complete(session: Session, task: Task, result: AgentResult, *, actor: str) -
     task.locked_at = None
     named = withdrawals.named_documents(result.data, result.missing)
     withdrawals.record_task(session, task, {*(result.documents_used or ()), *named})
+    computations.record_task(session, task)
     audit.append(
         session,
         tenant_id=task.tenant_id,

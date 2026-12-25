@@ -52,7 +52,7 @@ from typing import Any
 from sqlalchemy import and_, case, func, select
 from sqlalchemy.orm import Session
 
-from app import audit, identity
+from app import audit, computations, identity
 from app.db import is_postgres
 from app.identity import SIGNING_ROLES
 from app.masking import mask_text
@@ -234,19 +234,22 @@ class Withdrawn:
 
 @dataclass(frozen=True)
 class SourceCheck:
-    """The withdrawn documents a result used, in upload order, and whether everything it used is on
-    record (False: only the documents it names could be checked)."""
+    """The withdrawn documents a result used, in upload order, whether everything it used is on record
+    (False: only the documents it names could be checked), and whether an older computation made it
+    (app.computations)."""
 
     withdrawn: tuple[Withdrawn, ...] = ()
     recorded: bool = True
+    older: bool = False
 
     def view(self) -> dict[str, Any]:
-        """The two keys every task, return and export record shows."""
+        """The three keys every task, return and export record shows."""
         return {
             "withdrawn_documents": [
                 {"document_id": w.document_id, "withdrawn_at": w.withdrawn_at} for w in self.withdrawn
             ],
             "sources_recorded": self.recorded,
+            "older_computation": self.older,
         }
 
 
@@ -263,8 +266,8 @@ def withdrawn_documents(session: Session, tenant_id: str, client_id: str | None 
     return [Withdrawn(document_id, utc_text(at)) for document_id, at in session.execute(query)]
 
 
-def _check(gone: Iterable[Withdrawn], used: Collection[str], *, recorded: bool) -> SourceCheck:
-    return SourceCheck(tuple(w for w in gone if w.document_id in used), recorded)
+def _check(gone: Iterable[Withdrawn], used: Collection[str], *, recorded: bool, older: bool) -> SourceCheck:
+    return SourceCheck(tuple(w for w in gone if w.document_id in used), recorded, older)
 
 
 def _version_names(content: str, missing: Iterable[str]) -> set[str]:
@@ -272,9 +275,10 @@ def _version_names(content: str, missing: Iterable[str]) -> set[str]:
 
 
 def check_task(session: Session, task: Task) -> SourceCheck:
-    """The withdrawn documents ``task``'s result used."""
+    """The withdrawn documents ``task``'s result used, and whether an older computation made it."""
     if task.result is None:
         return SourceCheck()
+    older = computations.task_is_older(session, task)
     client_id = task.payload.get("client_id")
     gone = withdrawn_documents(session, task.tenant_id, client_id if isinstance(client_id, str) else None)
     used = session.scalar(
@@ -284,9 +288,9 @@ def check_task(session: Session, task: Task) -> SourceCheck:
         .limit(1)
     )
     if used is not None:
-        return _check(gone, used, recorded=True)
+        return _check(gone, used, recorded=True, older=older)
     if not gone:
-        return SourceCheck(recorded=False)
+        return SourceCheck(recorded=False, older=older)
     data = task.result.get("data") or {}
     named = named_documents(data, task.result.get("missing") or ())
     if data.get("return_id") is not None:  # a draft's figures are in the version it recorded
@@ -298,7 +302,7 @@ def check_task(session: Session, task: Task) -> SourceCheck:
             )
         ):
             named |= _version_names(content, missing)
-    return _check(gone, named, recorded=False)
+    return _check(gone, named, recorded=False, older=older)
 
 
 def _rests_on(session: Session, ret: Return) -> tuple[set[str], bool]:
@@ -318,13 +322,13 @@ def _rests_on(session: Session, ret: Return) -> tuple[set[str], bool]:
 
 
 def check_return(session: Session, ret: Return) -> SourceCheck:
-    """The withdrawn documents the current version of ``ret`` rests on: the flag it shows, and the one
-    question that decides whether it may be sent for review, approved or exported (app.returns.workflow),
-    so flag and refusal never disagree. It takes no lock: a caller that acts on the answer calls
-    :func:`lock_documents` first."""
+    """The withdrawn documents the current version of ``ret`` rests on, and whether an older computation made
+    it: the flags it shows. app.returns.workflow asks the same before it sends a return for review, approves or
+    exports it, so flag and refusal never disagree. It takes no lock: a caller that acts on the withdrawn
+    documents calls :func:`lock_documents` first."""
     gone = withdrawn_documents(session, ret.tenant_id, ret.client_id)
     documents, recorded = _rests_on(session, ret)
-    return _check(gone, documents, recorded=recorded)
+    return _check(gone, documents, recorded=recorded, older=computations.return_is_older(session, ret))
 
 
 def lock_documents(session: Session, ret: Return) -> None:
@@ -373,8 +377,9 @@ def check_returns(
     session: Session, tenant_id: str, client_id: str | None = None
 ) -> list[tuple[Return, SourceCheck]]:
     """The firm's returns (or one client's), oldest first, each with the withdrawn documents its current
-    version rests on. Two queries, however many returns there are; a version's content is fetched only
-    if nothing was recorded for it and its client has a withdrawn document."""
+    version rests on and whether an older computation made it. Two queries, however many returns there are;
+    a version's content is fetched only if nothing was recorded for it and its client has a withdrawn
+    document."""
     # First: a withdrawal committed after this is not seen at all, rather than half.
     gone = withdrawn_documents(session, tenant_id, client_id)
     used = ReturnDocumentsUsed
@@ -390,7 +395,13 @@ def check_returns(
     )
     unrecorded = and_(used.seq.is_(None), Return.client_id.in_(withdrawn_from))
     query = (
-        select(Return, used.document_ids, ReturnVersion.missing, case((unrecorded, ReturnVersion.content)))
+        select(
+            Return,
+            used.document_ids,
+            ReturnVersion.missing,
+            case((unrecorded, ReturnVersion.content)),
+            computations.recorded_for(Return).scalar_subquery(),
+        )
         .join(
             ReturnVersion,
             and_(ReturnVersion.return_id == Return.id, ReturnVersion.version == Return.version),
@@ -404,19 +415,21 @@ def check_returns(
     if client_id is not None:
         query = query.where(Return.client_id == client_id)
     found = []
-    for ret, documents, missing, content in session.execute(query):
+    for ret, documents, missing, content, revisions in session.execute(query):
+        older = computations.is_older(revisions, ret.form)
         if documents is None:
             named = _version_names(content, missing) if content is not None else ()
-            found.append((ret, _check(gone, named, recorded=False)))
+            found.append((ret, _check(gone, named, recorded=False, older=older)))
         else:
-            found.append((ret, _check(gone, documents, recorded=True)))
+            found.append((ret, _check(gone, documents, recorded=True, older=older)))
     return found
 
 
 def check_exports(
     session: Session, ret: Return, exports: Collection[ReturnExportRecord]
 ) -> dict[str, SourceCheck]:
-    """For each of ``ret``'s ``exports``: the withdrawn documents the version exported rested on."""
+    """For each of ``ret``'s ``exports``: the withdrawn documents the version exported rested on, and whether an
+    older computation made it (it did when nothing about it is on record)."""
     if not exports:
         return {}
     gone = withdrawn_documents(session, ret.tenant_id, ret.client_id)
@@ -431,9 +444,10 @@ def check_exports(
         )
     }
     named = _named_by_versions(session, ret, gone, {e.version for e in exports if e.id not in recorded})
+    older = computations.older_exports(session, ret)
     return {
-        e.id: _check(gone, recorded[e.id], recorded=True)
+        e.id: _check(gone, recorded[e.id], recorded=True, older=older.get(e.id, True))
         if e.id in recorded
-        else _check(gone, named[e.version], recorded=False)
+        else _check(gone, named[e.version], recorded=False, older=older.get(e.id, True))
         for e in exports
     }

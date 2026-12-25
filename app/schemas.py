@@ -100,14 +100,17 @@ class WithdrawnDocument(BaseModel):
 
 
 class ResultSources(BaseModel):
-    """What every task, return and export record says of the documents it used (app.withdrawals).
+    """What every task, return and export record says of what it rests on (app.withdrawals).
 
-    ``withdrawn_documents``: those withdrawn since, in upload order. ``sources_recorded`` is false for
-    a result from before Lodgr recorded what a result uses: only the documents it names were checked,
-    so one it used without naming it may be missing from the list."""
+    ``withdrawn_documents``: those it used that were withdrawn since, in upload order.
+    ``sources_recorded`` is false for a result from before Lodgr recorded what a result uses: only the
+    documents it names were checked, so one it used without naming it may be missing from the list.
+    ``older_computation``: its figures were computed before the last correction of that computation, or
+    before Lodgr recorded which one made them (app.computations)."""
 
     withdrawn_documents: list[WithdrawnDocument]
     sources_recorded: bool
+    older_computation: bool
 
 
 class TaskView(ResultSources):

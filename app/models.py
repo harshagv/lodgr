@@ -146,6 +146,19 @@ class TaskDocumentsUsed(Base):
     document_ids: Mapped[list[str]] = mapped_column(JSON)
 
 
+class TaskComputations(Base):
+    """The revision of each computation behind the figures of a completed run (append-only;
+    app.computations). One row per completion that gave figures; the last counts. None for a task
+    completed before ISS-0081."""
+
+    __tablename__ = "task_computations"
+
+    seq: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(String(64))  # no foreign key, as in TaskDocumentsUsed
+    task_id: Mapped[str] = mapped_column(ForeignKey("tasks.id"), index=True)
+    revisions: Mapped[dict[str, int]] = mapped_column(JSON)  # {"gstr2b_itc": 1}
+
+
 class User(Base):
     """A person in one firm with one role (app.identity.Role). A membership (body, number) pair is
     held by at most one user of a firm, so one professional cannot have two identities there: the
@@ -414,3 +427,20 @@ class ReturnDocumentsUsed(Base):
     version: Mapped[str] = mapped_column(String(64))
     export_id: Mapped[str | None] = mapped_column(ForeignKey("return_exports.id"), unique=True)
     document_ids: Mapped[list[str]] = mapped_column(JSON)
+
+
+class ReturnComputations(Base):
+    """The revision of each computation that made a version of a return (append-only; app.computations): one
+    row each time a version becomes the current one (the last of a version counts: a redraft can give the
+    same version again), and one per export (``export_id``) with what its version had then. An edit's row
+    repeats the one of the version it changed, and is empty when that had none. None for what was recorded
+    before ISS-0081."""
+
+    __tablename__ = "return_computations"
+
+    seq: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    return_id: Mapped[str] = mapped_column(ForeignKey("returns.id"), index=True)
+    version: Mapped[str] = mapped_column(String(64))
+    export_id: Mapped[str | None] = mapped_column(ForeignKey("return_exports.id"), unique=True)
+    revisions: Mapped[dict[str, int]] = mapped_column(JSON)  # {"GSTR-3B": 1, "gstr2b_itc": 1}
