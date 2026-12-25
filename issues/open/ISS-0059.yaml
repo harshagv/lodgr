@@ -44,7 +44,7 @@ related:
 - ISS-0062
 severity: medium
 needs_human: false
-claimed_by: null
+claimed_by: fixer-57
 attempts: []
 notes: |
   Found by Team 2 (2026-12-22) while verifying ISS-0056. Not a duplicate: ISS-0056's tests blank the same

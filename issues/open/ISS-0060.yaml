@@ -33,7 +33,7 @@ related:
 - ISS-0062
 severity: medium
 needs_human: false
-claimed_by: null
+claimed_by: fixer-57
 attempts: []
 notes: |
   Found by Team 2 (2026-12-22) by following each finding's advice. Not a duplicate: ISS-0059 is about the
