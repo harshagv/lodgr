@@ -75,7 +75,7 @@ related:
 - ISS-0061
 severity: medium
 needs_human: false
-claimed_by: null
+claimed_by: fixer-61
 attempts: []
 notes: |
   Fixer-48 listed its choices in ISS-0056 and asked Team 1 to confirm them; reproduced by Team 2

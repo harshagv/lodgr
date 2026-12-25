@@ -32,7 +32,7 @@ related:
 - ISS-0081
 severity: medium
 needs_human: false
-claimed_by: null
+claimed_by: fixer-61
 attempts: []
 notes: |
   Carried over from ISS-0081, which is resolved (Team 2, 2026-12-25). Not a duplicate. No question is open.
