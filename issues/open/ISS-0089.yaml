@@ -22,9 +22,9 @@ actual: |
        BSB 062-000, 1234 5678 250,000         ->  BSB ••2000, 1234 5678 250,000
      The digits of the figure count as the number's. More than ten with a first group of fewer than five are left whole, as
      the contract wants it for "1234 5678 1200", where nothing tells what is what. Here the comma or the month does.
-     HOW OFTEN, 2,000 numbers each. Nine or ten digits as 3 3 3, 4 5 or 4 3 3: 82 to 100 % before 200,000, 1,00,000 or
-     15 Sep 2026. Eight digits as 4 4 or 2 3 3: 91 to 100 % before 200,000. In one piece, or before 15/09/2026, 10:30 or
-     25,000.00: none.
+     HOW OFTEN, 2,000 numbers each. Nine or ten digits as 3 3 3, 4 5 or 4 3 3: 82 to 100 % before 200,000, 10,00,000 or
+     15 Sep 2026; ten digits also before 1,00,000 and 1,200 (nine are masked there, joined as in 2). Eight digits as 4 4 or
+     2 3 3: 91 to 100 % before 200,000. In one piece, or before 15/09/2026, 10:30 or 25,000.00: none.
   2. THE TEXT SHOWS ANOTHER AMOUNT OR DATE. The figure is joined to the last digits of the number, or masked with it:
        account 12345678 1,200.50              ->  account •••••6781,200.50
        account 12345678 15 Sep 2026           ->  account ••••••7815 Sep 2026
@@ -95,6 +95,11 @@ notes: |
     TFN with digits before them). Ledger codes before such a figure: 68 to 100 % changed today, none as proposed.
   RECOMMENDED: as proposed. An account number of six to eight digits in two groups, in a list without spaces after its
   commas, is rare; a ledger code and an amount is what accountants write. If Team 1 wants no new leak at all, the last line.
+  ORCHESTRATOR (2026-12-26), measured again with data of its own, 54,000 numbers in 16 groupings behind 7 leads: with a space
+  before the figure 2.9 % are readable today, none as proposed and no figure is broken; directly behind a comma without a space
+  3.3 % become readable as proposed. The strict rule (last line) is not quite free either: 0.1 % there, all of them 2 3 3 behind
+  "BSB 062-000 account ", because five digits before the figure counted as enough in the trial build. Ledger codes before a
+  figure: 80 % changed today and with the strict rule, none as proposed.
   STAYS AS IT IS, better named under NOT COVERED: a whole amount ("account 12345678 250000" -> "••••••••••0000", "account
   4010 1200" -> "••••1200"), "15 Sep" without a year, "15 09 2026", "12%": nothing tells these digits from the number's.
   KEEP: "BSB 062-000, 1234 5678 1200" as ruled in ISS-0087.
