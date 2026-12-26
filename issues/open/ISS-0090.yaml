@@ -56,3 +56,22 @@ notes: |
   TEAM 1 (2026-12-26, trial build for ISS-0061, not committed): it matters more after that fix. Files of one day of 20 lines that overlap by
   12, all balances stated: 30 files 0.1 s, 120 files 2.2 s instead of 0.1, 241 files 14 s instead of 0.4. And with 120 files or more and a
   statement really missing, the finding can be repeat_not_settled instead of the break, because the search gives up. Unknown either way.
+
+  FIXER-63 (2026-12-27, with the fix for ISS-0061): measured on that fix; laptop, seconds, main -> fix, both at the same load.
+  - THE FIRST INPUT is seven to ten times faster: 30 files of up to 500 lines 13 -> 1.8, of up to 1,000 28 -> 3.2, of up to 2,000 59 -> 6.0; 60 files of
+    up to 1,000 lines 110 -> 13. _places() now looks up where the balances let one statement begin in another, instead of trying every line. Still no
+    limit for the whole run: it grows with the files and the lines as before.
+  - THE SECOND INPUT is as slow as before: 30 files of up to 20,000 lines 53 -> 53, 60 of up to 5,000 58 -> 56. That is _ways(), not touched.
+  - ORDINARY LINES OF ONE DAY, all balances, are slower than on main, faster than in Team 1's trial build. 20 lines that overlap by 12: 30 files
+    0.01 -> 0.03, 120 files 0.1 -> 1.3, 241 files 0.4 -> 5.8 (trial build 0.1, 2.3 and 14). With 241 files two thirds of it are in _ways(), which lays
+    every file over every other because the search of _room() gives up and they stay apart; one third is _room().
+  - Equal lines with every balance, 30 files of up to 1,000 lines: 0.1 -> 0.1; the trial build took 74.
+  - Team 1's remark still holds: of six runs of 120 files with statements missing in the middle, one says repeat_not_settled instead of the break.
+  FOR THE FIXER: begin with _ways(). _room() has two limits for a pair now: MAX_LINKS, and MAX_AGAIN for a second search that saves right results where
+  the first gives up (ISS-0061, "MANY FILES OF ONE DAY"). A limit for the whole run must not undercut them with 30 files, or those are lost again;
+  test_many_statements_of_one_day_cut_anywhere_are_one_run notices that. If a run that had figures then has none, or the other way round,
+  REVISIONS["ledger_vs_feed"] has to go to 4. The failing_tests id is still not written.
+
+  THE ORCHESTRATOR (2026-12-27, review of that fix): files of one day of 8 to 12 lines, one beginning every fourth line, all balances stated, and only
+  eight round amounts in both directions, so that the account comes back to a balance all the time. Right results of 40, main -> fix: 10 files 40 -> 33,
+  15 files 39 -> 24, 20 files 37 -> 18, 30 files 37 -> 13; the others unknown, none wrong. With amounts that hardly repeat all 40 stay right with 30 files.
