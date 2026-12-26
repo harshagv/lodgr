@@ -145,3 +145,11 @@ notes: |
     12345678 1,200" -> "••••••781,200"), and after any account word one with cents does too ("account 12345678 1,200.50" ->
     "account •••••6781,200.50"). Older than this fix and NOT COVERED. No number leaks, but the amount reads wrongly.
     Recommended: such an amount is no part of the number before it.
+
+  USER DECISION (2026-12-26):
+  - An amount with commas or a date directly behind an account number loses digits to it ("BSB 062-000, 12345678 1,200";
+    "BSB 062-000: 12345678 15 Sep 2026"; also after "account"). Accepted in this fix; it gets an issue of its own.
+    FOR TEAM 2: file it. FOR TEAM 1: then rule it. Recommended by the orchestrator: such a figure is no part of the number
+    and stays whole.
+  - FOR TEAM 1, canaries for what only unit tests hold now: "UID2026-2027 4504" and "TFN404 500 878.50" stay readable, and
+    "tax file number no. 876_543_202" is masked.

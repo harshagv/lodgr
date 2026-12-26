@@ -243,3 +243,7 @@ notes: |
     140,382. In 144 of these 153 one reading connects, so nothing shows that a statement is missing.
   ISS-0061: both its examples give the same as before. It is a little easier now: two statements that state a line alike
   can stay apart as "in dispute", and that lasts through later joints. What is missing is when to do so.
+
+  USER DECISION (2026-12-26): "A FALSE BREAK THAT BECAME A WRONG OK RUN" above is accepted for now, and the fix is merged
+  with it. The cost was named: a wrong total in an ok run in 34 of 640,000 accounts with all lines on one day, against
+  61,544 false breaks that are now right. It is not a reason to keep this issue open; the rule for it is asked for in ISS-0061.

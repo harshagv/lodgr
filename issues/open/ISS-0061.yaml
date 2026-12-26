@@ -50,3 +50,11 @@ notes: |
   TEAM 2 (2026-12-25, main 6d14422): both examples give the same as before (7 lines, bank net 30.00, closing 130.00; and
   the false break 100.00 -> 80.00). 641e30a rewrote these functions, so names, lines and the quoted sentence are updated.
   The figures above ("RARE") are of the older code and were not measured again.
+
+  USER DECISION (2026-12-26), with the fix for ISS-0058 (915de53): the case that ISS-0058 names under "A FALSE BREAK THAT
+  BECAME A WRONG OK RUN" is accepted for now and is to be ruled here. Several statements hold parts of one day, one of them
+  without any balance, and two state a line alike that the bank has twice. The line is counted once, as the contract says,
+  and the lines without a balance close the gap that was named before: ok, with a wrong total.
+  FOR TEAM 1, BEFORE THE FIXER: say in the contract when two statements that state a line alike on such a day are in doubt
+  (repeat_not_settled) and not counted once, and pin it with tests. The example with its lines, how often it happens and a
+  way that was tried and not taken are in the notes of ISS-0058. This changes the ROUTE above: Team 1 first.
