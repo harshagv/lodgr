@@ -1,5 +1,5 @@
 """One continuous run of bank statement lines out of a client's uploaded statements (ISS-0056, ISS-0058,
-ISS-0059).
+ISS-0059, ISS-0061).
 
 The contract is tests/scenarios/au/test_ledger_vs_feed_au.py, "The bank statements": put the lines in
 the bank's order, count a line that two statements share once, and check that every stated balance
@@ -11,13 +11,14 @@ follows from the stated balance before it. This module is pure: no I/O, no text 
 2. **Overlaps** (:func:`_assemble`). Two statements share lines when one lies whole inside the other,
    or the end of one is the start of the other, compared as sequences of (date, amount); a blank balance
    says nothing. A shared line that both state proves it (:func:`_relate`), but not where the account
-   came back to a balance it had: if one statement may as well go on where the other ends, they share
-   lines only if those net to nil, so that no total depends on it. Where no shared line is stated on
-   both, the other stated balances decide, if they leave room for one count only: the shared lines
-   once, or one statement after the other, also with a third one of that day between them
-   (:func:`_room`). What is settled is joined into one block, in which each line has the balance that
-   any copy states. The rest stays apart, and the lines in doubt are unsettled (:func:`_unsettled`).
-   A statement joins a block at one place only, so two of its own lines are never merged.
+   came back to a balance it had: if one statement may as well go on where the other ends, directly or
+   with lines of other statements of that day between them (:func:`_room`), they share lines only if
+   those net to nil, so that no total depends on it. Where no shared line is stated on both, the other
+   stated balances decide, if they leave room for one count only: the shared lines once, or one
+   statement after the other, directly or with others between them. What is settled is joined into one
+   block, in which each line has the balance that any copy states. The rest stays apart, and the lines
+   in doubt are unsettled (:func:`_unsettled`). A statement joins a block at one place only, so two of
+   its own lines are never merged.
 3. **Order** (:func:`_arrange`). Blocks follow each other by date. Several blocks of one day are put in
    the order in which their balances run on; one that states none goes before or after all others, or
    between two if it closes the gap between them (:func:`_closed`). What the blocks before and after
@@ -33,9 +34,11 @@ Cost, for N lines on S statements: O(N log N) for sorting, and per pair of state
 common a linear scan of the days both cover (the Z algorithm), however often lines repeat. A
 statement's balances run on, so all of them imply the same balance before its first line, and whether
 one way to lay it over another fits is one comparison. Only where they do not run on is each way
-checked by itself. More than MAX_WAYS ways to choose from, or MAX_LINKS steps to look for a third
-statement in between, are not tried: what they would settle is then unsettled. Nor are more than
-MAX_CLOSED ways to close the gaps of a day: the balances before and after that day are then not settled.
+checked by itself. More than MAX_WAYS ways to choose from, or MAX_LINKS and then MAX_AGAIN steps to look
+for other statements in between, are not tried: what they would settle is then unsettled. Nor are more
+than MAX_CLOSED ways to close the gaps of a day: the balances before and after that day are then not
+settled. Many statements of one day that overlap take longest: every two are compared, and others looked
+for in between.
 """
 
 from __future__ import annotations
@@ -64,7 +67,8 @@ MAX_READINGS = 8
 MAX_COMPARED = 16
 MAX_CLOSED = 64  # ways to close the gaps of one day
 MAX_WAYS = 64  # for one pair of statements
-MAX_LINKS = 256
+MAX_LINKS = 256  # steps to look for others between two of them
+MAX_AGAIN = 4096  # the same, if each could be used again and again
 Copy = tuple[int, StatementLine]  # upload position of the statement, and the line on it
 
 
@@ -117,6 +121,19 @@ class _Block:
     def moved(self) -> list[Decimal]:
         """The movement before each line, and after the last."""
         return list(accumulate((copies[0][1].amount for copies in self.copies), initial=ZERO))
+
+    @cached_property
+    def reached(self) -> dict[Decimal, list[int]]:
+        """The lines before which each movement in ``moved`` is reached."""
+        places: defaultdict[Decimal, list[int]] = defaultdict(list)
+        for i, moved in enumerate(self.moved[:-1]):
+            places[moved].append(i)
+        return places
+
+    @cached_property
+    def statements(self) -> frozenset[int]:
+        """The upload positions of the statements that the block is made of."""
+        return frozenset(n for copies in (*self.copies, self.aside) for n, _ in copies)
 
     @cached_property
     def stated(self) -> list[int]:
@@ -396,45 +413,69 @@ def _may_follow(a: _Block, b: _Block) -> bool:
 
 
 def _places(x: _Block, y: _Block, *, inside: bool) -> Iterator[int]:
-    """Where in ``x`` the lines of ``y`` may begin, by date and amount, so that it ends after ``x``, or
-    (``inside``) no later than ``x``."""
-    for way in _overlays(x, y):
-        if way.whole is inside:
-            yield way.at
+    """Where in ``x`` the lines of ``y`` may begin, by date and amount, so that it begins and ends later than
+    ``x``, or (``inside``) lies whole inside it. If the balances of both run on, only where they allow it."""
+    end, size = len(x.ids), len(y.ids)
+    if x.stated and y.stated and x.steady and y.steady:  # mostly one place or none: no need to try them all
+        there = x.reached.get(y.openings[0] - x.openings[0], [])
+        alike = [at for at in there if x.keys[at : at + size] == y.keys[: end - at]]
+    else:
+        alike = [way.at for way in _overlays(x, y)]
+    for at in alike:
+        if (at + size <= end) is inside and (inside or at):
+            yield at
     if not inside and x.dates[-1] <= y.dates[0]:
-        yield len(x.ids)
+        yield end
 
 
-def _room(a: _Block, b: _Block, others: list[_Block]) -> bool:
-    """Whether one of the two may still come after the other with lines of ``others`` between them, all
-    of one day: a chain of blocks, each of which overlaps the one before or goes on where it ends."""
+def _room(a: _Block, b: _Block, others: Iterable[_Block]) -> bool:
+    """Whether one of the two, which both state balances, may come after the other, directly or with lines
+    of ``others`` between them, all of one day. True as well where the search for that gives up."""
     for first, second in ((a, b), (b, a)):
         day = first.dates[-1]
-        between = [c for c in others if c.dates[0] <= day <= c.dates[-1]]
-        if day != second.dates[0] or not between:
+        if day != second.dates[0]:
             continue
-        links = [x for c in between for x in c.readings]
-        # A block, where it begins counted from the first line of ``first``, and the balance there.
-        chain: list[tuple[_Block, int, Decimal]] = []
-        for x in first.readings:
-            chain.append((x, 0, x.openings[-1]))
-            for y in links:
-                chain += [(y, -at, x.openings[-1] - y.moved[at]) for at in _places(y, x, inside=True)]
-        seen = set()
-        for x, start, opening in chain:
-            if (x, start, opening) in seen or (x.stated and opening not in x.openings):
-                continue
-            seen.add((x, start, opening))
-            if len(seen) * len(links) > MAX_LINKS:
-                return True
-            for y in second.readings:
-                for at in (*_places(x, y, inside=True), *_places(x, y, inside=False)):
-                    if start + at >= len(first.ids) and opening + x.moved[at] == y.openings[0]:
-                        return True
-            for y in links:
-                chain += [
-                    (y, start + at, opening + x.moved[at]) for at in _places(x, y, inside=False) if y is not x
-                ]
+        both = a.statements | b.statements
+        between = [c for c in others if c.dates[0] <= day <= c.dates[-1] and both.isdisjoint(c.statements)]
+        links = [(x, c.statements) for c in between for x in c.readings]
+        if not _leads(first, second, links, MAX_LINKS):
+            continue
+        # With many it may only have given up. If all of them state balances, it is soon told whether they
+        # would lead there if each could be used again and again. Mostly not even then.
+        again = [(x, frozenset[int]()) for x, _ in links if x.stated]
+        if len(again) < len(links) or _leads(first, second, again, MAX_AGAIN):
+            return True
+    return False
+
+
+def _leads(first: _Block, second: _Block, links: list[tuple[_Block, frozenset[int]]], limit: int) -> bool:
+    """Whether a chain of ``links`` leads from ``first`` to ``second``: each overlaps the one before or goes
+    on where it ends. They come with their statements, and no two of a chain have one in common: each is
+    there only once, read in one direction. A charge and its reversal, read first the one way and then the
+    other, would fill any gap. True as well after ``limit`` steps."""
+    end = len(first.ids)
+    # A block, where it begins counted from the first line of ``first`` (at most ``end``: how far past it
+    # makes no difference), the balance there, and the statements between the two so far.
+    chain: list[tuple[_Block, int, Decimal, frozenset[int]]] = []
+    for x in first.readings:
+        chain.append((x, 0, x.openings[-1], frozenset()))
+        for y, own in links:
+            chain += [(y, -at, x.openings[-1] - y.moved[at], own) for at in _places(y, x, inside=True)]
+    seen = set()
+    for x, start, opening, used in chain:
+        if (x, start, opening, used) in seen or (x.stated and opening not in x.openings):
+            continue
+        seen.add((x, start, opening, used))
+        if len(seen) * len(links) > limit:
+            return True
+        for y in second.readings:
+            for at in (*_places(x, y, inside=True), *_places(x, y, inside=False)):
+                if start + at >= end and opening + x.moved[at] == y.openings[0]:
+                    return True
+        for y, own in links:
+            if used.isdisjoint(own):
+                places = _places(x, y, inside=False)
+                chain += [(y, min(start + at, end), opening + x.moved[at], used | own) for at in places]
     return False
 
 
@@ -451,7 +492,8 @@ class _Relation:
     disputed: frozenset[int] = frozenset()
 
 
-def _relate(a: _Block, b: _Block) -> _Relation:
+def _relate(a: _Block, b: _Block, uploaded: list[_Block]) -> _Relation:
+    """How the two lie to each other; ``uploaded`` are the blocks of all statements, as uploaded."""
     if a.dates[-1] < b.dates[0] or b.dates[-1] < a.dates[0]:
         return _Relation()
     ways = _ways(a, b)
@@ -459,8 +501,9 @@ def _relate(a: _Block, b: _Block) -> _Relation:
         return _Relation()
     proof = next((way for way in ways or () if way.exact or way.both_state()), None)
     # A balance that both state proves nothing where the account came back to it and one block may as well
-    # follow the other. Then the total depends on it, unless the shared lines net to nil.
-    if ways is None or not _same_lines(ways) or (proof and proof.net and _may_follow(a, b)):
+    # follow the other, directly or with others between them. Then the total depends on it, unless the
+    # shared lines net to nil.
+    if ways is None or not _same_lines(ways) or (proof and proof.net and _room(a, b, uploaded)):
         return _Relation(open=True, disputed=frozenset(_stated_ids(a) & _stated_ids(b)))
     if proof:
         return _Relation(proof, proven=True)
@@ -511,7 +554,7 @@ def _assemble(blocks: list[_Block]) -> tuple[list[_Block], Relations]:
             if i not in placed or j not in placed:
                 continue
             way = relations[placed[i], placed[j]].way
-            if way is None or _room(placed[i], placed[j], [b for n, b in placed.items() if n not in (i, j)]):
+            if way is None or _room(placed[i], placed[j], placed.values()):
                 held.append((i, j))
                 continue
             del placed[i], placed[j]
@@ -523,7 +566,7 @@ def _assemble(blocks: list[_Block]) -> tuple[list[_Block], Relations]:
         block, n = todo.popleft(), next(number)
         found = []
         for i, other in placed.items():
-            relation = _relate(other, block)
+            relation = _relate(other, block, blocks)
             other.doubted |= relation.disputed
             block.doubted |= relation.disputed
             if relation.way is not None and relation.proven:

@@ -168,3 +168,59 @@ notes: |
   TRIED WRONGLY, 14 builds: the proposal literally, only statements with (without) balances between, one or two at most, giving up means no room,
   any statement of that day counts, nil no exception, the two themselves count, no lines named, one direction only, not for a file that lies
   whole in another, no overlaps in the chain, only on a day with a blank. Each fails at least one case.
+
+  FIXER-63 (2026-12-27, branch fix/ISS-0061-third-statement), as ruled above.
+  BUILT, in app/reconcile/statement_run.py: before a line that both state counts as one, _relate() now asks _room() instead of _may_follow(): may
+  one of the two come after the other, directly or with lines of other statements of that day between them. It asks with the statements as
+  uploaded that are in neither of the two. _leads(), the search itself, remembers which statements are in a chain and takes none twice.
+  Two things beyond the trial build. _places() looks up where the balances let one statement begin in another, instead of trying every line; that
+  is only for the time. And where the search gives up at MAX_LINKS and all statements in between state balances, a second one asks whether they
+  would lead there even if each could be used again and again; if not, there is no room, however many there are (MANY FILES OF ONE DAY, below).
+  REVISIONS["ledger_vs_feed"] is 3. README: when shared lines are not counted once. All 186 cases of main's unit/test_statement_run.py pass
+  unchanged; 27 are new.
+  In 316,637 accounts of two to six files it gives exactly what Team 1's trial build gives, findings and cited lines included.
+  MEASURED, 1,016,204 random accounts of 4 to 10 lines in two to six files, main against the fix:
+    files                                    wrong in an ok run    false break    right results lost     now right
+    cut anywhere, all balances stated            621 ->   575       198 ->  42      1,071 of 121,417        99
+    cut anywhere, some balances blank            415 ->   370        99 ->  21      1,075 of 135,031       211
+    one day, not overlapping                   4,598 ->   136     2,233 -> 536          0 of 119,351         0
+    beginning with a day, all stated               0 ->     0         0 ->   0         43 of 108,782         0
+    beginning with a day, a third blank            0 ->     0         0 ->   0        197 of  66,026        10
+    whole days, all stated                         0 ->     0         0 ->   0          0 of  90,297         0
+    whole days, a third blank                      0 ->     0         0 ->   0         16 of  60,229         6
+  One of the lost ones became a false break, the others repeat_not_settled. No right result became a wrong one.
+  THE WAY OUT: a statement with every balance from before the first line to after the last settled all 39,579 results that were followed up, and
+  gave the account each time. With a file missing: all 1,645. The shortest statement that the advice allows left 27 of these 1,645 unknown, over
+  a line at its own end; main asks the same then.
+  UPLOAD ORDER: 40,202 accounts in up to 24 orders each, a file missing in 14,699, and 2,400 of 8 to 25 files in six orders each. Figures, outcome
+  and findings never depend on it. Where a line has its balance on one copy only, the order decides which copy repeated_lines cites (the first
+  upload is kept), as on main.
+  NEW WRONG OK RUNS: 22 in 1,039,030 accounts of amounts that come back, against 3,148 that are gone. All 22 were unknown or a break before, and all
+  come from the exception for lines that net to nil, as Team 1 found. So do 9 right results there that became a false break.
+  BREAKS NO LONGER NAMED, 968,428 accounts of amounts that come back, a file missing, the period inside the data:
+  - The run is ok without the break: 388, all of them false.
+  - The run is unknown, repeat_not_settled: 2,347, of which 492 were true. As the contract wants it: a line in doubt proves no break.
+  - The run is ok and A TRUE GAP AT AN EDGE has lost its name: 7. In five, one way to count the lines in doubt runs on to the period, as "Not
+    detectable" says; in one a statement without balances leaves it open. In the last one none does: _Beside.in_doubt() also allows for a last
+    line of the day with which no order of all its lines ends. There the opening balance is null, and line_order_not_settled asks for more.
+  TIME, seconds, main -> fix (trial build). An ordinary year: 12 months, with quarters, with 52 weeks and the whole, 0.01 to 0.1, no difference.
+    Files of one day of 20 lines that overlap by 12, all balances: 30 files 0.01 -> 0.03 (0.1); 120 files 0.1 -> 1.3 (2.3); 241 files 0.4 -> 5.8 (14).
+    The same with refunds, unknown: 241 files 0.4 -> 3.0 (2.6), the only input that is slower than with the trial build.
+    Equal lines of one day with every balance, 30 files of up to 1,000 lines: 0.1 -> 0.1 (74). The first input of ISS-0090 is seven to ten times faster
+    than on main, the second as slow as there.
+  MANY FILES OF ONE DAY. With the trial build the search gives up from about 15 files that overlap on one day, and right results become unknown. Of 400
+  accounts with amounts that hardly repeat, all right on main, it loses 2 with 10 files, 73 with 15, 176 with 20 and 300 with 30; the fix loses none.
+  With eight ordinary amounts main has 396, 397, 397 and 396 right, the trial build 387, 305, 204 and 80, the fix 388, 382, 382 and 367. More files, or
+  many of them without balances, can still be too much; that is in doubt then, as ruled.
+  DO THE TESTS NOTICE FAULTS: 47 put into the changed lines one at a time; unit/test_statement_run.py notices 43 and the acceptance file one more.
+  The three left, in 200,000 small accounts: one makes more steps, so that 11 unknown runs name a line or more too many; one forgets the statements
+  that were set aside, no difference; one takes the limit from the second search, which only takes longer (241 files).
+  WHAT IS LEFT
+  - "Not detectable" in the contract: 1,024 of the 1,037 wrong ok runs that I looked at come from lines that net to nil.
+  - Five of them do not: a file lies on another in two ways, both state the lines alike, and these do not net to nil. The longer way is taken, as
+    on main. Bank: 1 July +10.00 (110.00), +10.00 (120.00); 2 July -10.00 (110.00); 3 July -10.00 (100.00), -10.00 (90.00), +10.00 (100.00), +10.00
+    (110.00), -10.00 (100.00), -10.00 (90.00). Files: the first eight lines, newest first; the last two; the third +10.00 alone. Net 0.00, not -10.00.
+  - Eight have the right net but a WRONG OPENING OR CLOSING BALANCE, as on main, and also with ordinary amounts (about 1 in 3,000 ok runs whose files
+    do not overlap and partly have no balances). Two or more files of one day without a balance all go before the others or all after them; that
+    one goes before and one after is not tried, and nothing says so. Bank from 100.00: 1 July -5.00 (95.00), -13.00 (82.00), +45.00 (127.00); 2 July
+    -5.00 (122.00), +5.00 (127.00), a file each, and only -13.00 and the second -5.00 state their balance. Result: 95.00 to 122.00. Not of this issue.

@@ -804,6 +804,150 @@ def test_the_statements_the_advice_asks_for_lead_out() -> None:
     assert min(done.values()) > 50
 
 
+# -- Other statements between two that state a line alike (ISS-0061) ----------------------------------
+
+# 120 + 5 - 20: b states the -20.00 of a too. It is a second one if others lead from 105 back to 125.
+FEE: dict[str, list[Row]] = {"a": [(1, 5, 125), (2, -20, 105)], "b": [(2, -20, 105)]}
+
+
+@pytest.mark.parametrize(
+    ("others", "between"),
+    [
+        ({"c": [(2, 20, None)]}, True),
+        ({"c": [(2, 20, 125)]}, True),
+        ({"c": [(2, 4, None)], "d": [(2, 16, None)]}, True),
+        ({"c": [(2, 4, 109)], "d": [(2, 16, 125)]}, True),
+        # d overlaps c; and b goes on to the next day, so it does not come before c.
+        (
+            {
+                "b": [(2, -20, 105), (3, 1, 106)],
+                "c": [(2, 4, 109), (2, 9, 118)],
+                "d": [(2, 9, 118), (2, 7, 125)],
+            },
+            True,
+        ),
+        # c has a's -20 as well, or b's.
+        ({"c": [(2, -20, 105), (2, 13, 118), (2, 7, 125)]}, True),
+        ({"c": [(2, 20, 125), (2, -20, 105), (2, 1, 106)]}, True),
+        ({"c": [(2, 20, 125), (2, 3, 128), (2, -3, 125), (2, -20, 105)]}, True),  # at 125 for the second time
+        ({"c": [(2, 3, 108)]}, False),
+        ({"c": [(1, 20, 120)]}, False),  # of another day
+        ({"c": [(2, 12, None)], "d": [(2, 8, 130)], "e": [(2, 5, None)]}, False),  # d does not open at 117
+        # Each is there only once ...
+        ({"c": [(2, 10, None)]}, False),
+        ({"c": [(2, 10, 115)]}, False),
+        ({"c": [(2, 8, None)], "d": [(2, 4, None)]}, False),  # nor c again after d
+        # ... and read in one direction: not first the one way and then the other.
+        ({"c": [(2, 7, None), (2, 3, None)]}, False),
+        ({"c": [(2, -13, 92), (2, 13, 105)]}, False),
+        ({"c": [(2, 13, 105), (2, -13, 92)]}, False),
+        # A chain that goes round and round, on two files and on three, comes to an end.
+        ({"c": [(2, -13, 92)], "d": [(2, 13, 105)]}, False),
+        ({"c": [(2, -13, 92)], "d": [(2, 6, 98)], "e": [(2, 7, 105)]}, False),
+    ],
+)
+def test_a_line_stated_alike_is_in_doubt_where_others_fit_between(
+    others: dict[str, list[Row]], between: bool
+) -> None:
+    files = {**FEE, **others}
+    # The lines both state, and not those of the statements between them. If c has the -20 too, not only c's.
+    copies = {f"{name}:{n}" for name, rows in files.items() for n, row in enumerate(rows, 2) if row[1] == -20}
+    for r in any_order(**files):
+        if between:
+            assert (r.usable, set(found(r))) == (False, {"repeat_not_settled"})
+            named = set(found(r)["repeat_not_settled"].split())
+            assert named <= copies and len(named) > 1
+        else:
+            assert r.usable and "balances_do_not_run_on" not in found(r)
+            assert [s.amount for s in r.lines].count(Decimal(-20)) == 1
+
+
+def test_others_between_are_tried_in_every_way() -> None:
+    # As listed a ends at 105, but read the other way round at 110, where b opens.
+    for r in any_order(a=[(2, 5, 110), (2, -5, 105)], b=[(2, -5, 105), (2, -7, 98)]):
+        assert found(r) == {"repeat_not_settled": "a:3 b:2"}
+    # Between a and b only c the other way round, on a's last line, and then d: 100, 105, 125.
+    a: list[Row] = [(1, 5, 125), (2, -20, 105), (2, -5, 100)]
+    for r in any_order(a=a, b=a[1:], c=[(2, 5, 105), (2, -5, 100)], d=[(2, 20, 125)]):
+        assert {"a:3", "b:2"} <= set(found(r)["repeat_not_settled"].split())
+    # d, e, and c up to its -20, which is b's. c and e lead to 115 as well, but then c is used up.
+    others: dict[str, list[Row]] = {"c": [(2, 10, None), (2, -20, None)], "d": [(2, -10, None)]}
+    for r in any_order(**FEE, **others, e=[(2, 20, 115)]):
+        assert {"a:3", "b:2"} <= set(found(r)["repeat_not_settled"].split())
+    # c, of which only the second balance is right, on a's last line. Its own gap is named as well.
+    for r in any_order(**FEE, c=[(2, -20, 999), (2, 20, 125)]):
+        assert found(r) == {"balances_do_not_run_on": "c:2 c:3", "repeat_not_settled": "a:3 b:2"}
+
+
+def test_a_line_stated_alike_beside_others_that_do_not_matter() -> None:
+    # The same file twice is one statement, whatever fits between its two copies.
+    down: list[Row] = [(2, -10, 90)]
+    for r in any_order(a=down, again=down, c=[(2, 10, 100)]):
+        assert (r.usable, "repeated_lines" in found(r), len(r.lines)) == (True, True, 2)
+    # Lines that net to nil are counted once: 100, 78, 100, or that twice with the 5 and the -5 between.
+    a: list[Row] = [(1, 1, 100), (2, -22, 78), (2, 22, 100)]
+    b: list[Row] = [*a[1:], (3, 1, 101)]
+    for r in any_order(a=a, b=b, c=[(2, 5, 105)], d=[(2, -5, 100)]):
+        assert "a:3" in refs(r.lines) or "b:2" in refs(r.lines)
+        assert (r.usable, sum(s.amount for s in r.lines)) == (True, 2)
+    # c has the -20 as well, and leads from 105 to 117. A second time it would lead on to 109, where a opens.
+    # So c's line is in doubt, but the one that a and b state alike is not.
+    a, b = [(2, 16, 125), (2, -20, 105)], [(2, -20, 105)]
+    for r in any_order(a=a, b=b, c=[(2, -20, None), (2, 12, None)]):
+        assert set(found(r)) == {"repeat_not_settled"}
+        assert set(found(r)["repeat_not_settled"].split()) in ({"a:3", "c:2"}, {"b:2", "c:2"})
+
+
+def test_ways_between_that_differ_only_past_the_end_are_one() -> None:
+    # Seven files that overlap: counted one by one, the ways between two of them are more than are tried.
+    balances = (100, 130, 175, 220, 215, 220, 215, 193, 215, 202, 215, 202)
+    day: list[Row] = [(1, after - before, after) for before, after in pairwise(balances)]
+    ends = [(0, 3), (1, 3), (3, 7), (4, 8), (6, 8), (7, 11), (9, 11)]
+    r = run(**{f"s{i}": day[a:b] for i, (a, b) in enumerate(ends)})
+    assert (r.usable, [s.balance for s in r.lines]) == (True, list(balances[1:]))
+
+
+def test_a_search_for_others_between_that_gives_up_leaves_a_line_in_doubt() -> None:
+    # Twenty receipts of 1 lead from 105 to 125, on a file each: more steps than are tried.
+    receipts: dict[str, list[Row]] = {f"r{i}": [(2, 1, 106 + i)] for i in range(20)}
+    r = run(**FEE, **receipts)
+    assert (r.usable, found(r)) == (False, {"repeat_not_settled": "a:3 b:2"})
+    # Also if one states no balance: without it the others lead to 124 only.
+    r = run(**FEE, **{**receipts, "r7": [(2, 1, None)]})
+    assert {"a:3", "b:2"} <= set(found(r)["repeat_not_settled"].split())
+    # Nor are a hundred tried, not even as if each could be used again and again.
+    files: dict[str, list[Row]] = {"a": [(1, 5, 165), (2, -60, 105)], "b": [(2, -60, 105)]}
+    r = run(**files, **{f"r{i}": [(2, 1, 106 + i)] for i in range(100)})
+    assert (r.usable, found(r)) == (False, {"repeat_not_settled": "a:3 b:2"})
+    # But however many there are of other days, they are not tried.
+    later: dict[str, list[Row]] = {f"l{i}": [(3, 1, 106 + i)] for i in range(260)}
+    assert found(run(**FEE, **later)) == {"repeated_lines": "b:2"}
+
+
+def test_a_returning_balance_in_doubt_is_settled_by_the_statement_the_advice_asks_for() -> None:
+    """Accounts of +10 and -10 only, in files cut anywhere: whatever is in doubt, a statement with every
+    balance from before the first line to after the last settles it, and gives the account."""
+    rng = random.Random(61)  # noqa: S311 - test data, not a secret
+    asked = 0
+    for _ in range(1500):
+        rows: list[Row] = [(0, 3, 100)]
+        for day in sorted(rng.randint(1, 3) for _ in range(rng.randint(4, 8))):
+            amount = rng.choice((10, -10))
+            rows.append((day, amount, (rows[-1][2] or 0) + amount))
+        rows.append((4, 1, (rows[-1][2] or 0) + 1))
+        edges = sorted({1, len(rows) - 1, *(rng.randrange(1, len(rows) - 1) for _ in range(4))})
+        parts = [rows[max(1, a - rng.randint(0, 2)) : b][:: rng.choice((1, -1))] for a, b in pairwise(edges)]
+        statements = {f"s{i}": part for i, part in enumerate(parts)}
+        r = run(**statements)
+        assert shape(r) == shape(run(**dict(reversed(statements.items())))), (rows, parts)
+        if "repeat_not_settled" in found(r):
+            asked += 1
+            after = run((date(2026, 6, 30), date(2026, 7, 31)), **statements, advised=rows)
+            assert (after.usable, set(found(after))) == (True, {"repeated_lines"}), (rows, parts)
+            assert [(s.amount, s.balance) for s in after.lines] == [(a, b) for _, a, b in rows], (rows, parts)
+    assert asked > 100
+
+
 # -- Order within a day ----------------------------------------------------------------------------
 
 
@@ -1128,6 +1272,44 @@ def test_blank_copies_do_not_go_quadratic(a: list[Row], b: list[Row]) -> None:
     started = time.perf_counter()
     run(a=a, b=b)
     assert time.perf_counter() - started < 12
+
+
+def test_many_overlapping_statements_of_one_day_are_one_run() -> None:
+    # Every two that overlap are asked whether others fit between them: about a second.
+    rng = random.Random(4)  # noqa: S311 - test data, not a secret
+    amounts = [rng.randint(-9999, 9999) for _ in range(972)]
+    rows: list[Row] = [(1, a, sum(amounts[: i + 1])) for i, a in enumerate(amounts)]
+    parts = {f"s{i}": rows[8 * i : 8 * i + 20] for i in range(120)}
+    started = time.perf_counter()
+    r = run(**dict(rng.sample(sorted(parts.items()), len(parts))))
+    assert time.perf_counter() - started < 12
+    assert (r.usable, [s.amount for s in r.lines]) == (True, amounts)
+
+
+def test_many_statements_of_one_day_cut_anywhere_are_one_run() -> None:
+    # More ways to go from one to the next than are tried. But none leads back to a balance that was there
+    # before, not even if each statement could be used again and again.
+    rng = random.Random(6)  # noqa: S311 - test data, not a secret
+    for _ in range(5):
+        amounts = [rng.randint(-9999, 9999) for _ in range(150)]
+        rows: list[Row] = [(1, a, sum(amounts[: i + 1])) for i, a in enumerate(amounts)]
+        files, end = [], 0
+        while end < 150:  # each begins up to six lines before the end of those so far
+            first = max(0, end - rng.randint(0, 6))
+            files.append(rows[first : max(first, end + rng.randint(0, 6)) + 1][:: rng.choice((1, -1))])
+            end = max(end, first + len(files[-1]))
+        r = run(**{f"s{i}": file for i, file in enumerate(rng.sample(files, len(files)))})
+        assert (r.usable, [s.amount for s in r.lines]) == (True, amounts)
+
+
+def test_equal_lines_with_every_balance_stay_cheap() -> None:
+    # Where one may begin in another its balances say, not its lines: half a second, and not half a minute.
+    rng = random.Random(1)  # noqa: S311 - test data, not a secret
+    rows: list[Row] = [(1, -5, -5 * i) for i in range(1, 301)]
+    started = time.perf_counter()
+    r = run(**{f"s{i}": rows[k:] for i, k in enumerate([0, *rng.sample(range(1, 300), 29)])})
+    assert time.perf_counter() - started < 12
+    assert (r.usable, len(r.lines)) == (True, 300)
 
 
 def test_many_statements_of_one_day_stay_cheap() -> None:

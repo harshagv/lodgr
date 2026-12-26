@@ -170,13 +170,15 @@ The bank statements are CSV files with the columns `Date,Description,Debit,Credi
 DD/MM/YYYY), oldest or newest line first, uploaded in any order. Together they must be one continuous
 record of the one account: each stated balance follows from the one before it. They may overlap (a
 quarter on top of its months, or the same export twice); shared lines are counted once, unless the
-balance came back to where it was (a fee refunded and charged again) and both counts fit: then the run
-is `unknown`, except where the shared lines net to nil. A blank balance says nothing: a line that only
-one copy states has that balance, and where no shared line is stated on both, the balances around them
-decide whether it is one payment or two. Still keep the Balance column filled: without it Lodgr cannot
-check the lines, and often cannot tell a repeated line from a second payment. Also upload a statement
-with balances that reaches past each end of the period if there is one: only then does a missing first or
-last month show. `data.statement_findings` says what was found, with the lines concerned and what to do:
+balance came back to where it was (a fee refunded and charged again) and they may as well be two, also
+with lines of other statements of that day between them: then the run is `unknown`, except where the
+shared lines net to nil. The same goes where too many statements of one day overlap to try them all. A
+blank balance says nothing: a line that only one copy states has that balance, and where no shared line is
+stated on both, the balances around them decide whether it is one payment or two. Still keep the Balance
+column filled: without it Lodgr cannot check the lines, and often cannot tell a repeated line from a second
+payment. Also upload a statement with balances that reaches past each end of the period if there is one:
+only then does a missing first or last month show. `data.statement_findings` says what was found, with the
+lines concerned and what to do:
 
 | Finding | Run | Meaning |
 |---|---|---|
