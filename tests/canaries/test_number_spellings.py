@@ -1,5 +1,5 @@
 """Identifiers are masked however people write them, and ordinary text is not (ISS-0071, ISS-0077, ISS-0078,
-ISS-0084, ISS-0085, ISS-0087).
+ISS-0084, ISS-0085, ISS-0087, ISS-0089).
 
 Sources: CLAUDE.md "Data protection" (PAN, Aadhaar, TFN and bank numbers "masked in the UI and never sent to
 logs, alerts or model prompts") and "Canary tests"; the user's decisions of 2026-12-23 (ISS-0068: more words
@@ -7,7 +7,8 @@ announce a bank number, for every use of the masker; a GSTIN stays readable, tho
 names and other words may stay), of 2026-12-24 (ISS-0071: the rulings below) and of 2026-12-25 (ISS-0071: an ABN
 directly after an account word is masked; ISS-0078: an ACN stays readable after "ACN"; ISS-0084: the account number
 behind a BSB; ISS-0085: "_" between the groups of a number, only after the word that names it; ISS-0087: ":" and another
-figure behind that account number, more signs and longer names before a number with "_"). It goes on from
+figure behind that account number, more signs and longer names before a number with "_") and of 2026-12-26 (ISS-0089: an
+amount with commas or a date is no part of the number before it). It goes on from
 tests/canaries/test_server_log.py, rule 2: how a number is written does not matter. What bank wording was checked is
 under "Wording" below.
 
@@ -53,6 +54,22 @@ THE CONTRACT, for whatever is masked before it is stored, shown or logged: agent
    and whatever a word or another sign separates ("INV 1234567", "$250000").
    And as the user decided before: "BSB (062-000) 12345678", and every pair without the word ("062-000 12345678").
 
+   **A figure behind the number** (ISS-0089), here and in rule 2, is no part of it. It stays whole, and the digits before
+   it are judged by themselves: a bank number if they are as many as asked for above, else they stay readable, as a ledger
+   code does ("account 4010 12,000.50"). Figures are the forms of rule 6, the day before a month's name among them, and
+   amounts with commas, with or without cents: in threes or as in India (1,200; 12,345,678; 1,00,000), never with a 0 first.
+   Only spaces stand between the two, or a dash with a space beside it, such as a minus sign ("4010 -12,000.50").
+   But the comma may be one of a list, and the figure's first digits the last ones of the number ("12 345 678,200.50" in a
+   CSV file). So before an amount with commas:
+   - several groups with spaces between that have too few digits together ("12 345") are read with the digits up to its
+     first comma, and masked if those are enough. One group is a code, also with a dash in it ("4-1010", as in MYOB);
+   - of several groups with enough digits none is shown ("123 456 789,200.50": 789 is what the amount shows already);
+   - ``BSB`` takes its six digits first ("BSB 062 000,123 456").
+   The cost, accepted by the user: an account number of six to eight digits in two groups, the first of 3 to 5, stays
+   readable with an amount directly behind it ("account 1234 567,200.50").
+   After a dash alone ("12345678-1,200.50") the figure stays whole where enough digits stand before it. Fewer, and a date of
+   digits and dashes only ("12345678-2026-09-15"), are read with it as one number.
+
 2. **Client profiles, and any other data in the audit log.** The name of a fact counts as the word before its
    value, also for a JSON number and for each value of a list. There is less doubt here than in a sentence, so
    the words of rule 1 count anywhere in the name (``bank_account_zzz``, also ``account_code``), and any number of
@@ -73,7 +90,7 @@ THE CONTRACT, for whatever is masked before it is stored, shown or logged: agent
    name of it: ``Aadhaar``, ``Aadhar``, ``UID``, ``TFN``, ``Aadhaar card``, ``Aadhar card`` or ``tax file number`` (``no``, ``num``),
    the last three also with "_", "-" or nothing between their words (``tax_file_number``, ``TaxFileNo``, ``AadhaarCard``);
    also at the end of a longer name (``director_tfn``; "guid" is another word). Between the name and the number may stand
-   nothing or signs, as many as there are (spaces, ``_ - : = # . , * > ( ) [ ] { }`` and quotes), and "no", "num" or "number"
+   nothing or signs, as many as there are (spaces, ``_ - : = # . , * > ( ) [ ] { }`` and quotes), and one "no", "num" or "number"
    among them. Each gap may be "_", a space or a dash ("876_549-021"). In the audit log the name of a
    fact is such a word before its value (rule 2), and an identifier written so in a name is masked too.
    There the check digits alone decide: with a wrong one the digits stay readable, with the right ones they are
@@ -109,6 +126,9 @@ THE CONTRACT, for whatever is masked before it is stored, shown or logged: agent
    | financial years | 2026-27, 2026–27, 2026/27, 2026-2027, FY 26-27, AY 2027-28 |
    | times | 10:30, 10:30:15 |
    | amounts with two decimals | 120000.50, 1,200.50 |
+
+   Not so an amount with commas behind an Aadhaar number or a TFN: that is masked also where its last digits begin one
+   ("876 543 202,500").
 
    *How much may be shown.* Of numbers side by side each shows at most its own last three or four digits. But digits
    in a row may also hold two numbers that overlap: in "2027 2345 6789 1077" the first twelve digits and the last twelve
@@ -148,18 +168,27 @@ how forms ask for the two. The user accepted that a whole amount directly behind
 masked, as nothing tells it from an account number and a balance. A longer name counts joined to the number as well (rule
 4), as the short ones do: the check digits decide.
 
+RULINGS on a figure behind a number (2026-12-26; reasons and measurements: ISS-0089, TEAM 1): the exception for groups is
+for amounts only, as a list has no "/", ":" or month between its fields; a dash with a space beside it counts as a space,
+since a "-" there is a minus sign or stands between two things, and no account number is grouped so.
+
 NOT COVERED, and not tested: a bank number with no such word before it, with other words or a date between ("A/c with
 ZZZ Bank 0012..."), the second of two ("from A/c 0012... to 0013..."), or with letters in it; the number after an
 IFSC, which in Indian statements is often the reference of a UPI payment; a compact date (20260901) after a word,
-which is masked; whether a date or an amount that directly follows a bank number is masked with it.
+which is masked; a "%" directly before a number whose first two digits read as an encoded character with it
+("%12345678"). Digits behind a number or a code that nothing tells from its own, and that are read with it: a whole
+amount ("account 4010 1200"), "15 Sep" without a year, "15th Sep 2026", "15 09 2026", "12%".
 For rules 6 and 7: "15 09 26" with nothing but spaces before a TFN; numbers written together without any sign between
 (eighteen digits); groups with one space here and two there; whether the last digits of a number are shown when
-another follows; whether a date whose own signs are percent-encoded (31%2F03%2F2027) stays readable beside a number;
+another follows; whether a date or an amount whose own signs are percent-encoded (31%2F03%2F2027, 1%2C200) stays
+readable beside a number;
 "ACN number", ``acn_876543001`` and a fact named ``acn``; other nine-digit public numbers (ARBN).
 For "_" in rule 3: ";", "|" and "/" between the name and the number; a bank number grouped with it
 (``account_no_0012_3456_7201``), which has no check digits, so that nothing tells it from an account code and a date
 (``account_4010_2026_0901.pdf``) or from a number and a period (``account_123456_2026_09.pdf``: only 123456 is
-masked); a second number behind the first; a number behind a date that follows the word; "_" in an ABN or an ACN.
+masked); a second number behind the first; a number behind a date that follows the word; "_" in an ABN or an ACN; two
+number words after a short name ("TFN number no. 876_543_202"); two "_" in one gap, or a gap without a sign
+(``TFN__876__543__202``, ``tax_file_number_876543_202``).
 For the number behind a BSB in rule 1: a second pair; brackets or quotes between the two (``"062-000","12345678"``); more
 than one sign (``062-000, / 12345678``, ":-"); a second BSB without its dash.
 
@@ -172,6 +201,8 @@ https://www.kotak.bank.in/content/dam/Kotak/Customer-Service/Download-Forms/Pers
 ``BankAccountNo``, up to 20 characters (income-tax return schema,
 https://schemas.liquid-technologies.com/ITR/2018/ITR-4/bankdetailtype.html); "BSB Number" 062-000, "Account Number" of 1
 to 9, and both as one number (Westpac, https://paymentsplus.westpac.com.au/docs/file-formats/australian-payment-import-csv/);
+an account code of five digits, "1-1234" (MYOB,
+https://www.myob.com/au/support/myob-business/import-export/myob-business-importing-and-exporting-data-import-and-export-fields);
 ``BankAccountNumber`` "062-021-0000000" and account ``Code`` "999" (Xero, https://app.unpkg.com/xero-node@2.5.3/files/docs/Accounts.md).
 "Acc" and "Ac" come from ISS-0071; no official form with them was found.
 
@@ -206,7 +237,19 @@ from app.schemas import AgentResult, Outcome
 from app.task_types import Payload
 from tests.acceptance_support import Harness, empty_database, make_settings, read_only_connection
 from tests.m2_support import upload_ok
-from tests.m3_support import IN_DATASET, PEOPLE_IN, audit_rows, seed_firm, upload_as, withdraw_ok
+from tests.m3_support import (
+    IN_DATASET,
+    PEOPLE_IN,
+    audit_rows,
+    edit,
+    figures,
+    get_return,
+    india_draft,
+    ok,
+    seed_firm,
+    upload_as,
+    withdraw_ok,
+)
 from tests.process_support import SERVE_WITH_PROBES, Asked, Served, leaks, new_database, serve
 
 FIRM = "firm-canary"
@@ -453,6 +496,8 @@ UNDERSCORES: dict[str, list[str]] = {
         "Aadhar Card No.: «2345_6789_2296»",
         '{"aadhaarCard": "«2345_6789_2306»"}',
     ],
+    # one number word more behind a name that ends with one (ISS-0089, asked for by the user)
+    "a-second-number-word": ["tax file number no. «876_543_202»"],
 }
 # Readable today, and to stay so.
 NO_IDENTIFIER_WITH_UNDERSCORES: dict[str, list[str]] = {
@@ -634,6 +679,112 @@ NO_ACCOUNT_BEHIND_A_BSB: dict[str, list[str]] = {
     ],
 }
 
+# -- a figure behind an account number or a ledger code (rule 1, ISS-0089) ---------------------------
+
+# Readable as a whole today: with the first digits of the figure there are more than ten, in groups of three or four.
+IN_GROUPS_BEHIND_A_BSB_BEFORE_A_FIGURE: dict[str, list[str]] = {
+    "amount-with-commas": [
+        "BSB «062-817», «123 456 817» 200,000",
+        "BSB «062-818»: «1234 5818» 250,000 CR",
+        "BSB «062-819» / «1234 567 819» 10,00,000",
+        "BSB/Account: «062-820»; «123 456 7820» 1,200",
+        "BSB «062-821»\t«12 345 821»  45,300,750",
+    ],
+    "date": [
+        "BSB «062-822», «123 456 822» 15 Sep 2026",
+        "BSB «062-823»: «1234 56823» 15-Sep-26",
+        "BSB | «062-824» | «1234 567 824» 15 September 2026 |",
+    ],
+    "after-a-dash": [
+        "BSB «062-825», «123-456-825»-15-Sep-26.pdf",
+        "BSB «062-826»: «123 456 826»-250,000",
+    ],
+}
+# The figure is joined to the number or masked with it today.
+FIGURE_BEHIND_A_NUMBER: dict[str, list[str]] = {
+    "amount-with-commas": [
+        "account «12345830» 1,200.50 CR",
+        "A/c No. «001234567831» 1,25,000.00",
+        "Acct: «1234 5832» 1,200",
+        "a/c no «123833» 12,345,678",
+        "BSB «062-834», «12345834» 1,200",
+        "BSB «062-835 12345835» 45,300.75",
+        "bank_account=«12345836»  10,00,000",
+        "Account, «12345837» 5,000 and 45,300.75",
+        "account «12345838» -1,200.50, a refund",
+    ],
+    "month-by-its-name": [
+        "account «12345839» 15 Sep 2026",
+        "Acc. No. «1234567840» 5-Sep-26",
+        "BSB «062-841»: «12345841» 15 Sep 2026",
+        "account no. «123842» 30 September 2026",
+    ],
+    "date-or-time-in-digits": [
+        "account «12345843» 15/09/2026",
+        "A/c No. «001234567844» 15.09.26 paid",
+        "acct «12345845» 15/09",
+        "account: «12345846» 09/2026",
+        "a/c «12345847» 2026/09/15",
+        "account no «12345848» 10:30",
+        "account «12345849» 15-09-26",
+        "account «1234 5850» 09-2026",
+        "account «0012 3456 7851» 2026/27",
+    ],
+    "after-a-dash": [
+        "account «12345852»-1,200.50",
+        "A/c No. «001234567853»-15.09.2026.pdf",
+        "account «12345854» - 15/09/2026",
+    ],
+}
+LEDGER_CODE_BEFORE_A_FIGURE: dict[str, list[str]] = {
+    "amount-with-commas": [
+        "coded to account 4010 12,000.50",
+        "account 404 120,000",
+        "a/c 40100 1,200.50 and 5,000",
+        "acc: 40100 1,20,000",
+        "account=41000 12,000.50",
+        "account 4010 -12,000.50",
+        "coded to account 4010 - 12,000.50",
+        "account 4010 12,000.50 «876 549 841»",
+    ],
+    "date-or-time": [
+        "account 4010 15/09/2026",
+        "account no. 40100 15 Sep 2026",
+        "account: 610 2026/09/15",
+        "Acct 40100 10:30",
+        "account 4010 15-09-26",
+        "account 4010 - 15.09.2026",
+        "account 40 10 15/09/2026",  # the exception for groups is for amounts only
+    ],
+    # one digit, a dash and four digits: MYOB
+    "code-with-a-dash": ["coded to account 4-1010 12,000.50", "account 6-1200 15/09/2026"],
+    # rule 1 asks for eight digits there
+    "after-other-signs": ["paid on account, 120000 15/09/2026", "paid on account, 1200000 5,000.50"],
+}
+# Masked today, and to stay so: the comma may be one of a list, and what looks like a figure a part of the number.
+NUMBER_BEFORE_A_COMMA: dict[str, list[str]] = {
+    "account-number": [
+        "account «12345855»,200.50",
+        "account «1234 5856»,200.50",
+        "account «12 345 857»,200.50",
+        "Account, «12 345 858»,200.50",
+        "BSB «062-859», «1 234 859»,200.50",
+        "BSB: «062-860»; «12 345 860»,200.50",
+        "account «123 456 861»,200.50",  # 861,200.50 stays, and with it no other digit
+        "account «123-457-862»,200.50",
+        "account «1234-863»,200.50",
+        "account «1234 064»,200.50",  # no amount begins with 0
+    ],
+    # "000,123" and "865,123" are no amounts
+    "bsb-with-a-space": ["BSB «062 000»,«123 864»", "BSB «062 865»,«123 865»"],
+    "tfn": [
+        "TFN «876 549 868»,500",
+        "TFN «876 549 876»,500.50",
+        "account «876 549 884»,500.00",
+        "ref 4010 «876 549 892»,500",
+    ],
+}
+
 # -- the cases of rule 6 ---------------------------------------------------------------------------
 
 # Each of these is shown today, whole or in large part: what stands before the number was chosen for it.
@@ -778,6 +929,9 @@ DATES_BESIDE_FIGURES: dict[str, list[str]] = {
     "month-or-financial-year": ["September 2026 1200 5250", "2026-2027 1150"],
     "amount": ["NEFT 20450004 4500.50"],
 }
+# The same where the year or the digits are joined to the name of an identifier; readable today (ISS-0089, asked for by
+# the user).
+FIGURES_JOINED_TO_A_NAME = ["UID2026-2027 4504", "TFN404 500 878.50"]
 
 # -- the cases of rule 7 ---------------------------------------------------------------------------
 
@@ -929,8 +1083,11 @@ GROUPS = (
     *(BANK_WORDS, SPACES_AND_DASHES, JOINED, WRONGLY_MASKED_TODAY, READABLE),
     *(BEHIND_OTHER_DIGITS, BESIDE_OTHER_DIGITS, DATES_BESIDE_FIGURES, NO_ACN),
     *(UNDERSCORES, NO_IDENTIFIER_WITH_UNDERSCORES, BEHIND_A_BSB, NO_ACCOUNT_BEHIND_A_BSB),
+    *(IN_GROUPS_BEHIND_A_BSB_BEFORE_A_FIGURE, FIGURE_BEHIND_A_NUMBER, LEDGER_CODE_BEFORE_A_FIGURE),
+    NUMBER_BEFORE_A_COMMA,
 )
-ALL = [case for group in GROUPS for cases in group.values() for case in cases] + ACN_AFTER_ITS_NAME
+ALL = [case for group in GROUPS for cases in group.values() for case in cases]
+ALL += ACN_AFTER_ITS_NAME + FIGURES_JOINED_TO_A_NAME
 
 # -- reading what is shown -------------------------------------------------------------------------
 
@@ -1136,6 +1293,51 @@ def test_what_else_stands_behind_a_bsb_stays_readable(shown: Shown, what: str) -
     """Source: the user's decisions of 2026-12-25 (ISS-0084, and the two rulings it leaves as they are) and
     app/masking.py ("keep ordinary amounts readable"). Rule 1: the BSB is masked, as today, and nothing else."""
     assert faults(NO_ACCOUNT_BEHIND_A_BSB[what], *shown) == {}
+
+
+@pytest.mark.parametrize("figure", IN_GROUPS_BEHIND_A_BSB_BEFORE_A_FIGURE)
+def test_account_number_in_groups_behind_a_bsb_is_masked_before_a_figure(shown: Shown, figure: str) -> None:
+    """Source: CLAUDE.md "Data protection" and the user's decisions of 2026-12-25 (ISS-0084: "Another figure behind the
+    account number does not keep it readable") and 2026-12-26 (ISS-0089). Rule 1: the digits of the figure do not count
+    as the number's, so it has no more than ten."""
+    assert faults(IN_GROUPS_BEHIND_A_BSB_BEFORE_A_FIGURE[figure], *shown) == {}
+
+
+@pytest.mark.parametrize("figure", FIGURE_BEHIND_A_NUMBER)
+def test_figure_behind_an_account_number_stays_whole(shown: Shown, figure: str) -> None:
+    """Source: the user's decision of 2026-12-26 (ISS-0089) and CLAUDE.md "Audit trail": what is masked is stored so, and
+    1,200.50 must not be read as 781,200.50. Rule 1: the number is masked, and the figure is no part of it."""
+    assert faults(FIGURE_BEHIND_A_NUMBER[figure], *shown) == {}
+
+
+@pytest.mark.parametrize("figure", LEDGER_CODE_BEFORE_A_FIGURE)
+def test_ledger_code_before_a_figure_stays_readable(shown: Shown, figure: str) -> None:
+    """Source: the user's decision of 2026-12-26 (ISS-0089); a code with a dash: MYOB, module docstring ("Wording"). Rule 1:
+    what stands before a figure is judged by itself, and rule 5: fewer digits than the table asks for stay readable."""
+    assert faults(LEDGER_CODE_BEFORE_A_FIGURE[figure], *shown) == {}
+
+
+@pytest.mark.parametrize("what", NUMBER_BEFORE_A_COMMA)
+def test_number_whose_last_digits_look_like_an_amount_stays_masked(shown: Shown, what: str) -> None:
+    """Source: CLAUDE.md "Data protection" and the user's decision of 2026-12-26 (ISS-0089, "with its exception"). Rule 1: in
+    a line of a CSV file the comma ends the number, so its last group and the next field look like an amount."""
+    assert faults(NUMBER_BEFORE_A_COMMA[what], *shown) == {}
+
+
+def test_date_or_amount_joined_to_the_name_of_an_identifier_is_readable(shown: Shown) -> None:
+    """Source: the user's decision of 2026-12-26 (ISS-0087: canaries for what only unit tests held). Rule 6 also where rule
+    4 looks for a number: the digits of a financial year and of an amount are no part of one."""
+    assert faults(FIGURES_JOINED_TO_A_NAME, *shown) == {}
+
+
+def test_text_that_is_masked_is_not_changed_again(harness: Harness, shown: Shown) -> None:
+    """Source: CLAUDE.md "Audit trail": a summary is masked when it is stored and again when it is audited, and the two must
+    say the same. Rule 6: what stands beside a mask is judged as it was beside the number."""
+    seed(harness)
+    texts = list(dict.fromkeys(shown[0].values()))
+    task, audited = run_quoting(harness, Quoting(texts))
+    for again in (task["result"]["missing"], audited["missing"]):
+        assert {text_: t for text_, t in zip(texts, again, strict=True) if t != text_} == {}
 
 
 # -- the other doors -------------------------------------------------------------------------------
@@ -1382,6 +1584,44 @@ def test_account_number_before_a_colon_or_a_balance_is_masked_in_a_file_name(har
     assert _wrong_in_file_names(harness, names) == {}
 
 
+def test_figure_behind_an_account_number_in_a_reason(harness: Harness) -> None:
+    """Source: README "Withdrawing a document" and the user's decision of 2026-12-26 (ISS-0089). Rule 1 in the answer, the
+    list of documents and the audit log."""
+    reason = (
+        "Another client's: BSB «062-870», «1234 5870» 250,000 CR, and account «12345871» 15 Sep 2026;"
+        " it belongs to account 4010 12,000.50"
+    )
+    assert _wrong_in_a_reason(harness, reason) == []
+
+
+def test_figure_behind_an_account_number_in_the_note_of_a_figure(harness: Harness) -> None:
+    """Golden: in-gstr3b-2026-09, no document uploaded. Source: tests/m3_support.py item 6 (a figure entered by
+    hand has the preparer's note as its lineage) and the user's decision of 2026-12-26 (ISS-0089). Rule 1 in what the approver
+    reads beside the figure."""
+    firm, return_id = india_draft(harness, [])
+    note = "Paid from account «12345872» 1,200.50 on 5 Sep 2026, coded to account 4010 1,200.50 and 40100 5/9/2026"
+    field = "4(A)(5).central_tax"
+    by_hand = [{"field": field, "amount": "1200.50", "note": unmarked(note)}]
+    version = get_return(harness, firm.preparer, return_id)["version"]
+    ok(edit(harness, firm.preparer, return_id, version, by_hand), 200, "enter by hand")
+    (entry,) = figures(get_return(harness, firm.manager, return_id))[field]["lineage"]
+    assert not wrong(note, entry["note"]), entry["note"]
+
+
+def test_figure_behind_an_account_number_in_a_file_name(harness: Harness) -> None:
+    """Source: CLAUDE.md "Data protection" and the user's decision of 2026-12-26 (ISS-0089). Rule 1 in the name that the
+    upload and the list of documents show."""
+    names = [
+        "BSB «062-873», «123 456 873» 15 Sep 2026.pdf",
+        "account «12345874» 1,200.50.pdf",
+        "A-c No. «001234567875» 15.09.2026.pdf",
+        "BSB%20«062-876»%2C%20«1234%205876»%20250,000.pdf",
+        "account 4010 15 Sep 2026.csv",
+        "account 4-1010 12,000.50.csv",
+    ]
+    assert _wrong_in_file_names(harness, names) == {}
+
+
 # -- client profiles (rule 2) ----------------------------------------------------------------------
 
 NAMED_FACTS: dict[str, dict[str, Any]] = {
@@ -1442,6 +1682,15 @@ NAMED_FACTS: dict[str, dict[str, Any]] = {
         "tax_details": ["tax file number «876_549_746»", "TFN («876_549_754»)"],
         "trustee_tax_file_no": "(«876_549_762»)",
         "spouse_aadhaar_card": "[«2345_6789_2404»]",
+    },
+    # ISS-0089; without a mark: nothing in it is masked
+    "a-figure-behind-it": {
+        "rent_bsb": "«062-877», «1234 5877» 250,000",
+        "wages_account": ["«12345878» 1,200.50", "«001234567879» 15 Sep 2026"],
+        "payout_details": "BSB «062-880»: «123 456 880» 15 Sep 2026",
+        "drawings_account": "4010 12,000.50",
+        "suspense_account": "ledger 40101 120,000.50 of 15/09/2026",
+        "clearing_account": "«12 345 881»,200.50",
     },
     "as-before": {"tfn_text": "«876 543 438»", "aadhaar_text": "«2345 6789 0343»", "pan": "«ZZZPL3011Q»"},
 }
@@ -1694,8 +1943,21 @@ MORE_SPELLINGS_IN_ADDRESSES = {
     "colon-and-a-time": "/documents?q=BSB%20«062-815»%3A%2010:30",
     "part-of-a-longer-name": "/tax_file_876_549_817.pdf",
 }
+# ISS-0089; the signs of the figure itself are encoded in one of them, where only the number counts
+FIGURES_IN_ADDRESSES = {
+    "figure-amount-behind-groups": "/documents?q=BSB%20«062-882»,%20«1234%205882»%20250,000&page=2",
+    "figure-month-behind-groups": "/documents?q=BSB+«062-883»%3A+«123+456+883»+15+Sep+2026",
+    "figure-all-encoded": "/documents?q=BSB%20«062-884»%2C%20«1234%205884»%20250%2C000",
+    "figure-amount": "/documents?q=account%20«12345885»%201,200.50",
+    "figure-date": "/documents?q=account+«12345886»+15/09/2026&page=2",
+    "figure-code": "/documents?q=account%204010%2012,000.50",
+}
 MARKED_ADDRESSES = (
-    BESIDE_IN_ADDRESSES | UNDERSCORES_IN_ADDRESSES | BSB_IN_ADDRESSES | MORE_SPELLINGS_IN_ADDRESSES
+    BESIDE_IN_ADDRESSES
+    | UNDERSCORES_IN_ADDRESSES
+    | BSB_IN_ADDRESSES
+    | MORE_SPELLINGS_IN_ADDRESSES
+    | FIGURES_IN_ADDRESSES
 )
 BESIDE = [
     *(Asked(case, f"/api/clients/{case}{unmarked(rest)}") for case, rest in MARKED_ADDRESSES.items()),
@@ -1765,6 +2027,14 @@ def test_number_in_more_spellings_in_an_address_never_reaches_the_log(served: Se
     assert not wrong(MORE_SPELLINGS_IN_ADDRESSES[case], line), line
 
 
+@pytest.mark.parametrize("case", FIGURES_IN_ADDRESSES)
+def test_figure_behind_an_account_number_in_an_address(served: Served, case: str) -> None:
+    """Source: CLAUDE.md "Data protection" ("never sent to logs") and the user's decision of 2026-12-26 (ISS-0089). Rule 1 in
+    the address of a request, percent-encoded or not: the number is masked, the figure and a ledger code are not."""
+    line = _logged_address(served, case)
+    assert not wrong(FIGURES_IN_ADDRESSES[case], line), line
+
+
 def test_number_beside_others_in_an_error_never_reaches_the_log(served: Served) -> None:
     """Source: CLAUDE.md "Data protection" and ISS-0077. Rules 6 and 7 in a line that a library logs."""
     (line,) = re.findall(r"skipped a line it could not parse: (.+)", served.log)
@@ -1813,6 +2083,9 @@ ROWS = (
     "tfn_876_549_379 ",
     "BSB 062-771, 12345771 ",
     "BSB 062-816: 12345816 1200 ",
+    "BSB 062-887, 1234 5887 250,000 ",
+    "account 12345888 15 Sep 2026 ",
+    "1,200 ",
     "tax_file_number_876_549_825 ",
 )
 

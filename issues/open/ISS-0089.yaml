@@ -3,9 +3,27 @@ title: 'An amount with commas or a date behind an account number is taken for a 
 kind: bug
 milestone: M3
 failing_tests:
-- tests/canaries/test_number_spellings.py::test_account_number_in_groups_behind_a_bsb_is_masked_before_a_figure
-- tests/canaries/test_number_spellings.py::test_figure_behind_an_account_number_stays_whole
-- tests/canaries/test_number_spellings.py::test_ledger_code_before_a_figure_stays_readable
+- tests/canaries/test_number_spellings.py::test_account_number_in_groups_behind_a_bsb_is_masked_before_a_figure[amount-with-commas]
+- tests/canaries/test_number_spellings.py::test_account_number_in_groups_behind_a_bsb_is_masked_before_a_figure[date]
+- tests/canaries/test_number_spellings.py::test_account_number_in_groups_behind_a_bsb_is_masked_before_a_figure[after-a-dash]
+- tests/canaries/test_number_spellings.py::test_figure_behind_an_account_number_stays_whole[amount-with-commas]
+- tests/canaries/test_number_spellings.py::test_figure_behind_an_account_number_stays_whole[month-by-its-name]
+- tests/canaries/test_number_spellings.py::test_figure_behind_an_account_number_stays_whole[date-or-time-in-digits]
+- tests/canaries/test_number_spellings.py::test_figure_behind_an_account_number_stays_whole[after-a-dash]
+- tests/canaries/test_number_spellings.py::test_ledger_code_before_a_figure_stays_readable[amount-with-commas]
+- tests/canaries/test_number_spellings.py::test_ledger_code_before_a_figure_stays_readable[date-or-time]
+- tests/canaries/test_number_spellings.py::test_ledger_code_before_a_figure_stays_readable[code-with-a-dash]
+- tests/canaries/test_number_spellings.py::test_ledger_code_before_a_figure_stays_readable[after-other-signs]
+- tests/canaries/test_number_spellings.py::test_figure_behind_an_account_number_in_a_reason
+- tests/canaries/test_number_spellings.py::test_figure_behind_an_account_number_in_the_note_of_a_figure
+- tests/canaries/test_number_spellings.py::test_figure_behind_an_account_number_in_a_file_name
+- tests/canaries/test_number_spellings.py::test_number_in_a_client_profile_is_masked_in_the_audit_log[a-figure-behind-it]
+- tests/canaries/test_number_spellings.py::test_figure_behind_an_account_number_in_an_address[figure-amount-behind-groups]
+- tests/canaries/test_number_spellings.py::test_figure_behind_an_account_number_in_an_address[figure-month-behind-groups]
+- tests/canaries/test_number_spellings.py::test_figure_behind_an_account_number_in_an_address[figure-all-encoded]
+- tests/canaries/test_number_spellings.py::test_figure_behind_an_account_number_in_an_address[figure-amount]
+- tests/canaries/test_number_spellings.py::test_figure_behind_an_account_number_in_an_address[figure-date]
+- tests/canaries/test_number_spellings.py::test_figure_behind_an_account_number_in_an_address[figure-code]
 expected: |
   USER DECISIONS. 2026-12-25 (ISS-0084): "Another figure behind the account number does not keep it readable". 2026-12-26
   (ISS-0087): that an amount with commas or a date directly behind an account number loses digits to it "gets an issue of its
@@ -75,7 +93,7 @@ notes: |
   needs_human is false although it is a high-severity security finding: the user has decided that a figure behind the number
   does not keep it readable, and that Team 1 rules the rest.
 
-  ROUTE: Team 1 first, then a fixer. The failing_tests ids are NOT YET WRITTEN (rename freely, then update this list).
+  ROUTE: Team 1 (done, below), then a fixer.
 
   FOR TEAM 1, A PROPOSAL for rules 1 and 6: an amount with commas (1,200; 1,00,000; with or without cents) and every form in
   the table of rule 6, with the day before a month's name, is no part of a number that stands before it with nothing but
@@ -129,4 +147,60 @@ notes: |
   The cost was named: an account number of six to eight digits in two groups with an amount directly behind a comma ("account
   1234 567,200.50") becomes readable, masked today. The strict rule was offered and not taken, as ledger codes would stay masked.
   The user was told that this is a leak that is live today, older than the fix for ISS-0087.
-  NEXT: Team 1 (contract, the three tests above and the canaries of ISS-0087), then a fixer. First of all open issues.
+  NEXT: Team 1 (done), then a fixer. First of all open issues.
+
+  TEAM 1 (2026-12-26, branch tests/2026-12-26-figures-and-third-statements): ruled, in rule 1 ("A figure behind the number"),
+  RULINGS and NOT COVERED of the docstring of tests/canaries/test_number_spellings.py. READY FOR A FIXER. 27 new cases: 21 fail
+  today, 6 are guards that pass. The three canaries that the user asked for are among the guards.
+  WHAT IS DECIDED, and what the rulings add:
+  1. FIGURES: every form in the table of rule 6, the day before a month's name among them, and amounts with commas in threes or
+     as in India, with or without cents. One that begins with 0 is none.
+  2. TOO FEW DIGITS IN SEVERAL GROUPS: groups with SPACES between, and only before an amount with commas. A code with a dash
+     ("4-1010", MYOB) is one group. Before a date or a time there is no exception: a list has no "/" or ":" between its fields.
+     Narrower than the proposal. Of 240,000 numbers with 24 things behind them it left 7 more readable, all of eight digits
+     as 3 3 2 after "Account, ", with ":30", "/2026" or "Sep 2026" directly behind.
+  3. A DASH: with a space beside it, as a minus sign has, it counts as a space (beyond the proposal). Alone, the figure stays whole
+     only where enough digits stand before it. So "BSB 062-000, 123-456-789-15-Sep-26.pdf" is masked, a leak today as well (5 to 7 %
+     of such numbers), and nothing new is readable. Had a dash alone counted as a space: 1.4 -> 15 % of the numbers with
+     dashes and ",200.50" directly behind. A date of digits and dashes only stays as today there.
+  4. TFN, AADHAAR: they come first. "876 543 202,500" is masked, and as its last three digits are shown the amount stays whole.
+     An amount with commas is therefore NOT a new line in the table of rule 6.
+  5. HOW MUCH IS SHOWN: before an amount with commas none of the digits of a number in groups. Else "123 456 789,200.50" shows seven of
+     nine.
+  6. BSB: its six digits come first. "BSB 062 000,123 456" has "000,123" in it, "BSB 062 123,456 789" even looks like an amount.
+  7. ADDRESSES: the number is masked however the address is encoded. A figure whose own signs are encoded (1%2C200) may break, as such a
+     date may already: NOT COVERED.
+  MEASURED with data of my own (script not committed), today -> trial build, in %, 5,000 numbers of 6 to 14 digits in 25 groupings for
+  each figure, behind 8 leads; 400 ledger codes for each:
+    behind the number                        readable      figure broken    ledger codes changed
+    a space and one of 7 figures             0 to 7 -> 0   80 to 96 -> 0    52 to 100 -> 0
+    a space, a minus sign and an amount      0 -> 0        81 -> 0          46 to 100 -> 0
+    a dash alone and an amount or a month    0 to 7 -> 0   79 to 93 -> 0    as today
+    ",200.50" or ",200" directly             0 -> 11       -                -
+  Readable are also, before and after, numbers like 123-456 behind a BSB, which look like a second BSB (ruled in ISS-0084).
+  The last line is the cost that the user accepted; without the exception it is 14, and 12 if an amount could begin with 0. "Broken" is 2
+  for 250,000 in the trial build: the number and 250 pass for a TFN there, and the mask is joined to the amount.
+
+  FOR THE FIXER. Only app/masking.py. The trial build passes all of tests/ but the two cases of ISS-0038, and the unit tests but the
+  three named below:
+  - _find(): look for the figures behind digits first. Cover all of them, look for the bank numbers (_BANK, _ANY_DIGITS and
+    _BEHIND_A_BSB) in what is left, and ask for each figure whether one of these ends where the figure's gap begins. If not, take
+    the cover off again where the contract says that the digits are read with it (a dash alone; an amount with commas behind several
+    groups), and look a second time. So "judged by itself" needs no digit counts of its own, and facts and BSBs come with it.
+  - The gap may be one space or more, " -" and " - ". _NO_ACCOUNT stays as it is.
+  TRAPS:
+  - A figure behind digits and the same one behind their mask must be judged alike: count "•" as a digit before the gap. unit/
+    test_masking_side_by_side.py::test_masking_pairs_and_underscores_twice_changes_nothing_more finds it, no canary does.
+    3 of 50,000 random facts still change in the trial build when they are masked twice, where a TFN ends with the first digits of
+    an amount and more digits follow that ("275 655 250,000-504 134"): then the gap is gone.
+  - "2026-09-606-140" is no month: a form of digits and dashes must not go on with a dash and a digit.
+  - Going back over all the digits before each figure takes quadratic time (test_long_row_of_digits...): 24 characters are enough.
+  UNIT CASES THAT MAY CHANGE, all in unit/test_masking_side_by_side.py, 3, no others:
+  - test_which_number_is_behind_a_bsb, "BSB 062-000, 1234 567,200.50": stays as it is but for the BSB (the user's decision).
+  - test_a_date_that_a_bank_number_begins, both cases: 1992/93 and 01-2026 stay whole now, and the 23456790 behind the second one
+    is no part of an Aadhaar number any more.
+  TRIED WRONGLY: 26 lazy or over-eager builds (strict everywhere, no exception, one for dates too, amounts taken out before a TFN, only
+  with cents, only in threes, only behind a BSB, no facts, one space only, four digits always shown, and so on). 24 fail at least one
+  case. The others: the mask before a figure (first trap; a unit test has it), and one that is only slower.
+  LEFT OPEN, no test holds it: behind a BSB no ledger code is written, so the strict rule would cost nothing there and keep "BSB 062-000,
+  1234 567,200.50" masked. The decision says otherwise; asked in the report of this session.
