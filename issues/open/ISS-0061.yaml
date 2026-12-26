@@ -1,60 +1,109 @@
 id: ISS-0061
-title: 'ledger_vs_feed: three statements that overlap where the balance returns to an earlier value can be joined at the wrong place, so a line is counted twice in an ok run'
+title: 'ledger_vs_feed: a line that two statements state alike is counted wrongly in an ok run when only a third statement of that day shows that it is two lines'
 kind: bug
 milestone: M2
 failing_tests:
-- unit/test_statement_run.py::test_overlaps_that_contradict_each_other_count_no_line_twice
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_line_stated_alike_that_a_third_statement_shows_to_be_two
 expected: |
-  Lines that two statements share are counted once (contract, docstring of
-  tests/scenarios/au/test_ledger_vs_feed_au.py). Where that cannot be settled, "the rest stays apart, and the
-  lines in doubt are unsettled" (docstring of app/reconcile/statement_run.py, 2). An ok run never has more
-  lines than the bank.
+  An ok run has the bank's lines, no more and no fewer (CLAUDE.md non-negotiable 5; docstring of
+  tests/scenarios/au/test_ledger_vs_feed_au.py, "The bank statements"). A day that comes back to a balance it had can have two
+  lines with the same date, amount and balance, so a line that both state alike "may still be two lines": repeat_not_settled,
+  unless the shared lines net to nil. The contract asks that only where "the stated balances also let one statement go on
+  where the other ends". It does not say what holds when they do so with the lines of a third statement between the two. All
+  three examples below are of that kind. TEAM 1 RULES IT; the proposal is in the notes.
 actual: |
-  Reproduced on main 7c8297d, and again on 6d14422 (after 641e30a),
-  through the task API, every balance stated and every direction shown by the
-  dates. The account, July 2026: 1st +10.00 (110.00); 2nd +10.00 (120.00), -10.00 (110.00), +10.00
-  (120.00); 3rd +10.00 (130.00), -10.00 (120.00). Bank net 20.00, closing 120.00 (as one statement: right).
-  - As three statements: a = the first two lines; b = lines 3 to 5; c = lines 4 to 6, newest first. Result
-    ok, 7 lines, bank net 30.00, closing 130.00, difference 0.00, the 3 July +10.00 twice in
-    missing_in_feed (from b and from c). repeated_lines cites only c's 2 July line; no other finding.
-  - False unknown: a = 2 July -10.00 (80.00), 3 July +10.00 (90.00), +10.00 (100.00); b = 1 July -10.00
-    (90.00), 2 July -10.00 (80.00); c = 2 July +10.00 (90.00), -10.00 (80.00), 3 July +10.00 (90.00):
-    unknown, a break 100.00 -> 80.00 between a's and c's lines of 3 July, though nothing is missing.
+  On main 032d2c4, through the task API, July 2026. The account as one statement gives the right result each time.
+  A. A LINE TOO MANY, ok. Bank: 1st +10.00 (110.00); 2nd +10.00 (120.00), -10.00 (110.00), +10.00 (120.00); 3rd +10.00 (130.00),
+     -10.00 (120.00): net 20.00, closing 120.00. Three files, all balances stated: a = lines 1 and 2; b = lines 3 to 5;
+     c = lines 4 to 6, newest first. Result: ok, 7 lines, net 30.00, closing 130.00, difference 0.00, the +10.00 of 3 July
+     twice in missing_in_feed. The only finding is repeated_lines, for the 2 July line of c.
+     a and c state +10.00 (120.00) of 2 July alike and are joined there. They are two lines: b stands between them.
+  B. A FALSE BREAK. Bank: 1st -10.00 (90.00); 2nd -10.00 (80.00), +10.00 (90.00), -10.00 (80.00); 3rd +10.00 (90.00), +10.00
+     (100.00). Files: a = lines 4 to 6; b = lines 1 and 2; c = lines 3 to 5. Result: unknown, balances_do_not_run_on
+     100.00 -> 80.00 between two lines of 3 July, though nothing is missing. a and b state -10.00 (80.00) alike; c is between.
+  C. A LINE TOO FEW, ok; since 915de53, before that a false break. Bank, all of 2 July: -13.00 (87.00), 2.00 (89.00), 11.00
+     (100.00), -13.00 (87.00), 5.00 (92.00): net -8.00, opening 100.00. Files: a = 2.00 (89.00); b = the last two lines;
+     c = 11.00 without a balance; d = the first line. Result: ok, 4 lines, net 5.00, opening 87.00; the only finding is
+     repeated_lines, for d. b and d state -13.00 (87.00) alike; a and c are between.
+     With a statement of 1 July (100.00) as well: unknown, a break 100.00 -> 87.00, where nothing is missing.
 suspected_root_cause: |
-  app/reconcile/statement_run.py _assemble() (:476) joins two blocks at once when a line that both state proves
-  it, and never goes back: a and c share one line (2 July, 120.00) and are joined first; b shares two lines with
-  c but no longer fits, so both of its shared lines stay in the run beside c's. _relate() (:435) sees two blocks
-  at a time, so it cannot see that two overlaps exclude each other. Trying longer overlaps first, or treating
-  shared lines left in two blocks as disputed, are possible changes; neither was tried.
+  app/reconcile/statement_run.py. _relate() (:454) looks at two blocks at a time. A line that both state proves it (proof, :460)
+  unless _may_follow() (:386) finds that one goes on directly where the other ends. _assemble() (:497) then joins them at once
+  and never goes back. _room() (:408), which asks for third statements of that day, is used only where no shared line is
+  stated on both.
 related:
 - ISS-0056
+- ISS-0057
 - ISS-0058
 - ISS-0059
+- ISS-0090
 severity: medium
 needs_human: false
 claimed_by: null
 attempts: []
 notes: |
-  Found by Team 2 (2026-12-22). Not a duplicate: ISS-0058 is about one-day statements that run on both
-  ways, which the contract leaves unruled; ISS-0059 needs a blank balance.
+  Team 2: A and B found 2026-12-22; C found by fixer-61 in ISS-0058; all three tried again and this file written anew on
+  2026-12-26. What it said before is in its history.
+  SEVERITY medium, as ISS-0056: a wrong bank total in an ok run, not a tax figure.
 
-  SEVERITY medium, as ISS-0056: a wrong bank total in an ok run, not a tax figure. RARE: it needs a day
-  that comes back to a balance it had and three statements that begin or end around it. In 977,714 random
-  complete accounts built to do that all the time, 63 ok runs had a line too many (42 with every direction
-  shown by dates) and 61 more with every direction shown were falsely unknown.
+  USER DECISION (2026-12-26), with the fix for ISS-0058 (915de53): C is accepted for now and is to be ruled here. Known then:
+  34 of 640,000 accounts with all lines on one day have a wrong total, against 61,544 false breaks that are now right.
 
-  ROUTE: fixer. The contract is clear for this case. The failing_tests id is NOT YET WRITTEN: the fixer
-  adds it with the fix (rename freely, then update this list), from the two examples above. If Team 1
-  changes the overlap rule for ISS-0058 or ISS-0059 first, build on that.
+  ROUTE: Team 1 first, then a fixer. The failing_tests id is NOT YET WRITTEN (rename or split freely, then update this list).
 
-  TEAM 2 (2026-12-25, main 6d14422): both examples give the same as before (7 lines, bank net 30.00, closing 130.00; and
-  the false break 100.00 -> 80.00). 641e30a rewrote these functions, so names, lines and the quoted sentence are updated.
-  The figures above ("RARE") are of the older code and were not measured again.
+  FOR TEAM 1, TO RULE: when are two statements that state a line alike in doubt, and not counted once?
+  PROPOSED, one sentence for all three. In "A day that comes back to a balance it had": "When the stated balances also let one
+  statement go on where the other ends, DIRECTLY OR WITH LINES OF OTHER STATEMENTS OF THAT DAY BETWEEN THEM, it is one line only
+  if the shared lines net to nil." The contract asks the same already for lines without a balance ("Which statements are
+  uploaded decides"). Then A, B and C are unknown, repeat_not_settled: a:3 and b:3; b:3 and a:2; d:2 and b:2 (file:line).
+  TRIED on a throwaway copy (not committed): all of unit/test_statement_run.py and of the scenario file pass with it.
+  12,000 accounts gave the same in every upload order. In 494 accounts whose result it changed, the advised statement (all
+  balances, from before the first line to after the last) gave the right one each time.
+  THE COST, 40,000 random accounts each in three to six files. "Returning": every amount +10 or -10; "refunds": amounts that are
+  refunded and charged again; "ordinary": eight different amounts. Two files with the same lines are left out, they are a
+  re-upload by the contract.
+    statements                                  accounts    wrong in an ok run   false break     right results lost
+    cut anywhere, all balances stated           returning   668 -> 603           167 ->  46      523 of 35,231
+    cut anywhere, all balances stated           refunds     397 -> 372           142 ->  40      347 of 36,528
+    cut anywhere, all balances stated           ordinary      0 ->   0             1 ->   0       58 of 39,942
+    overlapping, a third without balances       returning   322 -> 274           108 ->  22      379 of 11,456
+    overlapping, a third without balances       refunds     201 -> 167            76 ->  14      247 of 12,553
+    overlapping, a third without balances       ordinary      0 ->   0             2 ->   0       77 of 14,450
+    one day, not overlapping, a third without   returning   872 ->  95           216 ->   1        0 of  3,230
+    one day, not overlapping, a third without   refunds     783 -> 144           491 -> 244        0 of 11,743
+    one day, not overlapping, a third without   ordinary     48 ->   0           650 -> 604        0 of 15,265
+  Files that begin at the start of a day, two to four, all balances stated: nothing is wrong there today, and 19 (ordinary) to
+  101 (returning) of 36,000 to 40,000 right results are lost. Files of whole days: no change.
+  TIME: 120 files of one day that overlap 3.6 s instead of 0.3; 241 files 9.6 s instead of 1.5, and unknown instead of ok,
+  because the search gives up (MAX_LINKS). Three files of a quarter: no difference.
+  SMALLER RULES, if that is too much:
+  - Ask only on a day that has a statement without any balance (fixer-61 tried it, "TRIED, NOT TAKEN" in ISS-0058). Settles C
+    alone. Up to 55 right results lost in the rows above.
+  - Call it in doubt when a line that both state alike is still in the run twice. Settles A and B, not C; loses 6 right results
+    at most and no time, but finds few of the wrong ones (5 of 668). unit/test_statement_run.py
+    ::test_a_line_shared_outside_the_ends_is_not_an_overlap would change.
+  RECOMMENDED: the first. Right results that are lost say how they are settled; wrong ones say nothing.
 
-  USER DECISION (2026-12-26), with the fix for ISS-0058 (915de53): the case that ISS-0058 names under "A FALSE BREAK THAT
-  BECAME A WRONG OK RUN" is accepted for now and is to be ruled here. Several statements hold parts of one day, one of them
-  without any balance, and two state a line alike that the bank has twice. The line is counted once, as the contract says,
-  and the lines without a balance close the gap that was named before: ok, with a wrong total.
-  FOR TEAM 1, BEFORE THE FIXER: say in the contract when two statements that state a line alike on such a day are in doubt
-  (repeat_not_settled) and not counted once, and pin it with tests. The example with its lines, how often it happens and a
-  way that was tried and not taken are in the notes of ISS-0058. This changes the ROUTE above: Team 1 first.
+  ALSO TO BE SAID IN THE CONTRACT, no change of the product ("Not detectable, so not promised"):
+  1. A ONE-DAY FILE THAT LIES BY CHANCE IN ANOTHER. Every balance stated; it runs on both ways and, as listed, is a part of
+     another file. Bank: 2 July -10.00 (90.00), +10.00 (100.00), -10.00 (90.00); 3 July -10.00 (80.00). Files: the last three lines;
+     the first two, newest first. The second counts as a copy: ok, net -10.00 instead of -20.00 (the same today). Team 1 names it in
+     ISS-0058 as staying wrong; no text of the contract does.
+     It is most of what stays wrong in the first two rows above. More often than the 11 of 2,880,000 in ISS-0058, which are only
+     those that 915de53 made wrong. In files cut anywhere, two to four of them: 282 of 382 wrong results (refunds), 440 of 602
+     (returning), 0 of 1 (ordinary), of 40,000 accounts each.
+     Recommended by the orchestrator and by Team 2: leave it. TRIED, treating such a file like one with a blank: for these 282
+     and 440 it makes 2,660 and 3,298 right results unknown, and where the files hold whole days, and nothing is wrong
+     today, 4,311 and 5,353 of 40,000. A charge and its refund in a file of one day would be unknown each time a longer file has
+     them too.
+  2. A MISSING STATEMENT AT THE EDGE of the period, beside a doubt outside it, where one reading of the lines in doubt
+     connects. A file of 30 June and 1 July ends with -22.00 (78.00), +22.00 (100.00), another has only that -22.00 (78.00); the
+     period begins on 2 July, and its first line, of 3 July, opens at 78.00. Without the other file the break 100.00 -> 78.00
+     is named, with it nothing is: 1 July may have ended at 78.00.
+     fixer-61: 144 of 153 such runs, of 140,382 with a statement missing. In the other nine no reading connects; a
+     statement without balances or a search that would cost too much stands in the way.
+
+  FOR THE FIXER: in _assemble(), before two blocks are joined because of a line that both state and that does not net to nil, ask
+  _room() with the uploaded statements that are in neither; if there is room, the pair is open and the lines stated on both are
+  disputed, as _relate() does for a direct one. A dispute lasts through later joints already. REVISIONS["ledger_vs_feed"] goes
+  up by one. ISS-0090 (time) after this. If India takes this module (ISS-0057), this comes with it.
