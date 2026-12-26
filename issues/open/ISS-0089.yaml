@@ -185,7 +185,7 @@ notes: |
      digits after an account word (NOT COVERED); and a ledger code from 1900 to 2099 before a dash alone and such a figure
      ("account 2029-12,000.50") does, as every other code there does today ("account 4010-12,000.50").
      DIRECTLY AFTER ITS NAME an Aadhaar number with the right check digits is masked also before "-12" or "-09-15.pdf" ("UID: 2345 6789
-     2034-12"): 100 % readable today, 0 in the trial build. As ruled for "_" (ISS-0085). "UID2026-2027 4504" stays readable, as the user asked.
+     2055-12"): 100 % readable today, 0 in the trial build. As ruled for "_" (ISS-0085). "UID2026-2027 4504" stays readable, as the user asked.
      WITHOUT ITS NAME it stays readable, NOT COVERED: one in ten numbers of eight digits before a month passes the check digits by chance,
      and one Aadhaar number in fifty ends with 19yy or 20yy.
   MEASURED with data of my own (script not committed), today -> trial build, in %, 5,000 numbers of 6 to 14 digits in 25 groupings for
@@ -222,6 +222,8 @@ notes: |
     is no part of an Aadhaar number any more.
   - test_which_groups_with_underscores_are_a_number, "aadhaar 2345-6789-2029-10-09", and test_a_number_joined_to_its_name,
     "aadhaar2345-6789-2029-10-09": masked now, as "aadhaar 2345_6789-2029-10-09" is already (point 8).
+     ORCHESTRATOR, measured again with data of its own: the same. One text is masked today and will not be, by the ruling of ISS-0087 for more
+     than ten digits in groups: "BSB 062-000, 1234 5678 2029-12,000.50", twelve digits in fours. Only the wrong month hid eight of them.
   TRIED WRONGLY for point 8: 18 more (only Aadhaar numbers, only account numbers, only months, every comma, only with cents, whole dates
   too, the word without the check digits, and so on); each fails at least one case.
   TRIED WRONGLY: 26 lazy or over-eager builds (strict everywhere, no exception, one for dates too, amounts taken out before a TFN, only

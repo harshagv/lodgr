@@ -133,7 +133,7 @@ THE CONTRACT, for whatever is masked before it is stored, shown or logged: agent
    decimals, a date or a time: "1234 2029-12,000.50" is a number and an amount, "1234 2029-12 Sep 2026" a number and a
    date, and rule 1 says what becomes of them ("2026-10,2026-11" are two months). And directly after its name (rule 3) an
    Aadhaar number with the right check digits is masked also where its last four begin a date, a month or a financial year
-   ("UID: 2345 6789 2034-12"): the word is better evidence than the look of a date.
+   ("UID: 2345 6789 2055-12"): the word is better evidence than the look of a date.
 
    *How much may be shown.* Of numbers side by side each shows at most its own last three or four digits. But digits
    in a row may also hold two numbers that overlap: in "2027 2345 6789 1077" the first twelve digits and the last twelve
@@ -184,7 +184,7 @@ which is masked; a "%" directly before a number whose first two digits read as a
 ("%12345678"). Digits behind a number or a code that nothing tells from its own, and that are read with it: a whole
 amount ("account 4010 1200"), "15 Sep" without a year, "15th Sep 2026", "15 09 2026", "12%"; and a month before a field of a CSV file ("account 2026-10,250").
 For rules 6 and 7: an Aadhaar number without its name whose last four digits begin a date, a month or a financial year
-("2345 6789 2034-12"), which reads as eight digits and a month; "15 09 26" with nothing but spaces before a TFN; numbers written together without any sign between
+("2345 6789 2055-12"), which reads as eight digits and a month; "15 09 26" with nothing but spaces before a TFN; numbers written together without any sign between
 (eighteen digits); groups with one space here and two there; whether the last digits of a number are shown when
 another follows; whether a date or an amount whose own signs are percent-encoded (31%2F03%2F2027, 1%2C200) stays
 readable beside a number;

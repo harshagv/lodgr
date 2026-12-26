@@ -52,3 +52,7 @@ notes: |
   That is what MAX_LINKS already means for a pair, so the contract and the findings stay, and no number of a computation has to
   be raised unless a run that had figures now has none. The result must not depend on the order of the uploads.
   If ISS-0061 is built as proposed there, _room() is asked more often: do this after it.
+
+  TEAM 1 (2026-12-26, trial build for ISS-0061, not committed): it matters more after that fix. Files of one day of 20 lines that overlap by
+  12, all balances stated: 30 files 0.1 s, 120 files 2.2 s instead of 0.1, 241 files 14 s instead of 0.4. And with 120 files or more and a
+  statement really missing, the finding can be repeat_not_settled instead of the break, because the search gives up. Unknown either way.
