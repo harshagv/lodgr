@@ -1,0 +1,120 @@
+id: ISS-0089
+title: 'An amount with commas or a date behind an account number is taken for a part of it: behind a BSB the number can stay readable, else the text shows another amount or date; a ledger code before one is masked'
+kind: bug
+milestone: M3
+failing_tests:
+- tests/canaries/test_number_spellings.py::test_account_number_in_groups_behind_a_bsb_is_masked_before_a_figure
+- tests/canaries/test_number_spellings.py::test_figure_behind_an_account_number_stays_whole
+- tests/canaries/test_number_spellings.py::test_ledger_code_before_a_figure_stays_readable
+expected: |
+  USER DECISIONS. 2026-12-25 (ISS-0084): "Another figure behind the account number does not keep it readable". 2026-12-26
+  (ISS-0087): that an amount with commas or a date directly behind an account number loses digits to it "gets an issue of its
+  own", and Team 1 rules it. Recommended by the orchestrator: such a figure is no part of the number before it and stays whole.
+  In the contract already (docstring of tests/canaries/test_number_spellings.py): the digits of a date, a time or an amount
+  with cents "are no part of a number beside them, and they stay readable there" (rule 6); numbers with fewer digits than the
+  table says, "such as ledger codes", stay readable (rule 5). But NOT COVERED: "whether a date or an amount that directly
+  follows a bank number is masked with it".
+actual: |
+  On main 032d2c4. Synthetic numbers. Only where nothing but spaces or dashes stand between the number and the figure: a
+  comma, a tab, a line break, "|", "$", "INR" or a word between them keeps both right.
+  1. A NUMBER THAT STAYS READABLE, behind a BSB, in groups of which the first has three or four digits:
+       BSB 062-000, 123 456 789 15 Sep 2026   ->  BSB ••2000, 123 456 789 15 Sep 2026
+       BSB 062-000, 1234 5678 250,000         ->  BSB ••2000, 1234 5678 250,000
+     The digits of the figure count as the number's. More than ten with a first group of fewer than five are left whole, as
+     the contract wants it for "1234 5678 1200", where nothing tells what is what. Here the comma or the month does.
+     HOW OFTEN, 2,000 numbers each. Nine or ten digits as 3 3 3, 4 5 or 4 3 3: 82 to 100 % before 200,000, 1,00,000 or
+     15 Sep 2026. Eight digits as 4 4 or 2 3 3: 91 to 100 % before 200,000. In one piece, or before 15/09/2026, 10:30 or
+     25,000.00: none.
+  2. THE TEXT SHOWS ANOTHER AMOUNT OR DATE. The figure is joined to the last digits of the number, or masked with it:
+       account 12345678 1,200.50              ->  account •••••6781,200.50
+       account 12345678 15 Sep 2026           ->  account ••••••7815 Sep 2026
+       BSB 062-000, 12345678 1,200            ->  BSB ••2000, ••••••781,200
+       BSB 062-000: 12345678 15 Sep 2026      ->  BSB ••2000: •••••••••• Sep 2026
+     No more than the usual last digits of the account number are shown, so nothing leaks here.
+     | behind the number | after an account word | behind a BSB and "," "/" ";" ":" "|", a tab or a line break |
+     |---|---|---|
+     | 1,200; 1,00,000; 12,345,678 | joined | joined, or 1 above |
+     | 1,200.50; 1,25,000.00 | joined | whole |
+     | 15 Sep 2026; 5-Sep-26 | joined | the day is masked |
+     | 15/09/2026, 15.09.2026, 15/09, 09/2026, 2026/09/15, 10:30 | joined | whole |
+     | 15-09-26 | masked, "••••••••••0926" | whole |
+     | 1200.50, 2026-09-15, 15-09-2026, 2026-09, 2026-27, Sep 2026 | whole | whole |
+     The same after all 14 account and short words that I tried (account, a/c, acct, BSB before the BSB itself,
+     bank_account=, "acc: ", "A-c No. " and so on), for numbers of 6 to 14 digits in one piece or in groups.
+  3. A LEDGER CODE IS TAKEN FOR AN ACCOUNT NUMBER, because the figure behind it makes up six digits:
+       coded to account 4010 12,000.50        ->  coded to account ••1012,000.50
+       account 4010 15/09/2026                ->  account ••1015/09/2026
+     Every code of five digits, one of four before an amount from 10,000 or a date with "/", one of three from 100,000. In
+     books this is the likeliest of the three.
+  WHO READS IT, tried through the API, all stored so for good, the text as written being kept nowhere:
+  - the note a preparer gives for a figure set by hand, which the approver reads beside the figure: "challan paid from
+    account •••••6781,200.50 on 5 Sep 2026";
+  - the reason of a withdrawal, on the document and in the audit log: "BSB ••2000, 1234 5678 250,000 CR";
+  - the name of an uploaded file; a client's profile in the audit log.
+  By the code also reasons for reopening, task summaries and errors, labels of tokens, and the server's and worker's log.
+suspected_root_cause: |
+  app/masking.py. A bank number is "\d[\d -]{4,22}\d+" (_DIGITS, :184), so it takes the digits of a figure up to the first
+  "," "/" "." or ":". Before it is looked for, only _NO_ACCOUNT (:252) is taken out (_find, :475): dates with dashes, months,
+  financial years and amounts with cents, and of 1,200.50 only the 200.50. Behind a BSB the forms of rule 6 (_COMPLETE, :272)
+  are out as well (:483), but not the day before a month's name, nor an amount with commas and no cents.
+related:
+- ISS-0071
+- ISS-0077
+- ISS-0084
+- ISS-0087
+severity: high
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  Team 2, 2026-12-26. 2 was named by fixer-60 in ISS-0087; 1 and 3 are new. Not a duplicate: ISS-0087 is resolved, and its
+  notes say "No number leaks", which holds for 2 only.
+  ONE ISSUE: one question for Team 1 (where does the number end?), one place in the code.
+  SEVERITY high, for 1: a data leak (canary) into texts that are kept for good, as ISS-0087. It takes a BSB pair, an account
+  number written in groups and such a figure behind it. 2 and 3 alone would be medium: an approver reads a wrong amount.
+  needs_human is false although it is a high-severity security finding: the user has decided that a figure behind the number
+  does not keep it readable, and that Team 1 rules the rest.
+
+  ROUTE: Team 1 first, then a fixer. The failing_tests ids are NOT YET WRITTEN (rename freely, then update this list).
+
+  FOR TEAM 1, A PROPOSAL for rules 1 and 6: an amount with commas (1,200; 1,00,000; with or without cents) and every form in
+  the table of rule 6, with the day before a month's name, is no part of a number that stands before it with nothing but
+  spaces between. It stays whole, and what stands before it is judged by itself: a bank number if it has as many digits as
+  rule 1 asks for, else a code that stays readable. ONE EXCEPTION, which stays as today: several groups that together have too
+  few digits ("12 345" in "account 12 345 678,200.50" from a CSV file).
+  THE COST, 8,000 account numbers each in 19 ways to group them, with 11 things that may follow them; tried on a throwaway
+  copy (not committed). Left readable, today 0 %:
+    how the rule is written                                 what it leaves readable
+    any such figure, also after a dash, no exception        2 3 3, 4 3, 3 3 and 5 3 digits before ",200.50": 100 %; three
+                                                            groups of four with dashes: 2 % (years); 4 4, 3 4 before "/27": 2 %
+    after spaces only                                       the same, but nothing with dashes
+    AS PROPOSED, with the exception                         two groups, the first of 3 to 5 digits, before ",200.50"
+                                                            directly behind ("account 1234 567,200.50"): 100 %; 2 % as above
+    only if six digits stand before the figure              nothing; but 3 stays as it is
+    What each of them cures: 1 and 2 (1.7 % of the amounts with commas are still not whole, most of them because they make up a
+    TFN with digits before them). Ledger codes before such a figure: 68 to 100 % changed today, none as proposed.
+  RECOMMENDED: as proposed. An account number of six to eight digits in two groups, in a list without spaces after its
+  commas, is rare; a ledger code and an amount is what accountants write. If Team 1 wants no new leak at all, the last line.
+  STAYS AS IT IS, better named under NOT COVERED: a whole amount ("account 12345678 250000" -> "••••••••••0000", "account
+  4010 1200" -> "••••1200"), "15 Sep" without a year, "15 09 2026", "12%": nothing tells these digits from the number's.
+  KEEP: "BSB 062-000, 1234 5678 1200" as ruled in ISS-0087.
+
+  ALSO FOR TEAM 1, THE SAME FILE:
+  - USER DECISION (2026-12-26, ISS-0087): canaries for what only unit tests hold. "UID2026-2027 4504" and
+    "TFN404 500 878.50" stay readable, "tax file number no. 876_543_202" is masked. All three are so today.
+  - To be named under NOT COVERED; all stay readable, were left so in ISS-0087 and are in no other issue: two number words after
+    a short name ("TFN number no. 876_543_202"); two "_" in one gap (TFN__876__543__202); a gap without a sign
+    (tax_file_number_876543_202, TFN_876_543202). Rule 3 can be read either way for the first and the last. A person hardly
+    writes any of them.
+  - The same for a "%" directly before a number whose first two digits then read as an encoded character:
+    "BSB 062-000: %093-082-183" shows 09 and 183, "BSB 062-000: %12345678" all of it. fixer-60: one in 500,000 random texts
+    full of "%". Nobody puts a "%" there, and decoding is what finds numbers in addresses.
+
+  FOR THE FIXER. The trial build passes all canaries and the unit tests but five cases, which hold the opposite or show that my
+  build was a quick one:
+  - unit/test_masking_side_by_side.py: test_which_number_is_behind_a_bsb ("BSB 062-000, 1234 567,200.50"), and two cases of
+    test_a_date_that_a_bank_number_begins (1992/93 and 01-2026 behind a long number).
+  - TRAP: test_masking_pairs_and_underscores_twice_changes_nothing_more there, and
+    unit/test_masking_spellings.py::test_masked_numbers_side_by_side_stay_masked. A figure behind digits and the same figure
+    behind their mask must be judged alike.
+  - Texts stored before the fix stay as they are.
