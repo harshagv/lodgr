@@ -1,0 +1,54 @@
+id: ISS-0090
+title: 'ledger_vs_feed: many files with equal lines of one day keep the only worker busy for minutes, and nothing limits it; meanwhile no other client''s task runs'
+kind: bug
+milestone: M2
+failing_tests:
+- unit/test_statement_run.py::test_many_files_of_equal_lines_stay_cheap
+expected: |
+  A run gives up at a limit instead of taking as long as the files want, as the module says of itself: "are not tried: what
+  they would settle is then unsettled" (docstring of app/reconcile/statement_run.py, "Cost").
+actual: |
+  Main 032d2c4, on a laptop. Files of one day; every line has the same amount, and in each file one line
+  states its balance, the others none. All of them end as unknown, repeat_not_settled.
+  - Each file cut at random from the same lines, its first one with the balance (seconds; "before" is 0b3d418):
+      30 files of up to   500 lines    10      before  19
+      30 files of up to 1,000 lines    23      before  49
+      30 files of up to 2,000 lines    47      before over 60
+      60 files of up to 1,000 lines    91
+      30 files of up to 20,000 lines   over 600, stopped
+    Through the task API, 30 files of up to 1,000 lines, 254 KB in all: 23 s.
+  - All files end with the same line and its balance: 30 files of up to 20,000 lines 44, before 2; 60 of up to 5,000 47,
+    before 1. This is the one fixer-61 names in ISS-0058; it got slower with 915de53, the other one faster.
+  IS THERE A LIMIT? No: a document may have 25 MB, and there is none on the documents of a client, the lines of a file or the
+  statements of a run. MAX_WAYS and MAX_LINKS hold for one pair of statements, not for the run.
+  WHAT IT BLOCKS: the worker does one task at a time and there is one worker (make up, make dev), so every task of every
+  client and firm waits. The API is a process of its own and goes on. A run of more than ten minutes outlives its lease: with
+  a second worker it is run twice (ISS-0076).
+  WHO CAN DO IT: a client user may upload such files; somebody of the firm has to start the match.
+  ORDINARY FILES ARE QUICK: 30 exports of a rolling week over 600 lines 0.01 s, 241 files of one day with all balances 0.2 s.
+suspected_root_cause: |
+  app/reconcile/statement_run.py. The first: _room() (:408), asked again for every pair on hold after each joint (_assemble,
+  :497), goes through all the lines of each file for each step (_places, :398; _overlays, :336). The second: _ways() (:358)
+  lays every file over every other in both directions of both. Since 915de53 it does not stop at the first exact fit where a
+  file has a blank and shows no direction; that is right, and the cost of it.
+related:
+- ISS-0058
+- ISS-0061
+- ISS-0076
+- ISS-0079
+severity: low
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  Team 2, 2026-12-26; the second input was named by fixer-61 in ISS-0058. Not a duplicate: ISS-0074 is about locks.
+  SEVERITY low: nothing wrong is given out, and no real statements look like this. It takes dozens of files of the same day
+  with hundreds of equal payments and almost no balances. It is a bug all the same because a client user, who is not of the
+  firm, can prepare it, and because nothing tells the firm why its tasks stand still (ISS-0079).
+
+  ROUTE: fixer. The failing_tests id is NOT YET WRITTEN: the fixer adds it in unit/ (rename freely, then update this list), with
+  both inputs.
+  FOR THE FIXER, not tried: one limit for the whole run on the steps of _room() and _ways(), beyond which a pair is left open.
+  That is what MAX_LINKS already means for a pair, so the contract and the findings stay, and no number of a computation has to
+  be raised unless a run that had figures now has none. The result must not depend on the order of the uploads.
+  If ISS-0061 is built as proposed there, _room() is asked more often: do this after it.
