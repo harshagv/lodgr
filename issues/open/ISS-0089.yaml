@@ -200,7 +200,7 @@ notes: |
   for 250,000 in the trial build: the number and 250 pass for a TFN there, and the mask is joined to the amount.
 
   FOR THE FIXER. Only app/masking.py. The trial build passes all of tests/ but the two cases of ISS-0038, and the unit tests but the
-  five named below:
+  ones named below:
   - _find(): look for the figures behind digits first. Cover all of them, look for the bank numbers (_BANK, _ANY_DIGITS and
     _BEHIND_A_BSB) in what is left, and ask for each figure whether one of these ends where the figure's gap begins. If not, take
     the cover off again where the contract says that the digits are read with it (a dash alone; an amount with commas behind several
@@ -216,8 +216,7 @@ notes: |
     an amount and more digits follow that ("275 655 250,000-504 134"): then the gap is gone.
   - "2026-09-606-140" is no month: a form of digits and dashes must not go on with a dash and a digit.
   - Going back over all the digits before each figure takes quadratic time (test_long_row_of_digits...): 24 characters are enough.
-  UNIT CASES THAT MAY CHANGE, all in unit/test_masking_side_by_side.py, 5, no others:
-  - test_which_number_is_behind_a_bsb, "BSB 062-000, 1234 567,200.50": stays as it is but for the BSB (the user's decision).
+  UNIT CASES THAT MAY CHANGE, all in unit/test_masking_side_by_side.py, 4, no others:
   - test_a_date_that_a_bank_number_begins, both cases: 1992/93 and 01-2026 stay whole now, and the 23456790 behind the second one
     is no part of an Aadhaar number any more.
   - test_which_groups_with_underscores_are_a_number, "aadhaar 2345-6789-2029-10-09", and test_a_number_joined_to_its_name,
@@ -229,15 +228,15 @@ notes: |
   TRIED WRONGLY: 26 lazy or over-eager builds (strict everywhere, no exception, one for dates too, amounts taken out before a TFN, only
   with cents, only in threes, only behind a BSB, no facts, one space only, four digits always shown, and so on). 24 fail at least one
   case. The others: the mask before a figure (first trap; a unit test has it), and one that is only slower.
-  9. BEHIND A BSB, NOT YET DECIDED BY THE USER (in the last commit of the branch, on its own; without it the rest holds as written
-     above). Directly behind a BSB no ledger code is written, so one group with too few digits before an amount with commas is no code
-     there either: "BSB 062-000, 1234 567,200.50" stays masked, as today. The decision of 2026-12-26 says otherwise, for every place.
-     Recommended by Team 1 and by the orchestrator. MEASURED, 5,000 numbers of 6 to 10 digits in groups behind a BSB, ",200.50" or ",200"
-     directly behind: readable today 0 %, as decided 12, so 0; everything else the same.
+  9. BEHIND A BSB. USER DECISION (2026-12-26, after the rule and its cost were shown): yes, the strict rule holds there. Directly
+     behind a BSB no ledger code is written, so one group with too few digits before an amount with commas is no code there either:
+     "BSB 062-000, 1234 567,200.50" stays masked, as today. This narrows the user's first decision of that day, which was for every place.
+     MEASURED, 5,000 numbers of 6 to 10 digits in groups behind a BSB, ",200.50" or ",200" directly behind: readable today 0 %, by the
+     first decision 12, so 0; everything else the same.
      THE COST: "BSB 062-000, 4010 12,000.50" loses digits, as today. Nobody writes a code there. Not covered by it: an account word behind
      the BSB ("BSB 062-000 account 1234 567,200.50"), where the rule for account words holds.
      ONE CASE MORE, a guard that passes today and fails with the trial build of the points above:
      tests/canaries/test_number_spellings.py::test_number_whose_last_digits_look_like_an_amount_stays_masked[behind-a-bsb].
-     UNIT CASES: 4 may change, not 5; test_which_number_is_behind_a_bsb stays as it is.
+     UNIT CASES: test_which_number_is_behind_a_bsb stays as it is, also where Team 2's notes above say that it changes.
      FOR THE FIXER: in the check for several groups, count one group too if it begins where the pair of a BSB and its sign ends (_BSB_WORD,
-     _TO_NUMBER, _BSB, the sign and spaces). IF THE USER SAYS NO: revert that commit, nothing else.
+     _TO_NUMBER, _BSB, the sign and spaces).
