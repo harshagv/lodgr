@@ -3,14 +3,18 @@ title: 'ledger_vs_feed: a line that two statements state alike is counted wrongl
 kind: bug
 milestone: M2
 failing_tests:
-- tests/scenarios/au/test_ledger_vs_feed_au.py::test_line_stated_alike_that_a_third_statement_shows_to_be_two
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_line_stated_alike_that_a_third_statement_shows_to_be_two[a-line-too-many]
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_line_stated_alike_that_a_third_statement_shows_to_be_two[a-false-break]
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_line_stated_alike_that_a_third_statement_shows_to_be_two[a-line-too-few]
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_other_days_do_not_settle_a_line_with_other_statements_between
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_many_statements_between_two_leave_a_line_in_doubt
 expected: |
   An ok run has the bank's lines, no more and no fewer (CLAUDE.md non-negotiable 5; docstring of
   tests/scenarios/au/test_ledger_vs_feed_au.py, "The bank statements"). A day that comes back to a balance it had can have two
   lines with the same date, amount and balance, so a line that both state alike "may still be two lines": repeat_not_settled,
   unless the shared lines net to nil. The contract asks that only where "the stated balances also let one statement go on
-  where the other ends". It does not say what holds when they do so with the lines of a third statement between the two. All
-  three examples below are of that kind. TEAM 1 RULES IT; the proposal is in the notes.
+  where the other ends". It did not say what holds when they do so with the lines of a third statement between the two. All
+  three examples below are of that kind. Ruled on 2026-12-26: in doubt too (below, TEAM 1).
 actual: |
   On main 032d2c4, through the task API, July 2026. The account as one statement gives the right result each time.
   A. A LINE TOO MANY, ok. Bank: 1st +10.00 (110.00); 2nd +10.00 (120.00), -10.00 (110.00), +10.00 (120.00); 3rd +10.00 (130.00),
@@ -49,7 +53,7 @@ notes: |
   USER DECISION (2026-12-26), with the fix for ISS-0058 (915de53): C is accepted for now and is to be ruled here. Known then:
   34 of 640,000 accounts with all lines on one day have a wrong total, against 61,544 false breaks that are now right.
 
-  ROUTE: Team 1 first, then a fixer. The failing_tests id is NOT YET WRITTEN (rename or split freely, then update this list).
+  ROUTE: Team 1 (done, at the end), then a fixer.
 
   FOR TEAM 1, TO RULE: when are two statements that state a line alike in doubt, and not counted once?
   PROPOSED, one sentence for all three. In "A day that comes back to a balance it had": "When the stated balances also let one
@@ -106,14 +110,61 @@ notes: |
      fixer-61: 144 of 153 such runs, of 140,382 with a statement missing. In the other nine no reading connects; a
      statement without balances or a search that would cost too much stands in the way.
 
-  FOR THE FIXER: in _assemble(), before two blocks are joined because of a line that both state and that does not net to nil, ask
-  _room() with the uploaded statements that are in neither; if there is room, the pair is open and the lines stated on both are
-  disputed, as _relate() does for a direct one. A dispute lasts through later joints already. REVISIONS["ledger_vs_feed"] goes
-  up by one. ISS-0090 (time) after this. If India takes this module (ISS-0057), this comes with it.
-
   USER DECISION (2026-12-26): the rule AS PROPOSED above. Two statements that state a line alike are also in doubt when lines of
   other statements of that day fit between them: unknown, repeat_not_settled, unless the shared lines net to nil. The cost
   named to the user: up to 0.6 % of the right results become unknown (the orchestrator's simulation), and in 5 of about 78,000
   made-up accounts a wrong total appears that was not there before. NOT named before the decision: the higher rates in Team 2's
   table above, up to 3.3 % where files overlap and a third of them have no balances. The user was told right after.
-  NEXT: Team 1 (contract, the test above, the two sentences for "Not detectable, so not promised"), then a fixer; after ISS-0089.
+  NEXT: a fixer. It touches no file that ISS-0089 touches, so the two can be built side by side.
+
+  TEAM 1 (2026-12-26, branch tests/2026-12-26-figures-and-third-statements): ruled, in "A day that comes back to a balance it had" and
+  "Not detectable, so not promised" of the docstring of tests/scenarios/au/test_ledger_vs_feed_au.py; arithmetic in the README of
+  au-reco-2026q1, "ISS-0061 variants". READY FOR A FIXER. 15 new cases: 5 fail today, 10 are guards that pass.
+  WHAT IS DECIDED:
+  1. WHICH STATEMENTS may stand between the two: any other one, with balances or without, also several in a row, each of which
+     overlaps the one before or goes on where it ends. More than one day cannot matter: the shared line is of the last day of the
+     one and the first of the other.
+  2. EACH ONLY ONCE, READ IN ONE DIRECTION. Not in the proposal, and needed. A file with a charge and its reversal runs on both ways;
+     _room() goes from the one reading to the other and back until MAX_LINKS and then says that there is room. So "-5.00 to 120.00" on two files
+     was in doubt as soon as a third had -13.00 and +13.00 of that day. A file without balances does the same. Measured below.
+  3. WHAT IS NAMED: the lines stated alike on both, each on the first upload that has it, as today. Not the statements between them.
+  4. GIVEN UP AT A LIMIT is in doubt, never "no room".
+  5. A RE-UPLOAD is no other statement: two files with the same lines stay one, whatever fits between them.
+  6. NET TO NIL stays as it is (see THE CAUSE).
+  MEASURED with a simulation of my own (not committed): accounts of 4 to 9 lines on 1 to 5 days in three to six files, every other one newest
+  first, without files that repeat another. "Literally" is the proposal with _room() as it is, "trial" with ruling 2.
+    statements                                  accounts            wrong in an ok run     right results lost
+                                                                    today -> trial         literally   trial
+    cut anywhere, all balances stated           returning  40,501   329 -> 292             543         530 of 36,096
+    cut anywhere, all balances stated           refunds    41,144   304 -> 279             397         382 of 37,137
+    cut anywhere, all balances stated           ordinary   41,748     1 -> 0               5           5 of 41,740
+    cut anywhere, a third without balances      returning  40,535   133 -> 102             342         307 of 19,254
+    cut anywhere, a third without balances      refunds    41,173   136 -> 113             287         217 of 19,771
+    cut anywhere, a third without balances      ordinary   41,561     0 -> 0               158         4 of 21,808
+    one day, not overlapping, a third without   returning  19,631   698 -> 11              90          90 of 2,435
+    one day, not overlapping, a third without   refunds    37,255   779 -> 0               109         109 of 9,135
+    one day, not overlapping, a third without   ordinary   49,384     7 -> 0               0           0 of 24,631
+    beginning with a day, all balances stated   all three  73,590     0 -> 0               140         140 of 70,849
+    whole days, all balances stated             all three 129,115     0 -> 0               0           0
+  Of the 199 "lost" in rows 7 and 8 I looked at 72: all were right by luck, with two or four lines too few that net to nil. False breaks: 283 -> 68 in rows 1 to 6. In 998 accounts
+  whose result changed, the advised statement gave the right one each time. 14,000 accounts, six upload orders each: no difference.
+  THE CAUSE of the new wrong ok runs (4 in the 81,645 accounts of rows 1 and 2): the exception for lines that net to nil. Two statements are in
+  doubt over a line; both are joined to a third one over lines that net to nil; then all three are in one block and the doubt is
+  gone. Before, the wrong joint left a doubt of another kind by luck. The same exception is behind ALL wrong results that are left: without
+  it there are none, but one right result in five is lost (7,213 of 35,603 and 6,464 of 36,798). TRIED, keeping it but not for two
+  blocks in doubt with each other: no new wrong ones and 22 fewer in all, for 1,089 more right results lost, and four to seven times as many as now
+  where files begin with a day. Not worth it: named under "Not detectable", in one sentence with the one-day file that lies by chance in another.
+  FOR THE FIXER. My trial build passes all of this file and of the unit tests; NO UNIT CASE HAS TO CHANGE. Only app/reconcile/statement_run.py, and
+  REVISIONS["ledger_vs_feed"] in app/computations.py from 2 to 3 (results that were ok become unknown).
+  - _assemble(): where _relate() says proven and the way's net is not 0, ask _room() with the uploaded blocks that have no statement in
+    common with either (upload positions in copies and aside). If there is room: _Relation(open=True, disputed=...) with the ids stated on both, as _relate()
+    does for a direct one, and into doubted of both. The blocks as they lie by then (placed and todo) do as well: 273,000 accounts, no difference.
+  - _room(): keep with each link of the chain which of the others are in it, and take none twice. Where a link begins matters only up to
+    the end of the first block: count no further, else a chain that goes round never comes to an end.
+  - MAX_LINKS stays. Time, files of one day of 20 lines that overlap by 12, all balances stated: 120 files 2.2 s instead of 0.1, 241 files 14 instead
+    of 0.4; 30 files 0.1. ISS-0090 is about that and comes after this; it now matters more.
+  - If India takes this module (ISS-0057), the rule comes with it. ISS-0062 (withdrawing a copy) is the other way out of the doubt.
+  - Add unit cases for ruling 2 and for a chain that goes round.
+  TRIED WRONGLY, 14 builds: the proposal literally, only statements with (without) balances between, one or two at most, giving up means no room,
+  any statement of that day counts, nil no exception, the two themselves count, no lines named, one direction only, not for a file that lies
+  whole in another, no overlaps in the chain, only on a day with a blank. Each fails at least one case.

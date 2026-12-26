@@ -195,6 +195,38 @@ Rulings and reasons (the full contract is in the test module's docstring):
   ordinary, and no total can be wrong.
 - **(z) is the user's decision** of 2026-12-25 (ISS-0058, point 7).
 
+## ISS-0061 variants (added 2026-12-26, awaiting CPA sign-off)
+
+`checked_by` stays null for these too. A line that two files state alike, and a third file of that day. The
+bank's own record of each, July 2026, amount and balance after it; (n) is its n-th line. Synthetic data; the
+Xero organisation is unchanged, so its feed has none of these lines.
+
+| Bank | Lines | Net |
+|---|---|---|
+| A, from 100.00 | 1 Jul +10.00 110.00; 2 Jul +10.00 120.00, -10.00 110.00, +10.00 120.00; 3 Jul +10.00 130.00, -10.00 120.00 | 4 x 10.00 - 2 x 10.00 = **20.00** |
+| B, from 100.00 | 1 Jul -10.00 90.00; 2 Jul -10.00 80.00, +10.00 90.00, -10.00 80.00; 3 Jul +10.00 90.00, +10.00 100.00 | 3 x 10.00 - 3 x 10.00 = **0.00** |
+| C, from 100.00 | 2 Jul -13.00 87.00, +2.00 89.00, +11.00 100.00, -13.00 87.00, +5.00 92.00 | -26.00 + 18.00 = **-8.00** |
+
+| Variant | Statements | Expected |
+|---|---|---|
+| (aa) a line too many | A(1, 2); A(3-5); A(4-6), newest first | **unknown**, `repeat_not_settled`: A(2) and A(4), +10.00 to 120.00 on 2 July. Counted once, 3 July's +10.00 is there twice: 30.00, closing 130.00. With all of A: 100.00 to 120.00, net **20.00** |
+| (ab) a false break | B(4-6); B(1, 2); B(3-5) | **unknown**, `repeat_not_settled`: B(2) and B(4), -10.00 to 80.00. No break of 20.00 between two lines of 3 July. With all of B: 100.00 to 100.00, net **0.00** |
+| (ac) a line too few | C(2); C(4, 5); C(3), blank; C(1). Also with 1 Jul +5.00 100.00 | **unknown**, `repeat_not_settled`: C(1) and C(4), -13.00 to 87.00. Counted once: 5.00. With 1 July +5.00, all of C and 3 July +1.00 93.00: 95.00 to 93.00, net 5.00 - 8.00 + 1.00 = **-2.00** |
+| (ad) thirty between | 1 Jul +5.00 100.00, 2 Jul -30.00 70.00; thirty files of 2 July, +1.00 each, 71.00 to 100.00; 2 Jul -30.00 70.00, 3 Jul +5.00 75.00 | **unknown**, `repeat_not_settled`: the two -30.00. 70.00 + 30 x 1.00 = 100.00, from where the second one starts |
+| (ae) no other file fits | two files that share lines of 2 or 3 July, and a third: the rest of that day; that day without balances; a charge of 13.00 and its reversal; all of that day; lines that net to nil; the shared line's file uploaded twice | **ok**, each line once, `repeated_lines` only: 100.00 + 500.00 - 22.00 - 67.00 - 13.00 - 8.00 = **490.00** (twice); 95.00 + 30.00 - 5.00 - 13.00 + 13.00 = **120.00**; 95.00 + 5.00 - 10.00 + 10.00 - 10.00 - 10.00 = **80.00**; 100.00 - 22.00 - 22.00 + 22.00 + 5.00 = **83.00**; 95.00 + 5.00 - 10.00 + 10.00 = **100.00** |
+| (af) three exports | lines 2-7; 5-8; 6-10 of the golden file | the golden totals, `repeated_lines` only |
+
+Rulings and reasons (the full contract is in the test module's docstring):
+
+- **A line stated alike is in doubt when lines of other files fit between its two copies** (the user's
+  decision of 2026-12-26), whichever files these are and however many. An ok run with a wrong total says
+  nothing; an unknown says what to upload, and that statement settles it.
+- **A file stands there once.** A file with a charge and its reversal runs on in both directions. Read first
+  the one way and then the other it would fill any gap, and every overlap beside it would be in doubt.
+- **Lines that net to nil are still counted once.** That can leave a wrong total where a one-day file lies by
+  chance in another; the contract says so under "Not detectable". Calling them all unknown would lose one right
+  result in five on days that come back to a balance.
+
 ## ISS-0055 variants (added 2026-12-22, awaiting CPA sign-off)
 
 Feed lines of 25 September with no transaction and no statement line, added to `sim/xero.json` in the

@@ -64,8 +64,8 @@ golden au-reco-2026q1 README "ISS-0016 variants"):
   bank accounts carry one); amounts are as the statement, feed and Xero record them, never
   converted and never labelled AUD when the account is not in AUD.
 
-The bank statements (Team 1 rulings for ISS-0056, 2026-12-22, and ISS-0058, 2026-12-25; golden
-au-reco-2026q1 README "ISS-0056 variants" and "ISS-0058 variants"). The lines of all the client's
+The bank statements (Team 1 rulings for ISS-0056, 2026-12-22, ISS-0058, 2026-12-25, and ISS-0061,
+2026-12-26; golden au-reco-2026q1 README, the "variants" of each). The lines of all the client's
 statements must form **one run** of one account: each stated Balance is the stated balance before it
 plus the lines between them.
 
@@ -83,9 +83,12 @@ plus the lines between them.
   two lines.
 - **A day that comes back to a balance it had** (a fee refunded and charged again) can have two lines
   with the same Balance too, so a line that both statements state alike may still be two lines. When
-  the stated balances also let one statement go on where the other ends, it is one line only if the
-  shared lines net to nil: then the totals are the same either way. Else it is
-  ``repeat_not_settled``.
+  the stated balances also let one statement go on where the other ends, directly or with lines of other
+  statements of that day between them (the user's decision of 2026-12-26), it is one line only if the
+  shared lines net to nil: then the totals are the same either way. Else it is ``repeat_not_settled``.
+  Between them may stand any other statements, with balances or without, also several in a row, each of
+  which goes on from the one before or overlaps it; but each only once, read in one direction, and a
+  re-upload is no other statement. What is not tried, because there are too many, is not settled.
 - **A blank Balance on one copy** (ruling for ISS-0059 and ISS-0060, 2026-12-23; README "ISS-0059 and
   ISS-0060 variants"). A blank says nothing: it neither agrees with a stated Balance nor contradicts
   it. So a blank anywhere in two statements that share a line both state does not undo the overlap,
@@ -136,8 +139,11 @@ plus the lines between them.
   there are. ``statement_findings`` has every one.
 - **Not detectable, so not promised:** a statement that is the only one and of the wrong account (its
   own balances run on); a missing first or last month when no statement outside the period is
-  uploaded; a gap when no line before it, or none after it, states a balance. The feed lines without a
-  statement line show there.
+  uploaded; a gap when no line before it, or none after it, states a balance; lines that net to nil on
+  two statements but are not the same ones, as when a statement of one day lies by chance whole in
+  another: counted once, they can leave the total wrong; a statement missing at the edge of the period,
+  beside a repeat in doubt outside it, when one way to count those lines runs on to the period. The
+  feed lines without a statement line show there.
 
 A feed line that only the feed has (Team 1 ruling for ISS-0055, 2026-12-22; README "ISS-0055
 variants"). A feed line with no transaction and no statement line is ``uncoded``, as every feed line
@@ -152,8 +158,9 @@ statement: whether the bank has the line at all comes before how to code it.
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from decimal import Decimal
+from itertools import permutations
 from pathlib import Path
 from typing import Any
 
@@ -1587,6 +1594,233 @@ def test_one_day_statement_with_a_blank_is_counted_once(
     _assert_totals(task, {"bank_net_movement": "-49.00", "unexplained_difference": "0.00"})
     found = [f for f in _findings(task, files) if f["finding"] == "repeated_lines"]
     assert found == [_finding("repeated_lines", _at("other.csv", *aside))]
+
+
+# -- ISS-0061 variants: a line stated alike, and a third statement of that day ---------------------
+
+
+def _july(opening: str, *lines: tuple[int, str]) -> list[str]:
+    """Rows of one account from ``opening`` on: (day of July, signed amount), each with its balance."""
+    balance, rows = Decimal(opening), []
+    for day, amount in lines:
+        balance += Decimal(amount)
+        cells = f"{amount[1:]}," if amount.startswith("-") else f",{amount}"
+        rows.append(f"{day:02}/07/2026,LINE,{cells},{balance}")
+    return rows
+
+
+Ordered = tuple[tuple[str, ...], dict[str, Any], dict[str, str]]  # the names as uploaded, task, files
+
+
+@pytest.fixture
+def run_orders(
+    harness_factory: Callable[..., Harness], start_simulator: Callable[..., str]
+) -> Callable[..., list[Ordered]]:
+    """Reconcile July (or ``period``) with these statements, uploaded in each of ``orders`` (default: every
+    one), each time for a client of its own with the golden organisation."""
+
+    def go(
+        statements: dict[str, list[str]],
+        orders: Iterable[Iterable[str]] | None = None,
+        period: tuple[str, str] = JULY_PERIOD,
+    ) -> list[Ordered]:
+        h = harness_factory(LODGR_SIM_URL=start_simulator(golden(DATASET) / "sim"))
+        tenant_id, _ = seed_reco_firm(h, DATASET)
+        profile = load_json(golden(DATASET) / "clients.json")["clients"][0]["profile"]
+        out = []
+        for n, names in enumerate(orders or permutations(statements)):
+            order, client_id = tuple(names), f"au-reco-order-{n}"
+            h.seed_client(tenant_id, client_id, "Karri Joinery Pty Ltd (synthetic)", "au", None)
+            assert h.put_profile(tenant_id, client_id, profile).status_code == 200
+            files = {
+                str(
+                    upload_ok(h, tenant_id, client_id, name, _csv(statements[name], "\n"))["document_id"]
+                ): name
+                for name in order
+            }
+            out.append((order, reconcile(h, tenant_id, client_id, "ledger_vs_feed", *period), files))
+        return out
+
+    return go
+
+
+# The bank's own record of each example, and the files cut from it.
+_BANK_A = _july(
+    "100.00", (1, "10.00"), (2, "10.00"), (2, "-10.00"), (2, "10.00"), (3, "10.00"), (3, "-10.00")
+)
+_BANK_B = _july(
+    "100.00", (1, "-10.00"), (2, "-10.00"), (2, "10.00"), (2, "-10.00"), (3, "10.00"), (3, "10.00")
+)
+_BANK_C = _july("100.00", (2, "-13.00"), (2, "2.00"), (2, "11.00"), (2, "-13.00"), (2, "5.00"))
+_FILES_A = {"a.csv": _BANK_A[:2], "b.csv": _BANK_A[2:5], "c.csv": _BANK_A[:2:-1]}
+_FILES_B = {"a.csv": _BANK_B[3:], "b.csv": _BANK_B[:2], "c.csv": _BANK_B[2:5]}
+_FILES_C = {"a.csv": [_BANK_C[1]], "b.csv": _BANK_C[3:], "c.csv": [_blank(_BANK_C[2])], "d.csv": [_BANK_C[0]]}
+
+
+@pytest.mark.parametrize(
+    ("statements", "one", "other"),
+    [
+        (_FILES_A, {"a.csv": 3}, {"b.csv": 3, "c.csv": 4}),
+        (_FILES_B, {"b.csv": 3}, {"a.csv": 2, "c.csv": 3}),
+        (_FILES_C, {"d.csv": 2}, {"b.csv": 2}),
+    ],
+    ids=["a-line-too-many", "a-false-break", "a-line-too-few"],
+)
+def test_line_stated_alike_that_a_third_statement_shows_to_be_two(
+    run_orders: Callable[..., list[Ordered]],
+    statements: dict[str, list[str]],
+    one: dict[str, int],
+    other: dict[str, int],
+) -> None:
+    """Golden: au-reco-2026q1 README "ISS-0061 variants" (aa), (ab), (ac), July, in every upload order.
+    Source: the user's decision of 2026-12-26 and CLAUDE.md non-negotiable 5. Two files state a line of 2
+    July with the same Balance. They are two lines, and the rest of the day, on one more file or on
+    two (one of them without a balance), stands between them. Unknown, with ``repeat_not_settled`` for
+    these two lines, each on the first upload that has it: no total, and no break where nothing is
+    missing."""
+    for order, task, files in run_orders(statements):
+        _assert_unknown(task)
+        first = [next(_at(name, line[name])[0] for name in order if name in line) for line in (one, other)]
+        assert _findings(task, files) == [_finding("repeat_not_settled", first)], order
+
+
+def test_other_days_do_not_settle_a_line_with_other_statements_between(
+    run_orders: Callable[..., list[Ordered]],
+) -> None:
+    """Golden: au-reco-2026q1 README "ISS-0061 variants" (ac), July, with a statement of 1 July that ends at
+    100.00. It shows which of the two lines comes first, but files of other days settle no repeat
+    (contract, "Which statements are uploaded decides"). No break from 100.00 to 87.00."""
+    statements = {**_FILES_C, "before.csv": _july("95.00", (1, "5.00"))}
+    for order, task, files in run_orders(statements, [statements, reversed(statements)]):
+        _assert_unknown(task)
+        in_doubt = [*_at("b.csv", 2), *_at("d.csv", 2)]
+        assert _findings(task, files) == [_finding("repeat_not_settled", in_doubt)], order
+
+
+def test_many_statements_between_two_leave_a_line_in_doubt(
+    run_orders: Callable[..., list[Ordered]],
+) -> None:
+    """Golden: au-reco-2026q1 README "ISS-0061 variants" (ad), July. A fee of 30.00 on 2 July, thirty receipts
+    of 1.00 on a file each, and the same fee again, both ending at 70.00. However many statements stand
+    between the two, and wherever a search for them gives up, the result is not an ok run with one fee, nor
+    a break."""
+    day = _july("70.00", *[(2, "1.00")] * 30)
+    fee = _july("100.00", (2, "-30.00"))
+    statements = {
+        "first.csv": [*_july("95.00", (1, "5.00")), *fee],
+        "last.csv": [*fee, *_july("70.00", (3, "5.00"))],
+    }
+    statements |= {f"receipt-{n:02}.csv": [row] for n, row in enumerate(day)}
+    ((_, task, files),) = run_orders(statements, [statements])
+    _assert_unknown(task)
+    in_doubt = [*_at("first.csv", 3), *_at("last.csv", 2)]
+    assert _findings(task, files) == [_finding("repeat_not_settled", in_doubt)]
+
+
+@pytest.mark.parametrize(
+    ("statements", "advised", "totals"),
+    [
+        (_FILES_A, _BANK_A, ("100.00", "120.00", "20.00")),
+        (_FILES_B, _BANK_B, ("100.00", "100.00", "0.00")),
+        (
+            _FILES_C,
+            [*_july("95.00", (1, "5.00")), *_BANK_C, *_july("92.00", (3, "1.00"))],
+            ("95.00", "93.00", "-2.00"),
+        ),
+    ],
+    ids=["a-line-too-many", "a-false-break", "a-line-too-few"],
+)
+def test_advised_statement_settles_a_line_with_others_between(
+    run_orders: Callable[..., list[Ordered]],
+    statements: dict[str, list[str]],
+    advised: list[str],
+    totals: tuple[str, str, str],
+) -> None:
+    """Golden: au-reco-2026q1 README "ISS-0061 variants" (aa), (ab), (ac), July, after the advice was followed:
+    a statement with every balance from an earlier day than the lines in doubt to a later one, uploaded
+    first or last. The totals are the bank's, and every other file is a copy of a part of it."""
+    every = {**statements, "advised.csv": advised}
+    keys = (
+        "opening_balance_per_bank",
+        "closing_balance_per_bank",
+        "bank_net_movement",
+        "unexplained_difference",
+    )
+    for _, task, files in run_orders(every, [every, reversed(every)]):
+        _assert_totals(task, dict(zip(keys, (*totals, "0.00"), strict=True)))
+        assert {f["finding"] for f in _findings(task, files)} == {"repeated_lines"}
+
+
+_SHOP = _july("100.00", (1, "500.00"), (2, "-22.00"), (2, "-67.00"), (2, "-13.00"), (3, "-8.00"))
+_THREE_DAYS = _july("95.00", (1, "5.00"), (2, "-10.00"), (2, "10.00"), (2, "-10.00"), (3, "-10.00"))
+_NIL = _july("100.00", (1, "-22.00"), (2, "-22.00"), (2, "22.00"), (3, "5.00"))
+_FEE_AND_CHARGE = _july("95.00", (2, "30.00"), (3, "-5.00"), (3, "-13.00"), (3, "13.00"))
+_AGAIN = _july("95.00", (1, "5.00"), (2, "-10.00"), (2, "10.00"))
+
+
+@pytest.mark.parametrize(
+    ("statements", "totals"),
+    [
+        ({"a.csv": _SHOP[:3], "b.csv": _SHOP[1:], "c.csv": [_SHOP[3]]}, ("100.00", "490.00", "390.00")),
+        (
+            {"a.csv": _SHOP[:3], "b.csv": _SHOP[1:], "c.csv": [_blank(r) for r in _SHOP[1:4]]},
+            ("100.00", "490.00", "390.00"),
+        ),
+        (
+            {"a.csv": _FEE_AND_CHARGE[:2], "b.csv": [_FEE_AND_CHARGE[1]], "c.csv": _FEE_AND_CHARGE[:1:-1]},
+            ("95.00", "120.00", "25.00"),
+        ),
+        (
+            {"a.csv": _THREE_DAYS[:4], "b.csv": _THREE_DAYS[1:], "c.csv": _THREE_DAYS[1:4]},
+            ("95.00", "80.00", "-15.00"),
+        ),
+        ({"a.csv": _NIL[:3], "b.csv": _NIL[1:], "c.csv": _NIL[2:0:-1]}, ("100.00", "83.00", "-17.00")),
+        (
+            {"a.csv": _AGAIN[:1], "b.csv": [_AGAIN[1]], "b-again.csv": [_AGAIN[1]], "c.csv": [_AGAIN[2]]},
+            ("95.00", "100.00", "5.00"),
+        ),
+    ],
+    ids=[
+        "the-day-goes-on",
+        "the-day-without-balances",
+        "a-charge-and-its-reversal",
+        "whole-days",
+        "nets-to-nil",
+        "uploaded-twice",
+    ],
+)
+def test_overlap_that_no_other_statement_contradicts_is_counted_once(
+    run_orders: Callable[..., list[Ordered]], statements: dict[str, list[str]], totals: tuple[str, str, str]
+) -> None:
+    """Golden: au-reco-2026q1 README "ISS-0061 variants" (ae), July, in every upload order. Two files share a
+    line, and a third one of that day does not fit between them as a second set would need it (or need not
+    be asked: the shared lines net to nil, or the two are one file uploaded twice). Source: CLAUDE.md
+    non-negotiable 5: what the statements settle is not called unknown."""
+    keys = (
+        "opening_balance_per_bank",
+        "closing_balance_per_bank",
+        "bank_net_movement",
+        "unexplained_difference",
+    )
+    for _, task, files in run_orders(statements):
+        _assert_totals(task, dict(zip(keys, (*totals, "0.00"), strict=True)))
+        assert {f["finding"] for f in _findings(task, files)} == {"repeated_lines"}
+
+
+def test_quarter_in_overlapping_exports_gives_the_golden_result(
+    run_orders: Callable[..., list[Ordered]],
+) -> None:
+    """Golden: au-reco-2026q1 README "ISS-0061 variants" (af). The golden statement in three exports that
+    overlap over days and over parts of them, in every upload order: the golden totals, each copy
+    reported."""
+    statements = {
+        "to-august.csv": [*JULY, *AUGUST],
+        "middle.csv": QUARTER[3:7],
+        "from-august.csv": QUARTER[4:],
+    }
+    for _, task, files in run_orders(statements, period=("2026-07-01", "2026-09-30")):
+        _assert_totals(task, EXPECTED["totals"])
+        assert {f["finding"] for f in _findings(task, files)} == {"repeated_lines"}
 
 
 # -- ISS-0055 variants -----------------------------------------------------------------------------
