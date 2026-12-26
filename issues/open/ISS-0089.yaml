@@ -86,7 +86,7 @@ related:
 - ISS-0087
 severity: high
 needs_human: false
-claimed_by: null
+claimed_by: fixer-62
 attempts: []
 notes: |
   Team 2, 2026-12-26. 2 was named by fixer-60 in ISS-0087; 1 and 3 are new. Not a duplicate: ISS-0087 is resolved, and its
