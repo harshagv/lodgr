@@ -153,3 +153,26 @@ notes: |
     and stays whole.
   - FOR TEAM 1, canaries for what only unit tests hold now: "UID2026-2027 4504" and "TFN404 500 878.50" stay readable, and
     "tax file number no. 876_543_202" is masked.
+resolved_on: 2026-12-26
+resolved_by_commit: f96ff91a0b647c897aa124e6d9808eaebe0ca3c3
+resolution: |
+  Fixed in f96ff91 (fixer-60); the contract and the tests in 483100d.
+
+  TEAM 2 (2026-12-26): full runs on main 032d2c4: unit 2,620 passed, PostgreSQL unit 155 passed, acceptance 983 passed /
+  2 failed on SQLite and on PostgreSQL, the same two tests, both of ISS-0038.
+  All 17 ids of failing_tests pass on both databases.
+
+  CHECKED with check-digit code of my own, written from the definitions and not from the app (scripts not committed), 8,000
+  numbers each:
+  - Account numbers behind a BSB and ":", in one piece, also with a whole number behind them: none readable.
+  - TFNs and Aadhaar numbers after the new signs and names, with "_" between the groups: none readable.
+  - 7,253 numbers with wrong check digits after a TFN name, and numbers without a name: none changed.
+
+  WHERE THE REST WENT, all to ISS-0089:
+  - An amount with commas or a date directly behind an account number (the user's decision above). CORRECTION: "No number
+    leaks" holds for numbers in one piece. Behind a BSB, one written in groups ("1234 5678 250,000") stays readable as a whole.
+    Older than this fix.
+  - The canaries for what only unit tests hold.
+  - What stays readable without being named in the contract: two number words after a short name, two "_" in one gap, a gap
+    without a sign, and "%" directly before a number. For Team 1 to name under NOT COVERED; no fix is proposed.
+  WHAT WAS STORED BEFORE THE FIX stays as it is.

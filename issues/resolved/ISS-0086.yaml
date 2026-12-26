@@ -86,3 +86,18 @@ notes: |
   - README, "Results of an older computation": "A fix can change how a figure is computed, or add a red flag to it."
   The same commit raises REVISIONS["ledger_vs_feed"] to 2, for ISS-0058 (figures, not a flag). No flag was added.
   Nothing is left to do here. The two tests named above pass, as before.
+resolved_on: 2026-12-26
+resolved_by_commit: 915de536b424ce0fe80cce0310cd1bb52adc9490
+resolution: |
+  The rule and its tests are in 84fc00c, the texts of the agents in 080381a, those of the code and the README in 915de53
+  (fixer-61).
+
+  TEAM 2 (2026-12-26): full runs on main 032d2c4: unit 2,620 passed, PostgreSQL unit 155 passed, acceptance 983 passed /
+  2 failed on SQLite and on PostgreSQL, the same two tests, both of ISS-0038.
+  The test of failing_tests and test_a_changed_rule_pack_makes_nothing_older pass on both databases.
+
+  CHECKED by reading: all four texts named in "actual", and the README, now say that a red flag on a figure that did not carry
+  it raises the number. None says the opposite any more. No flag was added by this merge.
+
+  WHERE THE REST WENT: nothing is left. That no test sees an old flag that stands in more cases is said in the contract and in
+  app/computations.py, and stays with the fixer and the reviewer. That the flag of ISS-0038 raises GSTR-3B is in the notes there.

@@ -247,3 +247,28 @@ notes: |
   USER DECISION (2026-12-26): "A FALSE BREAK THAT BECAME A WRONG OK RUN" above is accepted for now, and the fix is merged
   with it. The cost was named: a wrong total in an ok run in 34 of 640,000 accounts with all lines on one day, against
   61,544 false breaks that are now right. It is not a reason to keep this issue open; the rule for it is asked for in ISS-0061.
+resolved_on: 2026-12-26
+resolved_by_commit: 915de536b424ce0fe80cce0310cd1bb52adc9490
+resolution: |
+  Fixed in 915de53 (fixer-61); the rulings and the tests in 10b4431.
+
+  TEAM 2 (2026-12-26): full runs on main 032d2c4: unit 2,620 passed, PostgreSQL unit 155 passed, acceptance 983 passed /
+  2 failed on SQLite and on PostgreSQL, the same two tests, both of ISS-0038.
+  All 16 ids of failing_tests pass on both databases.
+
+  CHECKED through the task API with statements of my own (scripts not committed), against the points of "actual":
+  - One day that runs on both ways, alone: ok, line_order_not_settled, opening and closing null.
+  - Lines stated alike, or without a balance, that may be two: unknown, repeat_not_settled, and the finding names the lines of
+    both files; the same with the days before and after uploaded.
+  - Dates in neither order: unknown with the breaks, as ruled. A shared charge and refund that net to nil: ok, counted once.
+  - The one-day statement without balances between two others: ok, net 29.00, 100.00 -> 129.00, no false break.
+
+  WHERE THE REST WENT:
+  - "A FALSE BREAK THAT BECAME A WRONG OK RUN": accepted for now by the user (2026-12-26, above); its rule is asked for in
+    ISS-0061, with a proposal and its cost.
+  - A one-day file that lies by chance in another, and a missing statement at an edge that nothing names: no fix is proposed; two
+    sentences for the contract, in the notes of ISS-0061. The first is more frequent than the 11 above say, which are only the
+    results that this fix made wrong.
+  - The slow run on many files of equal lines: ISS-0090.
+  - Two files with the same lines without balances (the 27 above) are a re-upload by the contract.
+  - India's reconciliation: ISS-0057.
