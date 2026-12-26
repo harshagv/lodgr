@@ -62,11 +62,12 @@ THE CONTRACT, for whatever is masked before it is stored, shown or logged: agent
    But the comma may be one of a list, and the figure's first digits the last ones of the number ("12 345 678,200.50" in a
    CSV file). So before an amount with commas:
    - several groups with spaces between that have too few digits together ("12 345") are read with the digits up to its
-     first comma, and masked if those are enough. One group is a code, also with a dash in it ("4-1010", as in MYOB);
+     first comma, and masked if those are enough. One group is a code, also with a dash in it ("4-1010", as in MYOB), but
+     not directly behind a BSB, where no code is written: there it is read so too ("BSB 062-000, 1234 567,200.50");
    - of several groups with enough digits none is shown ("123 456 789,200.50": 789 is what the amount shows already);
    - ``BSB`` takes its six digits first ("BSB 062 000,123 456").
-   The cost, accepted by the user: an account number of six to eight digits in two groups, the first of 3 to 5, stays
-   readable with an amount directly behind it ("account 1234 567,200.50").
+   The cost, accepted by the user: after an account word a number of six to eight digits in two groups, the first of 3 to 5,
+   stays readable with an amount directly behind it ("account 1234 567,200.50").
    After a dash alone ("12345678-1,200.50") the figure stays whole where enough digits stand before it. Fewer, and a date of
    digits and dashes only ("12345678-2026-09-15"), are read with it as one number.
 
@@ -779,6 +780,13 @@ NUMBER_BEFORE_A_COMMA: dict[str, list[str]] = {
         "account «123-457-862»,200.50",
         "account «1234-863»,200.50",
         "account «1234 064»,200.50",  # no amount begins with 0
+    ],
+    # no ledger code is written there, so one group with too few digits is none (ISS-0089)
+    "behind-a-bsb": [
+        "BSB «062-889», «1234 897»,200.50",
+        "BSB: «062-890»; «123 898»,250.50",
+        "BSB/Account: «062-891»: «5900 89»,500",
+        "BSB «062-892»\t«12 899»,200.50",
     ],
     # "000,123" and "865,123" are no amounts
     "bsb-with-a-space": ["BSB «062 000»,«123 864»", "BSB «062 865»,«123 865»"],

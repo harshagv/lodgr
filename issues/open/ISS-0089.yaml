@@ -227,5 +227,15 @@ notes: |
   TRIED WRONGLY: 26 lazy or over-eager builds (strict everywhere, no exception, one for dates too, amounts taken out before a TFN, only
   with cents, only in threes, only behind a BSB, no facts, one space only, four digits always shown, and so on). 24 fail at least one
   case. The others: the mask before a figure (first trap; a unit test has it), and one that is only slower.
-  LEFT OPEN, no test holds it: behind a BSB no ledger code is written, so the strict rule would cost nothing there and keep "BSB 062-000,
-  1234 567,200.50" masked. The decision says otherwise; asked in the report of this session.
+  9. BEHIND A BSB, NOT YET DECIDED BY THE USER (in the last commit of the branch, on its own; without it the rest holds as written
+     above). Directly behind a BSB no ledger code is written, so one group with too few digits before an amount with commas is no code
+     there either: "BSB 062-000, 1234 567,200.50" stays masked, as today. The decision of 2026-12-26 says otherwise, for every place.
+     Recommended by Team 1 and by the orchestrator. MEASURED, 5,000 numbers of 6 to 10 digits in groups behind a BSB, ",200.50" or ",200"
+     directly behind: readable today 0 %, as decided 12, so 0; everything else the same.
+     THE COST: "BSB 062-000, 4010 12,000.50" loses digits, as today. Nobody writes a code there. Not covered by it: an account word behind
+     the BSB ("BSB 062-000 account 1234 567,200.50"), where the rule for account words holds.
+     ONE CASE MORE, a guard that passes today and fails with the trial build of the points above:
+     tests/canaries/test_number_spellings.py::test_number_whose_last_digits_look_like_an_amount_stays_masked[behind-a-bsb].
+     UNIT CASES: 4 may change, not 5; test_which_number_is_behind_a_bsb stays as it is.
+     FOR THE FIXER: in the check for several groups, count one group too if it begins where the pair of a BSB and its sign ends (_BSB_WORD,
+     _TO_NUMBER, _BSB, the sign and spaces). IF THE USER SAYS NO: revert that commit, nothing else.
