@@ -24,6 +24,10 @@ failing_tests:
 - tests/canaries/test_number_spellings.py::test_figure_behind_an_account_number_in_an_address[figure-amount]
 - tests/canaries/test_number_spellings.py::test_figure_behind_an_account_number_in_an_address[figure-date]
 - tests/canaries/test_number_spellings.py::test_figure_behind_an_account_number_in_an_address[figure-code]
+- tests/canaries/test_number_spellings.py::test_figure_behind_an_account_number_in_an_address[figure-behind-a-year]
+- tests/canaries/test_number_spellings.py::test_number_that_ends_like_a_year_is_masked_before_a_figure[before-an-amount]
+- tests/canaries/test_number_spellings.py::test_number_that_ends_like_a_year_is_masked_before_a_figure[before-a-date-or-a-time]
+- tests/canaries/test_number_spellings.py::test_number_that_ends_like_a_year_is_masked_before_a_figure[directly-after-its-name]
 expected: |
   USER DECISIONS. 2026-12-25 (ISS-0084): "Another figure behind the account number does not keep it readable". 2026-12-26
   (ISS-0087): that an amount with commas or a date directly behind an account number loses digits to it "gets an issue of its
@@ -150,8 +154,8 @@ notes: |
   NEXT: Team 1 (done), then a fixer. First of all open issues.
 
   TEAM 1 (2026-12-26, branch tests/2026-12-26-figures-and-third-statements): ruled, in rule 1 ("A figure behind the number"),
-  RULINGS and NOT COVERED of the docstring of tests/canaries/test_number_spellings.py. READY FOR A FIXER. 27 new cases: 21 fail
-  today, 6 are guards that pass. The three canaries that the user asked for are among the guards.
+  RULINGS and NOT COVERED of the docstring of tests/canaries/test_number_spellings.py. READY FOR A FIXER. 35 new cases: 25 fail
+  today, 10 are guards that pass (8 of them, 4 and 4, came with point 8). The three canaries that the user asked for are among the guards.
   WHAT IS DECIDED, and what the rulings add:
   1. FIGURES: every form in the table of rule 6, the day before a month's name among them, and amounts with commas in threes or
      as in India, with or without cents. One that begins with 0 is none.
@@ -170,6 +174,20 @@ notes: |
   6. BSB: its six digits come first. "BSB 062 000,123 456" has "000,123" in it, "BSB 062 123,456 789" even looks like an amount.
   7. ADDRESSES: the number is masked however the address is encoded. A figure whose own signs are encoded (1%2C200) may break, as such a
      date may already: NOT COVERED.
+  8. A NUMBER THAT ENDS LIKE A YEAR (found by the orchestrator in the review of this work; live today, and still there in the first
+     trial build). "2029-12" is taken for a month though the 12 belongs to what follows: "2345 6789 2029-12,000.50" (a valid Aadhaar
+     number), "account 1234 2029-12,000.50", "account 1234 2029-12 Sep 2026" stay readable. Ruled in rule 6: a month or a financial
+     year whose last two digits begin an amount with commas or decimals, a date or a time is none. 300 numbers each that end with
+     20yy, readable today -> trial build: before "-12,000.50", "-12,000", "-10,50,000.00" Aadhaar 100 % -> 0, account numbers and
+     behind a BSB 100 -> 0; before "-12 Sep 2026", "-12/09/2026", "-12.09.2026", "-10:30", "-12.50" account numbers 100 -> 0 (Aadhaar 0 today).
+     Whole dates stay complete before a comma ("account 4010 2026-09-12,500.50"), and so do "2026-10, 2026-11" and "2026-10,2026-11".
+     THE COST: "account 2026-10,250", a month from 10 to 12 or a financial year directly before the next field of a CSV file, loses
+     digits after an account word (NOT COVERED); and a ledger code from 1900 to 2099 before a dash alone and such a figure
+     ("account 2029-12,000.50") does, as every other code there does today ("account 4010-12,000.50").
+     DIRECTLY AFTER ITS NAME an Aadhaar number with the right check digits is masked also before "-12" or "-09-15.pdf" ("UID: 2345 6789
+     2034-12"): 100 % readable today, 0 in the trial build. As ruled for "_" (ISS-0085). "UID2026-2027 4504" stays readable, as the user asked.
+     WITHOUT ITS NAME it stays readable, NOT COVERED: one in ten numbers of eight digits before a month passes the check digits by chance,
+     and one Aadhaar number in fifty ends with 19yy or 20yy.
   MEASURED with data of my own (script not committed), today -> trial build, in %, 5,000 numbers of 6 to 14 digits in 25 groupings for
   each figure, behind 8 leads; 400 ledger codes for each:
     behind the number                        readable      figure broken    ledger codes changed
@@ -182,12 +200,15 @@ notes: |
   for 250,000 in the trial build: the number and 250 pass for a TFN there, and the mask is joined to the amount.
 
   FOR THE FIXER. Only app/masking.py. The trial build passes all of tests/ but the two cases of ISS-0038, and the unit tests but the
-  three named below:
+  five named below:
   - _find(): look for the figures behind digits first. Cover all of them, look for the bank numbers (_BANK, _ANY_DIGITS and
     _BEHIND_A_BSB) in what is left, and ask for each figure whether one of these ends where the figure's gap begins. If not, take
     the cover off again where the contract says that the digits are read with it (a dash alone; an amount with commas behind several
     groups), and look a second time. So "judged by itself" needs no digit counts of its own, and facts and BSBs come with it.
-  - The gap may be one space or more, " -" and " - ". _NO_ACCOUNT stays as it is.
+  - The gap may be one space or more, " -" and " - ". _NO_ACCOUNT changes for point 8 only.
+  - Point 8: a lookahead behind the month and the financial year in _NO_ACCOUNT, and for the comma behind the same two in _IN_DIGITS (_ENDS_NONE
+    knows the other forms already). For the name: _WITH_UNDERSCORES looks before the dates are covered; let it also take a number without
+    "_" if a year, a dash or a slash and two digits begin at its last group.
   TRAPS:
   - A figure behind digits and the same one behind their mask must be judged alike: count "•" as a digit before the gap. unit/
     test_masking_side_by_side.py::test_masking_pairs_and_underscores_twice_changes_nothing_more finds it, no canary does.
@@ -195,10 +216,14 @@ notes: |
     an amount and more digits follow that ("275 655 250,000-504 134"): then the gap is gone.
   - "2026-09-606-140" is no month: a form of digits and dashes must not go on with a dash and a digit.
   - Going back over all the digits before each figure takes quadratic time (test_long_row_of_digits...): 24 characters are enough.
-  UNIT CASES THAT MAY CHANGE, all in unit/test_masking_side_by_side.py, 3, no others:
+  UNIT CASES THAT MAY CHANGE, all in unit/test_masking_side_by_side.py, 5, no others:
   - test_which_number_is_behind_a_bsb, "BSB 062-000, 1234 567,200.50": stays as it is but for the BSB (the user's decision).
   - test_a_date_that_a_bank_number_begins, both cases: 1992/93 and 01-2026 stay whole now, and the 23456790 behind the second one
     is no part of an Aadhaar number any more.
+  - test_which_groups_with_underscores_are_a_number, "aadhaar 2345-6789-2029-10-09", and test_a_number_joined_to_its_name,
+    "aadhaar2345-6789-2029-10-09": masked now, as "aadhaar 2345_6789-2029-10-09" is already (point 8).
+  TRIED WRONGLY for point 8: 18 more (only Aadhaar numbers, only account numbers, only months, every comma, only with cents, whole dates
+  too, the word without the check digits, and so on); each fails at least one case.
   TRIED WRONGLY: 26 lazy or over-eager builds (strict everywhere, no exception, one for dates too, amounts taken out before a TFN, only
   with cents, only in threes, only behind a BSB, no facts, one space only, four digits always shown, and so on). 24 fail at least one
   case. The others: the mask before a figure (first trap; a unit test has it), and one that is only slower.

@@ -128,7 +128,11 @@ THE CONTRACT, for whatever is masked before it is stored, shown or logged: agent
    | amounts with two decimals | 120000.50, 1,200.50 |
 
    Not so an amount with commas behind an Aadhaar number or a TFN: that is masked also where its last digits begin one
-   ("876 543 202,500").
+   ("876 543 202,500"). Nor a month or a financial year whose last two digits begin what follows, an amount with commas or
+   decimals, a date or a time: "1234 2029-12,000.50" is a number and an amount, "1234 2029-12 Sep 2026" a number and a
+   date, and rule 1 says what becomes of them ("2026-10,2026-11" are two months). And directly after its name (rule 3) an
+   Aadhaar number with the right check digits is masked also where its last four begin a date, a month or a financial year
+   ("UID: 2345 6789 2034-12"): the word is better evidence than the look of a date.
 
    *How much may be shown.* Of numbers side by side each shows at most its own last three or four digits. But digits
    in a row may also hold two numbers that overlap: in "2027 2345 6789 1077" the first twelve digits and the last twelve
@@ -177,8 +181,9 @@ ZZZ Bank 0012..."), the second of two ("from A/c 0012... to 0013..."), or with l
 IFSC, which in Indian statements is often the reference of a UPI payment; a compact date (20260901) after a word,
 which is masked; a "%" directly before a number whose first two digits read as an encoded character with it
 ("%12345678"). Digits behind a number or a code that nothing tells from its own, and that are read with it: a whole
-amount ("account 4010 1200"), "15 Sep" without a year, "15th Sep 2026", "15 09 2026", "12%".
-For rules 6 and 7: "15 09 26" with nothing but spaces before a TFN; numbers written together without any sign between
+amount ("account 4010 1200"), "15 Sep" without a year, "15th Sep 2026", "15 09 2026", "12%"; and a month before a field of a CSV file ("account 2026-10,250").
+For rules 6 and 7: an Aadhaar number without its name whose last four digits begin a date, a month or a financial year
+("2345 6789 2034-12"), which reads as eight digits and a month; "15 09 26" with nothing but spaces before a TFN; numbers written together without any sign between
 (eighteen digits); groups with one space here and two there; whether the last digits of a number are shown when
 another follows; whether a date or an amount whose own signs are percent-encoded (31%2F03%2F2027, 1%2C200) stays
 readable beside a number;
@@ -929,6 +934,48 @@ DATES_BESIDE_FIGURES: dict[str, list[str]] = {
     "month-or-financial-year": ["September 2026 1200 5250", "2026-2027 1150"],
     "amount": ["NEFT 20450004 4500.50"],
 }
+# A number whose last group looks like a year, so that a month or a financial year seems to follow; readable today (ISS-0089).
+YEAR_AT_THE_END: dict[str, list[str]] = {
+    "before-an-amount": [
+        "«2345 6789 2001»-12,000.50",
+        "UID: «2345 6789 2017»-12,000",
+        "ref «2345-6789-2029»-10,50,000.00 CR",
+        "«2345 6789 2038»-39,500.25",
+        "«2345 6789 2040»/41,000.50",
+        "account «1887 2029»-12,000.50 CR",
+        "A/c No. «887 2049»-12,000",
+        "BSB «062-887», «1888 2034»-12,000.50",
+        "account «1889 2035»-12.50",
+    ],
+    "before-a-date-or-a-time": [
+        "account «1890 2029»-12 Sep 2026",
+        "a/c «1891 2030»-12/09/2026",
+        "acct: «1892 2031»-12.09.2026.pdf",
+        "account no. «1893 2033»-10:30",
+    ],
+    "directly-after-its-name": [
+        "UID: «2345 6789 2055»-12",
+        "Aadhaar no. «2345 6789 2064»-09-15.pdf",
+        "aadhaar card «2345 6789 1991»-92",
+        "uid-«2345-6789-2072»-10-05.pdf",
+    ],
+}
+# Readable today, and to stay so.
+MONTHS_BESIDE_A_COMMA: dict[str, list[str]] = {
+    "list-of-months": [
+        "account 2026-10,2026-11",
+        "account_2026-11, 2026-12.pdf",
+        "GSTR-3B 2026-10,2026-11,2026-12",
+    ],
+    "code-and-month": [
+        "account 4010 2026-12",
+        "account 4010 2026-09,250.50",  # no amount begins with 0
+        "account 4010 2026-12, 12,000.50",
+        "account 4010 2026-27, 5,000",
+    ],
+    "whole-date": ["account 4010 2026-09-12,500.50", "account,2026-10-11,500.50"],
+    "wrong-check-digits": ["UID: 2345 6789 2034-12", "Aadhaar no. 2345 6789 2065-09-15.pdf"],
+}
 # The same where the year or the digits are joined to the name of an identifier; readable today (ISS-0089, asked for by
 # the user).
 FIGURES_JOINED_TO_A_NAME = ["UID2026-2027 4504", "TFN404 500 878.50"]
@@ -1082,6 +1129,7 @@ READABLE: dict[str, list[str]] = {
 GROUPS = (
     *(BANK_WORDS, SPACES_AND_DASHES, JOINED, WRONGLY_MASKED_TODAY, READABLE),
     *(BEHIND_OTHER_DIGITS, BESIDE_OTHER_DIGITS, DATES_BESIDE_FIGURES, NO_ACN),
+    *(YEAR_AT_THE_END, MONTHS_BESIDE_A_COMMA),
     *(UNDERSCORES, NO_IDENTIFIER_WITH_UNDERSCORES, BEHIND_A_BSB, NO_ACCOUNT_BEHIND_A_BSB),
     *(IN_GROUPS_BEHIND_A_BSB_BEFORE_A_FIGURE, FIGURE_BEHIND_A_NUMBER, LEDGER_CODE_BEFORE_A_FIGURE),
     NUMBER_BEFORE_A_COMMA,
@@ -1252,6 +1300,20 @@ def test_date_or_amount_beside_figures_is_readable(shown: Shown, kind: str) -> N
     """Source: app/masking.py ("keep ordinary amounts readable") and CLAUDE.md "Audit trail". Rule 6: the digits of
     a date, a financial year or an amount are no part of a number, so they do not make one up with a figure."""
     assert faults(DATES_BESIDE_FIGURES[kind], *shown) == {}
+
+
+@pytest.mark.parametrize("figure", YEAR_AT_THE_END)
+def test_number_that_ends_like_a_year_is_masked_before_a_figure(shown: Shown, figure: str) -> None:
+    """Source: CLAUDE.md "Data protection" and the user's decision of 2026-12-26 (ISS-0089: an amount with commas or a date
+    is no part of the number before it). Rule 6: the 12 of "2029-12,000.50" belongs to the amount, so 2029-12 is no month."""
+    assert faults(YEAR_AT_THE_END[figure], *shown) == {}
+
+
+@pytest.mark.parametrize("kind", MONTHS_BESIDE_A_COMMA)
+def test_month_or_date_before_a_comma_is_readable(shown: Shown, kind: str) -> None:
+    """Source: app/masking.py ("keep ordinary amounts readable") and CLAUDE.md "Audit trail". Rules 5 and 6: months and whole
+    dates stay what they are, in a list and before the next field of a CSV file."""
+    assert faults(MONTHS_BESIDE_A_COMMA[kind], *shown) == {}
 
 
 def test_acn_after_its_name_stays_readable(shown: Shown) -> None:
@@ -1616,6 +1678,8 @@ def test_figure_behind_an_account_number_in_a_file_name(harness: Harness) -> Non
         "account «12345874» 1,200.50.pdf",
         "A-c No. «001234567875» 15.09.2026.pdf",
         "BSB%20«062-876»%2C%20«1234%205876»%20250,000.pdf",
+        "UID «2345 6789 2086»-09-15.pdf",
+        "account «1894 2037»-12,000.50.pdf",
         "account 4010 15 Sep 2026.csv",
         "account 4-1010 12,000.50.csv",
     ]
@@ -1691,6 +1755,8 @@ NAMED_FACTS: dict[str, dict[str, Any]] = {
         "drawings_account": "4010 12,000.50",
         "suspense_account": "ledger 40101 120,000.50 of 15/09/2026",
         "clearing_account": "«12 345 881»,200.50",
+        "nominee_aadhaar": "«2345 6789 2093»-12",
+        "escrow_account": "«1895 2039»-12,000.50",
     },
     "as-before": {"tfn_text": "«876 543 438»", "aadhaar_text": "«2345 6789 0343»", "pan": "«ZZZPL3011Q»"},
 }
@@ -1951,6 +2017,7 @@ FIGURES_IN_ADDRESSES = {
     "figure-amount": "/documents?q=account%20«12345885»%201,200.50",
     "figure-date": "/documents?q=account+«12345886»+15/09/2026&page=2",
     "figure-code": "/documents?q=account%204010%2012,000.50",
+    "figure-behind-a-year": "/documents?q=account%20«1896%202041»-12,000.50&page=2",
 }
 MARKED_ADDRESSES = (
     BESIDE_IN_ADDRESSES
