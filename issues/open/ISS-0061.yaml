@@ -110,3 +110,10 @@ notes: |
   _room() with the uploaded statements that are in neither; if there is room, the pair is open and the lines stated on both are
   disputed, as _relate() does for a direct one. A dispute lasts through later joints already. REVISIONS["ledger_vs_feed"] goes
   up by one. ISS-0090 (time) after this. If India takes this module (ISS-0057), this comes with it.
+
+  USER DECISION (2026-12-26): the rule AS PROPOSED above. Two statements that state a line alike are also in doubt when lines of
+  other statements of that day fit between them: unknown, repeat_not_settled, unless the shared lines net to nil. The cost
+  named to the user: up to 0.6 % of the right results become unknown (the orchestrator's simulation), and in 5 of about 78,000
+  made-up accounts a wrong total appears that was not there before. NOT named before the decision: the higher rates in Team 2's
+  table above, up to 3.3 % where files overlap and a third of them have no balances. The user was told right after.
+  NEXT: Team 1 (contract, the test above, the two sentences for "Not detectable, so not promised"), then a fixer; after ISS-0089.

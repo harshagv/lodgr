@@ -123,3 +123,10 @@ notes: |
     unit/test_masking_spellings.py::test_masked_numbers_side_by_side_stay_masked. A figure behind digits and the same figure
     behind their mask must be judged alike.
   - Texts stored before the fix stay as they are.
+
+  USER DECISION (2026-12-26): the rule AS PROPOSED above, with its exception. An amount with commas or a date is never a part
+  of the number that stands before it with only spaces between; it stays whole, and what stands before it is judged by itself.
+  The cost was named: an account number of six to eight digits in two groups with an amount directly behind a comma ("account
+  1234 567,200.50") becomes readable, masked today. The strict rule was offered and not taken, as ledger codes would stay masked.
+  The user was told that this is a leak that is live today, older than the fix for ISS-0087.
+  NEXT: Team 1 (contract, the three tests above and the canaries of ISS-0087), then a fixer. First of all open issues.
