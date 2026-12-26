@@ -71,14 +71,20 @@ the log as client data. PostgreSQL writes a log of its own, which Lodgr does not
 A bank account number is recognised only directly after a word that calls it one: account, a/c, acct, BSB, acc
 or ac, with or without "no" or "number" ("A/c No. 123...", "bank_account=123..."). It is masked from 6 digits,
 or from 8 where the word may mean something else ("paid on account, 12000000"). A whole amount that long is
-masked there too. Dates, amounts with two decimals, ids and GSTINs stay readable, and so does an ABN, except
+masked there too. Dates, amounts with commas or two decimals, ids and GSTINs stay readable, and so does an ABN, except
 directly after such a word. An ACN stays readable directly after "ACN" if its check digit is right.
+
+An amount with commas or a date behind a number is no part of it: in "account 12345678 1,200.50" only the number is
+masked, and in "account 4010 12,000.50" nothing is, as a ledger code has fewer digits. So an account number of six to
+eight digits in two groups also stays readable when an amount follows directly behind a comma ("account 1234
+567,200.50"), and one whose own groups look like a date may ("account 5521 02-07-46").
 
 The account number behind a BSB, 5 to 10 digits, is masked too when a comma, "/", ";", ":", "|", a tab or a line
 break stands between the two ("BSB/Account: 062-000/12345678"), and so is a whole amount there; it stays readable
 when the BSB is in brackets or no word stands before it. Where more than ten digits stand there in groups, only the
 first group counts: with 5 to 10 digits it is masked, and a balance behind it stays readable ("12345678 1200"); with
-fewer, all of them stay readable ("1234 5678 1200").
+fewer, all of them stay readable ("1234 5678 1200"). Those of an amount with commas or of a date do not count: in
+"1234 5678 250,000" the first eight are masked.
 
 "_" between the groups of an Aadhaar number or a TFN counts only directly after its name, or signs and "no" or
 "number" after that. The names are Aadhaar, Aadhar, UID, TFN, Aadhaar card and tax file number, also written as

@@ -240,3 +240,68 @@ notes: |
      UNIT CASES: test_which_number_is_behind_a_bsb stays as it is, also where Team 2's notes above say that it changes.
      FOR THE FIXER: in the check for several groups, count one group too if it begins where the pair of a BSB and its sign ends (_BSB_WORD,
      _TO_NUMBER, _BSB, the sign and spaces).
+
+  FIXER-62 (2026-12-27, branch fix/ISS-0089-figures-behind-numbers from 7d8b2cc):
+  - BUILT, app/masking.py, as Team 1 planned it. _figures finds the figures behind digits or behind their mask. _apart covers
+    them, looks for the bank numbers in what is left, and takes the cover off again where the contract has the digits read
+    together (a dash alone; an amount with commas behind several groups, or behind a BSB). The numbers behind a BSB are looked
+    for first, and the search for the others knows where they end: in a fact it asks for 8 digits, behind a BSB 5 are enough
+    ({"bank_account": "BSB 062-000: 5167 211 200,000"}; found in the review). The other way round it makes no difference: none
+    of 240,000 texts, each as a text and as a fact. Point 8: a lookahead behind the month and the financial year
+    (_BEGINS_NO_OTHER), and _AFTER_ITS_NAME for an Aadhaar number after its name. README "Logs" says what is masked and what
+    stays.
+  - A LEAK THAT THE TRIAL BUILD HAS TOO, not in the contract: in the audit log, in a fact named for a bank account, the last
+    three digits of an amount may begin the next number of a list, say a BSB and an account number without the word BSB:
+      {"bank_account": "063 123,456 789 012"}   main "••3123,•••••9012"; trial build: all of it readable
+    Numbers of 8 to 12 digits in threes, directly behind a comma and two groups of digits with a space between: readable on
+    main 0 %, in the trial build 52 to 59, now 0. If they are 8 digits or more with those three and fewer without, they are
+    read as on main (_no_lists). No canary holds this, unit cases do. FOR TEAM 1: a sentence in rule 1 or 2, and a canary.
+  - MASKED ON MAIN AND NOT ANY MORE, all that I found in 900,000 numbers and 744,000 random texts:
+      a. the cost the user accepted: one group with too few digits before an amount directly behind a comma ("account 1234
+         567,200.50"). 1.1 % of the numbers of 6 to 14 digits after an account word there. Where 8 digits are asked for
+         ("Account, ", "acc ", a fact with any such name) that group may have up to seven: "Account, 867019 40,250,000".
+         A BSB without the word BSB is such a number too: "account 063 123,456 789 012" (456 789 012 is readable on main).
+      b. a number whose last groups look like a date or a month behind a space: "account 5521 02-07-46", "account 0511
+         10-2026/09/15". Nothing tells it from a code and a date (rule 6). 1 in 4,700 numbers in random groups, 62 of these 68
+         with spaces and dashes mixed. The trial build does the same.
+      c. digits that made up a number only with those of a figure (rule 1); and "BSB 062-000, 1234 5678 2029-12,000.50", as
+         the orchestrator found.
+      d. a TFN or an Aadhaar number with letters or ".30" joined behind it ("9129 7061 0625bsb"), which is no number for the masker
+         anywhere, where main took digits of the date before it for a part of it. 88 -> 91 % readable; with nothing joined 0 -> 0.
+  - MEASURED with check-digit code of my own (scripts not committed), 480,000 numbers of 5 to 14 digits in random groups, main ->
+    now, in %:
+      behind the number                            readable        figure broken
+      after an account word
+        spaces or a minus sign, an amount          0 -> 0.03       99 -> 0.04
+        the same, a date, a month's name, a time   0.01 -> 0.03    99 -> 0
+        a dash alone, any of these                 0.02 -> 0.07    99 -> 0.1
+        "," directly, an amount                    0 -> 1.1        0 -> 0
+      behind a BSB
+        spaces or a minus sign, an amount          5.7 -> 1.6      24 -> 0.05
+        the same, a date, a month's name, a time   4.7 -> 1.5      18 -> 0
+        a dash alone, any of these                 13.5 -> 1.1     42 -> 0.7
+        "," directly, an amount                    1.7 -> 1.7      0 -> 0
+    What is left behind a BSB looks like a second BSB (123-456) or begins with a date, as on main. A date of digits and dashes
+    only after a dash alone is read with the number, as ruled: 98 % broken, as on main.
+    In a fact named for a bank account, a BSB before the number: 180,000 of 5 to 14 digits, in %:
+                                                 readable        figure broken
+        spaces or a minus sign                   0.34 -> 0.54    65 -> 3.8
+        a dash alone, but for digits and dashes  0.24 -> 0.24    76 -> 4.9
+        "," directly or with a space             0.54 -> 0.55    8 -> 8
+    Readable are numbers that look like a second BSB or a date, as in a text. Broken are almost only amounts with five to seven
+    more digits behind them ("5167 211 200,000 12 345"): _no_lists takes the comma for one of a list there. Without it 42 % of
+    the lists that it is for would be readable behind a BSB. The rest, 0.1 % behind spaces or a minus sign and 0.5 % behind a
+    dash alone, are TFNs that number and figure make up together, and numbers like 319-592. No digit of a number shows more than
+    on main there. Directly behind a comma all is as on main.
+    Ledger codes of 3 to 5 digits before a figure with spaces between: 28 to 74 % changed on main, now none. Behind a BSB they are
+    as on main (point 9). Aadhaar numbers that end like a year, after their name, before "-12", "-12,000.50" and the like:
+    29 % readable on main, now none of 20,000.
+  - NOTHING ELSE CHANGES: of the 744,000 random texts, plain, encoded and facts, 28,621 come out otherwise, each with a figure
+    behind digits or their mask. One effect of that: a word joined to such a figure counts as a word now ("4010 1,200BSB 062-000").
+  - MASKED TWICE: 9 of 672,000 texts change again; on main these do not. In 8 of them digits, a date and "BSB" stand together without
+    any sign ("952026/27BSB 062-000"): the second time the BSB is masked too. An ACN joined to a masked number, as on main.
+  - TIME: 744 kinds of long texts, 65,000 characters: 0.15 s at most (0.11 on main), as a fact 0.18; four times the length takes
+    four times as long. An ordinary line takes 6 to 45 microseconds more, 23 to 39 %.
+  - TESTS: all ids of failing_tests pass. Existing unit cases changed: the 4 listed above, no others. New ones in
+    unit/test_masking_figures.py. Of 46 ways to break the code the unit tests catch all, the canaries 26.
+    FOR TEAM 1: no canary holds the end of a number behind a BSB in a fact, unit cases do.

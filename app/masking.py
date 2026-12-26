@@ -21,6 +21,10 @@ number behind the BSB, of 5 to 10 digits, after one of , / ; : | or a tab or a l
 to one of the other words before the two ("BSB/Account: 062-000/12345678"). A figure behind that number, a balance say,
 does not keep it readable ("BSB 062-000: 12345678 1200"; ISS-0087).
 
+An amount with commas or a date behind a bank number is no part of it (``_figures``; ISS-0089). It stays whole, and the
+digits before it are judged by themselves: "account 4010 12,000.50" has a ledger code. But the comma may be one of a list
+("12 345 678,200.50"): ``_apart`` and ``_no_lists`` say where such digits are read together all the same.
+
 "_" between the groups of an Aadhaar number or a TFN counts only directly after a name of it, or signs and "no" after
 that (TFN_876_543_202.pdf, "Aadhaar card (2345_6789_0130)"; ISS-0085, ISS-0087): names of files have it between digits
 of any kind.
@@ -199,9 +203,11 @@ _BANK = re.compile(
 # The account number behind the BSB that such a word names, after one sign, a tab or a line break. It has 5 to 10
 # digits: neither a second BSB (062-000) nor the first ten of more. Two spaces may stand in it, or end it. Of more than
 # ten digits in groups the first group alone is one, if it has as many: a balance may stand behind it. The first digits
-# of an amount with commas are none of its own either: of "12345678 1,200.50" only "1," is left here (_COMPLETE).
+# of an amount with commas are none of its own either: of "123-456-1,200.50" only "1," is left here (_COMPLETE).
+_NAMED_BSB = rf"(?=[Bb]){_BSB_WORD}{_TO_NUMBER}{_BSB}"
+_BSB_AND_SIGN = re.compile(rf"{_NAMED_BSB}(?! *+\d)\s*+[,/;:|]?+\s*+")
 _BEHIND_A_BSB = re.compile(
-    rf"(?=[Bb]){_BSB_WORD}{_TO_NUMBER}{_BSB}(?! *+\d)\s*+[,/;:|]?+\s*+(?!\d{{3}}-\d{{3}}(?!-?\d))"
+    rf"{_BSB_AND_SIGN.pattern}(?!\d{{3}}-\d{{3}}(?!-?\d))"
     rf"(?P<num>\d(?:{_WIDE}\d){{4,9}}(?=(?:  ?|-)\d{{1,3}}(?:,\d\d\d?)*,\x01)"
     rf"|\d(?:{_WIDE}\d){{4,9}}+(?!{_WIDE}\d)|\d(?:[ -]?\d){{4,9}}+(?![ -]?\d)|\d{{5,10}}(?!\d)){_MORE}"
 )
@@ -246,12 +252,25 @@ _MONTH_NAME = (
     "|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
 )
 _AMOUNT = r"(?:(?<!\d)(?P<whole>\d++)|(?<=\d))\.\d\d(?!\.?\d)"
+_WITH_COMMAS = (
+    r"(?:[1-9]\d{0,2}(?:,\d{3}(?!\d))++|[1-9]\d?(?:,\d\d(?!\d))++,\d{3}(?!\d))"  # 12,345,678 or 1,00,000
+)
+_WITH_MONTH_NAME = rf"{_ANY_DAY}[ -]{_MONTH_NAME}[ -](?:{_YEAR}|\d\d)(?!\d)"  # 15 Sep 2026, 5-Sep-26
+_DAYS_AND_TIMES = (
+    rf"{_ANY_DAY}(?:-{_ANY_MONTH}-|/{_ANY_MONTH}/|\.{_ANY_MONTH}\.)(?:{_YEAR}|\d\d)",  # 15-09-2026, 5/9/26, 15.09.26
+    rf"{_ANY_DAY}/{_ANY_MONTH}",  # 15/09
+    r"(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?",  # 10:30, 10:30:15
+)
 
-# What follows a word for a bank number and is none: dates, months, financial years, amounts with two decimals.
+# What follows a word for a bank number and is none: dates, months, financial years, amounts with two decimals. But no
+# month or financial year whose last two digits begin another figure: "1234 2029-12,000.50" is a number and an amount.
 _DATE = rf"(?:{_YEAR}-{_MONTH}-{_DAY}|{_ANY_DAY}-{_ANY_MONTH}-{_YEAR})"
+_BEGINS_NO_OTHER = (
+    rf"(?!{_WITH_COMMAS}|[1-9]\d\.\d\d(?!\.?\d)|{_WITH_MONTH_NAME}|(?:{'|'.join(_DAYS_AND_TIMES)})(?!\d))"
+)
 _NO_ACCOUNT = re.compile(
-    rf"(?P<num>(?<!\d)(?<!\d-)(?:{_DATE}(?:-{_DATE})?|{_YEAR}-{_MONTH}|(?P<year>{_YEAR})-(?P<next>(?:\d\d)?\d\d))"
-    rf"(?!-?\d)|{_AMOUNT})"
+    rf"(?P<num>(?<!\d)(?<!\d-)(?:{_DATE}(?:-{_DATE})?|{_YEAR}-{_BEGINS_NO_OTHER}{_MONTH}"
+    rf"|(?P<year>{_YEAR})-{_BEGINS_NO_OTHER}(?P<next>(?:\d\d)?\d\d))(?!-?\d)|{_AMOUNT})"
 )
 # What is no part of an Aadhaar number, a TFN or an ABN beside it. Not all of it counts behind a word for a bank
 # number, where "15-09-26" and "09-2026" are as likely one.
@@ -262,18 +281,27 @@ _FOUR, _THREE = (rf"(?:\d{{{size}}}(?!\d)|•)" for size in (4, 3))
 _BEGINS_NONE = rf"(?!-\d{{4}}-\d{{4}}(?!\d|-{_FOUR}))"
 _ENDS_NONE = rf"(?![-/.:]\d\d?(?!\d|-{_THREE})|[-/]{_YEAR}(?![\d-]|  ?{_FOUR})|[ -]{_MONTH_NAME}[ -]\d)"
 _IN_DIGITS = (
-    rf"{_YEAR}(?:-{_MONTH}-{_DAY}|/{_MONTH}/{_DAY}|-{_MONTH}){_ENDS_NONE}",  # 2026-09-15, 2026/09/15, 2026-09
-    rf"(?P<year>{_YEAR}){_BEGINS_NONE}[-/](?P<next>\d\d{_ENDS_NONE}|\d{{4}}{_BEGINS_NONE})",  # 2026-27, 2026-2027
-    rf"{_ANY_DAY}(?:-{_ANY_MONTH}-|/{_ANY_MONTH}/|\.{_ANY_MONTH}\.)(?:{_YEAR}|\d\d)",  # 15-09-2026, 5/9/26, 15.09.26
-    rf"{_ANY_DAY}/{_ANY_MONTH}",  # 15/09
+    # 2026-09-15, 2026/09/15, 2026-09
+    rf"{_YEAR}(?:-{_MONTH}-{_DAY}|/{_MONTH}/{_DAY}|-(?!{_WITH_COMMAS}){_MONTH}){_ENDS_NONE}",
+    # 2026-27, 2026-2027
+    rf"(?P<year>{_YEAR}){_BEGINS_NONE}[-/](?!{_WITH_COMMAS})(?P<next>\d\d{_ENDS_NONE}|\d{{4}}{_BEGINS_NONE})",
+    *_DAYS_AND_TIMES,
     rf"{_MONTH}[-/]{_YEAR}{_BEGINS_NONE}",  # 09/2026, 09-2026
-    r"(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?",  # 10:30, 10:30:15
 )
 _COMPLETE = re.compile(
     rf"(?P<num>(?<!\d)(?:{'|'.join(_IN_DIGITS)})(?!\d)|{_AMOUNT}"
     rf"|(?<![A-Za-z]){_MONTH_NAME}[ -](?:{_YEAR}|\d\d)(?!\d)"  # 15 Sep 2026, Sep-26: the day is no part of a number
     rf"|{_START}(?i:[af]y)[ -]?\d\d[-/]\d\d(?!\d))"  # FY 26-27, AY 26-27
 )
+# The figure behind a bank number or a ledger code (ISS-0089): one behind digits or their mask, which may end with the
+# figure's first digits. A dash alone may as well stand inside a number, and digits and dashes only (2026-09-15) go on
+# with it. The digits of a BSB are its own in any case: there is no 123,456 in "BSB 062 123,456 789".
+_FIGURE = re.compile(
+    rf"(?P<bsb>{_NAMED_BSB})|(?:(?<=\d)(?P<dash>-)(?=\d++(?!-\d))|(?<=\d)(?!-\d)[ -]++|(?<=•)(?!-\d++-\d)[ -]*+)"
+    rf"(?P<num>(?P<commas>{_WITH_COMMAS})|{_WITH_MONTH_NAME}|(?:{'|'.join(_IN_DIGITS)})(?!\d))"
+)
+_ROW = re.compile(r"\d[\d -]*+")
+_NINE_DIGITS = re.compile(rf"\d{{3}}(?:{_WIDE}\d{{3}}){{2}}{_END}")
 
 
 # -- check digits ----------------------------------------------------------------------------------
@@ -358,14 +386,19 @@ def _bank_said(m: re.Match[str]) -> int | None:
     return _bank_shown(m) if m["account"] or m["signs"] else None  # not "acc12345678"
 
 
+def _no_financial_year(m: re.Match[str]) -> bool:
+    """Whether it only looks like one."""
+    if not m["year"]:
+        return False
+    after = str(int(m["year"]) + 1)
+    return m["next"] not in (after, after[2:])
+
+
 def _complete(m: re.Match[str]) -> int | None:
     """Not what looks like a financial year and is none, nor the whole of an amount that is an identifier: a
     spreadsheet writes one as 876543202.00."""
-    if m["year"]:
-        after = str(int(m["year"]) + 1)
-        return 0 if m["next"] in (after, after[2:]) else None
     whole = m["whole"] or ""
-    return None if is_tfn(whole) or is_aadhaar(whole) else 0
+    return None if _no_financial_year(m) or is_tfn(whole) or is_aadhaar(whole) else 0
 
 
 def _checked(is_one: Callable[[str], bool], keep: int) -> Callable[[re.Match[str]], int | None]:
@@ -395,8 +428,10 @@ def _aadhaar_and_tfn(*gaps: str) -> tuple[_Kind, _Kind]:
     )
 
 
-def _with_underscore(shown: Callable[[re.Match[str]], int | None]) -> Callable[[re.Match[str]], int | None]:
-    return lambda m: shown(m) if "_" in m["num"] else None
+def _only_by_name(shown: Callable[[re.Match[str]], int | None]) -> Callable[[re.Match[str]], int | None]:
+    """For a number that is one only after its name: with "_" in it, or with a date, a month or a financial year that
+    seems to begin with its last four digits ("UID: 2345 6789 2055-12")."""
+    return lambda m: shown(m) if "_" in m["num"] or _YEAR_LAST.match(m.string, m.end("num") - 4) else None
 
 
 _PUBLIC: tuple[_Kind, ...] = (
@@ -408,15 +443,16 @@ _EVEN = _aadhaar_and_tfn("[ -]?", "  ")
 # though the first nine pass for a TFN too.
 _UNEVEN = _aadhaar_and_tfn(_WIDE)
 # "_" is what the names of files have between any digits (scan_2026_0915_1200), so between the groups of a number it
-# counts only directly after a name of that. There the check digits alone decide.
-_WITH_UNDERSCORES: tuple[_Kind, ...] = (
+# counts only directly after a name of that. There the check digits alone decide, not what else the digits look like.
+_YEAR_LAST = re.compile(rf"{_YEAR}[-/]\d\d")
+_AFTER_ITS_NAME: tuple[_Kind, ...] = (
     (
-        _three_groups(4, rf"{_AADHAAR_WORD}{_NAMING_SIGNS}", "(?:  ?|[_-])"),
-        _with_underscore(_checked(is_aadhaar, 4)),
+        _three_groups(4, rf"{_AADHAAR_WORD}{_NAMING_SIGNS}", "(?:  ?|[_-])", _WIDE),
+        _only_by_name(_checked(is_aadhaar, 4)),
     ),
     (
         _three_groups(3, rf"{_TFN_WORD}{_NAMING_SIGNS}", "(?:  ?|[_-])"),
-        _with_underscore(_checked(is_tfn, 3)),
+        _only_by_name(_checked(is_tfn, 3)),
     ),
 )
 
@@ -450,6 +486,62 @@ def _covered(text: str, found: list[_Number]) -> str:
     return "".join(signs)
 
 
+def _figures(text: str) -> list[re.Match[str]]:
+    """What ``_FIGURE`` is meant to find: not digits and dashes that go on with more of them ("2026-09-606-140"), nor an
+    amount whose last digits begin a TFN ("1234 56,876 543 202")."""
+    figures = []
+    for m in _FIGURE.finditer(text):
+        if m["bsb"] or _no_financial_year(m):
+            continue
+        goes_on = re.match(r"-\d", text[m.end() : m.end() + 2]) and re.fullmatch(r"[\d-]+", m["num"])
+        nine = _NINE_DIGITS.match(text, m.end() - 3) if m["commas"] else None
+        if not goes_on and not (nine and is_tfn(nine[0])):
+            figures.append(m)
+    return figures
+
+
+def _no_lists(no_dates: str, figures: list[re.Match[str]]) -> list[re.Match[str]]:
+    """``figures`` for a fact named for a bank account, but for amounts whose last three digits begin a bank number there:
+    one that has 8 digits with them and fewer without. The comma is one of a list then ("063 123,456 789 012")."""
+    row = _covered(no_dates, [(*m.span("num"), 0) for m in figures])
+
+    def begins_one(m: re.Match[str]) -> bool:
+        behind = row[m.end() : _row_end(row, m.end())]
+        return bool(m["commas"]) and 5 <= len(_digits(behind)) < 8
+
+    return [m for m in figures if not begins_one(m)]
+
+
+def _apart(
+    text: str,
+    figures: list[re.Match[str]],
+    look: Callable[[str], list[_Number]],
+    known: Iterable[_Number] = (),
+) -> tuple[str, list[_Number]]:
+    """What ``look`` finds in ``text`` where the digits of ``figures`` do not count for the number before them, and the
+    text it looked at.
+
+    If the digits before a figure are too few for a number by themselves, and no ``known`` one either, two kinds are read
+    with them after all: a figure after a dash alone, and an amount whose comma may be one of a list ("12 345 678,200.50"
+    in a CSV file). But one group before an amount is a code ("4010 12,000.50"), except directly behind a BSB."""
+
+    def without(some: list[re.Match[str]]) -> str:
+        return _covered(text, [(*m.span("num"), 0) for m in some])
+
+    row = without(figures)
+    found = look(row)
+    ends = {end for _, end, _ in [*found, *known]}
+    behind_a_bsb = {m.end() for m in _BSB_AND_SIGN.finditer(row)}
+    no_code = {m.end() for m in _ROW.finditer(row) if " " in m[0].rstrip(" -") or m.start() in behind_a_bsb}
+    listed = {m.start() for m in figures if m["commas"] and m.start("num") in no_code}
+    apart = [m for m in figures if m.start() in ends or not (m["dash"] or m.start() in listed)]
+    if len(apart) < len(figures):
+        row = without(apart)
+        found += look(row)
+    # The first digits of such an amount may be the number's last ones, so no others are shown.
+    return row, [(start, end, 0 if end in listed else shown) for start, end, shown in found]
+
+
 def _united(found: list[_Number]) -> list[_Number]:
     """Numbers that share digits as one: nothing tells which is meant, so all of them is hidden but what is
     shown of the one that ends last."""
@@ -472,21 +564,29 @@ def _find(plain: str, in_bank_fact: bool = False, or_before: Iterable[str] = ())
     text = _covered(plain, tokens)
     text = _covered(text, _search(text, (_ID, lambda m: 0)))
 
+    def banks(row: str) -> list[_Number]:
+        said = _search(row, (_BANK, _bank_said))
+        return said + _search(_covered(row, said), (_ANY_DIGITS, _bank_shown)) if in_bank_fact else said
+
+    def behind_a_bsb(row: str) -> list[_Number]:
+        # Three of its digits are shown, not four: it may have five only, or pass for a TFN as well.
+        return _search(row, (_BEHIND_A_BSB, lambda m: 0 if m["more"] else 3))
+
     no_dates = _covered(text, _search(text, (_NO_ACCOUNT, _complete)))
-    found = _search(no_dates, (_BANK, _bank_said))
-    # All the digits behind such a word, also those after the longest bank number, are no part of an ABN.
-    no_abn = [(start, _row_end(no_dates, end), 0) for start, end, _ in found]
+    figures = _figures(text)
     if in_bank_fact:
-        found += _search(_covered(no_dates, found), (_ANY_DIGITS, _bank_shown))
+        figures = _no_lists(no_dates, figures)
     dates = _search(text, (_COMPLETE, _complete))
-    # Three of its digits are shown, not four: it may have five only, or pass for a TFN as well.
-    behind = _search(_covered(no_dates, dates), (_BEHIND_A_BSB, lambda m: 0 if m["more"] else 3))
+    _, behind = _apart(_covered(no_dates, dates), figures, behind_a_bsb)
+    row, found = _apart(no_dates, figures, banks, known=behind)
+    # All the digits behind such a word, also those after the longest bank number, are no part of an ABN.
+    no_abn = [(start, _row_end(row, end), 0) for start, end, _ in _search(row, (_BANK, _bank_said))]
     no_banks = _covered(text, found + behind)
     pans = _search(no_banks, (_PAN, lambda m: 4))
 
     # With ``behind`` uncovered: "ACN" joined to its last digit begins no word, now or when masked again.
     public = _search(_covered(text, no_abn + found + dates), *_PUBLIC)
-    named = [n for word in ("", *or_before) for n in _search(word + text[len(word) :], *_WITH_UNDERSCORES)]
+    named = [n for word in ("", *or_before) for n in _search(word + text[len(word) :], *_AFTER_ITS_NAME)]
     found += behind
     # Not a date that a bank number has begun: what is left of it may be a part of the next number.
     text = _covered(text, [n for n in public + dates if _TAKEN not in no_banks[n[0] : n[1]]])

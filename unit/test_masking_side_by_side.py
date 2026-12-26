@@ -280,10 +280,9 @@ def test_a_number_behind_a_bank_number_is_masked_however_long_that_is(size: int)
 @pytest.mark.parametrize(
     ("raw", "masked"),
     [
-        # the bank number takes the first digits of a date: 93 is still no part of an ABN, and 2026 may be one of
-        # the Aadhaar number, as it is when masked again
-        ("account 0012 3456 7890 1992/93 {tfn}", "account ••••••••••••1992/93 ••••••{end}"),
-        ("A/c No. 0012 3456 7890 1234 56 01-2026 23456790", "A/c No. ••••••••••••••••••••-••••••••6790"),
+        # the date is no part of the bank number before it (ISS-0089), nor 93 one of an ABN or 2026 one of an Aadhaar number
+        ("account 0012 3456 7890 1992/93 {tfn}", "account •••••••••••• 1992/93 ••••••{end}"),
+        ("A/c No. 0012 3456 7890 1234 56 01-2026 23456790", "A/c No. •••••••••••••••••• 01-2026 23456790"),
     ],
 )
 def test_a_date_that_a_bank_number_begins(raw: str, masked: str) -> None:
@@ -410,7 +409,7 @@ def test_underscores_count_nowhere_else() -> None:
         ("UID_2026_0915_1007.pdf", "UID_••••••••1007.pdf"),
         ("tfn_876_543_202.50", "tfn_••••••202.50"),
         ("aadhaar 2345_6789-2029-10-09", "aadhaar ••••••••2029-10-09"),
-        ("aadhaar 2345-6789-2029-10-09", "aadhaar 2345-6789-2029-10-09"),  # no "_": the date counts, as before
+        ("aadhaar 2345-6789-2029-10-09", "aadhaar ••••••••2029-10-09"),  # also without "_" (ISS-0089)
         # digits shared with a number behind it, which counts with spaces or dashes
         ("tfn 876_543_202 876 543", "tfn ••••••202 876 543"),
         ("tfn 080_715 265-665-854", "tfn ••••••••••••854"),
@@ -527,7 +526,9 @@ def test_a_longer_name_counts_as_the_short_one_does(name: str) -> None:
         ("2026uid234567890130", "2026uid••••••••0130"),
         # what a date or an amount takes is no part of the number, as before
         *((same, same) for same in ("UID2026-2027 4504", "AadhaarCard2026-2027 4504", "TFN404 500 878.50")),
-        *((same, same) for same in ("aadhaar2345-6789-2029-10-09", "TaxFileNumber404 500 878.50")),
+        ("TaxFileNumber404 500 878.50", "TaxFileNumber404 500 878.50"),
+        # but not a date that seems to begin with the last four digits of an Aadhaar number (ISS-0089)
+        ("aadhaar2345-6789-2029-10-09", "aadhaar••••••••2029-10-09"),
         # wrong check digits, a part of a name, or another word
         *((same, same) for same in ("TaxFileNumber876543203", "AadhaarCard234567890131", "tfn_no876543203")),
         *((same, same) for same in ("tax_file876543202", "TaxFile876543202", "FileNumber876543202")),
