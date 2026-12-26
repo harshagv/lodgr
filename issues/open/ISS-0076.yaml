@@ -64,3 +64,6 @@ notes: |
     worker before an upgrade. README does not say so; one sentence there belongs to this fix. It also takes a run that
     outlives its lease, as 1 to 4 do. Whether make up ends the old worker before the new one starts was not tried.
   - It cannot happen between two versions that both leave records: the later record is then the old worker's, and lower.
+
+  TEAM 2 (2026-12-26, main 032d2c4): 915de53 made the first such pair (REVISIONS["ledger_vs_feed"] 1 and 2), and the last point
+  holds: with a record of 1 stored after one of 2, older_computation is true. Tried with the records alone, not with two workers.

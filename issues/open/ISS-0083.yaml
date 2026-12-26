@@ -19,7 +19,7 @@ actual: |
   - NOT AFFECTED: creating a client. Nothing there checks an ABN: there is no route for it, and app/seed.py stores
     registration_id as it is. After a word for a bank account eleven digits are masked anyway.
 suspected_root_cause: |
-  app/identifiers.py _ABN (:18): ^[0-9]{11}$ allows a 0 in front. app/masking.py _PUBLIC (:391) and
+  app/identifiers.py _ABN (:18): ^[0-9]{11}$ allows a 0 in front. app/masking.py _PUBLIC (:402) and
   app/agents/health_check.py SCHEMES (:109) use abn_is_valid.
 related:
 - ISS-0077

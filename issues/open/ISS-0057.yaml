@@ -65,3 +65,6 @@ notes: |
   can withdraw the extra statement, and the summary says so: with August uploaded again (CRLF) the quarter is
   unknown, and after withdrawing the copy it is ok with the golden figures. That is no way out for two
   statements that each have lines the other lacks, or for a newest-first one. Severity unchanged.
+
+  TEAM 2 (2026-12-26, main 032d2c4): ISS-0058 and ISS-0059 are resolved, so the Australian contract now rules one-day statements,
+  blank balances and the edges of the period too. ISS-0061 is open: when a line that two statements state alike is in doubt.
