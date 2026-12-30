@@ -5,8 +5,7 @@ milestone: M3
 failing_tests:
 - unit/test_worker_outage.py::test_a_worker_keeps_the_task_in_its_hands_however_long_it_takes
 expected: |
-  Before more than one worker is a supported way to run Lodgr: a worker that is at work keeps its task, and only one that has died loses it. Until then the README
-  says that Lodgr runs with one worker.
+  Before more than one worker is a supported way to run Lodgr: a worker that is at work keeps its task, and only one that has died loses it.
 actual: |
   On 0a0949a. WHAT THE REPOSITORY SAYS: docker-compose.yml has one worker service, make dev starts one, README names "one worker" for make dev and, under "Upgrading",
   "every worker you started yourself". CLAUDE.md "Architecture" says "an orchestrator plus one worker per agent", and app/queue.py that PostgreSQL "lets many workers
@@ -32,8 +31,9 @@ notes: |
 
   NOT NOW, BUT BEFORE A SECOND WORKER. Nothing needs the build today (fixer-69, the orchestrator and Team 2 agree). It has to come before whatever makes several
   workers a way to run Lodgr: "one worker per agent" as CLAUDE.md has it, a second worker service in docker-compose.yml, or a README that says how.
-  WORTH DOING NOW, by whoever changes README next: one sentence that Lodgr is meant to run with one worker. Whether several are to be supported one day is for a human
-  to say; recommended: not before a firm has too much work for one. COST of one worker: tasks wait for each other, also behind a long one (ISS-0090).
+  USER DECISION (2026-12-31): README does not get a sentence that Lodgr is meant to run with one worker; whether several are supported is left open for now. Team 2 and
+  the orchestrator had recommended the sentence. So nobody adds it with another change of README, and the build below waits until a second worker is wanted.
+  COST of one worker: tasks wait for each other, also behind a long one (ISS-0090).
 
   ROUTE: fixer, once somebody wants a second worker. The failing_tests id is NOT YET WRITTEN: the fixer adds it in unit/ (rename freely, then update this list).
   FOR THE FIXER, not tried:
