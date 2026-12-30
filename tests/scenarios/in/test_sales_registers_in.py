@@ -2,7 +2,8 @@
 
 Decided by the user on 2026-12-31. Asked "Should several sales registers for one month be added up?", the user
 answered: "Yes, add them up". They had been told: separate registers are added together, copies count once, and
-registers that contradict each other still leave the table empty. The rest is Team 1's ruling, below.
+registers that contradict each other still leave the table empty. The rest is Team 1's ruling, below; item 4b came
+later the same day.
 Golden: in-gstr3b-2026-09, README "Several sales registers for one month" (every figure worked out there).
 
 Sources:
@@ -32,15 +33,22 @@ figure and the files are named.
 3. **Two registers say the same of a document** when its lines on both agree in Document Date, Customer GSTIN (trimmed,
    case ignored), Place of Supply (``07`` is ``7``), Supply Type, Taxable Value, IGST, CGST, SGST and Cess, each line as
    often. The customer's name, the Total, line order, line endings, quotes and ``100000`` for ``100000.00`` do not matter.
-4. **A document is certain** when it has a number and a line of it names a registered customer (a Customer GSTIN of 15
-   letters and digits). Only then does the same number show that it is the same sale. A line of cash sales does not: two
-   shops may both call theirs ``CASH/09``, and a month's total is not an invoice, so rule 46(b) says nothing of it.
+4. **The documents in common prove one register** when they are said the same and either is true of them:
+   a. one has a number and names a registered customer (a Customer GSTIN of 15 letters and digits). By rule 46(b) that is one
+      sale wherever it stands;
+   b. their lines, added up by Document Date, come to six or more different totals of Taxable Value. That is for shops that
+      sell to consumers, and it needs neither GSTIN nor number.
+   Anything less proves nothing. Two shops may both call their cash sales ``CASH/09``, and a month's total is not an invoice, so
+   rule 46(b) says nothing of it. Two shops that both number their bills from 1 may have the same few bills by chance, or by
+   nature: two buildings with the same rents, all on the 1st, are alike in every line. That is why the totals of days count
+   and not the bills: such a list is one day, however long it is. And six, because a month has no more than five of any
+   weekday, so what comes only once a week never proves anything.
 5. **Every two registers must fit, in one of three ways.** The order in which they were uploaded never matters.
 
    | the two registers | then |
    |---|---|
    | **Separate:** no document in common, and none of the signs of item 6 | both count |
-   | **The same:** all documents of both in common, each said the same, at least one certain | each document counts once |
+   | **The same:** all documents of both in common, each said the same, and they prove one register (item 4) | each document counts once |
    | **A part and the whole:** as "the same", but one lacks documents of the other, and each of those is on a third register that has no document in common with the one that lacks it (two branches and the month of both) | each document counts once |
 
    If any two do not fit, every figure of Table 3.1 is ``unknown``, and ``missing`` has ``document:<id>`` of each register
@@ -58,8 +66,8 @@ figure and the files are named.
    counts: tests/scenarios/in/test_itc_match_in.py.) So no register is ever "the later one" here, and uploading an old one
    once more changes nothing.
 8. **The same file twice,** byte for byte, is one register, as ever, and is not mentioned; ``missing`` names its first upload.
-   Unless no document in the whole file is certain: two shops can have the same file of one cash line. Then each
-   upload is a register, and they do not fit.
+   Unless the whole file, of whatever dates, does not prove one register (item 4): two shops can have the same file of one
+   cash line. Then each upload is a register, and they do not fit.
 9. **Lines of one register are never merged,** not even equal ones: that register does book the document twice. This is also
    the way for a firm that really has given one number to two sales: one register with both.
 10. **Credit and debit notes** are documents like invoices, and do in several registers what they do in one (ISS-0038 rules
@@ -77,8 +85,8 @@ figure and the files are named.
     | ``repeated_documents`` | given | one finding: the lines that were not counted because their document was |
     | ``number_written_differently`` | given | one finding: documents that are one only as case is ignored; all their lines. ``documents``: for each ``{document_type, register}``, ``register`` being the ways it is written, the first uploaded register's first |
     | ``document_differs`` | unknown | one for each document that two registers do not say the same of; its lines on all registers. ``document_type``, ``document_number`` (as first uploaded) |
-    | ``not_on_every_register`` | unknown | one finding: the lines of documents that one register lacks, of two that have a certain document in common and said the same |
-    | ``perhaps_one_sale`` | unknown | one finding: of two registers whose common documents are none of them certain, the lines of those said the same; and the lines that show a sign of item 6 |
+    | ``not_on_every_register`` | unknown | one finding: the lines of documents that one register lacks, of two whose documents in common prove one register |
+    | ``perhaps_one_sale`` | unknown | one finding: of two registers whose documents in common do not prove one register, the lines of those said the same; and the lines that show a sign of item 6 |
 
     ``document_type`` is ``invoice``, ``credit_note`` or ``debit_note``. Each ``suggested_fix`` for an unknown table says that
     the wrong register can be withdrawn. The task's ``summary`` says it too, for whoever reads only that: from how many
@@ -92,6 +100,7 @@ NOT COVERED, because no file shows it:
   other): counted twice;
 - a document whose date moved over the end of the month, on an older and a newer register: counted in both months, as with
   one register for each;
+- two shops whose bills to consumers have the same numbers and are alike in every line on six days or more: counted once;
 - a register that Intake does not recognise, for example with its columns in another order: not used, and nothing on the
   return says so.
 """
@@ -561,12 +570,81 @@ def test_register_of_cash_sales_uploaded_again_is_unknown(clients: Clients) -> N
     _is_table(d, {"3.1(a)": a, "3.1(b)": zero, "3.1(c)": zero, "3.1(e)": zero})
 
 
-# -- one sale under two numbers ---------------------------------------------------------------------
+# -- shops that sell to consumers: bills with numbers, but without a customer GSTIN ------------------
 
 
 def _cash(number: str, day: int, taxable: int) -> str:
     tax = Decimal(taxable) * 9 / 100
     return f"{CASH},{number},{day:02d}-09-2026,29,Taxable,{taxable}.00,0.00,{tax:.2f},{tax:.2f},0.00,{taxable + 2 * tax:.2f}"
+
+
+# Nine bills at three prices. By day: 250, 400, 1,000, 650, 800 and 1,250, together 4,350.00.
+_SOLD = [(3, 250), (5, 400), (9, 1000), (12, 250), (12, 400), (18, 400), (18, 400), (23, 1000), (23, 250)]
+SHOP = [_cash(f"{n}", day, taxable) for n, (day, taxable) in enumerate(_SOLD, start=1)]
+
+
+def test_consumer_bills_on_six_days_prove_one_register(clients: Clients) -> None:
+    """Golden: README 11. A shop that sells to consumers only: nine bills at three prices, whose days come to six different totals.
+    The register and a copy of it count once, in each order and beside Hosur Road's; the same file twice as well, without a
+    word; and so do the shop's, Hosur Road's and the month of both. 3.1(a) taxable 2,20,000.00 + 4,350.00 = 2,24,350.00, CGST
+    = SGST 7,200.00 + 391.50 = 7,591.50. The bills need no numbers for it. Source: item 4b above."""
+    table = TABLES["hosur-road"] | {"3.1(a)": ["224350.00", "20000.00", "7591.50", "7591.50", "0.00"]}
+    shop, hosur = _file(SHOP), _file(HOSUR)
+    for d in clients.every_order(
+        {"shop.csv": shop, "again.csv": _saved_by_a_spreadsheet(SHOP), "hosur.csv": hosur}
+    ):
+        _is_table(d, table)
+        second = max(("shop.csv", "again.csv"), key=list(d.files).index)
+        assert d.findings() == [_finding("repeated_documents", _at(second, *range(2, 11)))]
+        assert re.search(r"\b9\b", d.sentence("once")), d.task["summary"]
+    d = clients.draft({"shop.csv": shop, "hosur.csv": hosur, "shop-2.csv": shop})
+    _is_table(d, table)
+    assert d.findings() == []
+    _is_table(
+        clients.draft({"month.csv": _file([*SHOP, *HOSUR]), "shop.csv": shop, "hosur.csv": hosur}), table
+    )
+    blank = _numbers(SHOP, lambda _: "")
+    d = clients.draft({"hosur.csv": hosur, "shop.csv": _file(blank), "again.csv": _file(blank, "\r\n")})
+    assert (d.named(), _amounts(d.ret)) == ([], table)
+
+
+def test_fewer_different_days_of_consumer_bills_prove_nothing(clients: Clients) -> None:
+    """Golden: README 12. Not enough to tell a copy from a second shop that numbers its bills alike: the nine bills, but with
+    1,000.00 on the 23rd as on the 9th, so five different totals on six days; and the rents of a building with seven flats,
+    seven amounts on one day. Counted once, the tax of a second building could be missing. The rents are unknown also when
+    the same file comes twice. With a bill of October in it, 700.00, a sixth total, the shop's same file twice is one
+    file, but a copy of it is not proved by September. Source: CLAUDE.md non-negotiable 5."""
+    five = SHOP[:-1]
+    rents = [_cash(f"{flat}", 1, 4000 + 1000 * flat) for flat in range(1, 8)]
+    for lines, again in ((five, _file(five, "\r\n")), (rents, _file(rents, "\r\n")), (rents, _file(rents))):
+        d = clients.draft({"one.csv": _file(lines), "hosur.csv": _file(HOSUR), "two.csv": again})
+        _is_unknown(d, ["one.csv", "two.csv"])
+        both = [_at(name, *range(2, len(lines) + 2)) for name in ("one.csv", "two.csv")]
+        assert d.findings() == [_finding("perhaps_one_sale", *both)]
+    longer = [*five, _cash("9", 2, 700).replace("02-09-2026", "02-10-2026")]
+    _is_unknown(
+        clients.draft({"one.csv": _file(longer), "two.csv": _file(longer, "\r\n")}), ["one.csv", "two.csv"]
+    )
+    d = clients.draft({"one.csv": _file(longer), "two.csv": _file(longer)})
+    assert (d.named(), _amounts(d.ret)["3.1(a)"]) == ([], ["4100.00", "0.00", "369.00", "369.00", "0.00"])
+
+
+def test_only_the_bills_in_common_prove_one_register(clients: Clients) -> None:
+    """Golden: README 12. Two shops with bills of their own on more than six days, and one line ``CASH/09`` of 20,000.00 on both:
+    that line is all they have in common, and it proves nothing. And the nine bills beside the same and a tenth: one register, but
+    in two states, so the tenth is named and there is no figure. Source: as above."""
+    line = _cash("CASH/09", 30, 20000)
+    other = [_cash(f"M-{n}", day + 1, taxable + 70) for n, (day, taxable) in enumerate(_SOLD, start=1)]
+    d = clients.draft({"one.csv": _file([*SHOP, line]), "two.csv": _file([*other, line])})
+    _is_unknown(d, d.files)
+    assert d.findings() == [_finding("perhaps_one_sale", _at("one.csv", 11), _at("two.csv", 11))]
+    more = [*SHOP, _cash("10", 26, 400)]
+    for d in clients.every_order({"nine.csv": _file(SHOP), "ten.csv": _file(more)}):
+        _is_unknown(d, d.files)
+        assert d.findings() == [_finding("not_on_every_register", _at("ten.csv", 11))]
+
+
+# -- one sale under two numbers ---------------------------------------------------------------------
 
 
 BILLS = [_cash("0041", 5, 1000), _cash("0042", 12, 2000), _cash("0043", 19, 3000), _cash("0044", 26, 4000)]

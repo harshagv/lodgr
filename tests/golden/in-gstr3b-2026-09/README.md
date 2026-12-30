@@ -170,6 +170,23 @@ August's and October's line are not in September. `both-branches` has all 13 lin
 | 8 | two registers with other numbers, but signs of one sale | **unknown** | 0041 and 41; one customer, day and amount under two numbers; half the lines alike; four bills of 1,000.00 to 4,000.00 and one line of 10,000.00 |
 | 9 | Hosur Road and Peenya with sales that are only alike in part | **all added** | 3.1(a) taxable 3,12,345.60 + 3 x 1,000.00 + 60,000.00 + 60,000.01 = **4,35,345.61**; CGST = SGST 15,511.10 + 3 x 90.00 + 2 x 5,400.00 = **26,581.10** |
 | 10 | one register, with an invoice booked twice and lines without a number | **summed as it is** | 1,000.00 + 1,000.00 + 2,000.00 + 3,000.00 + 4,000.00 = **11,000.00**; CGST = SGST 9% = **990.00** |
+| 11 | the shop below, a copy of it saved again, and Hosur Road | **both added**, the copy left out | six different day totals prove one register. 3.1(a) taxable 2,20,000.00 + 4,350.00 = **2,24,350.00**; CGST = SGST 7,200.00 + 391.50 = **7,591.50** |
+| 12 | the shop with 1,000.00 for 1,250.00 on the 23rd, and a copy of it saved again | **unknown** | five different day totals on six days (4,100.00 in all) are not enough |
+| 12 | a building's rents, seven flats at 5,000.00 to 11,000.00, all on the 1st, and the same again | **unknown** | one day, so one total: a second building may have the same rents, and its tax would be missing |
+| 12 | two shops with bills of their own, and CASH/09 of 20,000.00 on both | **unknown** | that line is all they have in common |
+
+**A shop that sells to consumers** (11 and 12): bills 1 to 9, no customer GSTIN, 18% (CGST 9%, SGST 9%). Bills like these prove
+that two files are one register when their days come to six or more different totals.
+
+| Day | Bills | The day's total |
+|---|---|---|
+| 03-09 | 250.00 | 250.00 |
+| 05-09 | 400.00 | 400.00 |
+| 09-09 | 1,000.00 | 1,000.00 |
+| 12-09 | 250.00 + 400.00 | 650.00 |
+| 18-09 | 400.00 + 400.00 | 800.00 |
+| 23-09 | 1,000.00 + 250.00 | 1,250.00 |
+| | nine bills | **4,350.00**, CGST = SGST **391.50** |
 
 Table 4(A)(5) does not depend on any of this. The golden register split into two files (its lines 2-5 and 6-11) gives
 `expected/gstr3b_draft.json` unchanged.
