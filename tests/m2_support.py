@@ -98,7 +98,7 @@ Interfaces (defined by Team 1 for M2; Team 3 builds them):
    (``bank`` and ``ledger_vs_feed``: a bank statement line repeated on a later upload is cited in
    ``data.statement_findings`` instead of a second time in a pair or mismatch; ISS-0056, ISS-0057.
    ``gstr2b_itc``: likewise a purchase register row counted once, in ``data.register_findings``;
-   ISS-0063.)
+   ISS-0063. Its finding ``number_written_differently`` cites again what a pair cites; ISS-0069.)
 
    **Unknown means unknown:** a required input that is absent makes the outcome ``unknown`` with
    ``missing`` naming it: ``document.<doc_type>`` (e.g. ``document.gstr2b``; for

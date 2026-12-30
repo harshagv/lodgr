@@ -73,14 +73,16 @@ again, a corrected one, a later export with more bookings, or one per branch or 
   ``100000.00``, quoting and the columns the match does not read never matter. Only rows dated in the
   period are compared.
 - **A document number is compared without regard to upper and lower case**, everywhere: with GSTR-2B,
-  between registers, and with a GSTR-2B document that is set aside for a ruling. (ISS-0069 question 1: Team 1
-  recommends it, 2026-12-31. It changes eligible ITC, so the user decides, and a CA should confirm it.) GSTN: "GSTR-1
+  between registers, and with a GSTR-2B document that is set aside for a ruling. (The user's decision of
+  2026-12-31, ISS-0069: "Yes one document, but add a note in the findings report ...". It changes eligible ITC,
+  so a CA should confirm it.) The note is ``number_written_differently``, below. GSTN: "GSTR-1
   ... already treats them as case-insensitive", and since 1 June 2025 the e-invoice portal turns a
   number into upper case before it makes the IRN (advisory of 4 April 2025,
   https://www.gst.gov.in/newsandupdates/read/592). So a supplier cannot have two such documents in a year, and
   GSTR-2B can show in capitals what the paper and the books have in small letters. ``document_number`` is
   shown as the register writes it (the first uploaded one that has it), and as GSTR-2B writes it where no
-  register has the document. Rows of one register are not merged for it either. Other leading zeros or inner
+  register has the document. Rows of one register are not merged for it either, and that alone gives no note:
+  one is matched and the other stays on hold, as when a document is booked twice. Other leading zeros or inner
   spaces still make another document: no source was found that they are the same.
 - **Registers with no document in common** are separate registers: every row of each counts.
 - **Registers with a document in common** are two exports of one register. When the later uploaded one
@@ -102,16 +104,27 @@ again, a corrected one, a later export with more bookings, or one per branch or 
   twice. One row is matched and the other stays on hold. A document's rows on two registers are
   compared together.
 - ``data.register_findings`` says what was found, as ``{finding, lineage, suggested_fix, ...}``
-  (``suggested_fix`` non-empty; the list is empty or absent when there is nothing to say; an unknown
-  run gives only the findings that caused it):
+  (``suggested_fix`` non-empty; the list is empty or absent when there is nothing to say; a run that is
+  unknown because registers disagree gives only the findings that caused it; one that is unknown only
+  because documents await a ruling has the two findings of an ok run, like its matches and totals):
 
   | finding | outcome | when; lineage |
   |---|---|---|
   | ``repeated_documents`` | ok | rows counted once. One finding; lineage: the copies set aside |
+  | ``number_written_differently`` | ok | documents that were recognised only because upper and lower case is ignored: a register row and the GSTR-2B document it is paired with (``matched``, ``amount_mismatch`` or ``gstin_mismatch``) or set aside with (``not_matched``), or the copies of a document on several registers. One finding for the run; lineage: the rows and the GSTR-2B documents of these documents, also those that are written alike. Extra key ``documents``, below |
   | ``document_differs`` | unknown | one finding for each document two registers give different values. Lineage: its rows on them. Extra keys: ``gstin``, ``document_type``, ``document_number`` |
   | ``not_on_later_register`` | unknown | documents missing from a later register that has others of the same register. One finding; lineage: their rows |
 
   The same file uploaded twice byte for byte is one document and is not mentioned.
+- **What ``number_written_differently`` says**, so that nobody has to open a file to see it. ``documents`` has one
+  entry for each of these documents: ``{gstin, document_type, register, gstr2b}``. ``register`` is the list of the
+  ways the registers write the number, each once, the first uploaded register's first; ``gstr2b`` is the
+  number as GSTR-2B writes it, or null when it does not have the document; all exactly as written, never in
+  capitals for the note. ``gstin`` and ``document_type`` are the register's. The ``suggested_fix`` says that
+  they were counted as one document because upper and lower case is ignored, and what to do if they really are
+  two: correct the wrong number in the books, upload the register again and withdraw the old one. The run's
+  summary has a sentence with the words "lower case" and the number of these documents, and points at
+  ``register_findings``; without the finding it has no such sentence.
 - A GSTR-3B draft follows the match: 4(A)(5) is what it was with one register when the documents count
   once, and ``unknown`` with the same ``missing`` when the match is.
 - **Why GSTR-2B files and sales registers differ.** Two different GSTR-2B files of one GSTIN and month
@@ -125,6 +138,8 @@ again, a corrected one, a later export with more bookings, or one per branch or 
 from __future__ import annotations
 
 import json
+import re
+from collections.abc import Iterable
 from decimal import Decimal
 from typing import Any
 
@@ -549,14 +564,23 @@ def _at(name: str, *lines: int) -> list[dict[str, str]]:
 
 def _findings(task: dict[str, Any], files: dict[str, str]) -> list[dict[str, Any]]:
     """``data.register_findings`` with file names in the lineage; each must carry a suggested fix,
-    which is checked here and left out."""
+    which is checked here and left out. The summary must speak of upper and lower case when a finding
+    does, with the number of documents, and only then."""
     found = (task["result"] or {}).get("data", {}).get("register_findings") or []
     for f in found:
         assert isinstance(f.get("suggested_fix"), str) and f["suggested_fix"].strip(), f
+    said = [s for s in re.split(r"(?<=\.)\s+", task["summary"]) if "lower case" in s]
+    noted = [f for f in found if f["finding"] == "number_written_differently"]
+    assert len(said) == len(noted) <= 1, task["summary"]
+    for note, sentence in zip(noted, said, strict=True):
+        assert re.search(rf"\b{len(note['documents'])}\b", sentence), sentence
+        assert "register_findings" in task["summary"]
+        assert "lower case" in note["suggested_fix"] and "withdraw" in note["suggested_fix"].lower()
+    found = [{**f, "documents": as_sorted(f["documents"])} if "documents" in f else f for f in found]
     return as_sorted([norm(f, tuple(k for k in f if k != "suggested_fix"), files) for f in found])
 
 
-def _finding(name: str, lineage: list[dict[str, str]], **extra: str) -> dict[str, Any]:
+def _finding(name: str, lineage: list[dict[str, str]], **extra: Any) -> dict[str, Any]:
     return expected_entry({"finding": name, **extra, "lineage": lineage}, ("finding", *extra, "lineage"))
 
 
@@ -777,42 +801,151 @@ def _in_small_letters(*lines: int) -> list[str]:
     return out
 
 
-@pytest.mark.parametrize("lines", [range(2, 9), [6]], ids=["every-number", "credit-note"])
-def test_number_in_small_letters_is_the_same_document(harness: Harness, lines: list[int]) -> None:
+# Golden register line -> supplier GSTIN and type there, the number, and where GSTR-2B has the document (README
+# section 2). It writes every number in capitals, and does not have the one of line 8.
+NUMBERED = {
+    2: ("29ZZZCS1001A1ZG", "invoice", "SS/26-27/0451", "/data/docdata/b2b/0/inv/0"),
+    3: ("27ZZZCM2002B1ZL", "invoice", "MT-7781", "/data/docdata/b2b/1/inv/0"),
+    4: ("33ZZZFK3003C1ZJ", "invoice", "KP/0915", "/data/docdata/b2b/2/inv/0"),
+    5: ("07ZZZCD6006F1ZC", "invoice", "YD/26/3344", "/data/docdata/b2b/5/inv/0"),
+    6: ("29ZZZCS1001A1ZG", "credit_note", "SS/CN/0032", "/data/docdata/cdnr/0/nt/0"),
+    7: ("27ZZZCM2002B1ZL", "invoice", "MT-7802", "/data/docdata/b2b/4/inv/0"),
+    8: ("29ZZZCH4004D1ZC", "invoice", "HF-2026-118", None),
+}
+
+
+def _written_differently(lines: Iterable[int], registers: dict[str, Iterable[int]]) -> dict[str, Any]:
+    """The note for the documents of these golden lines. ``registers``: the uploads in order, each with the lines
+    that it has in small letters."""
+    lineage, documents = [], []
+    for n in lines:
+        gstin, document_type, number, pointer = NUMBERED[n]
+        written = [number.lower() if n in small else number for small in registers.values()]
+        lineage += [_at(name, n)[0] for name in registers]
+        lineage += [{"file": GSTR2B, "locator": pointer}] if pointer else []
+        documents.append(
+            {
+                "gstin": gstin,
+                "document_type": document_type,
+                "register": list(dict.fromkeys(written)),
+                "gstr2b": number if pointer else None,
+            }
+        )
+    return _finding("number_written_differently", lineage, documents=as_sorted(documents))
+
+
+def _golden_in_small_letters(key: str, name: str, lines: Iterable[int]) -> list[dict[str, Any]]:
+    """The golden entries cited from the register ``name``, the numbers of these lines in small letters."""
+    small = {NUMBERED[n][2] for n in lines}
+    return as_sorted(
+        [
+            {**m, "document_number": m["document_number"].lower()} if m["document_number"] in small else m
+            for m in _golden_at(key, {n: _at(name, n)[0] for n in ROW})
+        ]
+    )
+
+
+@pytest.mark.parametrize(
+    ("small", "noted"), [(range(2, 9), range(2, 8)), ([6], [6])], ids=["every-number", "credit-note"]
+)
+def test_number_in_small_letters_is_the_same_document(
+    harness: Harness, small: Iterable[int], noted: Iterable[int]
+) -> None:
     """Golden: in-reco-2026q2 README section 4l. The books have the numbers in small letters, GSTR-2B has them in
     capitals: the golden match, eligible 62,600.00, each number shown as the register writes it. Compared
     as written, all seven would be missing in GSTR-2B (eligible 0.00, everything on hold); and with only the
     credit note ss/cn/0032 written so, its 1,800.00 would not be taken off (eligible 64,400.00, too
-    much). Source: GSTN advisory of 4 April 2025, https://www.gst.gov.in/newsandupdates/read/592."""
-    task, files = _run_registers(harness, {"first.csv": _register(_in_small_letters(*lines))})
+    much). The note names the six documents that GSTR-2B has too, matched or not (KP/0915 has another amount
+    there, MT-7802 another GSTIN), and not HF-2026-118, which it lacks. Sources: the user's decision of
+    2026-12-31 (ISS-0069); GSTN advisory of 4 April 2025, https://www.gst.gov.in/newsandupdates/read/592."""
+    task, files = _run_registers(harness, {"first.csv": _register(_in_small_letters(*small))})
     assert task["outcome"] == "ok", task["summary"]
     assert totals(task) == GOLDEN_TOTALS
-    place = {n: _at("first.csv", n)[0] for n in ROW}
-    small = {ROW[n].split(",")[3] for n in lines}
     for key in ("matched", "mismatches"):
-        want = [
-            {**m, "document_number": m["document_number"].lower()} if m["document_number"] in small else m
-            for m in _golden_at(key, place)
-        ]
-        assert _entries(task, key, files) == as_sorted(want), key
-    assert _findings(task, files) == []
+        assert _entries(task, key, files) == _golden_in_small_letters(key, "first.csv", small), key
+    assert _findings(task, files) == [_written_differently(noted, {"first.csv": small})]
 
 
-@pytest.mark.parametrize("lines", [range(2, 9), [5]], ids=["every-number", "one-number"])
-def test_register_with_every_number_written_differently(harness: Harness, lines: list[int]) -> None:
+@pytest.mark.parametrize(
+    ("small", "noted"),
+    [([[], range(2, 9)], range(2, 9)), ([[], [5]], [5]), ([[6], [], [5, 6]], [5, 6])],
+    ids=["every-number", "one-number", "three-registers"],
+)
+def test_register_with_every_number_written_differently(
+    harness: Harness, small: list[Iterable[int]], noted: Iterable[int]
+) -> None:
     """Golden: in-reco-2026q2 README section 4m. The September register, then a copy in which all numbers, or
-    yd/26/3344 alone, are in small letters: the same seven documents, counted once. Register ITC 82,822.21, not
-    1,65,644.42; on hold 20,222.21, not 1,03,044.42. Source: as above."""
-    registers = {"first.csv": _register(SEPTEMBER), "small.csv": _register(_in_small_letters(*lines))}
-    task, files = _run_registers(harness, registers)
-    _assert_golden_match(task, files)
-    assert _findings(task, files) == _repeated("small.csv", *range(2, 9))
+    yd/26/3344 alone, are in small letters; or three registers, with ss/cn/0032 in the first, no small letters in
+    the second, and ss/cn/0032 and yd/26/3344 in the third. The same seven documents, counted once and shown as
+    the first one writes them: with one copy register ITC 82,822.21, not 1,65,644.42; on hold 20,222.21, not
+    1,03,044.42. The note gives each way to write a number once, the first register's first, and for
+    HF-2026-118 none of GSTR-2B. Sources: as above."""
+    registers = dict(zip(("first.csv", "again.csv", "third.csv"), small, strict=False))
+    task, files = _run_registers(
+        harness, {name: _register(_in_small_letters(*lines)) for name, lines in registers.items()}
+    )
+    assert task["outcome"] == "ok", task["summary"]
+    assert totals(task) == GOLDEN_TOTALS
+    for key in ("matched", "mismatches"):
+        assert _entries(task, key, files) == _golden_in_small_letters(key, "first.csv", small[0]), key
+    copies = [ref for name in registers if name != "first.csv" for ref in _at(name, *range(2, 9))]
+    assert _findings(task, files) == as_sorted(
+        [_finding("repeated_documents", copies), _written_differently(noted, registers)]
+    )
+
+
+@pytest.mark.parametrize("books", ["SS/CN/0032", "ss/cn/0032"], ids=["capitals-in-the-books", "alike"])
+def test_number_in_small_letters_in_gstr2b(harness: Harness, books: str) -> None:
+    """Golden: in-reco-2026q2 README section 4p. GSTR-2B has the credit note as ss/cn/0032. With SS/CN/0032 in the
+    books it is the same document, with the note; with ss/cn/0032 there too nothing is written differently and there
+    is no note. The figures are the golden ones both times. Sources: as above."""
+    statement = document_bytes(DATASET, GSTR2B)
+    assert statement.count(b"SS/CN/0032") == 1
+    register = _register([row.replace("SS/CN/0032", books) for row in SEPTEMBER])
+    small = {GSTR2B: statement.replace(b"SS/CN/0032", b"ss/cn/0032")}
+    task, files = _run_registers(harness, {"first.csv": register}, small)
+    assert task["outcome"] == "ok", task["summary"]
+    assert totals(task) == GOLDEN_TOTALS
+    note = _finding(
+        "number_written_differently",
+        [*_at("first.csv", 6), {"file": GSTR2B, "locator": "/data/docdata/cdnr/0/nt/0"}],
+        documents=[
+            {
+                "gstin": "29ZZZCS1001A1ZG",
+                "document_type": "credit_note",
+                "register": ["SS/CN/0032"],
+                "gstr2b": "ss/cn/0032",
+            }
+        ],
+    )
+    assert _findings(task, files) == ([note] if books == "SS/CN/0032" else [])
+
+
+def test_number_in_both_ways_in_one_register_is_booked_twice(harness: Harness) -> None:
+    """Golden: in-reco-2026q2 README section 4q. One register has SS/26-27/0451 at line 2 and ss/26-27/0451, with
+    the same values, at line 9. That register books the document twice, as in 4f: one row is matched, line 9
+    stays on hold (register ITC 1,00,822.21, eligible 62,600.00, on hold 38,222.21), and there is no note: line 2 is
+    written as in GSTR-2B, and line 9 was recognised as nothing. Sources: as above and as in 4f."""
+    twice = _register([*SEPTEMBER, ROW[2].replace("SS/26-27/0451", "ss/26-27/0451")])
+    task, files = _run_registers(harness, {"first.csv": twice})
+    assert task["outcome"] == "ok", task["summary"]
+    assert totals(task) == {
+        **GOLDEN_TOTALS,
+        "register_itc": _heads("59422.21", "20700.00", "20700.00", "100822.21"),
+        "itc_on_hold": _heads("13022.21", "12600.00", "12600.00", "38222.21"),
+    }
+    held = [m for m in _entries(task, "mismatches", files) if m["document_number"] == "ss/26-27/0451"]
+    assert [(m["category"], m["amount"], m["lineage"]) for m in held] == [
+        ("missing_in_gstr2b", "18000.00", _at("first.csv", 9))
+    ]
+    assert _findings(task, files) == []
 
 
 def test_other_values_under_a_number_in_small_letters_are_a_disagreement(harness: Harness) -> None:
     """Golden: in-reco-2026q2 README section 4n. The first register has kp/0915 at 12,345.60, the second
     KP/0915 at 13,245.60: one document with two values, so a person decides; the finding shows the number as the
-    first register writes it. Sources: as above; CLAUDE.md non-negotiable 5."""
+    first register writes it. The run gives only the finding that caused it, so there is no note besides.
+    Sources: as above; CLAUDE.md non-negotiable 5."""
     corrected = _register([KP_CORRECTED if row == KP_0915 else row for row in SEPTEMBER])
     registers = {"first.csv": _register(_in_small_letters(4)), "again.csv": corrected}
     task, files = _run_registers(harness, registers)
@@ -829,20 +962,25 @@ def test_other_values_under_a_number_in_small_letters_are_a_disagreement(harness
 def test_document_awaiting_a_ruling_is_found_in_small_letters(harness: Harness) -> None:
     """Golden: in-reco-2026q2 README section 4o. The reverse-charge invoice of 3c is VL/889 in GSTR-2B and
     vl/889 in the register: its row is set aside with it and counts in no total (register ITC 82,822.21, not
-    84,262.21; on hold 20,222.21, not 21,662.21). Sources: as above; GSTR-2B FAQ as in 3c."""
+    84,262.21; on hold 20,222.21, not 21,662.21). The run is unknown for the ruling only, so it has the note.
+    Sources: as above; GSTR-2B FAQ as in 3c."""
     statement = "gstr2b_092026_reverse_charge.json"
     rows = {"first.csv": _register([*SEPTEMBER, VL_889.replace("VL/889", "vl/889")])}
     task, files = _run_registers(harness, rows, {statement: document_bytes(DATASET, statement)})
     assert (task["result"] or {}).get("missing") == ["ruling.gstr2b_reverse_charge"]
-    refs = [r for m in _not_matched(task, files) for r in m["lineage"]]
-    assert as_sorted(refs) == [
-        *_at("first.csv", 9),
-        {"file": statement, "locator": "/data/docdata/b2b/3/inv/0"},
-    ]
+    both = [*_at("first.csv", 9), {"file": statement, "locator": "/data/docdata/b2b/3/inv/0"}]
+    assert as_sorted([r for m in _not_matched(task, files) for r in m["lineage"]]) == both
     got = totals(task)
     assert {k: got[k] for k in ("register_itc", "eligible_itc", "itc_on_hold")} == {
         k: GOLDEN_TOTALS[k] for k in ("register_itc", "eligible_itc", "itc_on_hold")
     }
+    written = {
+        "gstin": "29ZZZPV5005E1Z2",
+        "document_type": "invoice",
+        "register": ["vl/889"],
+        "gstr2b": "VL/889",
+    }
+    assert _findings(task, files) == [_finding("number_written_differently", both, documents=[written])]
 
 
 HALVES = {"1-15.csv": [ROW[n] for n in (2, 3, 4)], "16-30.csv": [ROW[n] for n in (5, 6, 7, 8)]}
