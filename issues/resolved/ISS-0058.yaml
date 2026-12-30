@@ -272,3 +272,6 @@ resolution: |
   - The slow run on many files of equal lines: ISS-0090.
   - Two files with the same lines without balances (the 27 above) are a re-upload by the contract.
   - India's reconciliation: ISS-0057.
+  - NEW TEST IDS (2026-12-30, ISS-0093): the four cases of test_one_day_statement_without_balances_between_two_others expect the note placed_by_fit
+    now and are test_one_day_statement_without_balances_between_two_others_is_named, with the same names in brackets. Until ISS-0093 is
+    fixed they fail for the note only; what this issue asks for holds.

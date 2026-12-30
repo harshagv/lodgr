@@ -3,7 +3,27 @@ title: 'ledger_vs_feed: statements without balances are put where they happen to
 kind: bug
 milestone: M2
 failing_tests:
-- tests/scenarios/au/test_ledger_vs_feed_au.py::test_statements_placed_only_because_they_fit_are_named
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_statements_placed_only_because_they_fit_are_named[a-repeat-was-in-doubt]
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_statements_placed_only_because_they_fit_are_named[nothing-was-said]
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_statements_placed_only_because_they_fit_are_named[with-the-missing-file]
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_statements_placed_only_because_they_fit_are_named[in-a-gap-and-around-it]
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_statements_placed_only_because_they_fit_are_named[one-before-and-one-after]
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_statements_placed_only_because_they_fit_are_named[beside-both-other-notes]
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_statements_placed_only_because_they_fit_are_named[first-and-last-day-only]
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_statements_placed_only_because_they_fit_are_named[a-file-of-two-lines]
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_statements_placed_only_because_they_fit_are_named[after-a-stated-balance]
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_statements_placed_only_because_they_fit_are_named[before-a-stated-balance-outside-the-period]
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_statements_placed_only_because_they_fit_are_named[one-alone]
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_statements_placed_only_because_they_fit_are_named[one-alone-or-two-together]
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_a_statement_placed_because_it_fits_is_cited_on_the_first_upload[copy-last]
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_a_statement_placed_because_it_fits_is_cited_on_the_first_upload[copy-first]
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_one_day_statement_without_balances_between_two_others_is_named[three-files-blank-last]
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_one_day_statement_without_balances_between_two_others_is_named[three-files-blank-first]
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_one_day_statement_without_balances_between_two_others_is_named[with-the-days-before-blank-last]
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_one_day_statement_without_balances_between_two_others_is_named[with-the-days-before-blank-first]
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_statements_without_balances_before_and_after_the_others_of_their_day[one-each-named]
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_two_statements_without_balances_close_a_gap_together[two-named]
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_two_statements_without_balances_close_a_gap_together[six-named]
 expected: |
   The run stays ok and gets a note, a finding of its own in data.statement_findings: it names the statements without balances that were placed
   only because they fit, and says that a missing statement would not show there. That holds for every order of this kind, not only where a
@@ -35,14 +55,13 @@ related:
 - ISS-0059
 severity: medium
 needs_human: false
-claimed_by: team1
+claimed_by: null
 attempts: []
 notes: |
   Team 2, 2026-12-30. 1 was named by fixer-65 in ISS-0091 ("A FURTHER KIND"). Not a duplicate: ISS-0091 is about places that were not tried.
   SEVERITY medium, as ISS-0091: a wrong bank total in an ok run, and nothing that says it may be. No tax figure rests on it. Rare.
 
-  ROUTE: Team 1 (rule and tests; at work since 2026-12-30), then a fixer. The failing_tests id is NOT YET WRITTEN: rename freely, then this list is
-  updated, and claimed_by goes back to null.
+  ROUTE: a fixer. Team 1's rule and tests are there (its note at the end).
 
   THE ORCHESTRATOR (2026-12-30, trial copies of 4611611, made-up accounts, a third of the files without balances):
   - In 125 of 126 examples of kind 1 the balances prove that the two equal lines are two: no reading gives both the same balance. The old
@@ -73,7 +92,7 @@ notes: |
     42.50, no finding, opening balance 2,995.77 and not 2,975.77. RECOMMENDED: leave
     the exception as it is. Right results with the note: 44,208 of 613,678 with the exception, 45,005 without.
 
-  ALSO FOR TEAM 1, in the same docstring (tests/scenarios/au/test_ledger_vs_feed_au.py); Team 1 has a, b and c since 2026-12-30:
+  ALSO FOR TEAM 1, in the same docstring (tests/scenarios/au/test_ledger_vs_feed_au.py); all four are done (Team 1's note):
   a. THE ROW OF line_order_not_settled says "A statement of the day before or after settles it." Tried, 58,321 ok runs with that finding, one
      statement with every balance added:
        of the day before alone, or of the day after alone              settles 91 % and 90 %
@@ -97,7 +116,7 @@ notes: |
   c. A SCENARIO CASE for a break that may be in either of two equal gaps. All on 5 July, a file for each line: +10.00 (110.00), +10.00 (125.00), +10.00
      (140.00), +5.00 without a balance. In every upload order: unknown, balances_do_not_run_on from 125.00 to 130.00, and beside it line_order_not_settled
      with all four lines. It holds today (tried through the API); only unit/test_statement_run.py::test_a_break_that_may_be_in_either_of_two_gaps_says_so notices if not.
-  d. NEW, Team 1 does not have it yet: THE GAP THAT IS NAMED IS NOT ALWAYS WHERE THE STATEMENT IS MISSING, and nothing says so. No fault of the code: the
+  d. THE GAP THAT IS NAMED IS NOT ALWAYS WHERE THE STATEMENT IS MISSING, and nothing says so. No fault of the code: the
      balances fit better elsewhere. Example, from 7,579.65, a file for each day, a figure in brackets where a balance is stated: 2 July -9.99 (7,569.66);
      5 July +9.99, +9.99 (7,579.65); 6 July -3.30 (7,576.35), -3.30 (7,573.05), -12.50 (7,560.55). The one of 4 July, -9.99, is not uploaded. The break is
      named between 5 and 6 July (through the API). Of 1,680,921 breaks with one file missing 804 are named on other days, and 75 only on some of its
@@ -108,5 +127,43 @@ notes: |
      PROPOSED for "Not detectable, so not promised": "that the gap named is where the statement is missing: the balances may fit better elsewhere; a
      statement for the days named, or for the whole period, shows it".
 
-  FOR THE FIXER: REVISIONS in app/computations.py goes up for a figure or a flag on one; a note on the run is neither by the letter. RECOMMENDED: raise it
-  all the same, since a run stored by revision 4 looks as if nothing were to be said.
+  TEAM 1 (2026-12-30, main 4611611): both examples reproduced through the API, in every upload order.
+  RULED (docstring of tests/scenarios/au/test_ledger_vs_feed_au.py, the row of placed_by_fit and the paragraph below the table):
+  - The finding is placed_by_fit. The run is ok and no figure changes; an unknown run does not have it.
+  - It stands for a day when, in every order left, one or several statements without balances close a gap between two others of that day, or some
+    stand before the others and some after. If one order left has all of them on one side of the others, there is no note.
+  - Not for a day between two days with a stated balance, in the period or outside it: there the lines have to add up, and a missing statement shows
+    as a break. What that loses (4 of 6,317, Team 2) is in the contract.
+  - Lineage: the lines of that day's statements without balances, except those balance_not_stated names. Only lines of the period.
+  - It can stand beside balance_not_stated, line_order_not_settled and repeated_lines; none of them changes.
+  - The same files can be whole or lack one (README (at)), so the note stands beside right results too. No note is no proof that nothing is missing.
+  - The way out: one statement with every balance for the whole period, a day before it and a day after it. Tried: 57,495 of 57,495.
+  a, b and d are in the contract, c is a case.
+  TESTS: 36 new cases ("ISS-0093 variants" of the golden README), 14 fail on 4611611, 22 are guards. Seven older cases expect the note now and have
+  new ids (Removed-test lines in the commit); they fail too. 21 in all.
+
+  FOR THE FIXER, by a trial build that passes all of them (not committed):
+  - statement_run.py: _Option gets a check: a block without a balance is in its order, or `before` holds some but not all of the rest. _Group: true if
+    that holds for all its options. _arrange() hands on the lines of group.blank of such groups. build_run() drops those of a day later than the first
+    and earlier than the last stated balance of ALL lines (not only of the period), those outside the period, and those in `unchecked`.
+    The finding goes into the list of a usable run only.
+  - ledger_vs_feed.py: STATEMENT_FIX. The advice must say that a missing statement of that day would not show and the totals would lack its lines, and
+    ask for a statement with every balance for the whole period, with a day before and a day after it.
+  - README: a row for the finding; the row of line_order_not_settled ("settles it" holds for the whole period only); the sentence on statements that
+    close a gap by chance.
+  - REVISIONS STAYS AT 4. agents/team3.md: "No other change raises one: ... or a finding of a reconciliation whose figures stay", and the
+    accuracy reviewer blocks a number raised without such a change.
+  TRAPS. 1. Every order left, not the first one: 1 Jul +1.00 (101.00); 2 Jul -5.00 without a balance, +5.00 (101.00). The -5.00 also stands in a circuit in
+  _Option.order, but it is only before the other: no note. 2. _doubt() and _unsettled() stay as they are; a repeat must not come back into doubt by
+  the note. 3. A day with orders that were not tried can have the note beside line_order_not_settled. 4. `unchecked` is a list; use a set for the lookup.
+  UNIT CASES THAT CHANGE, only by the note:
+  - test_reconcile_ledger_vs_feed.py::test_every_statement_finding_has_advice: the new name.
+  - test_statement_run.py::test_a_statement_without_balances_closes_the_gap_between_two_others: blank:2; with the days around none; b1:2 b2:2.
+  - ::test_two_places_for_a_statement_without_balances_leave_the_balances_open: one:2 in the first part.
+  - ::test_more_ways_to_close_gaps_than_are_tried_leave_the_balances_open: the ten without a balance; with the days around none.
+  - ::test_statements_without_balances_on_either_side_of_a_day_at_an_edge: b2:2.
+  - ::test_places_that_fit_by_chance_leave_the_balances_open: b2:2 in the second part, none in the first.
+  Time: no difference (200 such files of one day 0.09 s, 1,000 2.2 s).
+
+  THE ORCHESTRATOR (2026-12-30): Team 1's trial names the same lines as a version of the rule that I wrote before it, in 423,448 accounts; no result and
+  no other finding changed. Team 2's advice to raise REVISIONS is taken out here, as agents/team3.md rules it out.

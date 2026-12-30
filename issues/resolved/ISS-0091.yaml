@@ -230,3 +230,5 @@ resolution: |
     the very same lines, 177 of 553,477 accounts with ordinary amounts did (0.03 %); another 5,083 were wrong before already. With amounts that
     hardly repeat, none of 553,848.
   - The time that many files of one day take: ISS-0090.
+  - NEW TEST IDS (2026-12-30, ISS-0093): [one-each], [two] and [six] expect the note placed_by_fit now and are [one-each-named], [two-named] and
+    [six-named]. Until ISS-0093 is fixed they fail for the note only; what this issue asks for holds.
