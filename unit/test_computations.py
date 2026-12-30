@@ -231,8 +231,8 @@ def test_of_two_workers_that_complete_one_task_the_last_decides(
     monkeypatch: pytest.MonkeyPatch,
     last: str,
 ) -> None:
-    """A worker of the older code outlives its lease, and one of today's was given the task (ISS-0076: the
-    result that stays is the one stored last)."""
+    """A worker of the older code outlives its lease, and one of today's was given the task. One from before
+    ISS-0076 stores its result all the same, and the result that stays is the one stored last."""
     with firm.factory.begin() as s:
         task_id = _enqueue(s, "reconcile.requested", MATCH)
     for revision in (1, 2) if last == "newer" else (2, 1):

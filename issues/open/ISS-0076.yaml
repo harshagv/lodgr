@@ -4,7 +4,11 @@ kind: bug
 milestone: M3
 failing_tests:
 - unit/test_worker_outage.py::test_a_result_of_an_attempt_that_lost_its_task_is_not_stored
+- unit/test_worker_outage.py::test_a_result_waits_for_who_gives_its_task_back
+- unit/test_worker_outage.py::test_a_task_whose_result_is_being_stored_is_not_given_back
 - unit/test_returns.py::test_a_late_draft_does_not_replace_a_newer_one
+- unit/test_returns_postgres.py::test_a_draft_whose_lease_ended_is_not_recorded
+- unit/test_returns_postgres.py::test_a_draft_about_to_be_recorded_is_not_given_back
 expected: |
   Only the attempt that holds a task may store its result, as only that one may record a failure (app/queue.py
   held(), ISS-0072). One task.completed for each task, and no later change of what it says.
@@ -80,3 +84,40 @@ notes: |
   TWO PLACES IN _process() MUST STAY APART: held() gives None for "not mine any more", which is no failure. Neither _fail() nor the last log line
   ("task ... -> ok") may follow it.
   SIDE BY SIDE with ISS-0065 (other functions of the same files) and with ISS-0075 (app/db.py) it can be built.
+
+  FIXER-69 (2026-12-31, branch fix/ISS-0076-only-the-holder-stores from 377d574):
+  - THE FIX (app/orchestrator.py _process): queue.held in place of get_one, as the first thing the storing transaction asks. When it
+    gives None: no draft, no result, no follow-up, no audit event, no failure, and one line in the log, the one _fail already had
+    ("nothing was recorded for task ...: attempt 1 is not running any more ..."). Neither _fail nor "-> ok" follows. held() is as it was.
+  - LOCKS (PostgreSQL): the task's row, then what the result needs (client, return, documents), then the audit chain. Nobody who holds
+    one of the others waits for a task's row; claim and requeue_stale skip a locked one. held() can wait only for the one who is just
+    giving the task back, or for this worker's own interrupted commit, never for another worker that stores: that one's claim is
+    already there to see. BEFORE THE FIX THERE WAS A DEADLOCK: whoever gave the task back had its row and waited for the chain, the
+    late worker had the chain and waited for the row. PostgreSQL ended one of them after a second. It is gone.
+  - THE SAME WORKER ID TWICE: attempts alone tells two claims of a task apart, it only ever goes up. Status and worker are each
+    more than is needed, but one of the two has to be compared as well: a task that went back keeps its number.
+  - A worker stopped in the middle of storing keeps its task: nobody else is given it, and once it goes on it is stored, once. If the
+    worker is killed instead, the task goes back and is done by another.
+  - DOCSTRINGS: withdrawals.record_task, app/computations.py, and those of two unit tests about two workers. What they describe can
+    still come from a worker of an older version, and they say so. No existing unit case changed what it expects.
+  - README, "Upgrading": stop everything before an upgrade, and why. It names make down and Ctrl-C and promises nothing about
+    make up. That should end the old worker first too: as far as I know Compose stops a container before it starts the one that
+    replaces it, and docker-compose.yml changes nothing about that. Neither tried nor looked up: no Docker was run for this.
+
+  CHECKED (scripts not committed), each on SQLite and PostgreSQL, before the fix and with it:
+  - Effects 1 to 4 with the real agents: all four before, none after. The draft and its redraft also with two worker processes, one
+    stopped (SIGSTOP) with the result in hand, with a lease of 3 s.
+  - Random schedules: two or three workers, two of them with one name, leases that end at any step, drafts, matches, uploads and
+    withdrawals between them, and in some runs commits that are cut or whose answer is lost. With the fix 204 rounds, 3,971 tasks,
+    2,035 results or failures that came too late: no task completed twice or by an attempt that did not hold it, one set of follow-ups,
+    every chain verifies, no task left running, no deadlock. Before the fix each of the 30 rounds had some of that wrong.
+  - One worker, every task type: the same rows, audit events and log lines, and the same number of statements.
+  - The code broken in 16 ways: the unit tests catch 14. Not caught: the worker, or the status, not compared. Either alone
+    changes nothing (above); both together are caught.
+
+  WHAT IS LEFT:
+  - THE FIFTH EFFECT, as TEAM 2 said: a worker of a version from before this fix does not ask, so during an upgrade it can still
+    store over a newer result. If it is from before 27d021e, nothing shows it. Only stopping it first helps, hence the README.
+  - With two workers, a run that takes more than ten minutes each time is never stored, and its task is "failed" after the third
+    lease. No such run is known (ISS-0090 has a made-up input). Before more than one worker is a supported way to run Lodgr, a worker
+    could renew the lease of the task in its hands; not built, as nothing needs it today.

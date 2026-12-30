@@ -153,8 +153,14 @@ def held(session: Session, claimed: Task) -> Task | None:
     """The task as it is now, if ``claimed`` (what :func:`claim` returned) is still the attempt that runs;
     None when it has finished, or its lease ended and it went back to the queue or to another worker.
 
-    The row stays locked until the caller's transaction ends. That matters after a cut connection: the
-    commit it interrupted may still be under way, and then this waits for it and sees what it did.
+    Only that attempt may store its result or its failure (ISS-0072, ISS-0076), so whoever stores one asks this
+    in the same transaction, and asks it first: who holds a task's row goes on to wait for other locks (a
+    return's, a document's, the audit chain), and nobody who holds one of those waits for a task's row. Each
+    claim has a number of its own in ``attempts``, which tells two workers of one name apart.
+
+    The row stays locked until the caller's transaction ends, so nobody gives the task back meanwhile. After a
+    cut connection the commit it interrupted may still be under way; then this waits for it and sees what it
+    did. PostgreSQL asks the conditions again of a row it waited for (READ COMMITTED).
     """
     stmt = select(Task).where(
         Task.id == claimed.id,

@@ -1,5 +1,6 @@
 """The worker outlives its database (ISS-0072): one that is away for a while, connections cut while a result
-is being stored, a result or a failure the database refuses. No finished task is undone or run again.
+is being stored, a result or a failure the database refuses. No finished task is undone or run again, and a
+worker that outlived its lease stores nothing (ISS-0076).
 
 Each failure is forced, never waited for. PostgreSQL is reached through ``Proxy``, a port of the test's own
 that cuts every connection, or one at its commit; the server itself is never touched. SQLite is away while the
@@ -12,6 +13,7 @@ postgres-queue job).
 
 from __future__ import annotations
 
+import logging
 import os
 import select
 import signal
@@ -232,6 +234,26 @@ class Db:
             of_task = query(AuditEvent.action).where(AuditEvent.subject == task_id).order_by(AuditEvent.seq)
             return [action.removeprefix("task.") for action in s.scalars(of_task)]
 
+    def seen(self, task_id: str) -> tuple[object, ...]:
+        """All there is of the task: its row, its follow-ups and its history."""
+        t = self.task(task_id)
+        row = (t.status, t.outcome, t.summary, t.locked_by, t.attempts, t.error, t.run_after, t.updated_at)
+        return *row, self.follow_ups(task_id), *self.history(task_id)
+
+    def until_waiting(self, backends: int, running: threading.Thread) -> None:
+        """Until so many backends wait for a lock, one of them that of ``running``."""
+        waiting = text(
+            "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'"
+            " AND pid <> pg_backend_pid()"
+        )
+        deadline = time.monotonic() + TIMEOUT
+        while True:
+            with self.factory() as s:
+                if s.scalar(waiting) == backends:
+                    return
+            assert running.is_alive() and time.monotonic() < deadline, "the worker did not wait"
+            time.sleep(0.01)
+
     def time_passes(self) -> None:
         """Every retry is due, and the lease of every running task has ended."""
         with self.factory.begin() as s:
@@ -433,26 +455,30 @@ def test_a_commit_still_under_way_is_waited_for(db: Db) -> None:
         )
     task_id = db.add_task()
     work = worker(db, Intake(lambda _: db.cut_next_commit("during")))
-    waiting = text(
-        "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'"
-        " AND pid <> pg_backend_pid()"
-    )
     with db.factory() as holder:
         holder.execute(text("SELECT pg_advisory_xact_lock(72)"))
         running = threading.Thread(target=work.run_once)
         running.start()
-        deadline = time.monotonic() + TIMEOUT
-        while True:  # until both wait: the commit for the test, the worker for the commit
-            with db.factory() as s:
-                if s.scalar(waiting) == 2:
-                    break
-            assert running.is_alive() and time.monotonic() < deadline, "the worker did not wait"
-            time.sleep(0.01)
+        db.until_waiting(2, running)  # the commit for the test, the worker for the commit
         assert db.task(task_id).status == "running"
     running.join(TIMEOUT)
     assert not running.is_alive()
     assert (db.task(task_id).status, db.follow_ups(task_id)) == ("done", 1)
     assert db.history(task_id) == ["enqueued", "claimed", "completed"]
+
+
+def lose(db: Db, task_id: str, now_held_by: str) -> tuple[object, ...]:
+    """The lease of the running attempt ends. What there is of the task afterwards."""
+    later = utcnow() + 2 * LEASE
+    assert queue.requeue_stale(db.factory, lease=LEASE, now=later) == 1
+    if now_held_by.startswith("w"):
+        again = queue.claim(db.factory, now_held_by[:2], now=later + LEASE)
+        assert again is not None and again.id == task_id
+    if now_held_by.endswith("done"):
+        with db.factory.begin() as s:
+            result = AgentResult(outcome=Outcome.OK, summary="done by another worker")
+            queue.complete(s, s.get_one(Task, task_id), result, actor="agent:intake")
+    return db.seen(task_id)
 
 
 @pytest.mark.parametrize("db", DATABASES, indirect=True)
@@ -462,26 +488,77 @@ def test_a_worker_records_no_failure_of_an_attempt_it_lost(db: Db, now_held_by: 
     of the same name: a container keeps its host name and process id), or is done by now."""
     seen: list[tuple[object, ...]] = []
 
-    def row(task_id: str) -> tuple[object, ...]:
-        t = db.task(task_id)
-        return t.status, t.locked_by, t.attempts, t.error, t.run_after, t.updated_at, *db.history(task_id)
-
-    def lose(task_id: str) -> None:
-        later = utcnow() + 2 * LEASE
-        assert queue.requeue_stale(db.factory, lease=LEASE, now=later) == 1
-        if now_held_by != "nobody":
-            again = queue.claim(db.factory, now_held_by[:2], now=later + LEASE)
-            assert again is not None and again.id == task_id
-        if now_held_by.endswith("done"):
-            with db.factory.begin() as s:
-                result = AgentResult(outcome=Outcome.OK, summary="done by another worker")
-                queue.complete(s, s.get_one(Task, task_id), result, actor="agent:intake")
-        seen.append(row(task_id))
+    def meanwhile(task_id: str) -> None:
+        seen.append(lose(db, task_id, now_held_by))
         raise RuntimeError("too late")
 
     task_id = db.add_task()
-    assert worker(db, Intake(lose)).run_once() == task_id
-    assert [row(task_id)] == seen
+    assert worker(db, Intake(meanwhile)).run_once() == task_id
+    assert [db.seen(task_id)] == seen
+
+
+@pytest.mark.parametrize("db", DATABASES, indirect=True)
+@pytest.mark.parametrize("now_held_by", ["nobody", "w2", "w1", "w2, done", "nobody, failed"])
+def test_a_result_of_an_attempt_that_lost_its_task_is_not_stored(
+    db: Db, now_held_by: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The same with a result in hand (ISS-0076), and after the last lease, when the task is failed: neither the
+    result nor its follow-up is stored. That is no failure and no success, and the log has one line that says so."""
+    caplog.set_level(logging.INFO, "lodgr.orchestrator")
+    seen: list[tuple[object, ...]] = []
+    task_id = db.add_task()
+    attempt = 3 if now_held_by.endswith("failed") else 1
+    with db.factory.begin() as s:
+        s.execute(update(Task).values(attempts=attempt - 1))
+    assert worker(db, Intake(lambda _: seen.append(lose(db, task_id, now_held_by)))).run_once() == task_id
+    assert [db.seen(task_id)] == seen
+    assert [r.getMessage() for r in caplog.records if r.name == "lodgr.orchestrator"] == [
+        f"nothing was recorded for task {task_id}: attempt {attempt} is not running any more (it was completed, or"
+        " its lease ended)"
+    ]
+
+
+@pytest.mark.parametrize("db", POSTGRES, indirect=True)
+def test_a_result_waits_for_who_gives_its_task_back(db: Db) -> None:
+    """The lease has ended, and the task is just going back to the queue when its result is to be stored. Whose it
+    is is asked under the row's lock, so only once that is through: it was still running before."""
+    task_id = db.add_task()
+    in_hand, go = threading.Event(), threading.Event()
+
+    def meanwhile(_: str) -> None:
+        in_hand.set()
+        assert go.wait(TIMEOUT)
+
+    running = threading.Thread(target=worker(db, Intake(meanwhile)).run_once)
+    running.start()
+    assert in_hand.wait(TIMEOUT)
+    with db.factory.begin() as reaper:
+        task = reaper.scalars(query(Task).where(Task.id == task_id).with_for_update()).one()
+        queue.fail(reaper, task, "lease expired (worker w1)", actor="system:reaper")
+        go.set()
+        db.until_waiting(1, running)
+    running.join(TIMEOUT)
+    assert not running.is_alive()
+    assert (db.task(task_id).status, db.follow_ups(task_id)) == ("queued", 0)
+    assert db.history(task_id) == ["enqueued", "claimed", "retry_scheduled"]
+
+
+@pytest.mark.parametrize("db", POSTGRES, indirect=True)
+def test_a_task_whose_result_is_being_stored_is_not_given_back(
+    db: Db, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The lease ends in that moment: the task is completed, once."""
+    complete, given_back = queue.complete, []
+
+    def slowly(*args: Any, **kwargs: Any) -> None:
+        given_back.append(queue.requeue_stale(db.factory, lease=LEASE, now=utcnow() + 2 * LEASE))
+        complete(*args, **kwargs)
+
+    monkeypatch.setattr(queue, "complete", slowly)
+    task_id = db.add_task()
+    assert worker(db, Intake()).run_once() == task_id
+    assert (given_back, db.task(task_id).status, db.follow_ups(task_id)) == ([0], "done", 1)
+    assert db.history(task_id) == ["enqueued", "claimed", "completed"]
 
 
 UNSTORABLE = [

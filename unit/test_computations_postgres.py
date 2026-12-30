@@ -174,8 +174,8 @@ def _two_workers(
     db: PG, monkeypatch: pytest.MonkeyPatch, revisions: dict[str, int]
 ) -> tuple[Callable[[], None], Callable[[], tuple[str | None, list[dict[str, int]], bool]]]:
     """A bank reconciliation, and what completes it for the thread that calls it, worker A or B, with that worker's
-    revision (ISS-0076: a run that outlived its lease is stored too); and what is there afterwards: the summary, the records in order and the
-    flag, with revision 2 as today's."""
+    revision (a version from before ISS-0076 stores a run that outlived its lease too); and what is there
+    afterwards: the summary, the records in order and the flag, with revision 2 as today's."""
     payload = {k: v for k, v in PAYLOAD.items() if k not in ("form", "jurisdiction")} | {"kind": "bank"}
     with db.factory.begin() as s:
         task_id = queue.enqueue(

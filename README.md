@@ -24,6 +24,10 @@ make env && make up # Docker + PostgreSQL (demo data)
 Needs Python 3.12. `make dev` needs no accounts, keys or Docker: it uses SQLite under `var/`,
 seeds a demo firm with six synthetic clients, and points every connector at the local simulators.
 
+**Upgrading.** Stop Lodgr, and every worker you started yourself, before you start the new version (`make down`,
+or Ctrl-C where `make dev` runs): a worker that still runs the old version goes on computing the old way, and one
+from December 2026 or earlier could even store its figures over newer ones, without a flag.
+
 **Users and API tokens.** The first partner of a firm is created only from the command line, which
 prints their API token once:
 

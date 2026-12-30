@@ -279,24 +279,28 @@ class Orchestrator:
 
         try:
             with self.factory.begin() as session:
-                done = session.get_one(Task, task.id)
-                result = apply_writes(session, task, result, writes, actor=actor)
-                queue.complete(session, done, result, actor=actor)
-                for emitted in result.emits:
-                    queue.enqueue(
-                        session,
-                        tenant_id=task.tenant_id,
-                        task_type=emitted.task_type,
-                        payload=emitted.payload,
-                        actor=actor,
-                        parent_id=task.id,
-                    )
+                held = queue.held(session, task)  # before every other lock, and before anything is written
+                if held is not None:
+                    result = apply_writes(session, task, result, writes, actor=actor)
+                    queue.complete(session, held, result, actor=actor)
+                    for emitted in result.emits:
+                        queue.enqueue(
+                            session,
+                            tenant_id=task.tenant_id,
+                            task_type=emitted.task_type,
+                            payload=emitted.payload,
+                            actor=actor,
+                            parent_id=task.id,
+                        )
         except AgentContractError as exc:  # a proposed write was refused: rolled back, nothing written
             self._fail(task, exc, actor=actor)
             return
         except Exception as exc:  # the database refused the result or went away, or a bug
             log.error("storing the result of task %s (%s) failed", task.id, task.task_type, exc_info=exc)
             self._fail(task, exc, actor=actor)
+            return
+        if held is None:  # not this attempt's task any more, so neither its failure nor its success
+            self._log_lost(task)
             return
         log.info("task %s (%s) -> %s", task.id, task.task_type, result.outcome.value)
 
@@ -329,12 +333,16 @@ class Orchestrator:
             )
             return
         if held is None:
-            log.warning(
-                "nothing was recorded for task %s: attempt %d is not running any more (it was completed, or its"
-                " lease ended)",
-                task.id,
-                task.attempts,
-            )
+            self._log_lost(task)
+
+    @staticmethod
+    def _log_lost(task: Task) -> None:
+        log.warning(
+            "nothing was recorded for task %s: attempt %d is not running any more (it was completed, or its"
+            " lease ended)",
+            task.id,
+            task.attempts,
+        )
 
     def _run_agent(self, task: Task) -> AgentResult:
         spec = spec_for(task.task_type)

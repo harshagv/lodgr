@@ -24,9 +24,11 @@ what is missing still come from there. For an export those its version had then.
 
 **At the same moment.** Redrafts and edits write a return's record with its row locked, and app.returns.workflow
 asks :func:`return_is_older` with that lock too, so it sees all of a redraft or an edit or nothing of it. A
-task's record is written behind the audit chain's lock, as its result is (``queue.complete``): when two workers
-complete one task, the last record belongs to the result that stays. SQLite lets one transaction write at a
-time.
+task is completed once, by the attempt that holds it (``queue.held``). Only a worker of a version from before
+ISS-0076 can complete it again. A task's record is therefore written behind the audit chain's lock, as its
+result is (``queue.complete``): the last record belongs to the result that stays. Not if that worker is from
+before ISS-0081 and leaves none: then an older result looks new, and only stopping every worker before an
+upgrade prevents it (README, "Upgrading"). SQLite lets one transaction write at a time.
 """
 
 from __future__ import annotations

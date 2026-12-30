@@ -24,7 +24,7 @@ from typing import Any, TypeVar
 import pytest
 from conftest import make_settings
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, event, select, text
+from sqlalchemy import Engine, event, select, text, update
 from sqlalchemy.orm import Session, sessionmaker
 from test_returns_workflow import KNOWN, OTHER, PAYLOAD, TwoFigureForm
 
@@ -46,8 +46,9 @@ from app.models import (
     Task,
     Tenant,
     User,
+    utcnow,
 )
-from app.orchestrator import Orchestrator
+from app.orchestrator import LEASE, Orchestrator
 from app.returns import drafting, service, workflow
 from app.schemas import FigureEdit
 
@@ -676,6 +677,60 @@ def test_two_concurrent_first_drafts_of_one_return_make_one_return(pg: PG) -> No
     assert [(d["return_id"], d["created"]) for d in data] == [(returns[0].id, True), (returns[0].id, False)]
     assert data[1]["new_version"] is False
     pg.chain_ok()
+
+
+def _lease_ends(pg: PG) -> int:
+    """How many tasks go back to the queue once every lease has ended."""
+    given_back = queue.requeue_stale(pg.factory, lease=LEASE, now=utcnow() + 2 * LEASE)
+    if given_back:
+        with pg.factory.begin() as s:
+            s.execute(update(Task).values(run_after=Task.created_at))
+    return given_back
+
+
+@pytest.mark.parametrize("newer", ["being recorded", "recorded"])
+def test_a_draft_whose_lease_ended_is_not_recorded(pg: PG, team: dict[str, str], newer: str) -> None:
+    """ISS-0076: worker A has computed a draft when its lease ends, and worker B, given the task, computes another.
+    A then records nothing, and does not wait for B to find out: B's claim is already there to see."""
+    task_id = pg.queue_draft(team["preparer"])
+    pg.pauses.add("A:compute", "B:recorded")
+    late = Racer("A", lambda: pg.run_draft("a"))
+    pg.pauses.reached("A:compute")
+    assert _lease_ends(pg) == 1
+    pg.form.cess = "5.00"
+    holder = Racer("B", lambda: pg.run_draft("b"))
+    pg.pauses.reached("B:recorded")
+    pg.form.cess = None  # as A finds it
+    first, second = (late, holder) if newer == "being recorded" else (holder, late)
+    for racer in (first, second):
+        pg.pauses.go("A:compute" if racer is late else "B:recorded")
+        assert racer.done().error is None
+    task = pg.task(task_id)
+    assert (task.status, task.outcome, task.attempts) == ("done", "ok", 2) and task.result is not None
+    with pg.factory() as s:
+        _, content = service.current_content(s, s.get_one(Return, team["return"]))
+    assert content.figures[1].amount == "5.00"
+    assert task.result["data"]["version"] == pg.ret(team["return"]).version
+    assert pg.actions("return.drafted", "task.completed") == ["return.drafted", "task.completed"] * 2
+    pg.chain_ok()
+
+
+def test_a_draft_about_to_be_recorded_is_not_given_back(
+    pg: PG, team: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The task's lock is taken before those of the client and the return: taken after them, a worker given the task
+    in between would wait for these while the first waits for the task."""
+    record, given_back = service.record_draft, []
+
+    def lease_ends_first(*args: Any) -> Any:
+        given_back.append(_lease_ends(pg))
+        return record(*args)
+
+    monkeypatch.setattr(service, "record_draft", lease_ends_first)
+    task_id = pg.queue_draft(team["preparer"])
+    assert pg.run_draft() == task_id
+    assert (given_back, pg.task(task_id).status, pg.task(task_id).attempts) == ([0], "done", 1)
+    assert pg.actions("task.completed", "task.retry_scheduled") == ["task.completed"] * 2
 
 
 # -- bootstrap (identity.bootstrap_partner, FOR UPDATE on the firm) -------------------------------

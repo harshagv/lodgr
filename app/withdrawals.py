@@ -174,8 +174,8 @@ def named_documents(data: Any, missing: Iterable[str] = ()) -> set[str]:
 
 
 def record_task(session: Session, task: Task, documents: Collection[str]) -> None:
-    """Record what the run that just completed ``task`` used. The last row counts: a task whose worker
-    was thought dead can complete twice."""
+    """Record what the run that just completed ``task`` used. The last row counts: a worker of a version from
+    before ISS-0076 whose lease has ended can complete a task that is done, and its result then stays."""
     session.add(TaskDocumentsUsed(tenant_id=task.tenant_id, task_id=task.id, document_ids=sorted(documents)))
 
 

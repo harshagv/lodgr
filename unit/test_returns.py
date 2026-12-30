@@ -6,7 +6,8 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -24,8 +25,8 @@ from app import identity, queue
 from app.agents import AGENTS, Agent, AgentContext
 from app.config import ROOT, Settings
 from app.identity import MembershipBody, Role
-from app.models import AuditEvent, Return, ReturnPreparer, ReturnVersion, Task, User
-from app.orchestrator import Orchestrator
+from app.models import AuditEvent, Return, ReturnPreparer, ReturnVersion, Task, User, utcnow
+from app.orchestrator import LEASE, Orchestrator
 from app.returns import drafting
 from app.returns.content import (
     DocumentLine,
@@ -401,6 +402,67 @@ def test_a_draft_for_another_client_is_rejected(factory: sessionmaker[Session], 
         task = s.get_one(Task, task_id)
     assert task.status == "queued" and task.error and "invalid draft" in task.error
     assert _rows(factory, Return) == []
+
+
+@dataclass
+class LateAgent(Agent):
+    """Returns Prep, and what happens between its work and the storing of its result."""
+
+    meanwhile: Callable[[], None]
+    info: ClassVar = AGENTS["returns_prep"].info
+
+    def handle(self, ctx: AgentContext, payload: Payload) -> AgentResult:
+        result = AGENTS["returns_prep"].handle(ctx, payload)
+        self.meanwhile()
+        return result
+
+
+@pytest.mark.parametrize("since", ["redrafted", "in_review"])
+def test_a_late_draft_does_not_replace_a_newer_one(
+    factory: sessionmaker[Session], settings: Settings, form: FakeForm, since: str
+) -> None:
+    """Its lease ended with the draft in hand, another worker recorded it, and the return went on (ISS-0076). The
+    figures stay those of the redraft, and the task of a return sent for review does not turn into a refusal."""
+    preparer = _user(factory, Role.PREPARER)
+    with factory.begin() as s:
+        task_id = queue.enqueue(
+            s,
+            tenant_id="firm-a",
+            task_type="return.draft_requested",
+            payload=PAYLOAD,
+            actor=preparer,
+            requested_by=preparer,
+        ).id
+    kept: list[object] = []
+
+    def everything() -> object:
+        tasks = {t.id: (t.status, t.outcome, t.summary, t.result) for t in _rows(factory, Task)}
+        returns = [(r.state, r.version) for r in _rows(factory, Return)]
+        versions = {
+            json.loads(v.content)["figures"][0]["amount"]: v.version for v in _rows(factory, ReturnVersion)
+        }
+        return tasks, returns, versions, len(_rows(factory, AuditEvent))
+
+    def meanwhile() -> None:
+        assert queue.requeue_stale(factory, lease=LEASE, now=utcnow() + 2 * LEASE) == 1
+        with factory.begin() as s:
+            s.execute(update(Task).values(run_after=Task.created_at))
+        assert Orchestrator(factory, settings, worker_id="w2").run_once() == task_id
+        if since == "redrafted":
+            form.amount = "7300.00"
+            assert _draft(factory, settings, preparer).outcome == "ok"
+        else:
+            with factory.begin() as s:
+                s.execute(update(Return).values(state=since))
+        kept.append(everything())
+
+    agents = {**AGENTS, "returns_prep": LateAgent(meanwhile)}
+    assert Orchestrator(factory, settings, agents=agents, worker_id="w1").run_once() == task_id
+    assert [everything()] == kept
+    (ret,) = _rows(factory, Return)
+    current = next(v for v in _rows(factory, ReturnVersion) if v.version == ret.version)
+    amount = "7300.00" if since == "redrafted" else "7250.00"
+    assert json.loads(current.content)["figures"][0]["amount"] == amount
 
 
 def test_versions_are_immutable(factory: sessionmaker[Session], settings: Settings, form: FakeForm) -> None:
