@@ -4,7 +4,9 @@ kind: bug
 milestone: M2
 failing_tests:
 - tests/scenarios/in/test_bank_reco_in.py::test_balance_rows_settle_the_order_of_their_own_day
-- tests/scenarios/in/test_bank_reco_in.py::test_one_day_statement_is_not_read_against_its_opening_balance
+- tests/scenarios/in/test_bank_reco_in.py::test_one_day_statement_is_not_read_against_its_opening_balance[a-payment-more]
+- tests/scenarios/in/test_bank_reco_in.py::test_one_day_statement_is_not_read_against_its_opening_balance[a-copy-without-the-rows]
+- tests/scenarios/in/test_bank_reco_in.py::test_missing_month_beside_a_day_that_its_balance_rows_settle_is_named
 expected: |
   DECIDED BY THE USER, 2026-12-31 (relayed by the orchestrator): "Yes, let the opening balance row settle it". Where a one-day statement could be read both ways, its own balance
   rows say which way it runs.
@@ -38,9 +40,7 @@ notes: |
   ok run, but rare. Bank figures, not tax figures.
   NOT TO BE ASKED AGAIN: the decision covers the change of these bank figures. It goes back to the user only if Team 1 finds that more than this has to change.
 
-  ROUTE: Team 1 first (contract and golden cases; the failing_tests ids are NOT YET WRITTEN, rename freely, then update this list), then a fixer. In the contract the sentence
-  "It is not asked to settle the order of a day" changes, and the entry under "Not detectable", which India has from Australia ("because a day can be read in the other direction").
-  FOR TEAM 1 TO WORD:
+  ROUTE: a fixer. Team 1's rules and tests are there (its note at the end). What it was asked to word:
   - The closing row says the same from the other end.
   - The rows fit neither way: lines are missing from that file, a break, as today.
   - The rows fit both ways: nothing is settled, as today.
@@ -53,3 +53,18 @@ notes: |
   missing day is ok without a word, and unit/test_statement_run.py, unit/test_reconcile_bank.py, unit/test_reconcile_ledger_vs_feed.py and tests/scenarios/in/test_bank_reco_in.py pass. The
   trial did not handle a row of another date. A known file and an unknown one with the same lines: see ISS-0109, the trial had that fix too. REVISIONS["bank"] goes up.
   Not side by side with ISS-0109, ISS-0110 or ISS-0111 (statement_run.py).
+
+  TEAM 1 (2026-12-31, main 3321aff): 1 to 3 reproduced through the API. The rules are in the docstring of tests/scenarios/in/test_bank_reco_in.py ("A statement of one day runs the way its
+  own balance rows say"), the figures in tests/golden/in-reco-2026q2/README.md, 5p to 5t. They are Team 1's, within the decision above, and still go to the user with the orchestrator's review.
+  - A row settles the day if there is one at each end of the lines, of whatever days, or if the only one bears the day of the lines or the day before. The closing row alone says the same from
+    the other end; oldest or newest first, and the opening row on top of a newest-first list, make no difference. Opening and closing balance are then given.
+  - NOT as recommended: a single row of the DAY AFTER settles nothing, nor does one of any other day. It may be the balance of the day on which the file was made, and a payment that came
+    back can have been taken again by then. COST: such a file stays at null, as today. Nor does a row between two lines, or a row in another file.
+  - Neither way: a break, as today. Both ways: nothing settled (in India that cannot happen, as every balance is stated). The file's own rows beat a neighbour that fits the other order: then a
+    break is named. The row with the same amount out and in stays a line of 0.00, as recommended.
+  - Copies of the same lines, one with the rows and one without, are one set of lines: what the rows settle holds for both, whichever came first.
+  - MEASURED, made-up accounts with a known truth, today against a build with these rules, 20,000 of each kind. Complete statements, some of them not uploaded: 583 null balances are
+    given, and right; 15 wrong runs are no longer wrong; nothing is worse. Statements that lack a quarter of their lines: 399 given and right, 45 no longer wrong, 4 right ones unknown, and in 8
+    the opening and closing balance are wrong now (3 have a break named), 1 of which was right and 7 null. The lines are right in all 8. "Not detectable" says so.
+  FOR THE FIXER: a build with these rules passes all cases. test_balance_row_that_may_mislead_settles_nothing and test_balance_rows_that_fit_neither_order_are_a_break pass today and have to stay so.
+  The copy without the rows needs ISS-0109's cause gone in _blocks() too (a set of lines is directed if one of its copies is). REVISIONS["bank"] goes up. README, "The bank statements": say it.

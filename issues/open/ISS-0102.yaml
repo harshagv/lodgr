@@ -46,8 +46,8 @@ notes: |
   cases of the module and of the acceptance file pass).
   Without the exception there would be none, at the cost of one right result in five (ISS-0061). ISS-0090 (277c0d5) changed neither 1 nor 2.
 
-  ROUTE: Team 1 (one sentence in the contract), then a fixer (README, not side by side with another change of that section: ISS-0103, ISS-0107). The failing_tests id is NOT YET WRITTEN
-  (rename freely, then update this list).
+  ROUTE: a fixer (README, not side by side with another change of that section: ISS-0103, ISS-0107). The sentence in the contract is there (Team 1's note at the end). The failing_tests id
+  is NOT YET WRITTEN: the fixer adds it in unit/ (rename freely, then update this list).
   - Contract, "Not detectable": such lines can leave too few lines, and with a third statement too many.
   - README, before the table: upload statements that hold whole days; where one begins or ends within a day on which the balance came back to where it was, an ok
     run can have a line too few or too many.
@@ -55,3 +55,6 @@ notes: |
   TEAM 2 (2026-12-31, main ebe822e): since ISS-0057 India has these rules too, and its contract takes "Not detectable" from the Australian one, so the one sentence there serves both. The
   Australian contract says since 1aad174 that a file cut in the middle of such a day "very rarely" stands in the way of the advice; that lines can be too many it still does not say. The section
   of README is one for both countries now. Team 1 can write the sentence with ISS-0108, which changes the same entry.
+
+  TEAM 1 (2026-12-31): the entry "Not detectable" in tests/scenarios/au/test_ledger_vs_feed_au.py says it now, once for both countries: counted once, such lines can leave too few lines, and
+  beside a third statement that begins or ends within a day also too many; statements that hold whole days avoid both. No rule and no case changes. README is left, for the fixer.

@@ -5,6 +5,10 @@ milestone: M2
 failing_tests:
 - tests/scenarios/au/test_ledger_vs_feed_au.py::test_opening_and_closing_balance_rows_are_no_lines
 - tests/scenarios/au/test_ledger_vs_feed_au.py::test_month_with_only_an_opening_balance_row_is_named
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_balance_row_that_the_next_stated_balance_does_not_follow_is_a_break
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_balance_rows_state_what_the_lines_beside_them_leave_blank
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_copy_without_the_balance_rows_is_still_a_copy
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_balance_rows_settle_the_order_of_their_own_day
 expected: |
   As in India since 154701a (ISS-0057): a dated row that moves nothing is no line, is left out when statements are compared, and its balance has to run on with the rows beside it.
 actual: |
@@ -36,5 +40,18 @@ notes: |
   AND THE USER'S DECISION OF 2026-12-31 THAT THE OPENING ROW SETTLES THE DIRECTION (ISS-0108) was asked for India. RECOMMENDED: the same for Australia, in the same change; the
   orchestrator tells the user so. Then a blank Balance on such a row says nothing, as on any other line there.
 
-  ROUTE: Team 1 (the failing_tests ids are NOT YET WRITTEN, rename freely, then update this list), then a fixer, after ISS-0108, as both need the code of bank_run() in a place that
-  both countries use. REVISIONS["ledger_vs_feed"] goes up. README has the rule under India only.
+  ROUTE: a fixer, after ISS-0108, as both need the code of bank_run() in a place that both countries use. Team 1's rules and tests are there (its note at the end). REVISIONS["ledger_vs_feed"] goes up. README has the rule under India only.
+
+  TEAM 1 (2026-12-31, main 3321aff): India's rules hold, with the direction of ISS-0108. They are in the docstring of tests/scenarios/au/test_ledger_vs_feed_au.py ("A dated row that moves
+  nothing"), the figures in tests/golden/au-reco-2026q1/README.md, (bb) to (bh). Team 1's rulings; they still go to the user with the orchestrator's review. What differs, as a Balance may be blank:
+  - The row is held against the next stated Balance of its own statement, across lines without one.
+  - Where the two agree, it states what the first or the last line leaves blank, so opening and closing balance are given and those lines are not balance_not_stated. Many a statement prints
+    a balance once a day or not at all. A single row that nothing in its statement agrees with gives none.
+  - A row of 0.00 with a blank Balance says nothing, as recommended. NOT as recommended: a row with neither an amount nor a Balance stays unreadable, as today. It may be a payment
+    whose amount is lost, and nothing would show it.
+  - A copy of the same lines without the rows is still a copy. In the first trial it was not: what the rows state was filled into one copy only, and the run became unknown.
+  COST: a month that is ok today with only a row of 0.00 is unknown, as recommended. A statement whose only stated balance is on one such row has no opening or closing balance from it any more.
+  MEASURED, 40,000 made-up accounts of complete statements, some of them not uploaded, the same files without and with the rows: 5,000 more have both balances, and right; nothing that was
+  right is wrong now.
+  FOR THE FIXER: a build with these rules passes all cases. test_row_with_neither_an_amount_nor_a_balance_makes_the_statement_unreadable passes today and has to stay so. The case
+  "01/07/2026,X,,,1.00" of unit/test_reconcile_ledger_vs_feed.py::test_parse_statement_refuses_anything_but_the_australia_layout asks for the old rule and has to change.

@@ -3,7 +3,8 @@ title: 'Bank reconciliation, both countries: an opening or closing balance that 
 kind: bug
 milestone: M2
 failing_tests:
-- tests/scenarios/test_document_withdrawal.py::test_statement_that_only_settled_a_balance_flags_the_result
+- tests/scenarios/test_document_withdrawal.py::test_statement_that_only_settled_a_balance_flags_the_result[in-reco-2026q2]
+- tests/scenarios/test_document_withdrawal.py::test_statement_that_only_settled_a_balance_flags_the_result[au-reco-2026q1]
 expected: |
   "Past results that used it are flagged" (the user's decision in ISS-0062), and sources_recorded true means "everything the result used is on record, so [] means none of it is withdrawn"
   (tests/scenarios/test_document_withdrawal.py item 5).
@@ -30,4 +31,12 @@ notes: |
 
   FOR TEAM 1, one question: is a statement used when only its balance settled the order of a day in the period? RECOMMENDED: yes, and the sentence quoted above gets this exception. COST: none for
   other results; a flag that is always there would tell nobody anything, so a statement that merely runs on is still not used.
-  ROUTE: Team 1 (the failing_tests id is NOT YET WRITTEN, rename freely, then update this list), then a fixer, after ISS-0108: fewer days are left open then.
+  ROUTE: a fixer, after ISS-0108: fewer days are left open then. Team 1's rule and tests are there (its note at the end).
+
+  TEAM 1 (2026-12-31, main 3321aff): reproduced for both countries. As recommended; item 5 of tests/scenarios/test_document_withdrawal.py has the exception ("A statement that settled a balance").
+  Team 1's ruling; it still goes to the user with the orchestrator's review.
+  - A statement with lines of other periods only was used if the opening or the closing balance rests on it: without it that balance would be null. Also when it settles the day by way of days
+    between: 29 June settles 30 June, and that settles 2 July.
+  - Where several would each do alone, at least one is on record. The result stands without the others.
+  - Not used: one that merely runs on with the period, and one that only checks lines without a balance (balance_not_stated is then not there). No figure rests on these.
+  FOR THE FIXER: a build that leaves out one outside statement after the other, and keeps those without which a balance is lost, passes. No figure changes.
