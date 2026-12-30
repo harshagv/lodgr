@@ -85,10 +85,11 @@ again, a corrected one, a later export with more bookings, or one per branch or 
 - **A file uploaded once more counts as the later one** (Team 1 ruling for ISS-0069, 2026-12-31): whoever
   uploads an older register again may mean that it is right. Register A, then B (A with one more booking),
   then A's file again is ``unknown``, like an older export uploaded last. ``missing`` then names the **last**
-  upload of each register concerned, and the findings cite the rows on that same upload, because that is the
-  one that raises the question: with the last A withdrawn B counts, with B withdrawn A counts. If the
-  same file was uploaded before and the registers still disagree, the next run names that upload. In
-  an ok run the first upload stays the one that is matched and cited.
+  upload of A, because only that one makes A the later register: withdrawn, B counts; with B withdrawn, A
+  does. Every other register concerned is named by its first upload, also one that was uploaded twice and
+  differs in a value, where the order says nothing. Uploading a file again never settles a question: B,
+  then A, then B's file again stays ``unknown``, as A is still later than the first B. In an ok run the first
+  upload is the one that is matched and cited.
 - **Rows of one register are never merged**, not even equal ones: that register does book the document
   twice. One row is matched and the other stays on hold. A document's rows on two registers are
   compared together.
@@ -714,22 +715,22 @@ def test_older_register_uploaded_once_more(harness: Harness) -> None:
     )
 
 
-def test_findings_cite_the_upload_that_missing_names(harness: Harness) -> None:
-    """Golden: in-reco-2026q2 README section 4j. The September register (A), one with KP/0915 at 13,245.60
-    (B), then A's file again: the two rows of KP/0915 in the finding are those of B and of the last upload of
-    A, the two documents that ``missing`` names, so that the row a person opens is on the upload they may
-    withdraw."""
-    a = _register(SEPTEMBER)
-    b = _register([KP_CORRECTED if row == KP_0915 else row for row in SEPTEMBER])
-    task, files = _run_registers(harness, {"a.csv": a, "b.csv": b, "a-again.csv": a})
-    differs = _finding(
-        "document_differs",
-        [*_at("b.csv", 4), *_at("a-again.csv", 4)],
-        gstin="33ZZZFK3003C1ZJ",
-        document_type="invoice",
-        document_number="KP/0915",
-    )
-    _assert_undecided(task, files, ["a-again.csv", "b.csv"], [differs])
+def test_uploading_a_register_again_does_not_settle_the_question(harness: Harness) -> None:
+    """Golden: in-reco-2026q2 README section 4j. The register with VL/889 (B), the one without it (A), then
+    B's file again. Whether VL/889 was taken out on purpose is still open: unknown, naming A and the first
+    upload of B, the one that A is later than. With that upload withdrawn the last register is B: 84,262.21,
+    eligible 64,040.00. Source: CLAUDE.md non-negotiable 5."""
+    firm = seed_firm(harness, DATASET, PEOPLE_IN)
+    a, b = _register(SEPTEMBER), _register([*SEPTEMBER, VL_889])
+    files = {"b.csv": b, "a.csv": a, "b-again.csv": b, GSTR2B: document_bytes(DATASET, GSTR2B)}
+    ids = put_documents(harness, firm, files)
+    period = ("2026-09-01", "2026-09-30")
+    gone = _finding("not_on_later_register", _at("b.csv", 9))
+    _assert_undecided(reconciled(harness, firm, "gstr2b_itc", period), firm.files, ["a.csv", "b.csv"], [gone])
+    withdraw_ok(harness, firm.manager, firm.client_id, ids["b.csv"], "Uploaded twice")
+    task = reconciled(harness, firm, "gstr2b_itc", period)
+    assert task["outcome"] == "ok", task["summary"]
+    assert [totals(task)[k]["total"] for k in ("register_itc", "eligible_itc")] == ["84262.21", "64040.00"]
 
 
 def test_number_with_other_zeros_or_spaces_is_another_document(harness: Harness) -> None:
