@@ -28,7 +28,7 @@ related:
 - ISS-0105
 severity: low
 needs_human: false
-claimed_by: null
+claimed_by: fixer-76
 attempts: []
 notes: |
   By Team 1 and by fixer-74 (ISS-0069), two texts of one issue; reproduced by Team 2 (2026-12-31). Not a duplicate. No figure changes.

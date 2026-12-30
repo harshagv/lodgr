@@ -24,7 +24,7 @@ related:
 - ISS-0098
 severity: low
 needs_human: false
-claimed_by: null
+claimed_by: fixer-77
 attempts: []
 notes: |
   Left out of ISS-0072 on purpose; what a firm sees checked by Team 2 (2026-12-25). Not a duplicate.

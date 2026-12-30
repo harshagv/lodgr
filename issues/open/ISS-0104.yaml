@@ -36,7 +36,7 @@ related:
 - ISS-0106
 severity: high
 needs_human: true
-claimed_by: null
+claimed_by: fixer-76
 attempts: []
 notes: |
   Found by Team 1, reproduced by the orchestrator and by Team 2 (2026-12-31); the rows with other values, the other GSTIN and the later month are Team 2's. Not a

@@ -26,7 +26,7 @@ related:
 - ISS-0066
 severity: low
 needs_human: false
-claimed_by: null
+claimed_by: fixer-76
 attempts: []
 notes: |
   Team 2, 2026-12-30. Not a duplicate: ISS-0007 is about the task. Older than ISS-0066, which added the second table.
