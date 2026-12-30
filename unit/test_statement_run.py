@@ -11,7 +11,7 @@ import time
 from collections.abc import Sequence
 from datetime import date, timedelta
 from decimal import Decimal
-from itertools import pairwise, permutations
+from itertools import accumulate, pairwise, permutations, product
 
 import pytest
 
@@ -1117,6 +1117,255 @@ def test_more_ways_to_close_gaps_than_are_tried_leave_the_balances_open() -> Non
     assert set(found(r)) == {"line_order_not_settled"}
     r = run(before=[(4, 1, 101)], **day, after=[(6, 1, 101 + 2**21)])
     assert (r.usable, found(r), ends(r)) == (True, {}, (100, 101 + 2**21))
+
+
+# -- Several statements of one day without balances (ISS-0091) ---------------------------------------
+
+
+def cut_up(opening: int, *lines: tuple[int, int, str]) -> dict[str, list[Row]]:
+    """An account from ``opening`` on, each line (day, amount, statement); those of a statement whose name
+    begins with b without their balances."""
+    statements: dict[str, list[Row]] = {}
+    for day, amount, name in lines:
+        opening += amount
+        balance = None if name.startswith("b") else opening
+        statements.setdefault(name, []).append((day, amount, balance))
+    return statements
+
+
+def some_orders(statements: dict[str, list[Row]]) -> list[StatementRun]:
+    """The run for some upload orders, which must all be the same."""
+    rng = random.Random(91)  # noqa: S311 - test data, not a secret
+    runs = [run(**dict(rng.sample(sorted(statements.items()), len(statements)))) for _ in range(6)]
+    assert all(shape(r) == shape(runs[0]) for r in runs)
+    return runs
+
+
+IN_A_GAP = [(5, 30, "s"), (5, -20, "s"), (5, 8, "b1"), (5, -4, "b2"), (5, 9, "t")]
+EIGHT = [(5, 3**i, f"b{i}") for i in range(8)]  # no two choices of them have the same sum
+
+
+@pytest.mark.parametrize(
+    "day",
+    [
+        [(5, -5, "b1"), (5, -13, "s"), (5, 45, "b2")],
+        [(5, -5, "b1"), (5, 7, "b2"), (5, -13, "s"), (5, 45, "b3"), (5, 45, "b3"), (5, -1, "b4")],
+        IN_A_GAP,
+        [(5, 2, "b3"), *IN_A_GAP, (5, 70, "b4")],
+        # Two gaps, of which each takes two.
+        [*IN_A_GAP, (5, 100, "b3"), (5, -1, "b4"), (5, 6, "u")],
+        # As many as are tried in every way: all in one gap, or on either side of the others.
+        [(5, 2, "s"), *EIGHT, (5, -2, "t")],
+        [*EIGHT[::2], (5, -2, "s"), *EIGHT[1::2]],
+        [*EIGHT[:3], (5, 2, "s"), *EIGHT[3:6], (5, -2, "t"), *EIGHT[6:]],
+    ],
+    ids=["either-side", "two-either-side", "gap", "gap-and-around", "two-gaps", "eight", "4-4", "3-3-2"],
+)
+def test_statements_without_balances_stand_wherever_the_balances_allow(
+    day: list[tuple[int, int, str]],
+) -> None:
+    statements = cut_up(99, (4, 1, "p"), *day, (6, 1, "q"))
+    closing = 101 + sum(amount for _, amount, _ in day)
+    for r in some_orders(statements):
+        assert (r.usable, found(r), ends(r)) == (True, {}, (99, closing))
+        assert len(r.lines) == len(day) + 2
+
+
+@pytest.mark.parametrize(
+    "amounts",
+    [
+        # Those with a balance: 3, -7, 13. Not within the limit if one of the others could be used twice.
+        {"b1": 10, "s": 3, "t": -7, "b2": -6, "b3": -4, "u": 13, "b4": 11, "b5": -14},
+        # Nor these if a gap could begin or end at one that states no balance.
+        {"b1": -4, "s": -5, "b2": -15, "b3": -19, "t": 2, "b4": -6, "u": 19, "b5": 9, "v": -18},
+    ],
+    ids=["once-each", "gaps-of-stated-balances"],
+)
+def test_only_ways_that_can_close_a_gap_count_towards_the_limit(amounts: dict[str, int]) -> None:
+    day = [(5, amount, name) for name, amount in amounts.items()]
+    for r in some_orders(cut_up(50, (4, 50, "p"), *day, (6, 60, "q"))):
+        assert (r.usable, found(r), ends(r)) == (True, {}, (50, 160 + sum(amounts.values())))
+
+
+def test_statements_without_balances_on_either_side_of_a_day_at_an_edge() -> None:
+    # 82 + 45 - 7 = 120, so the 45 comes after the -13; the -5 there too would give 115.
+    statements = cut_up(100, (1, -5, "b1"), (1, -13, "s"), (1, 45, "b2"), (2, -7, "t"))
+    for r in any_order(**statements):
+        assert (r.usable, refs(r.lines), ends(r)) == (True, "b1:2 s:2 b2:2 t:2", (None, 120))
+        assert found(r) == {"balance_not_stated": "b1:2"}
+
+
+def test_places_that_fit_by_chance_leave_the_balances_open() -> None:
+    # 100 to 127; or the -5 after the -13 and the 5 before the 122: 95 to 122.
+    day = [(1, -5, "b1"), (1, -13, "s"), (1, 45, "b2"), (2, -5, "t"), (2, 5, "b3")]
+    for r in any_order(**cut_up(100, *day)):
+        assert (r.usable, ends(r), sum(s.amount for s in r.lines)) == (True, (None, None), 27)
+        assert {name: len(lines.split()) for name, lines in found(r).items()} == {"line_order_not_settled": 5}
+    # The day after shows that the 5 is the last line, and with that the day before.
+    for r in some_orders(cut_up(100, *day, (3, 1, "u"))):
+        assert (r.usable, ends(r)) == (True, (None, 128))
+        assert found(r) == {"balance_not_stated": "b1:2"}
+
+
+@pytest.mark.parametrize(
+    "others",
+    [
+        {},
+        {"b2": [(5, -5, None)]},
+        {"b2": [(4, -4, None)]},
+        {"b2": [(5, -4, None), (5, 1, None)]},  # only as a whole
+        {"b2": [(5, -2, None)], "b3": [(5, -2, None)]},  # one file, uploaded twice
+    ],
+)
+def test_a_gap_that_several_statements_do_not_close_stays_a_break(others: dict[str, list[Row]]) -> None:
+    statements = cut_up(99, (4, 1, "p"), *IN_A_GAP, (6, 1, "q"))
+    del statements["b2"]
+    for r in some_orders(statements | others):
+        assert (r.usable, "balances_do_not_run_on" in found(r)) == (False, True)
+
+
+def test_a_break_that_may_be_in_either_of_two_gaps_says_so() -> None:
+    # From 110 to 115 and from 125 to 130, and one 5. The balances around the day are the same either way.
+    day: dict[str, list[Row]] = {"s": [(5, 10, 110)], "t": [(5, 10, 125)], "u": [(5, 10, 140)]}
+    for r in any_order(**day, b=[(5, 5, None)]):
+        assert (r.usable, r.findings[0].balances) == (False, (125, 130))
+        assert set(found(r)) == {"balances_do_not_run_on", "line_order_not_settled"}
+
+
+NINE = [(5, 3**i, f"b{i}") for i in range(9)]
+
+
+def test_places_that_are_not_tried_are_not_settled() -> None:
+    alone = some_orders(cut_up(100, *NINE[::2], (5, -2, "s"), *NINE[1::2]))
+    for r in alone:
+        assert (r.usable, ends(r)) == (True, (None, None))
+        assert "line_order_not_settled" in found(r)
+    # A break of that day does not stand alone: it may be none.
+    between = [*NINE[::2], (5, -2, "s"), *NINE[1::2]]
+    in_a_gap = [(5, 2, "s"), *NINE, (5, -2, "t")]
+    for day in (between, in_a_gap):
+        for r in some_orders(cut_up(99, (4, 1, "p"), *day, (6, 1, "q"))):
+            assert not r.usable
+            assert set(found(r)) == {"balances_do_not_run_on", "line_order_not_settled"}
+    # All before the others or all after them is always tried.
+    for day in ([*NINE, (5, -2, "s")], [(5, -2, "s"), *NINE]):
+        for r in some_orders(cut_up(99, (4, 1, "p"), *day, (6, 1, "q"))):
+            assert (r.usable, found(r), ends(r)) == (True, {}, (99, 99 + sum(3**i for i in range(9))))
+
+
+def test_a_day_with_places_that_are_not_tried_settles_the_days_beside_it_only_by_what_it_moves() -> None:
+    # The 4th goes from 100 to 100, or from 110 to 110. Of the 5th, five of nine come before the balance of
+    # 113, which is not tried; that all nine come after it is, and would lead back to 110.
+    before = [(5, amount, f"b{amount}") for amount in (17, 33, -60, 5, 15)]
+    after = [(5, amount, f"b{amount}") for amount in (-100, -200, -400, -800)]
+    fourth: list[Row] = [(4, 10, 110), (4, -10, 100)]
+    for r in some_orders({"r": fourth, **cut_up(100, *before, (5, 3, "s"), *after)}):
+        assert (r.usable, ends(r)) == (True, (None, None))
+        assert "r:2" in found(r)["line_order_not_settled"]
+    # All nine after it, and the 6th begins at 100 and what the 5th moves: so did the 5th.
+    fifth = cut_up(100, (5, 3, "s"), *before, *after)
+    for r in some_orders({"r": fourth, **fifth}):
+        assert ends(r) == (None, None)
+    for r in some_orders({"r": fourth, **fifth, "q": [(6, 1, -1386)]}):
+        assert (r.usable, found(r), ends(r)) == (True, {}, (100, -1386))
+
+
+def test_a_break_beside_a_day_with_places_that_are_not_tried_is_named() -> None:
+    # Whatever the order of the 5th, it does not lead from 100 to 5000; nor does the 4th begin at 60.
+    day = cut_up(99, (4, 1, "p"), (5, -1, "s"), *NINE)
+    for r in some_orders({**day, "o": [(3, 1, 60)], "q": [(6, 1, 5000)]}):
+        breaks = [refs(f.lines) for f in r.findings if f.name == "balances_do_not_run_on"]
+        assert (r.usable, breaks) == (False, ["o:2 p:2", "s:2 q:2"])
+        assert set(found(r)["line_order_not_settled"].split()) == {"s:2", *(f"b{i}:2" for i in range(9))}
+
+
+def test_more_ways_to_close_a_gap_than_are_tried_are_not_settled() -> None:
+    # The 2 leads from 170 to 172. But it would also go from 100 to 102 and so on, which is tried first.
+    chain = [(5, 1, f"s{i}") for i in range(70)]
+    day = [(4, 1, "p"), *chain, (5, 2, "b"), (5, 5, "t"), (6, 1, "q")]
+    for r in some_orders(cut_up(99, *day)):
+        assert not r.usable
+        assert set(found(r)) == {"balances_do_not_run_on", "line_order_not_settled"}
+    for r in some_orders(cut_up(99, *day[:21], *day[-3:])):
+        assert (r.usable, found(r), ends(r)) == (True, {}, (99, 128))
+
+
+def test_more_orders_than_are_tried_in_all_settle_nothing_beside_the_day() -> None:
+    # As with nine of them, for the 4th: that eight come after the balance of 1110 is tried, that seven come
+    # before it is not, as each of 70 others may be the first as well.
+    before = [(5, amount, f"b{amount}") for amount in (17, 33, -61, 5, 15, 43, -42)]
+    others = [(5, 1000 * (i + 1), f"s{i}") for i in range(69)]
+    circle = [*others, (5, -sum(amount for _, amount, _ in others), "s")]
+    day = cut_up(100, *before, *circle, (5, 300, "b"))
+    for r in some_orders({"r": [(4, 10, 110), (4, -10, 100)], **day}):
+        assert (r.usable, ends(r)) == (True, (None, None))
+        assert "r:2" in found(r)["line_order_not_settled"]
+
+
+def test_many_orders_with_statements_without_balances_stay_cheap() -> None:
+    # They come back to where they began, so each may be the first, with a receipt and its reversal between
+    # any two: a second, and without a limit on all of it a quarter of a minute.
+    rng = random.Random(5)  # noqa: S311 - test data, not a secret
+    amounts = [rng.randint(-99999, 99999) for _ in range(600)]
+    circle = [(5, amount, f"s{i}") for i, amount in enumerate([*amounts, -sum(amounts)])]
+    pairs = [(5, sign * a, f"b{a}") for a in (7, 11, 13, 17, 19, 23, 29, 31) for sign in (1, -1)]
+    started = time.perf_counter()
+    r = run(**cut_up(100, *circle, *pairs))
+    assert time.perf_counter() - started < 12
+    assert (r.usable, ends(r)) == (True, (None, None))
+
+
+def test_a_receipt_and_its_reversal_without_balances_leave_a_balance_open_where_they_may_be_first() -> None:
+    # Before the 7 or after it, the day goes from 100 to 107. But one end is then a line that states none.
+    for r in any_order(s=[(5, 7, 107)], nil=[(5, 3, None), (5, -3, None)]):
+        assert (r.usable, ends(r)) == (True, (None, None))
+        assert found(r)["line_order_not_settled"] == "s:2 nil:2 nil:3"
+    # The day before settles where it begins, and that the 2 comes before the 7. What is last is still open.
+    for r in any_order(p=[(4, 1, 100)], b=[(5, 2, None)], s=[(5, 7, 109)], nil=[(5, 3, None), (5, -3, None)]):
+        assert (r.usable, ends(r)) == (True, (99, None))
+        assert set(found(r)["line_order_not_settled"].split()) == {"b:2", "s:2", "nil:2", "nil:3"}
+
+
+def every_order(parts: list[list[Row]]) -> set[tuple[int | None, int | None]]:
+    """For each order in which these statements run on, each whole and read in either direction: the balance
+    before its first line and after its last, None where that line states none."""
+    out: set[tuple[int | None, int | None]] = set()
+    for order in permutations(parts):
+        for read in product(*({tuple(part), tuple(part[::-1])} for part in order)):
+            rows = [row for part in read for row in part]
+            moved = [0, *accumulate(amount for _, amount, _ in rows)]
+            openings = {b - m for (_, _, b), m in zip(rows, moved[1:], strict=True) if b is not None}
+            if len(openings) == 1 and all(x[0] <= y[0] for x, y in pairwise(rows)):
+                first, last = rows[0], rows[-1]
+                out.add((None if first[2] is None else first[2] - first[1], last[2]))
+    return out
+
+
+def test_random_accounts_have_the_balances_that_every_order_gives() -> None:
+    """Accounts cut into statements that do not overlap, many without balances: no break is named, and a
+    balance is given exactly if every order of the statements that runs on has it."""
+    rng = random.Random(92)  # noqa: S311 - test data, not a secret
+    given = null = 0
+    for _ in range(1500):
+        n = rng.randint(3, 6)
+        days = sorted(rng.choice((4, 5)) for _ in range(n))
+        balances = list(accumulate((rng.choice((1, 2, 3, 5, 7, 11, -4, -9)) for _ in range(n)), initial=100))
+        rows: list[Row] = [(d, b - a, b) for d, (a, b) in zip(days, pairwise(balances), strict=True)]
+        edges = [0, *sorted(rng.sample(range(1, n), rng.randint(2, min(4, n - 1)))), n]
+        rows = [(d, a, None if rng.random() < 0.15 else b) for d, a, b in rows]
+        parts = [rows[a:b] if rng.random() < 0.5 else blank(rows[a:b]) for a, b in pairwise(edges)]
+        if len({tuple(sorted((day, amount) for day, amount, _ in part)) for part in parts}) < len(parts):
+            continue  # two with the same lines are one statement
+        r = run(**{f"s{i}": part for i, part in enumerate(rng.sample(parts, len(parts)))})
+        if "repeat_not_settled" in found(r) or "repeated_lines" in found(r):
+            continue  # two of them have a line of the same date and amount
+        assert r.usable and "balances_do_not_run_on" not in found(r), parts
+        orders = every_order(parts) or {(None, None)}  # none, if nothing is stated
+        for at, balance in enumerate(ends(r)):
+            possible = {order[at] for order in orders}
+            assert balance == (possible.pop() if len(possible) == 1 else None), (parts, at)
+            given, null = given + (balance is not None), null + (balance is None)
+    assert given > 500 and null > 500
 
 
 # -- Checks ----------------------------------------------------------------------------------------

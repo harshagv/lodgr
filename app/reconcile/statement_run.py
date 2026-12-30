@@ -1,5 +1,5 @@
 """One continuous run of bank statement lines out of a client's uploaded statements (ISS-0056, ISS-0058,
-ISS-0059, ISS-0061).
+ISS-0059, ISS-0061, ISS-0091).
 
 The contract is tests/scenarios/au/test_ledger_vs_feed_au.py, "The bank statements": put the lines in
 the bank's order, count a line that two statements share once, and check that every stated balance
@@ -20,10 +20,12 @@ follows from the stated balance before it. This module is pure: no I/O, no text 
    in doubt are unsettled (:func:`_unsettled`). A statement joins a block at one place only, so two of
    its own lines are never merged.
 3. **Order** (:func:`_arrange`). Blocks follow each other by date. Several blocks of one day are put in
-   the order in which their balances run on; one that states none goes before or after all others, or
-   between two if it closes the gap between them (:func:`_closed`). What the blocks before and after
-   rule out is dropped, but not by a block that may share lines with another. If more than one order is
-   left, no figure that depends on it is given.
+   the order in which their balances run on (:func:`_group`). Those that state none stand wherever the
+   balances allow, each once and whole: one, or several together, between two others whose gap they close
+   (:func:`_closed`), and each of the rest before all others or after them. What the blocks before and
+   after rule out is dropped (:func:`_narrow`), but not by a block that may share lines with another, nor
+   by an order of a day for which not every one was tried. If more than one order is left, no figure that
+   depends on it is given.
 4. **Checks** (:func:`build_run`), on the lines of the period and what they are measured against. A
    doubt just outside the period hides no missing statement: where none of the balances it leaves at
    that edge runs on, the break is named (:func:`_breaks`).
@@ -35,10 +37,10 @@ common a linear scan of the days both cover (the Z algorithm), however often lin
 statement's balances run on, so all of them imply the same balance before its first line, and whether
 one way to lay it over another fits is one comparison. Only where they do not run on is each way
 checked by itself. More than MAX_WAYS ways to choose from, or MAX_LINKS and then MAX_AGAIN steps to look
-for other statements in between, are not tried: what they would settle is then unsettled. Nor are more
-than MAX_CLOSED ways to close the gaps of a day: the balances before and after that day are then not
-settled. Many statements of one day that overlap take longest: every two are compared, and others looked
-for in between.
+for other statements in between, are not tried: what they would settle is then unsettled. The orders of a
+day have limits too (MAX_READINGS, MAX_PLACES, MAX_CLOSED, MAX_ORDERS). Past one of them the balances before
+and after that day are not settled, and a break there has ORDER beside it. Many statements of one day that
+overlap take longest: every two are compared, and others looked for in between.
 """
 
 from __future__ import annotations
@@ -65,7 +67,9 @@ ORDER = "line_order_not_settled"
 ZERO = Decimal(0)
 MAX_READINGS = 8
 MAX_COMPARED = 16
+MAX_PLACES = 256  # ways to pick some of a day's statements without balances: every one for eight of them
 MAX_CLOSED = 64  # ways to close the gaps of one day
+MAX_ORDERS = 16384  # orders of one day, each with some of those statements before it and the rest after it
 MAX_WAYS = 64  # for one pair of statements
 MAX_LINKS = 256  # steps to look for others between two of them
 MAX_AGAIN = 4096  # the same, if each could be used again and again
@@ -606,7 +610,7 @@ class _Option:
     closing: Decimal
     order: tuple[_Block, ...]  # begun at ``turn``, for a circuit that may begin at any balance
     turn: int = 0
-    blanks_first: bool = False
+    before: tuple[_Block, ...] = ()  # those without a balance that go before all these; the rest go after
 
     def side(self, way: int) -> Decimal:
         """The balance on the side one comes from when going forward (1) or back (-1)."""
@@ -619,7 +623,8 @@ class _Group:
     block of several days."""
 
     blank: tuple[_Block, ...]  # those that state no balance
-    options: list[_Option]  # orders of those that do; empty when there are none
+    net: Decimal  # what all of them move
+    options: list[_Option]  # orders of those that state one; empty when there are none
     untried: bool = False  # there may be more orders than ``options`` lists
     loose: bool = False  # one of them may share lines with another block: they may not all follow
 
@@ -628,10 +633,10 @@ class _Group:
         return self.untried or len(self.options) > 1
 
     def lines(self, option: _Option | None) -> list[StatementLine]:
-        blocks = option.order[option.turn :] + option.order[: option.turn] if option else ()
-        rest = _others(self.blank, blocks)
-        blocks = rest + blocks if option and option.blanks_first else blocks + rest
-        return [line for block in blocks for line in block.lines]
+        blocks: tuple[_Block, ...] = ()
+        if option:
+            blocks = option.before + option.order[option.turn :] + option.order[: option.turn]
+        return [line for block in blocks + _others(self.blank, blocks) for line in block.lines]
 
 
 def _others(blank: tuple[_Block, ...], order: tuple[_Block, ...]) -> tuple[_Block, ...]:
@@ -682,18 +687,27 @@ def _chain(ends: Ends, start: Decimal) -> tuple[_Block, ...]:
     return tuple(order)
 
 
-def _closed(ends: Ends, blank: tuple[_Block, ...]) -> Iterator[Ends]:
-    """``ends`` with one or more of the ``blank`` blocks as well, each where it closes a gap: from the
-    balance at which one block ends to that at which another begins."""
-    openings = {opening for opening, _ in ends.values()}
-    closings = sorted({closing for _, closing in ends.values()})
-    for i, block in enumerate(blank):
+def _picks(blank: tuple[_Block, ...]) -> Iterator[tuple[_Block, ...]]:
+    """One or several of these, the fewest first."""
+    return (some for n in range(1, len(blank) + 1) for some in combinations(blank, n))
+
+
+def _closed(ends: Ends, picks: Sequence[tuple[_Block, ...]]) -> Iterator[Ends]:
+    """``ends`` with one or more of the ``picks`` as well, each where its blocks, which state no balance, close
+    a gap one after the other: from the balance at which a block that states one ends to that at which
+    another begins. No block is there twice."""
+    openings = {opening for block, (opening, _) in ends.items() if block.stated}
+    closings = sorted({closing for block, (_, closing) in ends.items() if block.stated})
+    for i, some in enumerate(picks):
+        net = _net(some)
         for balance in closings:
-            after = balance + block.moved[-1]
-            if after in openings:
-                more = {**ends, block: (balance, after)}
+            if balance + net in openings:
+                more, at = dict(ends), balance
+                for block in some:
+                    more[block] = (at, at + block.moved[-1])
+                    at += block.moved[-1]
                 yield more
-                yield from _closed(more, blank[i + 1 :])
+                yield from _closed(more, [p for p in picks[i + 1 :] if more.keys().isdisjoint(p)])
 
 
 def _orders(ends: Ends) -> tuple[int, list[_Option]]:
@@ -713,40 +727,59 @@ def _orders(ends: Ends) -> tuple[int, list[_Option]]:
 
 
 def _group(blocks: list[_Block]) -> _Group:
-    """The orders of the blocks that their own balances allow: those with the fewest gaps. One without
-    balances goes before or after all others, or between two where it closes a gap."""
+    """The orders of the blocks that their own balances allow: those with the fewest gaps. Those without
+    balances stand where they close a gap, one or several together, and each of the rest before all others
+    or after them."""
     blank = tuple(b for b in blocks if not b.stated)
     stated = [b for b in blocks if b.stated]
     if not stated:
-        return _Group(blank, [])
+        return _Group(blank, _net(blocks), [])
     # Each way to read the undirected ones; only the first MAX_READINGS, as they double with each.
     ways = list(islice(product(*(b.readings for b in stated)), MAX_READINGS + 1))
     read = [{b: _ends(b) for b in way} for way in ways[:MAX_READINGS]]
-    closed = list(islice((more for ends in read for more in _closed(ends, blank)), MAX_CLOSED + 1))
+    picks = list(islice(_picks(blank), MAX_PLACES + 1))
+    some = picks[:MAX_PLACES]
+    closed = list(islice((more for ends in read for more in _closed(ends, some)), MAX_CLOSED + 1))
     tried = [_orders(ends) for ends in (*read, *closed[:MAX_CLOSED])]
     fewest = min(gaps for gaps, _ in tried)
     found = [(o, _others(blank, o.order)) for gaps, orders in tried if gaps == fewest for o in orders]
-    options = [replace(o, closing=o.closing + _net(rest)) for o, rest in found]
-    options += [replace(o, opening=o.opening - _net(rest), blanks_first=True) for o, rest in found if rest]
-    untried = len(ways) > MAX_READINGS or len(closed) > MAX_CLOSED
-    return _Group(blank, options, untried)
+    # None of the rest before the others, which is the one shown beside a break; then all, then some.
+    divided = list(islice(product(((), blank, *some), enumerate(found)), MAX_ORDERS + 1))
+    options: dict[object, _Option] = {}
+    for pick, (n, (o, rest)) in divided[:MAX_ORDERS]:
+        before = tuple(b for b in pick if b in rest)
+        opening = o.opening - _net(before)
+        closing = o.closing + _net(rest) - _net(before)
+        # Of the ways to divide the rest around one order, one is enough of those that leave the same
+        # balances before and after it, and a first and last line that both state one or do not.
+        alike = (n, opening, bool(before), len(before) < len(rest))
+        options.setdefault(alike, replace(o, opening=opening, closing=closing, before=before))
+    untried = (
+        len(ways) > MAX_READINGS
+        or len(picks) > MAX_PLACES
+        or len(closed) > MAX_CLOSED
+        or len(divided) > MAX_ORDERS
+    )
+    return _Group(blank, _net(blocks), list(options.values()), untried)
 
 
 def _narrow(groups: list[_Group], way: int) -> None:
     """Drop the orders of each group that do not go on from one still possible before it (``way`` 1), or
     after it (-1). A loose group settles nothing for those around it, as its blocks may overlap: there,
-    orders that go on from it are merely put first."""
+    orders that go on from it are merely put first. So does one with orders that were not tried, but for
+    what holds in every order: it moves the balance by the same amount."""
     known: set[Decimal] = set()  # the balances possible here
     likely: set[Decimal] = set()  # the same, if nothing were loose
     for group in groups[::way]:
+        through = {v + way * group.net for v in known}
         if not group.options:
-            net = way * _net(group.blank)
-            known, likely = set() if group.loose else {v + net for v in known}, {v + net for v in likely}
-            continue
-        group.options = [o for o in group.options if o.side(way) in known] or group.options
-        group.options.sort(key=lambda o: o.side(way) not in likely)
-        likely = {o.side(-way) for o in group.options}
-        known = set() if group.loose else likely
+            likely = {v + way * group.net for v in likely}
+        else:
+            group.options = [o for o in group.options if o.side(way) in known] or group.options
+            group.options.sort(key=lambda o: o.side(way) not in likely)
+            likely = {o.side(-way) for o in group.options}
+            through = through if group.untried else likely
+        known = set() if group.loose else through
 
 
 Undecided = list[tuple[_Group, _Option]]
@@ -771,7 +804,7 @@ def _arrange(blocks: list[_Block], relations: Relations) -> tuple[list[Statement
     current: Decimal | None = None
     for group in groups:
         if not group.options:
-            current = None if current is None else current + _net(group.blank)
+            current = None if current is None else current + group.net
             lines += group.lines(None)
             continue
         used = next((o for o in group.options if o.opening == current), group.options[0])

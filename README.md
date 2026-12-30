@@ -180,11 +180,15 @@ balance came back to where it was (a fee refunded and charged again) and they ma
 with lines of other statements of that day between them: then the run is `unknown`, except where the
 shared lines net to nil. The same goes where too many statements of one day overlap to try them all. A
 blank balance says nothing: a line that only one copy states has that balance, and where no shared line is
-stated on both, the balances around them decide whether it is one payment or two. Still keep the Balance
-column filled: without it Lodgr cannot check the lines, and often cannot tell a repeated line from a second
-payment. Also upload a statement with balances that reaches past each end of the period if there is one:
-only then does a missing first or last month show. `data.statement_findings` says what was found, with the
-lines concerned and what to do:
+stated on both, the balances around them decide whether it is one payment or two. Several statements of one
+day may be uploaded without balances: each stands where the stated balances leave room for it, alone or with
+others between two statements whose gap they close, or before or after the others, and a break is named only
+if no such order runs on. If there are more than eight of one day, not every order is tried. Still keep the
+Balance column filled: without it Lodgr cannot check the lines, often cannot tell a repeated line from a
+second payment, and may take statements that close a gap by chance for the one that is missing there. Also
+upload a statement with balances that reaches past each end of the period if there is one: only then does a
+missing first or last month show. `data.statement_findings` says what was found, with the lines concerned
+and what to do:
 
 | Finding | Run | Meaning |
 |---|---|---|
@@ -193,7 +197,7 @@ lines concerned and what to do:
 | `no_line_in_period` | `unknown` | No statement has a line in the period. |
 | `repeated_lines` | `ok` | These lines are also on another uploaded statement and were counted once. |
 | `balance_not_stated` | `ok` | No balance checks these lines. A statement with balances that runs from an earlier day than these lines to a later one does. |
-| `line_order_not_settled` | `ok` | These lines of one day (a receipt and its reversal, say) run on in more than one order, so the opening or closing balance is left empty. |
+| `line_order_not_settled` | `ok`; also beside a break of that day | These lines of one day run on in more than one order (a receipt and its reversal, say, or statements without balances that fit in more than one place), or there are too many to try every order. The opening or closing balance is left empty if it depends on that. A statement with balances that runs from an earlier day than these lines to a later one settles it. |
 
 An `unknown` run reports `document.bank_statement` as missing and gives no figures. A single statement
 of the wrong account cannot be detected; once you notice it, withdraw it and run again.

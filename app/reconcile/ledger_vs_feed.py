@@ -145,8 +145,9 @@ STATEMENT_FIX = {
     ),
     ORDER: (
         "These lines of one day run on in more than one order, so the balance before or after them is not "
-        "settled. Take the opening or closing balance from the bank, or upload a statement that also "
-        "covers the day before or after."
+        "settled. Take the opening or closing balance from the bank, or upload a statement that shows the "
+        "balance after each line, from a line of an earlier day than these to one of a later day; best is "
+        "one that does so for the whole period."
     ),
 }
 # A task summary holds 4000 characters: past these counts it names each date once, then only the first.

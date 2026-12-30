@@ -152,3 +152,50 @@ notes: |
     amounts that hardly repeat there was none in 154,479. That is what "still have another finding" above means: a note, not a stop.
   - Upload order: no difference.
   USER DECISION (2026-12-30): the rule is accepted as ruled by Team 1, with this cost.
+
+  FIXER-65 (2026-12-30, branch fix/ISS-0091-places-without-balances, base 131ab91).
+  BUILT, in app/reconcile/statement_run.py, close to Team 1's trial:
+  - _closed() also puts several of them together into one gap, and _group() tries every way to put some of the rest before the others and the
+    remainder after them. All after the others stays first, as that order is shown beside a break.
+  - Limits for one day: 256 ways to pick some of them (all there are for eight), 64 ways to close its gaps (as before), 16,384 orders in all. Past
+    one of them the balances before and after that day are not settled, and a break there has line_order_not_settled beside it.
+  - A day whose orders were not all tried passes on to the days beside it only what holds in every order: that it moves the balance by its net.
+  - Orders are put together only where they are one order of the stated ones with the rest divided differently, so that a break which may be in
+    either of two equal gaps keeps line_order_not_settled. The trial loses it there.
+  - REVISIONS["ledger_vs_feed"] 3 -> 4. README: the places, the limit of eight, the cost, and the row of line_order_not_settled.
+  - The advice of line_order_not_settled (ledger_vs_feed.py). "Upload a statement that also covers the day before or after" did not settle it: tried
+    with a statement from the day before to the lines, 36,095 of 38,577 became repeat_not_settled (40,660 of 43,483 on the old code). It now asks
+    for one with every balance from an earlier day to a later one, best for the whole period. That settled all 115,397 tried.
+
+  MEASURED, final code, random accounts with a known truth (scripts not committed): 1 to 9 days; cut anywhere, at the start of days, overlapping or not;
+  a third of the files or of the lines without balances; cents, ordinary, refunds, returning amounts.
+  - Every file there, 742,238 accounts: false breaks 2,431 -> 108; 2,303 are right now, 20 repeat_not_settled. No right result became unknown, a break or
+    wrong; no unknown one wrong. 10 opening and 10 closing balances are no longer given: right by luck before, really open. Files of whole days
+    without overlap (216,623): no change. The 108 that stay: files that overlap, or a pair of lines that nets to nil taken from another file.
+  - One file missing, neither the first nor the last, 1,041,584 accounts: 437 of 633,988 breaks are gone; 433 ok with a wrong total (0.07 %), 3 unknown,
+    1 right. 419 of the 433 have balance_not_stated, 83 of these line_order_not_settled too; 14 say nothing. This is the cost the user has accepted.
+  - A FURTHER KIND, NOT NAMED ABOVE: 1 account in that run went from repeat_not_settled to ok with a wrong total (2 of 571,502 in an earlier run; the
+    trial does the same). The repeat was in doubt only because the files were put in a wrong order; now they fit without it, by chance over the
+    missing file. Example, from 100: 20.00, -20.00 (8.40) | 7.50 | 20.00 (24.20) | -3.30, with one file of that day missing.
+  - The orchestrator's own simulation with this code: every file there, false breaks 9,942 -> 7 of 371,334; one missing, 300 of 382,795 real breaks lost
+    through the rule (0.08 %).
+  - Against a list of every order (800,212 accounts without overlap): balances given though the order leaves them open 9 -> 0. Null though they need not
+    be: 28 -> 28, all by the old limit of eight ways to read files of one direction.
+  - Upload order: every order of 25,566 accounts (975,840 runs), no difference.
+  - Many files of one day between two days, cents: up to eight without balances all right; of nine 1,915 of 3,138, the others a break with
+    line_order_not_settled beside it.
+  - Time, old -> new: 200 files of one day without balances 0.07 -> 0.09 s, 1,000 2.2 -> 2.1 s; a year of 12 months 0.005 s, with weeks or a file a day
+    0.02 to 0.08 s, no difference; the inputs of ISS-0090 as before (9.7 -> 9.8 s, 8.5 -> 8.6 s).
+  TESTS: 26 unit cases more, none changed. The code broken in 29 ways: the unit tests catch 28, the scenario file 9. The one left changes no result
+  (which of two equal orders is kept). Not held by the scenario file: that a limit on closings, readings or orders says so, what an untried day
+  passes on to the days beside it, and line_order_not_settled beside a break that may be in either of two gaps.
+  LEFT, not new:
+  - line_order_not_settled beside a break is gone where fewer breaks or another one are named (455 of 835,541 accounts with a file missing).
+    With the very same break it is never gone.
+  - In 0.3 % of the breaks with a file missing the gap named is not the one where it is missing, without line_order_not_settled (2,723 -> 2,720 of
+    835,541): the balances fit better elsewhere.
+  - A break at the edge of the period, with a file missing (2,138,422 accounts): 535 are gone. For 414 the files left run on (the accepted cost). For 120
+    the gap lies between days outside the period, and the break named at the edge was a false one: no line of the period is missing, its total is
+    right. One more has a missing line in the period and a total that is right all the same.
+  - A wrong opening or closing balance with every file there (79 of 2,924,019, the same before): a file that lies whole in another by chance, counted
+    once with repeated_lines, as the contract has it.
