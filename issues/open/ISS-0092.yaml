@@ -1,0 +1,63 @@
+id: ISS-0092
+title: 'The masker''s contract does not say that in the audit log the last digits of an amount may begin the next account number of a list, and no canary holds that or where a number behind a BSB ends there'
+kind: feature
+milestone: M3
+failing_tests:
+- tests/canaries/test_number_spellings.py::test_number_in_a_client_profile_is_masked_in_the_audit_log[a-list-behind-a-comma]
+- tests/canaries/test_number_spellings.py::test_number_in_a_client_profile_is_masked_in_the_audit_log[a-figure-behind-a-pair]
+expected: |
+  What the product promises about masking stands in the docstring of tests/canaries/test_number_spellings.py, and a canary holds it (CLAUDE.md
+  "Canary tests"; "Two test trees").
+actual: |
+  On main ae9e155. The product does both of these, in facts of a client's profile as the audit log shows them (tried through the API):
+    {"bank_account": "063 123,456 789 012"}             ••3123,•••••9012
+    {"bank_account": "BSB 062-000: 5167 211 200,000"}   BSB ••2000: ••••••• 200,000
+  1. THE FIRST IS NOT IN THE CONTRACT, and by its letter would be wrong: "123,456" is an amount with commas, "063" before it a code and "789 012"
+     behind it too short, so all of it would stay readable. app/masking.py _no_lists() keeps it masked, only in such facts. Without that function a BSB
+     (without the word) and an account number of 8, 9 or 10 digits in threes were readable as a whole in 100, 91 and 91 % of 4,000 each; with it none.
+  2. NO CANARY NOTICES if either is lost. I took out each in a throwaway copy: all 386 canaries pass; of unit/test_masking_figures.py 4 and
+     28 cases fail.
+  3. LONGER NUMBERS THERE SHOW MORE THAN BEFORE ae9e155. Eleven or twelve digits in threes: {"bank_account": "063 123,456 789 012 345"} gives
+     063 123,456 •••••2345, seven digits of the account number and the BSB, 91 % of 4,000 each. Before the fix it was ••3123,••••••••2345.
+suspected_root_cause: |
+  Not a fault of the code but for 3: a gap in the contract (Team 1). app/masking.py: _no_lists() (:503) asks for 5 to 7 digits behind the amount,
+  since 8 or more are a number by themselves; _find() (:560) gives the end of a number behind a BSB to _apart() (:515) as "known".
+related:
+- ISS-0082
+- ISS-0089
+severity: low
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  Team 2, 2026-12-27; 1 and 2 were named by fixer-62 in ISS-0089, 3 is new. Not a duplicate: ISS-0089 is resolved and names both for Team 1.
+  SEVERITY low: 1 and 2 are masked today. 3 is shown in part, but no account number behind an Australian BSB has more than ten digits (rule 1), and
+  it takes a list without a space after its comma, in groups of three, without the word BSB.
+
+  ROUTE: Team 1 only, unless it rules 3 otherwise. The failing_tests ids are NOT YET WRITTEN (rename freely, then update this list); both will pass at once.
+  PROPOSED for rule 2, after "wherever it stands there": "There the comma of an amount counts as one of a list where the amount's last three digits and
+  the digits behind it, with spaces or dashes between, have 8 digits or more, and those behind it alone have not ("063 123,456 789 012" is a BSB and an
+  account number). Then the numbers on either side are masked, and the amount is lost."
+  THE COST, what the product does already. 1,500 facts for each line, a code or an account number, an amount with commas, and more digits in groups:
+    digits behind the amount      amount not whole      ledger code before it masked
+    0 to 4                         0 %                    0 %
+    5 to 7                       100                     83
+    8 to 10                        1                      1
+    {"wages_account": "4010 12,000 123 45"} becomes ••1012,••••2345, and "4010 12,000 15 09 26" ••1012,•••••0926. Only in the audit log: the profile itself
+    stays as it was entered.
+  RECOMMENDED: take the sentence. A code, an amount and five to seven more digits in one fact named for a bank account are rare, and what is lost there is
+  a copy. The other way round a whole account number would be kept for good.
+  FOR 3, RECOMMENDED: name it under NOT COVERED. To read the comma as one of a list before longer numbers too would break every amount that has an account
+  number behind it ("4010 12,000 12345678").
+
+  ALSO FOR TEAM 1, for NOT COVERED or the wording, all left from ISS-0089, tried on ae9e155, no change of the product proposed:
+  - The cost in rule 1, "the first of 3 to 5", holds where 6 digits are asked for. Where it is 8 ("Account, ", a short word and a space) the first group
+    may have up to seven: "Account, 867019 40,250,000" stays readable.
+  - A TFN or an Aadhaar number with letters or cents joined behind it ("TFN 876 543 202abc", "TFN 876 543 202.30") stays readable, also after its name.
+    Older than ISS-0089.
+  - MASKED AGAIN, a text comes out otherwise in two cases, both without any sign between: an ACN directly behind digits that are shown of a masked number,
+    and digits, a financial year and "BSB" ("account 952026/27BSB 062-000", where the BSB is masked only the second time).
+    THE FIRST, tried through the API: the reason of a withdrawal "account 12345670700ACN 876 543 001" keeps its ACN on the document, and the audit
+    log, where it is masked again, has ••••••001. Rule 7 wants it readable, and test_text_that_is_masked_is_not_changed_again that both say the same. It
+    takes an ACN that also passes for a TFN (about one in eleven) and no space before "ACN"; with one both are right. No number leaks, a public one is lost
+    in a copy. Not worth a fix of its own.
