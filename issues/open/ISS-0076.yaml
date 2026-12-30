@@ -29,7 +29,7 @@ related:
 - ISS-0072
 severity: medium
 needs_human: false
-claimed_by: null
+claimed_by: fixer-69
 attempts: []
 notes: |
   Seen by fixer-53 (ISS-0072); effects measured by Team 2 (2026-12-25). Older than ISS-0072. Not a duplicate:
