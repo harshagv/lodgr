@@ -204,11 +204,38 @@ notes: |
   LEFT: what the contract names under "Not detectable". Most wrong totals with a file missing do not have the note.
   A result stored before this has no note until the reconciliation is run again, and is not flagged as older.
 
-  THE ORCHESTRATOR (2026-12-30), on FIXER-66's difference: the wider reading goes into the contract, with the user's approval of the merge. Checked with
-  scripts of my own: in 497,797 ok runs the fix has the note exactly where every order of the files calls for it in the wider reading, the trial in the
+  THE ORCHESTRATOR (2026-12-30), on FIXER-66's difference: the wider reading goes into the contract. ACCEPTED BY THE USER on 2026-12-31, with its cost as
+  given below (relayed by the orchestrator). Checked with scripts of my own: in 497,797 ok runs the fix has the note exactly where every order of the files calls for it in the wider reading, the trial in the
   narrower one; 515,093 accounts, nothing but the note differs from main. What the wider reading costs, on the mix of the numbers the user saw: with 35 % of
   the files without balances the note stands on 28 % of the right results instead of 24 %, with 10 % on 12 % instead of 10 %. What it brings: of the wrong
   totals about which main says nothing it is on 95 of 634 instead of 79, and on 89 of 1,208 instead of 81.
   ADDED to the scenario file: after-one-that-ends-on-that-day, before-one-that-begins-on-that-day, and three guards (after-one-that-ends-on-that-day-and-
   before-the-day-after, only-one-place-by-its-date, first-of-the-day-in-one-order-only); (be) and (bf) of the golden README. And in the row of
   line_order_not_settled: the statement needs a line on each side of the period.
+resolved_on: 2026-12-31
+resolved_by_commit: f9de9e71267cc4ff94f155cb7c434ea1d2898129
+resolution: |
+  Fixed in f9de9e7 (fixer-66); the rule and the tests in 1db4ef7 to eb21779 (Team 1) and 51fee6c.
+
+  TEAM 2 (2026-12-31): full runs on 9978b8d (main 51fee6c and two commits without product code): unit 3,045 passed, PostgreSQL unit 160 passed, acceptance
+  1,119 passed / 16 failed on SQLite and on PostgreSQL, the same tests: 2 of ISS-0038 and 14 of ISS-0065. All 23 ids of failing_tests pass on both.
+
+  CHECKED through the task API, with files of my own:
+  - The examples of "actual". 1: ok, net -15.00 as before, and now placed_by_fit for the +5.00 and the -30.00, beside balance_not_stated. 2: ok, 120.00 ->
+    115.00, net -5.00, placed_by_fit. With the statement that the advice asks for both are right (net 15.00 and 25.00), and only repeated_lines is left.
+  - The note stands where one statement alone closes a gap, where one stands before the others and one after, and beside a statement of several days
+    that begins or ends on the day. It does not where the days before and after state a balance, where all stand on one side of the others, or on an
+    unknown run.
+  - 1,039 random accounts of three to five files, a file missing in some, against a checker that lists every order of the files by the contract's words:
+    the note on the same lines each time (62 runs with it, 910 without); none of the 67 unknown runs has it. No overlaps in these.
+
+  ACCEPTED BY THE USER: that there is a note, also for one statement alone in a gap (2026-12-30), and the wider reading for statements of several days
+  with its cost (2026-12-31).
+
+  WHERE THE REST WENT:
+  - What the note does not reach is in the contract, by Team 1's ruling: "where it is absent that is no proof that nothing is missing". Most wrong totals with
+    a file missing do not have it. The exception for a day between two stated balances (4 of 6,317 wrong totals) is in the row of placed_by_fit.
+  - a, b, c and d "for Team 1" are in the contract or a case of the scenario file.
+  - A result stored before the fix has no note until the reconciliation is run again and is not flagged as older: the rule for REVISIONS in agents/team3.md.
+  - The time that many files of one day take: ISS-0090.
+  - Bank reconciliation in India has no such note, and cannot need one while a blank balance makes a statement unreadable there: ISS-0057.
