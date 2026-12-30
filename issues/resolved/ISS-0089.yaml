@@ -334,6 +334,7 @@ resolution: |
   a comma (3.3 % with the groups I made up; the kind is the same); one whose last groups look like a date ("account 5521
   02-07-46", about 1 in 4,700); in facts named for a bank account 223 of 180,000 numbers behind a BSB that look like a second BSB or
   a date.
+  USER DECISION (2026-12-30): the 3.3 % are accepted too; the user was shown both figures and that a no would open this issue again.
 
   WHERE THE REST WENT, all to ISS-0092, for Team 1:
   - The canaries for what only unit cases hold, and the sentence that the contract has not: an amount whose last digits begin the next

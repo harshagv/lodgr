@@ -254,4 +254,5 @@ resolution: |
     detectable, so not promised" in the contract, by Team 1's ruling (4b28153).
   - The time that many files of one day take: ISS-0090. There too, measured by Team 2: with ten files of one day or more this rule makes many more
     right results unknown than 0.1 %. No fix is proposed.
+    USER DECISION (2026-12-30): accepted, after the figures for 20 files of one day (195 -> 127 right of 200, none wrong) were shown.
   - India's reconciliation: ISS-0057.
