@@ -15,6 +15,7 @@ from itertools import accumulate, pairwise, permutations, product
 
 import pytest
 
+from app.reconcile import statement_run
 from app.reconcile.ledger_vs_feed_sources import StatementLine
 from app.reconcile.statement_run import StatementRun, build_run
 
@@ -1755,3 +1756,248 @@ def test_many_statements_of_one_day_stay_cheap() -> None:
     started = time.perf_counter()
     run(**{f"s{i}": blank(rows[k : k + 20], *range(19)) for i, k in enumerate(starts)})
     assert time.perf_counter() - started < 12
+
+
+# -- One limit for all pairs of a run --------------------------------------------------------------
+
+
+def work(
+    monkeypatch: pytest.MonkeyPatch, files: Sequence[Sequence[Row]], limit: int
+) -> tuple[StatementRun, int]:
+    """The run with this limit, and how many lines are gone through to lay the statements over each other: counted
+    where it is done, not as the module counts it."""
+    lines = 0
+    agreeing, fits, same_lines = statement_run._agreeing, statement_run._Way.fits, statement_run._same_lines
+
+    def counted_agreeing(pattern: list[int], text: list[int]) -> list[int]:
+        nonlocal lines
+        lines += len(pattern) + len(text)
+        return agreeing(pattern, text)
+
+    def counted_fits(way: statement_run._Way) -> bool:
+        nonlocal lines
+        lines += 0 if way.outer.steady and way.inner.steady else way.shared
+        return fits(way)
+
+    def counted_same_lines(ways: list[statement_run._Way], steps: statement_run._Steps) -> bool:
+        nonlocal lines
+        same = same_lines(ways, steps)
+        lines += sum(way.shared for way in ways) if len(ways) > 1 and same else 0
+        return same
+
+    with monkeypatch.context() as patch:
+        patch.setattr(statement_run, "_agreeing", counted_agreeing)
+        patch.setattr(statement_run._Way, "fits", counted_fits)
+        patch.setattr(statement_run, "_same_lines", counted_same_lines)
+        patch.setattr(statement_run, "MAX_STEPS", limit)
+        return run(**{f"s{i:03}": rows for i, rows in enumerate(files)}), lines
+
+
+def equal_lines(files: int, size: int, *, all_end_alike: bool) -> list[list[Row]]:
+    """Statements of one day cut at random from ``size`` equal lines. Only one line of each states its balance:
+    the first one, or the last one, which is then the same on all."""
+    rng = random.Random(90)  # noqa: S311 - test data, not a secret
+    rows: list[Row] = [(1, -5, -5 * i) for i in range(1, size + 1)]
+    out = []
+    for _ in range(files):
+        n = rng.randrange(size // 2, size + 1)
+        first = size - n if all_end_alike else rng.randrange(size - n + 1)
+        out.append(blank(rows[first : first + n], *(range(n - 1) if all_end_alike else range(1, n))))
+    return out
+
+
+@pytest.mark.parametrize("all_end_alike", [False, True])
+def test_many_files_of_equal_lines_stay_cheap(monkeypatch: pytest.MonkeyPatch, all_end_alike: bool) -> None:
+    # The balances leave one place where each may begin in another: no two are gone through line by line. With
+    # every place tried it was some 550 lines for each of the 435 pairs, in both directions and readings.
+    files = equal_lines(30, 200, all_end_alike=all_end_alike)
+    r, lines = work(monkeypatch, files, statement_run.MAX_STEPS // 100)
+    assert (r.usable, set(found(r)), lines) == (False, {"repeat_not_settled"}, 0)
+
+
+def up_and_down(files: int, size: int, *, wrong: bool) -> list[list[Row]]:
+    """Statements of one day that agree at every other line. One in three has every balance, the others none; or
+    all have some, and a wrong one, so that they do not run on."""
+    rows: list[Row] = [(1, 1, 6), (1, -1, 5)] * size
+    parts = [rows[i : size + 3 * i] for i in range(files)]
+    if wrong:
+        return [
+            [*blank(part[:-1], *range(i % 7, len(part) - 1, 2)), (1, 1, 99)] for i, part in enumerate(parts)
+        ]
+    return [part if i % 3 == 0 else blank(part, *range(len(part))) for i, part in enumerate(parts)]
+
+
+@pytest.mark.parametrize("wrong", [False, True])
+def test_one_limit_holds_for_all_pairs_of_a_run(monkeypatch: pytest.MonkeyPatch, wrong: bool) -> None:
+    ten, twenty = up_and_down(10, 100, wrong=wrong), up_and_down(20, 100, wrong=wrong)
+    assert work(monkeypatch, ten, statement_run.MAX_STEPS)[1] > 20_000
+    for limit in (0, 100, 1_000, 10_000):  # not for each pair: they have 45 and 190
+        for files in (ten, twenty):
+            r, lines = work(monkeypatch, files, limit)
+            assert (r.usable, set(found(r)) & {"repeat_not_settled"}) == (False, {"repeat_not_settled"})
+            assert lines <= limit
+
+
+@pytest.mark.parametrize("files", [30, 120])
+def test_ordinary_files_of_one_day_stay_far_below_the_limit(
+    monkeypatch: pytest.MonkeyPatch, files: int
+) -> None:
+    rng = random.Random(4)  # noqa: S311 - test data, not a secret
+    amounts = [rng.randint(-9999, 9999) for _ in range(8 * files + 12)]
+    rows: list[Row] = [(1, a, sum(amounts[: i + 1])) for i, a in enumerate(amounts)]
+    parts = [rows[8 * i : 8 * i + 20] for i in range(files)]
+    r, _ = work(monkeypatch, parts, statement_run.MAX_STEPS // 20)
+    assert (r.usable, [s.amount for s in r.lines]) == (True, amounts)
+
+
+ODD: list[Row] = [(5, 5, 105), (5, 7, 99), (5, 5, 104)]  # its balances do not run on
+FIVES: list[Row] = [(2, 5, None)] * 40
+
+
+@pytest.mark.parametrize(
+    ("statements", "limit", "doubt"),
+    [
+        # b lies in a, but may begin at any of 40 lines.
+        ({"a": [W, *FIVES, (3, 1, 306)], "b": [*FIVES, (3, 1, None)]}, 80, 82),
+        # Balances that do not run on are compared line by line.
+        ({"a": [W, *ODD], "b": blank(ODD, 1)}, 2, "a:3 a:4 a:5 b:2 b:3 b:4"),
+        # b lies in a in two ways that leave the same lines.
+        ({"a": [(2, -10, None), (2, -10, 85)], "b": [(2, -10, 85)]}, 11, "a:2 a:3 b:2"),
+        # Whether r and q lead from the one -20 to the other: they do not.
+        ({**FEE, "r": [(2, 1, 106)], "q": [(2, 2, 108)]}, 50, "a:3 b:2"),
+        # The same where no shared line is stated on both, and it is asked when all others are joined.
+        ({"a": [(2, 5, None), (2, 10, None), (2, -5, 110)], "b": [(2, 5, 125)]}, 1, "a:2 b:2"),
+        # Two without any balance.
+        ({"a": [*FIVES, (3, 1, None)], "b": [(1, 1, None), *FIVES]}, 0, 80),
+    ],
+    ids=["places", "line by line", "same lines", "between", "waiting", "no balance"],
+)
+def test_what_is_not_tried_is_not_settled(
+    monkeypatch: pytest.MonkeyPatch, statements: dict[str, list[Row]], limit: int, doubt: str | int
+) -> None:
+    # Without the limit all are settled, but for the last two, which no balance tells apart.
+    assert ("repeat_not_settled" in found(any_order(**statements)[0])) == (doubt == 80)
+    monkeypatch.setattr(statement_run, "MAX_STEPS", limit)
+    for r in any_order(**statements):
+        named = sorted(found(r)["repeat_not_settled"].split())
+        assert (r.usable, "balances_do_not_run_on" in found(r)) == (False, False)
+        assert doubt in (" ".join(named), len(named))
+
+
+def test_no_figure_of_a_run_in_which_a_search_was_given_up(monkeypatch: pytest.MonkeyPatch) -> None:
+    # c's balances contradict each other. It is joined to a, by the balance of 59 on both, and b then has 109 where
+    # they have 21: a break. If c is not tried, a is joined to b and all is well in the period. It is not known, and
+    # the lines named are those that were not tried, though they are of the day before.
+    a: list[Row] = [(1, -50, 59), (2, -50, 9)]
+    c: list[Row] = [(1, -50, 21), (1, -50, 59)]
+    statements, period = {"a": a, "b": [(1, -50, 109), *a], "c": c}, (date(2026, 7, 2), date(2026, 7, 3))
+    assert set(found(run(period, **statements))) == {"balances_do_not_run_on"}
+    monkeypatch.setattr(statement_run, "MAX_STEPS", 0)
+    for names in permutations("abc"):
+        r = run(period, **{name: statements[name] for name in names})
+        assert (r.usable, found(r)) == (False, {"repeat_not_settled": "c:3 a:2"})
+
+
+@pytest.mark.parametrize(
+    "statements",
+    [
+        {"a": [W, *FIVES, (3, 1, 306)], "b": [*FIVES, (3, 1, None)]},
+        {"a": [W, *FIVES[:9], (3, 1, 151)], "b": [*FIVES[:9], (3, 1, None)]},
+        {"a": [W, *ODD], "b": blank(ODD, 1)},
+        {"a": [(2, -10, None), (2, -10, 85)], "b": [(2, -10, 85)]},
+        {**FEE, "r": [(2, 1, 106)], "q": [(2, 2, 108)]},
+        {"a": [(2, 5, None), (2, 10, None), (2, -5, 110)], "b": [(2, 5, 125)]},
+        {"a": [*FIVES, (3, 1, None)], "b": [(1, 1, None), *FIVES]},
+        # a and b are first, and not tried they leave no doubt: each line has another balance. Then c and d.
+        {
+            "a": [(-1, 1, 1), (0, 5, 3), (0, 5, 99)],
+            "b": [(-1, 1, 2), (0, 5, 50)],
+            "c": [W, *ODD],
+            "d": blank(ODD, 1),
+        },
+    ],
+    ids=[
+        "many places",
+        "few places",
+        "line by line",
+        "same lines",
+        "between",
+        "waiting",
+        "no balance",
+        "after",
+    ],
+)
+def test_no_figure_at_any_limit_below_what_a_run_takes(
+    monkeypatch: pytest.MonkeyPatch, statements: dict[str, list[Row]]
+) -> None:
+    # The doubt is of the days before the period, so there it is hidden: only that a search was given up can tell.
+    taken = 0
+    take = statement_run._Steps.take
+
+    def counted(steps: statement_run._Steps, n: int) -> None:
+        nonlocal taken
+        taken += n
+        take(steps, n)
+
+    period, files = (date(2026, 7, 6), date(2026, 7, 7)), {**statements, "next": [(6, 2, 500)]}
+    with monkeypatch.context() as patch:
+        patch.setattr(statement_run._Steps, "take", counted)
+        free = run(period, **files)
+    assert free.usable and 0 < taken < 1_000
+    for limit in range(taken + 1):
+        monkeypatch.setattr(statement_run, "MAX_STEPS", limit)
+        r = run(period, **files)
+        assert (r.usable, "repeat_not_settled" in found(r)) == (limit == taken, limit < taken), limit
+    assert shape(r) == shape(free)
+
+
+def test_low_limits_only_make_results_unknown(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Random accounts cut into statements, some with balances that are blank or wrong: with a limit a run has the
+    figures it has without one, or none, whatever the upload order."""
+    rng = random.Random(70)  # noqa: S311 - test data, not a secret
+    kept = lost = 0
+    for _ in range(250):
+        rows: list[Row] = []
+        for day in sorted(rng.choice((1, 1, 2, 3)) for _ in range(rng.randint(4, 16))):
+            amount = rng.choice((-5, -5, 5, 10))
+            rows.append((day, amount, (rows[-1][2] or 0) + amount if rows else 100 + amount))
+        files: dict[str, list[Row]] = {}
+        for i in range(rng.randint(2, 6)):
+            first = rng.randrange(len(rows))
+            part = rows[first : first + rng.randint(1, 9)]
+            part = blank(part, *(k for k in range(len(part)) if rng.random() < rng.choice((0, 0, 0.5))))
+            if rng.random() < 0.1:
+                part[0] = (*part[0][:2], rng.randint(0, 99))
+            files[f"s{i}"] = part[:: rng.choice((1, -1))]
+        period = rng.choice((JULY, (date(2026, 7, 2), date(2026, 7, 3))))
+        free = run(period, **files)
+        for limit in (0, 10, 100):
+            with monkeypatch.context() as patch:
+                patch.setattr(statement_run, "MAX_STEPS", limit)
+                r = run(period, **files)
+                assert shape(run(period, **dict(rng.sample(sorted(files.items()), len(files))))) == shape(r)
+            assert not r.usable or shape(r) == shape(free), (files, limit)
+            kept += r.usable
+            lost += free.usable and not r.usable
+    assert kept > 100 and lost > 40
+
+
+def test_a_statement_with_every_balance_settles_files_that_use_up_the_steps(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # What the finding advises. The balances leave each file one place in it, and looking at one is free.
+    files = equal_lines(12, 40, all_end_alike=False)
+    whole: list[Row] = [(0, 1, 0), *((1, -5, -5 * i) for i in range(1, 41)), (2, 1, -199)]
+    for limit in (0, statement_run.MAX_STEPS):
+        assert not work(monkeypatch, files, limit)[0].usable
+        r, _ = work(monkeypatch, [*files, whole], limit)
+        assert (r.usable, set(found(r)), len(r.lines)) == (True, {"repeated_lines"}, 41)
+
+
+def test_a_search_that_ends_early_hides_no_break_where_no_line_can_be_shared() -> None:
+    # Equal amounts, but every balance is stated and no two are the same. More ways than are tried: that left the
+    # two open, and an open pair of one day hides every break of it.
+    a: list[Row] = [(5, 5, 5 * i) for i in range(1, 101)]
+    a[50] = (5, 5, 777)
+    r = run(a=a, b=[(5, 5, 5 * i + 2) for i in range(1, 101)])
+    assert (r.usable, set(found(r)), len(r.lines)) == (False, {"balances_do_not_run_on"}, 200)

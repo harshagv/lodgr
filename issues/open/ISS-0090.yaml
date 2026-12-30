@@ -4,6 +4,14 @@ kind: bug
 milestone: M2
 failing_tests:
 - unit/test_statement_run.py::test_many_files_of_equal_lines_stay_cheap
+- unit/test_statement_run.py::test_one_limit_holds_for_all_pairs_of_a_run
+- unit/test_statement_run.py::test_ordinary_files_of_one_day_stay_far_below_the_limit
+- unit/test_statement_run.py::test_what_is_not_tried_is_not_settled
+- unit/test_statement_run.py::test_no_figure_of_a_run_in_which_a_search_was_given_up
+- unit/test_statement_run.py::test_no_figure_at_any_limit_below_what_a_run_takes
+- unit/test_statement_run.py::test_low_limits_only_make_results_unknown
+- unit/test_statement_run.py::test_a_statement_with_every_balance_settles_files_that_use_up_the_steps
+- unit/test_statement_run.py::test_a_search_that_ends_early_hides_no_break_where_no_line_can_be_shared
 expected: |
   A run gives up at a limit instead of taking as long as the files want, as the module says of itself: "are not tried: what
   they would settle is then unsettled" (docstring of app/reconcile/statement_run.py, "Cost").
@@ -89,3 +97,47 @@ notes: |
   Same findings on the same lines each time. _ways() takes 99 % of both inputs (_overlays() in it 86 %), _Group.fitted(), which is new, none; for the 241 files
   _ways() 66 % and _room() 32 %. Line references are of today.
   A STEP LIMIT MUST COUNT STEPS, NOT TIME, or the same files could give another result on a busy machine.
+
+  FIXER-70 (2026-12-31, branch fix/ISS-0090-a-limit-for-the-whole-run, base f1cb9b9).
+  BUILT, in app/reconcile/statement_run.py:
+  - THE LIMIT. MAX_STEPS, 30 million for all pairs of a run together. It counts what is looked at, never the time. The pairs draw on it in an order that
+    their lines give, not the uploads. A search that would go past it is given up: the two are left open, and the run has no figure, only
+    repeat_not_settled. If no line of the period is in doubt, the lines of the first two that were given up are named, also of another month.
+    WHY NO FIGURE AT ALL: with the pair merely left open, very low limits gave 14 figures that the unlimited search does not give (51,028 random accounts,
+    five limits each), all with a file whose balances contradict each other. There it matters which two are joined first. Now it holds by
+    construction: a run in which nothing was given up takes the same steps as without a limit.
+  - LESS WORK for the same results. If both statements state a balance and their balances run on, the balances say where one may begin in the other,
+    and only there are the lines compared. Two without any balance are compared once, at the end. Where one may begin in another is remembered.
+  - A single place that the balances leave costs no step, so the statement the advice asks for works also when the steps are used up.
+  - A FAULT FOUND ON THE WAY, fixed here: past MAX_WAYS a pair was left open also where no line of one can be a line of the other. An open pair of one day
+    hides its breaks, and nothing was in doubt, so the run was ok. Example, one day: a file of 100 lines of 5.00 with every balance, one of them wrong, and
+    a file of 100 lines of 5.00 with other balances. Before: ok, and no finding. Now: unknown, balances_do_not_run_on.
+  REVISIONS["ledger_vs_feed"] 4 -> 5: that fault, and the limit, take away figures that a run had. The contract, the findings and their texts are unchanged.
+
+  TIMES of the module, processor seconds, before -> now, same findings on the same lines wherever the old code was run to its end:
+    first input, 30 files of up to 500 / 1,000 / 2,000 lines     1.8 / 3.6 / 7.8 -> 0.05 / 0.1 / 0.2
+    first input, 60 of up to 1,000; 30 of up to 20,000           17 -> 0.2; over 70 -> 1.7
+    second input, 60 of up to 1,000 / 5,000 / 20,000             13 / 75 / over 70 -> 0.2 / 0.9 / 4.3;  30 of up to 20,000: 71 -> 1.7
+    110 files of up to 20,000 lines, first / second input        not run -> 6.8 / 7.2
+    ordinary lines of one day, 30 / 120 / 241 / 366 files        0.04 / 1.2 / 5.5 / 15 -> 0.01 / 0.3 / 1.0 / 2.2
+    through the task API, the first input, 30 of up to 1,000     4.5 -> 0.7 (the match alone 4.1 -> 0.4), same result
+  HOW FAR THE LIMIT IS: both inputs take almost no steps at any size above; ordinary lines of one day, 20 to a file, 0.9 million with 120 files, 4.1 with
+  366, 19 with 1,000 (ok, 12 s), and 2,000 files reach it. 24 files of up to 20,000 lines of one day 0.3; a year in 24 files of a month each (726,610
+  lines), or in 366 files that overlap, none. What reaches it is thousands of equal or returning amounts of one day on dozens of files that overlap, with
+  few or wrong balances: some 6 to 12 s, then unknown.
+
+  CHECKED on random accounts (scripts not committed): equal, round, returning, reversed and hardly repeating amounts; one to six days; 2 to 32 files;
+  balances on all, some, one or no line; up to 30 % of the files with a wrong balance.
+  - 70,198 accounts, old module against new: 6 differ, all by the fault above (ok before, a break now). Two earlier versions: 107,701 accounts, 6 differ.
+  - 76,756 accounts with limits of 0, 1, 10, 100 and 1,000 steps, each in three upload orders: no figure that the unlimited search does not give, none
+    that depends on the order. Beside repeat_not_settled a break is named in 46 of the 383,780 runs where the unlimited search names none, and in none
+    of the 27,394 accounts without a wrong balance.
+  - THE ADVICE FOLLOWED on 15 inputs of 60 or 200 files, 7 of which reach the limit: a statement with every balance from the day before to the day after
+    gives the right account, except beside many files without balances or with wrong ones; there it does once those are withdrawn, as the advice says.
+    Without the line of the day before it does not help.
+  - The code broken in 35 ways: the unit tests notice all but one, which changes no result (the run is unknown either way).
+  LEFT:
+  - Files of an earlier month that reach the limit make this month unknown too. The lines named are of that month. The advice helps, or withdrawing them.
+  - What the limit does not cover: reading, joining and naming the lines (120 files with 1.8 million lines of one day 30 s and 5.9 GB), and that every
+    two files are looked at once and kept. THOUSANDS OF TINY FILES of one day: 3,000 of one line 9 s and 1.2 GB (before 22 s and 1.6 GB), 6,000 of
+    one line 50 to 73 s and 4.4 GB. That needs its own answer; the text for an issue is in the report. Memory is otherwise about as before.
