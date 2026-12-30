@@ -1,0 +1,51 @@
+id: ISS-0102
+title: 'ledger_vs_feed: with three files that begin or end in the middle of a day, a charge and its refund can be counted twice in an ok run; contract and README speak only of lines counted once'
+kind: bug
+milestone: M2
+failing_tests:
+- unit/test_reconcile_ledger_vs_feed.py::test_readme_asks_for_statements_of_whole_days
+expected: |
+  Who reads "Not detectable, so not promised" (tests/scenarios/au/test_ledger_vs_feed_au.py) or README knows that lines which net to nil can come out too many as
+  well as too few, and which files avoid both.
+actual: |
+  On 0a0949a, through the API, every file with every balance, the same in every upload order. A figure in brackets is the balance after the line.
+  1. 29 June -50.00 (4,158.18); 30 June +50.00 (4,208.18), -50.00 (4,158.18), +50.00 (4,208.18), -50.00 (4,158.18); 3 July -50.00 (4,108.18), +50.00
+     (4,158.18), -50.00 (4,108.18); 5 July -5.00 (4,103.18); 6 July -5.00 (4,098.18). Files: a, lines 1 to 3; b, lines 4 to 7; c, line 2 to the end. 3 to 5 July:
+     ok, no finding, and the -50.00 and +50.00 of 3 July stand in missing_in_feed once more than the bank has them. All totals are right. c alone is right.
+  2. 29 June -50.00 (950.00); 30 June -5.00 (945.00), -50.00 (895.00), -50.00 (845.00), +50.00 (895.00), -50.00 (845.00), +50.00 (895.00), +50.00 (945.00),
+     -50.00 (895.00), -50.00 (845.00). Files: lines 6 to 10; 1 to 5; 5 to 9. 29 to 30 June: ok, only repeated_lines, 13 lines, net -105.00, closing 895.00.
+     The bank has 10 lines, -155.00 and 845.00.
+  HOW OFTEN, small made-up accounts of mostly +50.00 and -50.00, three files that cover them, every balance stated:
+    files of whole days               183,625 runs, all right
+    files cut anywhere                732,490 runs: 9 with too many lines (6 of them with a wrong total); too few lines, the known kind, in about 1 of 200
+suspected_root_cause: |
+  app/reconcile/statement_run.py _relate(): two statements that may as well follow each other are joined all the same if the shared lines net to nil, "so that no
+  total depends on it". That holds for the two. With a third one it does not: in 1, a and b are joined over a pair that the bank has twice, and what comes of it
+  no longer lies on c, though b lies whole in c.
+related:
+- ISS-0061
+- ISS-0090
+- ISS-0091
+- ISS-0093
+severity: low
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  Found by the orchestrator while checking ISS-0095 (1), and by Team 2 (2; 2026-12-31). THE CAUSE IS KNOWN: ISS-0061 names the exception for lines that net to nil
+  as the cause of the wrong ok runs that are left, Team 1 put it under "Not detectable", and the user accepted its cost on 2026-12-26 and 27. NEW is only that
+  lines can be too many. The contract says "counted once, they can leave the total wrong"; README does not say that a total can be wrong at all here.
+  SEVERITY low: it takes files that begin or end within a day, on a day when the account comes back to a balance it had, and three of them. An export of the last
+  so many transactions begins like that, and one made during the day ends like that; a monthly statement does not.
+
+  NO CHANGE OF THE CODE IS PROPOSED. TRIED on a throwaway copy: such pairs joined last, when no third statement decides. 1 is right then. In 312,266 accounts
+  4 of 7 runs with too many or other lines became unknown and 3 stayed; 140 right results became unknown and 26 unknown ones right. The known kind stayed but
+  for 2 of some 1,400. And it is far slower where many lines repeat: unit/test_statement_run.py::test_many_repeated_lines_do_not_go_quadratic fails (the other 517
+  cases of the module and of the acceptance file pass).
+  Without the exception there would be none, at the cost of one right result in five (ISS-0061). The build for ISS-0090, as far as it is, gives the same as today for 1.
+
+  ROUTE: Team 1 (one sentence in the contract), then a fixer (README, not side by side with another change of that table). The failing_tests id is NOT YET WRITTEN
+  (rename freely, then update this list).
+  - Contract, "Not detectable": such lines can leave too few lines, and with a third statement too many.
+  - README, before the table: upload statements that hold whole days; where one begins or ends within a day on which the balance came back to where it was, an ok
+    run can have a line too few or too many.
