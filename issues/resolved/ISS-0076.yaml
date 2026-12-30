@@ -31,6 +31,8 @@ related:
 - ISS-0021
 - ISS-0062
 - ISS-0072
+- ISS-0098
+- ISS-0101
 severity: medium
 needs_human: false
 claimed_by: fixer-69
@@ -121,3 +123,25 @@ notes: |
   - With two workers, a run that takes more than ten minutes each time is never stored, and its task is "failed" after the third
     lease. No such run is known (ISS-0090 has a made-up input). Before more than one worker is a supported way to run Lodgr, a worker
     could renew the lease of the task in its hands; not built, as nothing needs it today.
+resolved_on: 2026-12-31
+resolved_by_commit: 3eda0211f9d61bee78c8595c66eba3ecc304eb33
+resolution: |
+  Fixed in 3eda021 (fixer-69).
+
+  TEAM 2 (2026-12-31): full runs on 0a0949a: unit 3,102 passed, PostgreSQL unit 205 passed, acceptance 1,133 passed / 2 failed on SQLite and on PostgreSQL, the
+  same two tests, both of ISS-0038. The 6 ids of failing_tests pass: one runs on both databases, one on SQLite only, four on PostgreSQL only.
+
+  CHECKED with the real agents (scripts not committed):
+  - 1 WITH TWO WORKER PROCESSES, on SQLite and on PostgreSQL: A stopped (SIGSTOP) with the draft in its hands, its lease ended, B drafts (46,400.00 / 8,100.00 /
+    8,100.00), a second register that disagrees and a redraft make them unknown, A goes on. The return stays unknown, with both documents missing. One
+    task.completed for the task, two return.drafted (B's and the redraft's), A's log says "nothing was recorded for task ...", the audit chain verifies, and both
+    workers end by SIGTERM with 0.
+  - 1, 3 and 4 with two workers in one process, on SQLite, the script that showed them on 9978b8d: the reconciliation stays at 84,733.95, and one upload gives one
+    document.classified. 2 not tried by itself: it takes the same path, and a result that is not stored cannot change a task.
+
+  WHERE THE REST WENT:
+  - THE FIFTH EFFECT, a worker of an older version during an upgrade: a limit, no code of today can reach it. README "Upgrading" says to stop every worker first
+    and what happens otherwise. It fits what ISS-0075 has changed since: a start beside old processes works now, but that is about tables, not about figures.
+  - A RUN OF MORE THAN TEN MINUTES with two workers, and renewing a lease: ISS-0101, with what the repository says about several workers.
+  - A host name too long for tasks.locked_by, seen on the way: ISS-0098.
+  - Whether make up ends the old worker before it starts the new one: still not tried, no Docker was run. ISS-0073 asks for a look at a real make up; it is there.
