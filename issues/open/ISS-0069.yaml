@@ -4,6 +4,14 @@ kind: feature
 milestone: M2
 failing_tests:
 - tests/scenarios/in/test_itc_match_in.py::test_older_register_uploaded_once_more
+- tests/scenarios/in/test_itc_match_in.py::test_number_in_small_letters_is_the_same_document[every-number]
+- tests/scenarios/in/test_itc_match_in.py::test_number_in_small_letters_is_the_same_document[credit-note]
+- tests/scenarios/in/test_itc_match_in.py::test_register_with_every_number_written_differently[every-number]
+- tests/scenarios/in/test_itc_match_in.py::test_register_with_every_number_written_differently[one-number]
+- tests/scenarios/in/test_itc_match_in.py::test_register_with_every_number_written_differently[three-registers]
+- tests/scenarios/in/test_itc_match_in.py::test_number_in_small_letters_in_gstr2b[capitals-in-the-books]
+- tests/scenarios/in/test_itc_match_in.py::test_other_values_under_a_number_in_small_letters_are_a_disagreement
+- tests/scenarios/in/test_itc_match_in.py::test_document_awaiting_a_ruling_is_found_in_small_letters
 expected: |
   The contract (docstring of tests/scenarios/in/test_itc_match_in.py, "Several purchase registers") rules on
   these cases, so that a preparer and a reviewer can rely on them.
@@ -32,7 +40,7 @@ notes: |
   by Team 2 (2026-12-23) so that they outlive it. One issue because it is one passage of the contract.
   SEVERITY medium, by agents/team2.md: 3 is a workflow with no way forward inside Lodgr. 1 is a wrong on-hold
   figure in an ok run, but needs a register whose every number is written differently. 2 alone would be low.
-  ROUTE: a fixer, question 1 only once the user has decided it. Team 1's rulings are in the last note.
+  ROUTE: a fixer, questions 1 and 2 together. The user has decided question 1 (2026-12-31); Team 1's rulings are in the last note.
 
   TEAM 2 (2026-12-31, 9978b8d): all three tried again through the API, all as described; no code of theirs has changed since. Nothing that was merged settles
   one of them.
@@ -52,18 +60,24 @@ notes: |
      documents. Until then unknown is the safe answer.
 
   TEAM 1 (2026-12-31): the contract is the docstring of tests/scenarios/in/test_itc_match_in.py, the figures are in the golden README of in-reco-2026q2,
-  4i to 4k (4l to 4o come with question 1).
-  1. WAITS FOR THE USER'S DECISION; a CA should confirm it. Team 1 recommends the other answer than the one above: numbers that differ in upper and
-  lower case only are ONE document, with GSTR-2B, between registers and for a document set aside for a ruling. Source: GSTN's advisory of 4 April 2025,
-  https://www.gst.gov.in/newsandupdates/read/592 (read 2026-12-31): GSTR-1 already ignores case, and since 1 June 2025 the e-invoice portal turns
-  numbers into upper case. Today, with only the credit note SS/CN/0032 in small letters in the books, an ok run gives eligible ITC 64,400.00, and
-  4(A)(5) with it, 1,800.00 too much; with every number so, 0.00 instead of 62,600.00. Other zeros or inner spaces stay other documents.
-  Its contract text and its six cases are a commit of their own (c781c21 on tests/2026-12-31-india-statements-registers-users). They are NOT on main until
-  the user has decided, and their ids are not in the list above; until then the contract says what the product does, that case matters.
+  4i to 4k for question 2 and the other zeros and spaces, 4l to 4q for question 1.
+  1. DECIDED BY THE USER on 2026-12-31: "Yes one document, but add a note in the findings report <or other relevant place/section>". A CA should confirm
+  it. So numbers that differ in upper and lower case only are ONE document, with GSTR-2B, between registers and for a document set aside for a ruling.
+  Source: GSTN's advisory of 4 April 2025, https://www.gst.gov.in/newsandupdates/read/592 (read 2026-12-31): GSTR-1 already ignores case, and since
+  1 June 2025 the e-invoice portal turns numbers into upper case. Today, with only the credit note SS/CN/0032 in small letters in the books, an ok run
+  gives eligible ITC 64,400.00, and 4(A)(5) with it, 1,800.00 too much; with every number so, 0.00 instead of 62,600.00. Other zeros or inner spaces
+  stay other documents.
+  The note is a new finding in register_findings, number_written_differently: one for the run, when a document was recognised only because case is
+  ignored. It cites all rows and GSTR-2B documents of these documents and shows for each how the registers and GSTR-2B write the number; the summary says
+  how many there are. No note when nothing is written differently, nor for two rows of one register alone, nor in a run that is unknown because registers
+  disagree. The GSTR-3B draft does not show it: a draft has no place for a note that is not a red flag (an issue of its own).
   2. Yes, the file counts as the later one, and its first upload still counts as the earlier one: uploading again raises the question and never settles
   it (B, then A, then B again stays unknown). missing names the last upload of a register that is the later one only because its file was uploaded once
   more, as only that one has to go. Every other register is named by its first upload, as today; eight cases of ISS-0065 rest on that.
   3. Not here. Two different sales registers with lines in the month stay unknown, both named, and a guard in test_gstr3b_draft_in.py holds that; adding
   them up becomes an issue of its own, with golden cases first.
-  FOR THE FIXER: 1 raises REVISIONS["gstr2b_itc"] to 2 (a stored GSTR-3B is then flagged as older too); 2 raises nothing, as no figure changes. README says
-  today that another case is another document.
+  FOR THE FIXER: 1 raises REVISIONS["gstr2b_itc"] to 2 (a stored GSTR-3B is then flagged as older too); 2 alone would raise nothing, as no figure changes.
+  README has to change: it says that a number in another case is another document (leading zeros and inner spaces still make one), and its table of
+  register_findings lacks the new one. The docstring of app/reconcile/purchase_registers.py says the same as README. Numbers are compared in four places:
+  _key(), _loose_key() and leave_out() in app/reconcile/gstr2b_itc.py, document_key() in purchase_registers.py. A fifth has no case: set_aside_numbers,
+  which adds the hint "see not_matched" to a mismatch, should ignore case too.
