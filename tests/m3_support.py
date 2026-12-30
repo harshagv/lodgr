@@ -186,9 +186,9 @@ Interfaces (defined by Team 1 for M3; Team 3 builds them)
    (4), 4(B), 4(C), 4(D), 5, 5.1, 6.1; BAS: exactly the labels in golden au-bas-2026q1
    ``expected/bas_draft.json`` ``not_prepared``, ISS-0039). They have no figure, never zero.
    Unknown: no sales register -> every 3.1 figure ``unknown``, missing ``document.sales_register``;
-   more than one different sales register with lines in the period (one saved again, or one for each branch
-   or half-month) -> every 3.1 figure ``unknown``, missing ``document:<id>`` of each, 4(A)(5) as always
-   (today's rule, kept by Team 1 on 2026-12-31 until one with golden cases replaces it; ISS-0069);
+   several sales registers with lines in the period are put together, or, where they do not fit, every 3.1
+   figure is ``unknown``, missing ``document:<id>`` of those that do not, 4(A)(5) as always (the user's
+   decision of 2026-12-31, ISS-0105; rules in tests/scenarios/in/test_sales_registers_in.py);
    no GSTR-2B / purchase register -> 4(A)(5) unknown (``document.gstr2b`` /
    ``document.purchase_register``); a supplier's credit note in GSTR-2B that the books do not have as reported ->
    4(A)(5) unknown, missing ``match.gstr2b_credit_note:<supplier GSTIN>/<number>`` for each, and the summary of the

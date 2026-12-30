@@ -1,0 +1,8 @@
+Customer GSTIN,Customer Name,Document Type,Document Number,Document Date,Place of Supply,Supply Type,Taxable Value,IGST,CGST,SGST,Cess,Total
+29ZZZCB1010K1ZB,ZZZ Bhadra Interiors,Invoice,PNY/0101,02-09-2026,29,Taxable,50000.00,0.00,4500.00,4500.00,0.00,59000.00
+29ZZZCT7007G1ZL,ZZZ Tungabhadra Builders,Invoice,PNY/0102,21-09-2026,29,Taxable,12345.60,0.00,1111.10,1111.10,0.00,14567.80
+,Walk-in customers (cash sales),Invoice,PNY/CASH/09,30-09-2026,29,Taxable,30000.00,0.00,2700.00,2700.00,0.00,35400.00
+,Walk-in customers (nil-rated goods),Invoice,PNY/NIL/09,30-09-2026,29,Nil Rated,8000.00,0.00,0.00,0.00,0.00,8000.00
+,Walk-in customers (exempt goods),Invoice,PNY/EXM/09,30-09-2026,29,Exempted,1500.00,0.00,0.00,0.00,0.00,1500.00
+,Walk-in customers (non-GST goods),Invoice,PNY/NGS/09,30-09-2026,29,Non-GST,2250.00,0.00,0.00,0.00,0.00,2250.00
+29ZZZCB1010K1ZB,ZZZ Bhadra Interiors,Invoice,PNY/0110,01-10-2026,29,Taxable,7000.00,0.00,630.00,630.00,0.00,8260.00

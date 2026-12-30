@@ -1,0 +1,7 @@
+Customer GSTIN,Customer Name,Document Type,Document Number,Document Date,Place of Supply,Supply Type,Taxable Value,IGST,CGST,SGST,Cess,Total
+29ZZZCT7007G1ZL,ZZZ Tungabhadra Builders,Invoice,HSR/0101,02-09-2026,29,Taxable,60000.00,0.00,5400.00,5400.00,0.00,70800.00
+07ZZZCY4040N1ZC,ZZZ Yamuna Fittings,Invoice,HSR/0102,04-09-2026,07,Taxable,100000.00,18000.00,0.00,0.00,0.00,118000.00
+07ZZZCY4040N1ZC,ZZZ Yamuna Fittings,Invoice,HSR/0102,04-09-2026,07,Taxable,40000.00,2000.00,0.00,0.00,0.00,42000.00
+29ZZZFS9009J1Z3,ZZZ Shimsha SEZ Developers,Invoice,HSR/0103,18-09-2026,29,Zero Rated,75000.00,0.00,0.00,0.00,0.00,75000.00
+,Walk-in customers (cash sales),Invoice,HSR/CASH/09,30-09-2026,29,Taxable,20000.00,0.00,1800.00,1800.00,0.00,23600.00
+29ZZZCT7007G1ZL,ZZZ Tungabhadra Builders,Invoice,HSR/0099,31-08-2026,29,Taxable,10000.00,0.00,900.00,900.00,0.00,11800.00

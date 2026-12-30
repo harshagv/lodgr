@@ -128,7 +128,8 @@ Interface (Team 1, 2026-12-23)
        reason for that one, and no others.
      - Each upload counts for itself. When a purchase register that disagrees was uploaded twice, both uploads are a
        reason, and only a reason, whichever of them is withdrawn. (Of a sales register or a GSTR-2B uploaded twice,
-       and of a purchase register that disagrees with no other, a draft uses the first only; the second flags nothing.)
+       and of a purchase register that disagrees with no other, a draft uses the first only; the second flags nothing.
+       For a sales register with nothing but cash sales: tests/scenarios/in/test_sales_registers_in.py item 8.)
      - While its match awaits a ruling, a GSTR-2B gives no figure of a GSTR-3B: Table 4(A)(5) is the only row drafted from
        it, and that is unknown as a whole. The same holds for the purchase registers. If another row is ever drafted
        from one of them, it gave that row, and stays.

@@ -160,10 +160,10 @@ again, a corrected one, a later export with more bookings, or one per branch or 
   once, and ``unknown`` with the same ``missing`` when the match is.
 - **Why GSTR-2B files and sales registers differ.** Two different GSTR-2B files of one GSTIN and month
   are always unknown, because the portal generates one statement for them, so one of the two is not
-  it. The rules above are not for sales registers (Team 1 ruling for ISS-0069, 2026-12-31). Two different
-  ones with lines in the month leave Table 3.1 unknown, naming both, even when one is the other saved again
-  or each has a part of the month: a rule that counts too little would understate the tax a firm owes, so
-  it needs golden cases of its own first (tests/m3_support.py item 6, "Unknown").
+  it. The rules above are not for sales registers, which have their own (ISS-0105,
+  tests/scenarios/in/test_sales_registers_in.py): there a rule that counts too little would understate the
+  tax a firm owes, so the order of the uploads decides nothing, and one that lacks documents of another
+  leaves Table 3.1 unknown.
 """
 
 from __future__ import annotations

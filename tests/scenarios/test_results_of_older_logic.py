@@ -449,7 +449,7 @@ FLAG_CODES: dict[str, dict[str, int]] = {
     "untraced": {"GSTR-3B": 1, "BAS": 1},
     "gst_coding_mismatch": {"BAS": 1},
     "gst_coding_unchecked": {"BAS": 1},
-    "tax_head_place_of_supply_mismatch": {"GSTR-3B": 2},  # ISS-0038, not built yet
+    "tax_head_place_of_supply_mismatch": {"GSTR-3B": 3},  # ISS-0038, not built yet; 2 is ISS-0105
 }
 
 

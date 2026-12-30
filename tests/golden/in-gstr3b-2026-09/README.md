@@ -119,11 +119,63 @@ anything beyond s.34 timing (e.g. the s.34(2) proviso on incidence passed on), a
 place-of-supply mismatch leaves the 3.1(a) figure computed with the flag or makes it unknown (the
 test pins only the flag).
 
-## ISS-0069: two sales registers for one month (added 2026-12-31)
+## Several sales registers for one month (ISS-0105, added 2026-12-31, awaiting CA sign-off)
 
-The golden sales register and the same file with CRLF line endings; or its lines 2-5 and 6-11 as two files.
-Table 3.1 is **unknown** in both cases, both files are named, and 4(A)(5) is the golden one. That is today's
-rule, kept until one for adding up sales registers has golden cases of its own.
+The user decided on 2026-12-31 that several sales registers for one month are added up. The rules are in
+`tests/scenarios/in/test_sales_registers_in.py`; the examples here have the numbers its cases name. The client is the
+same; its shops are in Hosur Road and in Peenya, each with an invoice series of its own. The three files are
+`documents/sales_register_2026-09_{hosur-road,peenya,both-branches}.csv`, the figures
+`expected/table_3_1_several_registers.json`. Cess is 0.00 on every row, and each Total is taxable + taxes.
+
+| Hosur Road, line | Document, date | Customer | Supply type | Taxable | IGST | CGST | SGST |
+|---|---|---|---|---|---|---|---|
+| 2 | HSR/0101, 02-09 | Tungabhadra Builders | Taxable | 60,000.00 | 0.00 | 5,400.00 | 5,400.00 |
+| 3 | HSR/0102, 04-09 | Yamuna Fittings (07, Delhi) | Taxable 18% | 1,00,000.00 | 18,000.00 | 0.00 | 0.00 |
+| 4 | HSR/0102, its second rate | the same | Taxable 5% | 40,000.00 | 2,000.00 | 0.00 | 0.00 |
+| 5 | HSR/0103, 18-09 | Shimsha SEZ Developers (LUT) | Zero Rated | 75,000.00 | 0.00 | 0.00 | 0.00 |
+| 6 | HSR/CASH/09, 30-09 | cash sales of the month | Taxable | 20,000.00 | 0.00 | 1,800.00 | 1,800.00 |
+| 7 | HSR/0099, **31-08** | Tungabhadra Builders | Taxable | 10,000.00 | 0.00 | 900.00 | 900.00 |
+
+| Peenya, line | Document, date | Customer | Supply type | Taxable | IGST | CGST | SGST |
+|---|---|---|---|---|---|---|---|
+| 2 | PNY/0101, 02-09 | Bhadra Interiors | Taxable | 50,000.00 | 0.00 | 4,500.00 | 4,500.00 |
+| 3 | PNY/0102, 21-09 | Tungabhadra Builders | Taxable | 12,345.60 | 0.00 | 1,111.10 | 1,111.10 |
+| 4 | PNY/CASH/09, 30-09 | cash sales of the month | Taxable | 30,000.00 | 0.00 | 2,700.00 | 2,700.00 |
+| 5 | PNY/NIL/09, 30-09 | nil-rated goods | Nil Rated | 8,000.00 | 0.00 | 0.00 | 0.00 |
+| 6 | PNY/EXM/09, 30-09 | exempt goods | Exempted | 1,500.00 | 0.00 | 0.00 | 0.00 |
+| 7 | PNY/NGS/09, 30-09 | non-GST goods | Non-GST | 2,250.00 | 0.00 | 0.00 | 0.00 |
+| 8 | PNY/0110, **01-10** | Bhadra Interiors | Taxable | 7,000.00 | 0.00 | 630.00 | 630.00 |
+
+August's and October's line are not in September. `both-branches` has all 13 lines in one file, by date.
+
+- **Hosur Road.** 3.1(a) taxable 60,000.00 + 1,00,000.00 + 40,000.00 + 20,000.00 = **2,20,000.00**; IGST 18,000.00 +
+  2,000.00 = **20,000.00**; CGST = SGST 5,400.00 + 1,800.00 = **7,200.00**. 3.1(b) **75,000.00**. 3.1(c), 3.1(e) 0.00.
+- **Peenya.** 3.1(a) taxable 50,000.00 + 12,345.60 + 30,000.00 = **92,345.60**; IGST 0.00; CGST = SGST 4,500.00 + 1,111.10 +
+  2,700.00 = **8,311.10**. 3.1(b) 0.00. 3.1(c) 8,000.00 + 1,500.00 = **9,500.00**. 3.1(e) **2,250.00**.
+- **Both.** 3.1(a) taxable 2,20,000.00 + 92,345.60 = **3,12,345.60**; IGST **20,000.00**; CGST = SGST 7,200.00 + 8,311.10 =
+  **15,511.10**. 3.1(b) **75,000.00**. 3.1(c) **9,500.00**. 3.1(e) **2,250.00**.
+
+| | Uploaded, in any order | Table 3.1 | Why |
+|---|---|---|---|
+| 1 | Hosur Road and Peenya | **both added** | no document in common |
+| 2 | Hosur Road, a copy of it saved again, and Peenya | **both added**, the copy left out | the copy says the same of every invoice. Counted twice, 3.1(a) would be 5,32,345.60 |
+| 3 | Hosur Road, Peenya, and the month of both | **both added**, each document once | the month is what the two are together |
+| 4 | Hosur Road, and the same with one cell of one invoice changed (say 60,000.01 for 60,000.00) | **unknown** | one of the two is wrong, and only the firm knows which |
+| 5 | Hosur Road, and Peenya with its two invoices numbered HSR/0101 and HSR/0102 | **unknown** | one number for two sales. Taken for one sale each, Peenya's CGST and SGST of 4,500.00 + 1,111.10 = 5,611.10 each would be missing |
+| 6 | Hosur Road, and the same without HSR/0103 | **unknown** | booked later, or cancelled since: 3.1(b) is 75,000.00 or 0.00 |
+| 6 | Hosur Road and the month of both, without Peenya's file | **unknown** | as above, for Peenya's 6 lines |
+| 6 | the month of both, the same without HSR/0103, and the same without PNY/0102 | **unknown** | three states of one month, not parts of it: either may have been cancelled |
+| 7 | Hosur Road and Peenya, both with CASH/09 for the cash sales, or with no number | **unknown** | two shops, or one total and its correction. With 20,000.00 on both: one amount or two, 3,600.00 of tax |
+| 7 | a file with nothing but one cash line, rent of 15,000.00 + 1,350.00 + 1,350.00, uploaded twice | **unknown** | two shops let at one rent, or one file twice: 2,700.00 of tax. With one invoice to a registered customer in it, of any month, it can only be the same file: counted once |
+| 8 | two registers with other numbers, but signs of one sale | **unknown** | 0041 and 41; one customer, day and amount under two numbers; half the lines alike; four bills of 1,000.00 to 4,000.00 and one line of 10,000.00 |
+| 9 | Hosur Road and Peenya with sales that are only alike in part | **all added** | 3.1(a) taxable 3,12,345.60 + 3 x 1,000.00 + 60,000.00 + 60,000.01 = **4,35,345.61**; CGST = SGST 15,511.10 + 3 x 90.00 + 2 x 5,400.00 = **26,581.10** |
+| 10 | one register, with an invoice booked twice and lines without a number | **summed as it is** | 1,000.00 + 1,000.00 + 2,000.00 + 3,000.00 + 4,000.00 = **11,000.00**; CGST = SGST 9% = **990.00** |
+
+Table 4(A)(5) does not depend on any of this. The golden register split into two files (its lines 2-5 and 6-11) gives
+`expected/gstr3b_draft.json` unchanged.
+
+Sources: CGST Rules rule 46(b), 49(b) and 53(1A)(c): the number of an invoice, a bill of supply or a note is "unique for a
+financial year" (read 2026-12-31 on https://taxinformation.cbic.gov.in, addresses in the test file).
 
 ## Judgements a CA must confirm
 
@@ -131,3 +183,5 @@ rule, kept until one for adding up sales registers has golden cases of its own.
    auto-populate all of GSTR-2B (77,224.21). The preparer may decide otherwise; Lodgr flags it.
 2. The B2C summary row (line 4) is one register line for many walk-in sales; 3.1(a) includes it.
 3. The SEZ supply under LUT goes in 3.1(b) with taxable value only.
+4. Several sales registers: one number on two of them with different contents is taken for a mistake in one of them,
+   because the shops of one GSTIN must not give a number twice in a financial year.

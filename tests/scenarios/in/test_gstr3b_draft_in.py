@@ -24,8 +24,6 @@ from collections.abc import Callable
 from decimal import Decimal
 from typing import Any
 
-import pytest
-
 from tests.acceptance_support import Harness, golden
 from tests.m3_support import (
     GSTR2B,
@@ -52,7 +50,6 @@ from tests.m3_support import (
     ok,
     pack_version,
     project_figure,
-    put_documents,
     request_draft,
     request_review,
     return_id_of,
@@ -429,31 +426,3 @@ def test_registers_that_disagree_leave_table_4a5_unknown(harness: Harness) -> No
     assert sorted(ret["missing"]) == sorted([f"document:{first}", f"document:{extra}"])
     sales = {f["field"]: f["amount"] for f in EXPECTED["figures"] if f["field"].startswith("3.1")}
     assert {field: figs[field]["amount"] for field in sales} == sales
-
-
-@pytest.mark.parametrize("parts", [False, True], ids=["saved-again", "two-branches"])
-def test_sales_register_saved_again_or_in_parts(harness: Harness, parts: bool) -> None:
-    """Golden: in-gstr3b-2026-09 README "ISS-0069". Two different sales registers with lines in September:
-    the golden one and the same with CRLF line endings, or its lines 2-5 and 6-11 as two files. Adding them
-    up is right for the second pair and doubles the tax for the first, and no rule says yet which is which:
-    every figure of Table 3.1 is unknown with no amount and both files are named. 4(A)(5) does not depend
-    on them: 46,400.00 / 8,100.00 / 8,100.00 / 0.00. Source: CLAUDE.md non-negotiable 5."""
-    register = in_document(SALES_REGISTER)
-    header, *lines = register.splitlines(keepends=True)
-    assert len(lines) == 10
-    pair = (
-        (header + b"".join(lines[:4]), header + b"".join(lines[4:]))
-        if parts
-        else (register, register.replace(b"\n", b"\r\n"))
-    )
-    firm = seed_firm(harness, IN_DATASET, PEOPLE_IN)
-    itc = {name: in_document(name) for name in (PURCHASE_REGISTER, GSTR2B)}
-    ids = put_documents(harness, firm, {"sales-1.csv": pair[0], "sales-2.csv": pair[1], **itc})
-    task = request_draft(harness, firm.preparer, firm, "GSTR-3B", "2026-09-01", "2026-09-30")
-    ret = get_return(harness, firm.preparer, return_id_of(task))
-    assert ret["outcome"] == "unknown"
-    assert sorted(ret["missing"]) == sorted(f"document:{ids[n]}" for n in ("sales-1.csv", "sales-2.csv"))
-    figs = figures(ret)
-    sales = [f["field"] for f in EXPECTED["figures"] if f["field"].startswith("3.1")]
-    assert {(figs[field]["status"], figs[field]["amount"]) for field in sales} == {("unknown", None)}
-    assert [figs[field]["amount"] for field in ITC_FIELDS] == ["46400.00", "8100.00", "8100.00", "0.00"]
