@@ -1,0 +1,40 @@
+id: ISS-0103
+title: 'ledger_vs_feed: withdrawing the statements without balances does not always lead out when the account has no line before or after the period, and README is too sure where a statement is missing'
+kind: bug
+milestone: M2
+failing_tests:
+- unit/test_reconcile_ledger_vs_feed.py::test_the_advice_goes_on_when_the_run_is_still_unknown
+expected: |
+  Who follows the advice for repeat_not_settled or balance_not_stated to its end has a run that is settled. README promises no more than the contract does.
+actual: |
+  On 0a0949a, and the same with the texts of ISS-0095 (dfdbdf7):
+  1. From 2,868.40: 1 July -50.00, 2 July -5.00, 4 July -50.00, -20.00 (2,743.40), +20.00 (2,763.40). Files: the -5.00 and the -50.00 of 4 July, each without a
+     balance; the -20.00 with it. With a statement of all five lines: unknown, repeat_not_settled. With the two files without balances withdrawn, as advised: still
+     unknown, repeat_not_settled for the -20.00. With that file withdrawn too: ok, 2,868.40 -> 2,763.40.
+     Made-up accounts without a line on one side of the period; of the runs that the full statement leaves unknown, still unknown after each step:
+                                      left unknown    without those that state no balance    and without every other one whose lines are all on it
+       balance_not_stated                    3,331                          88 (2.6 %)                                                           0
+       repeat_not_settled                    7,137                         377 (5.3 %)                                                           0
+     No step ended ok with other lines than the bank's.
+  2. README, row of balances_do_not_run_on: "Between these two lines a statement is missing". The contract does not promise "that the gap named is the one where
+     the statement is missing: the balances may fit better elsewhere" (ISS-0093, point d: 804 of 1,680,921 breaks were named on other days).
+suspected_root_cause: |
+  app/reconcile/ledger_vs_feed.py, the advice for the two findings, and README, the table under "The bank statements". No code beside the texts.
+related:
+- ISS-0093
+- ISS-0095
+severity: low
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  1 by fixer-71 (ISS-0095), checked by Team 2 (2026-12-31); 2 by fixer-71, from ISS-0093. In one issue, as both are texts of one table and one change of README.
+  SEVERITY low: the run says unknown and gives no figure until it is settled, and the lines named are the right ones.
+
+  ROUTE: fixer, after ISS-0095 is merged. No rule of Team 1 is needed. The failing_tests id is NOT YET WRITTEN (rename freely, then update this list).
+  FOR THE FIXER:
+  - 1: add a step instead of widening the first one: "If the run is still unknown then, withdraw each other statement too whose lines are all on it." fixer-71 proposed
+    to say "each other statement whose lines are all on it" at once. Both lead out every time; the step withdraws fewer files (needed in 3 to 5 % of these cases),
+    and each withdrawal flags the earlier results that used the file.
+  - 2: "Between these two lines the balances do not run on: a statement is missing, mostly there (upload it), or ...". If the statement for these days does not
+    settle it, one for the whole period shows where.
