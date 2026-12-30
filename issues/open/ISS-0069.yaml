@@ -33,7 +33,7 @@ related:
 - ISS-0063
 severity: medium
 needs_human: false
-claimed_by: null
+claimed_by: fixer-74
 attempts: []
 notes: |
   Points 1 and 2 are fixer-49's questions to Team 1 in ISS-0063, point 3 is Team 1's own proposal there. Filed
