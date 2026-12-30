@@ -90,12 +90,13 @@ notes: |
   b. A BREAK AT THE EDGE OF THE PERIOD, with a file missing outside it. Example, from 1,000.00: 2 July +50.00 (1,050.00); 3 July -10.00, -20.00 (1,020.00);
      4 July -10.00, -100.00 (910.00), +50.00, a file for each line, the -10.00 of 3 July not uploaded, period from 4 July: ok, the total is right,
      no break. Before 32096b9 one was named between 3 and 4 July, which is not where the file is missing. Of 499,462 runs with a break 381
-     lost one at an edge with the missing file outside the period: 123 like this one, in 258 the files there run on by chance (the accepted cost). Every total right.
+     lost one at an edge with the missing file outside the period: 123 like this one, in 258 the files there run on by chance (the accepted cost).
+     Every total right.
      PROPOSED, after "a break with no line of the period in it or beside it is not mentioned": ", also where statements without balances, put
      otherwise, would bring it to the edge".
   c. A SCENARIO CASE for a break that may be in either of two equal gaps. All on 5 July, a file for each line: +10.00 (110.00), +10.00 (125.00), +10.00
-     (140.00), +5.00 without a balance. In every upload order: unknown, balances_do_not_run_on from 125.00 to 130.00, and beside it line_order_not_settled with all four
-     lines. It holds today (tried through the API); only unit/test_statement_run.py::test_a_break_that_may_be_in_either_of_two_gaps_says_so notices if not.
+     (140.00), +5.00 without a balance. In every upload order: unknown, balances_do_not_run_on from 125.00 to 130.00, and beside it line_order_not_settled
+     with all four lines. It holds today (tried through the API); only unit/test_statement_run.py::test_a_break_that_may_be_in_either_of_two_gaps_says_so notices if not.
   d. NEW, Team 1 does not have it yet: THE GAP THAT IS NAMED IS NOT ALWAYS WHERE THE STATEMENT IS MISSING, and nothing says so. No fault of the code: the
      balances fit better elsewhere. Example, from 7,579.65, a file for each day, a figure in brackets where a balance is stated: 2 July -9.99 (7,569.66);
      5 July +9.99, +9.99 (7,579.65); 6 July -3.30 (7,576.35), -3.30 (7,573.05), -12.50 (7,560.55). The one of 4 July, -9.99, is not uploaded. The break is
