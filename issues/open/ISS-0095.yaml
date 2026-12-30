@@ -1,0 +1,53 @@
+id: ISS-0095
+title: 'README and the advice for balance_not_stated promise that a statement from the day before to the day after clears the lines; followed to the letter it turns one ok run in twelve into unknown'
+kind: bug
+milestone: M2
+failing_tests:
+- unit/test_reconcile_ledger_vs_feed.py::test_the_advice_that_asks_for_a_statement_says_that_the_whole_period_is_best
+expected: |
+  The rows of the findings in README.md and the advice in suggested_fix do not promise more than holds, and do not contradict each other. The row of
+  line_order_not_settled has it right: "One statement with every balance that covers the whole period, a day before it and a day after it (days with
+  lines) settles it; a shorter one, from the day before these lines to the day after, mostly does."
+actual: |
+  On 9978b8d. README.md, "Xero bank reconciliation (Australia)":
+    balance_not_stated    "No balance checks these lines. A statement with balances that runs from an earlier day than these lines to a later one does."
+    repeat_not_settled    "Upload a statement that shows the balance after each line and runs from an earlier day than these lines to a later one."
+  The product says "best is one that does so for the whole period" with repeat_not_settled and line_order_not_settled, but not with balance_not_stated.
+  EXAMPLE, through the task API, July 2026. The bank, from 1,000.00: 8 July -33.00 (967.00); 9 July +120.00 (1,087.00), -9.90 (1,077.10); 10 July
+  -18.50 (1,058.60); 11 July +64.20 (1,122.80). A file for each line from 9 July on; the +120.00 and the -18.50 state no balance.
+    the four files                                 ok, closing 1,122.80, balance_not_stated for the +120.00
+    and a statement of 8 to 10 July, as advised    unknown, repeat_not_settled for the -18.50 of 10 July: no figures any more
+    and one of 8 to 11 July in its place           ok, 1,000.00 -> 1,122.80, only repeated_lines
+  The new statement clears the line it was asked for. But its own last day has a line that another file states without a balance, and there nothing follows
+  that would tell one payment from two.
+suspected_root_cause: |
+  Wording only: README.md, the two rows; app/reconcile/ledger_vs_feed.py, STATEMENT_FIX[UNCHECKED] (:141). The result is right by the contract ("The bank
+  statements" in tests/scenarios/au/test_ledger_vs_feed_au.py): a blank copy at the end of a statement is in doubt.
+related:
+- ISS-0059
+- ISS-0093
+severity: low
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  Team 2, 2026-12-31. Not a duplicate: point a of ISS-0093 was about the row of line_order_not_settled, which was corrected there; these two rows were not.
+  SEVERITY low: wording. No wrong figure; whoever follows the advice loses an ok run and has to find out that a longer statement helps.
+
+  MEASURED (random accounts of 4 to 14 lines, a third of the files without balances, the module alone; the bank's lines of exactly the days asked for
+  added, script not committed):
+    asked for by            amounts           followed    then unknown
+    balance_not_stated      hardly repeat       14,588      1,304 (9 %)
+    balance_not_stated      repeat              12,552      1,027 (8 %)
+    repeat_not_settled      hardly repeat        9,531      1,319 (14 %)
+    repeat_not_settled      repeat              15,468      2,947 (19 %)
+  In all but one the lines still in doubt are on the first or last day of the new statement, not among those asked about. With one for the whole period, a day
+  before it and a day after it, none was unknown. Following the advice again each time leads out as well,
+  after four statements at most, as long as there is an earlier and a later line to begin with (one of some 43,000 ended in a break instead).
+
+  ROUTE: fixer. READY. Both texts only; no rule changes, and Team 1 need write nothing. The failing_tests id is NOT YET WRITTEN: the fixer adds it in unit/
+  (rename freely, then update this list), beside test_every_statement_finding_has_advice.
+  PROPOSED for both rows: the sentence of line_order_not_settled, or "best is one for the whole period, with a day before it and a day after it". For
+  STATEMENT_FIX[UNCHECKED]: "best is one that does so for the whole period", as in the other two. Its last sentence (withdraw the statements without balances
+  if no longer one can be had) is right and stays.
+  It can be built beside any of the others.
