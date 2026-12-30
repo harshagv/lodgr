@@ -58,7 +58,7 @@ related:
 - ISS-0062
 severity: medium
 needs_human: false
-claimed_by: null
+claimed_by: fixer-73
 attempts: []
 notes: |
   First three points and the 29 June one reported by Team 1 in ISS-0056; the rest found by Team 2
