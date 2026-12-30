@@ -509,9 +509,35 @@ def test_a_summary_names_the_dates_of_breaks_within_its_limit(breaks: int) -> No
     assert ("later dates" in result.summary) is (len(days) > 250)
 
 
+def test_statements_placed_only_because_they_fit_are_said_to_be(
+    ctx: AgentContext,
+    api: TestClient,
+    factory: sessionmaker[Session],
+    settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    serve(monkeypatch, tmp_path, {"org-b": xero_body()})
+    header = STATEMENT.splitlines()[0]
+    # On 20 July, after the last line of STATEMENT: to 2,089.50, then without a balance to 2,087.50.
+    rows = [b"20/07/2026,X,,5.00,2089.50", b"20/07/2026,X,2.00,,", b"20/07/2026,X,,1.00,2088.50"]
+    ids = upload(api, factory, settings, *(header + b"\n" + row + b"\n" for row in rows))
+    result = reconcile(ctx, PAYLOAD)
+    assert result.outcome is Outcome.OK, result.summary
+    assert result.data["statement_findings"] == [
+        {
+            "finding": "placed_by_fit",
+            "lineage": [{"document_id": ids[1], "locator": "line:2"}],
+            "suggested_fix": STATEMENT_FIX["placed_by_fit"],
+        }
+    ]
+    assert result.data["totals"]["closing_balance_per_bank"] == "2088.50"
+    assert result.summary.endswith("See statement_findings.")
+
+
 def test_every_statement_finding_has_advice() -> None:
     names = {statement_run.BREAK, statement_run.UNSETTLED, statement_run.EMPTY}
-    names |= {statement_run.REPEATED, statement_run.UNCHECKED, statement_run.ORDER}
+    names |= {statement_run.REPEATED, statement_run.UNCHECKED, statement_run.ORDER, statement_run.PLACED}
     assert set(STATEMENT_FIX) == names and all(STATEMENT_FIX.values())
 
 

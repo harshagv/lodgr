@@ -185,10 +185,10 @@ day may be uploaded without balances: each stands where the stated balances leav
 others between two statements whose gap they close, or before or after the others, and a break is named only
 if no such order runs on. If there are more than eight of one day, not every order is tried. Still keep the
 Balance column filled: without it Lodgr cannot check the lines, often cannot tell a repeated line from a
-second payment, and may take statements that close a gap by chance for the one that is missing there. Also
-upload a statement with balances that reaches past each end of the period if there is one: only then does a
-missing first or last month show. `data.statement_findings` says what was found, with the lines concerned
-and what to do:
+second payment, and may take statements that close a gap by chance for the one that is missing there
+(`placed_by_fit` says where that may be, but only within one day). Also upload a statement with balances
+that reaches past each end of the period if there is one: only then does a missing first or last month show.
+`data.statement_findings` says what was found, with the lines concerned and what to do:
 
 | Finding | Run | Meaning |
 |---|---|---|
@@ -197,7 +197,8 @@ and what to do:
 | `no_line_in_period` | `unknown` | No statement has a line in the period. |
 | `repeated_lines` | `ok` | These lines are also on another uploaded statement and were counted once. |
 | `balance_not_stated` | `ok` | No balance checks these lines. A statement with balances that runs from an earlier day than these lines to a later one does. |
-| `line_order_not_settled` | `ok`; also beside a break of that day | These lines of one day run on in more than one order (a receipt and its reversal, say, or statements without balances that fit in more than one place), or there are too many to try every order. The opening or closing balance is left empty if it depends on that. A statement with balances that runs from an earlier day than these lines to a later one settles it. |
+| `line_order_not_settled` | `ok`; also beside a break of that day | These lines of one day run on in more than one order (a receipt and its reversal, say, or statements without balances that fit in more than one place), or there are too many to try every order. The opening or closing balance is left empty if it depends on that. One statement with every balance that covers the whole period, a day before it and a day after it (days with lines) settles it; a shorter one, from the day before these lines to the day after, mostly does. |
+| `placed_by_fit` | `ok` | These statements state no balance and stand where they do only because they fit the balances on the other statements of that day. If one more statement of that day is missing, that would not show, and the totals would lack its lines. One statement with every balance that covers the whole period, a day before it and a day after it (days with lines) settles it. Without this finding a statement may still be missing. |
 
 An `unknown` run reports `document.bank_statement` as missing and gives no figures. A single statement
 of the wrong account cannot be detected; once you notice it, withdraw it and run again.

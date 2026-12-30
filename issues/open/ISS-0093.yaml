@@ -167,3 +167,37 @@ notes: |
 
   THE ORCHESTRATOR (2026-12-30): Team 1's trial names the same lines as a version of the rule that I wrote before it, in 423,448 accounts; no result and
   no other finding changed. Team 2's advice to raise REVISIONS is taken out here, as agents/team3.md rules it out.
+
+  FIXER-66 (2026-12-30, branch fix/ISS-0093-placed-by-fit, base dc8eff5).
+  BUILT, in app/reconcile/statement_run.py: _Group.fitted() asks of every order left whether some statements without balances stand between two
+  others of the day, or some before the others and some after. _arrange() hands on the lines of those statements. build_run() drops the ones
+  between two days with a stated balance, outside the period or named by balance_not_stated, and adds placed_by_fit to a usable run only. The
+  advice is in ledger_vs_feed.py. README: a row for the finding, the row of line_order_not_settled, the sentence on gaps closed by chance.
+  REVISIONS stays at 4.
+  ONE DIFFERENCE FROM TEAM 1'S TRIAL. A statement with balances that covers several days and ends or begins on the day is one of "the others of that
+  day" here, as the contract reads. The trial counts only statements of that one day. Example, July: 1 July +1.00 (101.00) and 2 July +5.00 (106.00)
+  in one file; 2 July -3.00 (103.00), not uploaded; 2 July +7.00 (110.00); 2 July -3.00 without a balance. Result: ok, net 10.00 where the bank has
+  7.00. The trial says nothing, but has the note if 1 July is a file of its own. All tests pass either way: none holds it.
+  In 740,151 accounts (below) the note stands beside 9,977 of 178,906 right results with every file there (trial 7,352) and 756 of 27,282 wrong totals
+  with one missing (631); of the 955 wrong ones that say nothing on main it is on 76 (66). It is never absent where the trial has it. For Team 1 to
+  confirm. To take it back: the two arguments of _Group.fitted() and three unit cases.
+  A statement without balances that lies between two such by its date alone has no note: it has only one place.
+
+  CHECKED on random accounts (scripts not committed): 4 to 12 lines on one to nine days, cut anywhere, half of them with files that overlap; a tenth, a
+  third or half of the files or of the lines without balances; amounts that repeat, are taken back, come back, or hardly repeat; every file or one missing;
+  a third with a period that cuts the account.
+  - 1,392,250 accounts, main against the branch: everything but the note is the same. No unknown run has the note.
+  - The note against every order of the files, listed by a checker written from the contract: 1,102,136 ok runs (141,462 of them with files that
+    overlap), 66,221 with the note. 52 differ, all because of a repeat in doubt on a day outside the period. The code leaves more orders open there and
+    gives no note.
+  - 230,704 other upload orders: no difference.
+  - THE ADVICE FOLLOWED, 26,071 runs with the note, also with a file missing: right each time, and only repeated_lines is left. Without a line of an
+    earlier day, or without one of a later day, three in four became repeat_not_settled (12,034 tried), so the advice and README say that lines on
+    both sides are needed.
+  - The code broken in 30 ways: the unit tests notice all 30, the scenario file 24. It does not hold: every order left and not only the first; the
+    difference named above (four of the six); a day with orders that were not tried.
+  - Time: 200 files of one day 0.1 s, 1,000 2 s, a year of statements 0.003 to 0.4 s, as on main. Only made-up days with 600 files and more than
+    16,000 orders take longer, 0.9 -> 1.5 s.
+  UNIT CASES: the six named above changed by the note only. New ones for the traps, the difference, the advice, and random accounts against every order.
+  LEFT: what the contract names under "Not detectable". Most wrong totals with a file missing do not have the note.
+  A result stored before this has no note until the reconciliation is run again, and is not flagged as older.

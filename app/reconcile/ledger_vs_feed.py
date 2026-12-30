@@ -22,8 +22,9 @@ line has its own ``suggested_fix``, is the proof that there are none, not a zero
 
 The statements' lines must form one run of one account, each stated balance following from the one
 before it (ISS-0056; app/reconcile/statement_run.py). ``data.statement_findings`` says where they do
-not, which repeated lines were counted once and which lines no balance checks. A break between two
-lines of the period, a repeat that no balance settles and a period with no line are unknown.
+not, which repeated lines were counted once, which lines no balance checks and which statements stand
+where they do only because they fit there. A break between two lines of the period, a repeat that no
+balance settles and a period with no line are unknown.
 
 A statement does not say which bank account it is for. An organisation with several needs
 ``profile.xero_bank_account`` (the account's Xero ``Code``), and only that account is reconciled; with
@@ -65,6 +66,7 @@ from app.reconcile.statement_run import (
     BREAK,
     EMPTY,
     ORDER,
+    PLACED,
     REPEATED,
     UNCHECKED,
     UNSETTLED,
@@ -148,6 +150,15 @@ STATEMENT_FIX = {
         "settled. Take the opening or closing balance from the bank, or upload a statement that shows the "
         "balance after each line, from a line of an earlier day than these to one of a later day; best is "
         "one that does so for the whole period."
+    ),
+    PLACED: (
+        "These lines are on statements that show no balance. Lodgr placed them where their amounts fit the "
+        "balances on the other statements of that day. If one more statement of that day is missing, nothing "
+        "here would show it, and the totals would lack its lines. Upload one statement that shows the balance "
+        "after each line for the whole period, with a day before it and a day after it. It has to begin with "
+        "a line dated before the period and end with one dated after it, so go further back or further on if "
+        "those days have no lines. Then run this again. Or check with the client or the bank that no "
+        "statement of that day is missing; if none is, there is nothing to change."
     ),
 }
 # A task summary holds 4000 characters: past these counts it names each date once, then only the first.

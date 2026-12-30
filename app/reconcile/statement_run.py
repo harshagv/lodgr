@@ -1,5 +1,5 @@
 """One continuous run of bank statement lines out of a client's uploaded statements (ISS-0056, ISS-0058,
-ISS-0059, ISS-0061, ISS-0091).
+ISS-0059, ISS-0061, ISS-0091, ISS-0093).
 
 The contract is tests/scenarios/au/test_ledger_vs_feed_au.py, "The bank statements": put the lines in
 the bank's order, count a line that two statements share once, and check that every stated balance
@@ -25,10 +25,13 @@ follows from the stated balance before it. This module is pure: no I/O, no text 
    (:func:`_closed`), and each of the rest before all others or after them. What the blocks before and
    after rule out is dropped (:func:`_narrow`), but not by a block that may share lines with another, nor
    by an order of a day for which not every one was tried. If more than one order is left, no figure that
-   depends on it is given.
+   depends on it is given. If in all of them some that state none stand between two others of the day, or
+   some before the others and some after, they are there only because they fit (:meth:`_Group.fitted`).
 4. **Checks** (:func:`build_run`), on the lines of the period and what they are measured against. A
    doubt just outside the period hides no missing statement: where none of the balances it leaves at
-   that edge runs on, the break is named (:func:`_breaks`).
+   that edge runs on, the break is named (:func:`_breaks`). Of a usable run the lines of the statements that
+   stand where they do only because they fit are named too, as a missing one of that day would not show; but
+   not those of a day between two with a stated balance, where it would show as a break.
 
 Nothing depends on the upload order except which copy of a shared line is kept: the first uploaded.
 
@@ -53,7 +56,7 @@ from datetime import date
 from decimal import Decimal
 from functools import cached_property
 from heapq import heappop, heappush
-from itertools import accumulate, combinations, count, islice, pairwise, product
+from itertools import accumulate, combinations, count, groupby, islice, pairwise, product
 
 from app.reconcile.ledger_vs_feed_sources import StatementLine
 
@@ -63,6 +66,7 @@ EMPTY = "no_line_in_period"
 REPEATED = "repeated_lines"
 UNCHECKED = "balance_not_stated"
 ORDER = "line_order_not_settled"
+PLACED = "placed_by_fit"
 
 ZERO = Decimal(0)
 MAX_READINGS = 8
@@ -632,11 +636,26 @@ class _Group:
     def undecided(self) -> bool:
         return self.untried or len(self.options) > 1
 
-    def lines(self, option: _Option | None) -> list[StatementLine]:
+    def blocks(self, option: _Option | None) -> tuple[_Block, ...]:
+        """All of them, in this order."""
         blocks: tuple[_Block, ...] = ()
         if option:
             blocks = option.before + option.order[option.turn :] + option.order[: option.turn]
-        return [line for block in blocks + _others(self.blank, blocks) for line in block.lines]
+        return blocks + _others(self.blank, blocks)
+
+    def lines(self, option: _Option | None) -> list[StatementLine]:
+        return [line for block in self.blocks(option) for line in block.lines]
+
+    def fitted(self, ended: bool, begun: bool) -> bool:
+        """Whether in every order left some without a balance stand between two others of the day, or some
+        before the others and some after. One of the others is also a block of several days that states a
+        balance and has ``ended`` on this day, or ``begun``."""
+
+        def mixed(option: _Option) -> bool:
+            stated = [bool(block.stated) for block in self.blocks(option)]
+            return len(list(groupby([True] * ended + stated + [True] * begun))) > 2
+
+        return all(mixed(option) for option in self.options)
 
 
 def _others(blank: tuple[_Block, ...], order: tuple[_Block, ...]) -> tuple[_Block, ...]:
@@ -785,8 +804,11 @@ def _narrow(groups: list[_Group], way: int) -> None:
 Undecided = list[tuple[_Group, _Option]]
 
 
-def _arrange(blocks: list[_Block], relations: Relations) -> tuple[list[StatementLine], Undecided]:
-    """All lines in run order, and each group for which more than one order is left, with the one used."""
+def _arrange(
+    blocks: list[_Block], relations: Relations
+) -> tuple[list[StatementLine], Undecided, set[StatementLine]]:
+    """All lines in run order; each group for which more than one order is left, with the one used; and the
+    lines of the blocks without a balance that stand where they do only because they fit."""
     loose = {block for pair, relation in relations.items() if relation.open for block in pair}
     days: list[list[_Block]] = []
     for block in sorted(blocks, key=lambda b: (b.dates[0], b.dates[-1], b.ids)):
@@ -799,8 +821,11 @@ def _arrange(blocks: list[_Block], relations: Relations) -> tuple[list[Statement
     _narrow(groups, 1)
     _narrow(groups, -1)
 
+    several = [b for b in blocks if b.stated and b.dates[0] < b.dates[-1]]
+    ended, begun = {b.dates[-1] for b in several}, {b.dates[0] for b in several}
     lines: list[StatementLine] = []
     undecided: Undecided = []
+    by_fit: set[StatementLine] = set()
     current: Decimal | None = None
     for group in groups:
         if not group.options:
@@ -812,8 +837,11 @@ def _arrange(blocks: list[_Block], relations: Relations) -> tuple[list[Statement
         lines += group.lines(used)
         if group.undecided:
             undecided.append((group, used))
+        day = lines[-1].date
+        if group.fitted(day in ended, day in begun):
+            by_fit.update(line for block in group.blank for line in block.lines)
     # Blocks that cover the same days without sharing their lines are interleaved by date.
-    return sorted(lines, key=_date), undecided
+    return sorted(lines, key=_date), undecided, by_fit
 
 
 # -- 4. Checks -------------------------------------------------------------------------------------
@@ -1000,7 +1028,7 @@ def build_run(statements: Sequence[Sequence[StatementLine]], start: date, end: d
     """The run of the period ``start`` to ``end`` that ``statements`` (each a statement's lines as it
     lists them, in upload order) form, and what is to be said about it."""
     blocks, relations = _assemble(_blocks(statements))
-    lines, undecided = _arrange(blocks, relations)
+    lines, undecided, by_fit = _arrange(blocks, relations)
     low = bisect_left(lines, start, key=_date)
     high = bisect_right(lines, end, key=_date)
     period = lines[low:high]
@@ -1024,8 +1052,12 @@ def build_run(statements: Sequence[Sequence[StatementLine]], start: date, end: d
     stated = [i for i, _ in _stated(lines)] or [high]
     unchecked = [s for i, s in enumerate(period, low) if s.balance is None and not stated[0] < i < stated[-1]]
     repeated = [s for s in _set_aside(blocks) if start <= s.date <= end]
+    # Between two days with a stated balance the lines have to add up: there a missing statement shows as a break.
+    days = [s.date for s in lines if s.balance is not None]
+    by_fit = {s for s in by_fit if not days[0] < s.date < days[-1]}.difference(unchecked)
+    placed = [s for s in period if s in by_fit]
     if usable:
-        others = [(REPEATED, repeated), (UNCHECKED, unchecked), (ORDER, doubt.lines)]
+        others = [(REPEATED, repeated), (UNCHECKED, unchecked), (ORDER, doubt.lines), (PLACED, placed)]
     else:
         others = [(UNSETTLED, in_doubt), (ORDER, doubt.lines)]
     findings = [*breaks, *(Finding(name, tuple(found)) for name, found in others if found)]

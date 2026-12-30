@@ -1039,7 +1039,8 @@ def test_a_statement_without_balances_is_placed_where_the_balances_leave_room(bl
 def test_a_statement_without_balances_closes_the_gap_between_two_others() -> None:
     first, last = [(5, 12, 112)], [(5, 12, 129)]
     for r in any_order(first=first, last=last, blank=[(5, 5, None)]):
-        assert (r.usable, refs(r.lines), found(r)) == (True, "first:2 blank:2 last:2", {})
+        assert (r.usable, refs(r.lines)) == (True, "first:2 blank:2 last:2")
+        assert found(r) == {"placed_by_fit": "blank:2"}
         assert ends(r) == (100, 129)
     # Its lines together, in whatever order they are listed, and with the days around.
     around: dict[str, list[Row]] = {"before": [(4, 1, 100)], "after": [(6, 1, 130)]}
@@ -1048,7 +1049,8 @@ def test_a_statement_without_balances_closes_the_gap_between_two_others() -> Non
     # Two gaps, two statements.
     more: dict[str, list[Row]] = {"b1": [(5, 5, None)], "b2": [(5, 7, None)], "end": [(5, 1, 137)]}
     for r in any_order(first=first, last=last, **more):
-        assert (r.usable, refs(r.lines), found(r)) == (True, "first:2 b1:2 last:2 b2:2 end:2", {})
+        assert (r.usable, refs(r.lines)) == (True, "first:2 b1:2 last:2 b2:2 end:2")
+        assert found(r) == {"placed_by_fit": "b1:2 b2:2"}
 
 
 @pytest.mark.parametrize("row", [(5, 4, None), (5, -5, None), (4, 5, None), (6, 5, None)])
@@ -1082,7 +1084,7 @@ def test_two_places_for_a_statement_without_balances_leave_the_balances_open() -
     # 100 to 110 and 105 to 115: the -5 goes from 110 to 105, or the -15 from 115 to 100.
     day: dict[str, list[Row]] = {"s": [(5, 10, 110)], "t": [(5, 10, 115)], "one": [(5, -5, None)]}
     for r in any_order(**day):
-        assert (r.usable, found(r), ends(r)) == (True, {}, (100, 115))
+        assert (r.usable, found(r), ends(r)) == (True, {"placed_by_fit": "one:2"}, (100, 115))
     for r in any_order(**day, two=[(5, -15, None)]):
         assert (r.usable, ends(r)) == (True, (None, None))
         assert "line_order_not_settled" in found(r)
@@ -1114,7 +1116,8 @@ def test_more_ways_to_close_gaps_than_are_tried_leave_the_balances_open() -> Non
     day = {f"s{i}": blank([row]) if i % 2 else [row] for i, row in enumerate(rows)}
     r = run(**day)
     assert (r.usable, len(r.lines), ends(r)) == (True, 21, (None, None))
-    assert set(found(r)) == {"line_order_not_settled"}
+    assert set(found(r)) == {"line_order_not_settled", "placed_by_fit"}
+    assert found(r)["placed_by_fit"] == " ".join(f"s{i}:2" for i in range(1, 21, 2))
     r = run(before=[(4, 1, 101)], **day, after=[(6, 1, 101 + 2**21)])
     assert (r.usable, found(r), ends(r)) == (True, {}, (100, 101 + 2**21))
 
@@ -1192,7 +1195,7 @@ def test_statements_without_balances_on_either_side_of_a_day_at_an_edge() -> Non
     statements = cut_up(100, (1, -5, "b1"), (1, -13, "s"), (1, 45, "b2"), (2, -7, "t"))
     for r in any_order(**statements):
         assert (r.usable, refs(r.lines), ends(r)) == (True, "b1:2 s:2 b2:2 t:2", (None, 120))
-        assert found(r) == {"balance_not_stated": "b1:2"}
+        assert found(r) == {"balance_not_stated": "b1:2", "placed_by_fit": "b2:2"}
 
 
 def test_places_that_fit_by_chance_leave_the_balances_open() -> None:
@@ -1204,7 +1207,7 @@ def test_places_that_fit_by_chance_leave_the_balances_open() -> None:
     # The day after shows that the 5 is the last line, and with that the day before.
     for r in some_orders(cut_up(100, *day, (3, 1, "u"))):
         assert (r.usable, ends(r)) == (True, (None, 128))
-        assert found(r) == {"balance_not_stated": "b1:2"}
+        assert found(r) == {"balance_not_stated": "b1:2", "placed_by_fit": "b2:2"}
 
 
 @pytest.mark.parametrize(
@@ -1366,6 +1369,188 @@ def test_random_accounts_have_the_balances_that_every_order_gives() -> None:
             assert balance == (possible.pop() if len(possible) == 1 else None), (parts, at)
             given, null = given + (balance is not None), null + (balance is None)
     assert given > 500 and null > 500
+
+
+# -- Statements that stand where they do only because they fit (ISS-0093) ---------------------------
+
+
+# From 101 at the end of the 4th: 5 (106), -3 without a balance, 7 (110); so a gap of -3 on the 5th.
+FOURTH: list[Row] = [(4, 1, 101)]
+SIXTH: list[Row] = [(6, 1, 111)]
+GAP: dict[str, list[Row]] = {"s": [(5, 5, 106)], "b": [(5, -3, None)], "t": [(5, 7, 110)]}
+
+
+@pytest.mark.parametrize(
+    ("statements", "note"),
+    [
+        (GAP, "b:2"),
+        (GAP | {"p": FOURTH}, "b:2"),
+        (GAP | {"q": SIXTH}, "b:2"),
+        (GAP | {"p": FOURTH, "q": SIXTH}, None),  # the 5th has to move the balance by 9
+        (GAP | {"p": [(4, 1, None)], "q": SIXTH}, "b:2"),
+        # The other one ends or begins on the 5th, but has lines of another day too.
+        ({"s": [*FOURTH, (5, 5, 106)], "b": GAP["b"], "t": GAP["t"]}, "b:2"),
+        ({"s": GAP["s"], "b": GAP["b"], "t": [(5, 7, 110), *SIXTH]}, "b:2"),
+        ({"s": [*FOURTH, (5, 5, 106)], "b": GAP["b"], "t": GAP["t"], "q": SIXTH}, None),
+        # Between those two it has only one place, whatever fits: it is there because of its date.
+        ({"s": [(4, 1, None), (5, 5, 106)], "b": GAP["b"], "t": [(5, 7, 110), (6, 1, None)]}, None),
+        # All of them next to the day before, or to the day after.
+        ({"p": [(4, 1, 106)], "b": GAP["b"], "t": GAP["t"]}, None),
+        ({"s": GAP["s"], "b": GAP["b"], "q": [(6, 7, 110)]}, None),
+        # The day before leaves only 105, 110, -10, 105 of two orders, or -5 first, though that also leads back.
+        ({"p": [(4, 1, 105)], "s": [(5, 5, 105)], "t": [(5, 5, 110)], "b": [(5, -10, None)]}, "b:2"),
+        ({"p": FOURTH, "b": [(5, -5, None)], "s": [(5, 5, 101)]}, None),
+        # From 105, the 2 and the -2 come before the -5 or after it; the -5 may be the first of the day.
+        (
+            {
+                "p": [(4, 1, 105)],
+                "b": [(5, -5, None)],
+                "s": [(5, 5, 105)],
+                "nil": [(5, 2, 107), (5, -2, 105)],
+                "t": [(5, 5, 110)],
+            },
+            None,
+        ),
+        # Those on either side of the others too, but not the last one, which balance_not_stated names.
+        (GAP | {"p": FOURTH, "s": [(5, 5, 108)], "b0": [(5, 2, None)], "t": [(5, 7, 112)], "z": [(5, 9, None)]}, "b0:2 b:2"),
+        (GAP | {"b": [(5, -4, None), (5, 1, None)]}, "b:2 b:3"),
+    ],
+    ids=[
+        "alone",
+        "day-before",
+        "day-after",
+        "days-around",
+        "day-before-states-none",
+        "ends-that-day",
+        "begins-that-day",
+        "ends-that-day-and-day-after",
+        "one-place-by-date",
+        "next-to-day-before",
+        "next-to-day-after",
+        "one-order-left",
+        "first-or-in-a-circle",
+        "first-or-in-between",
+        "in-a-gap-and-around",
+        "two-lines",
+    ],
+)  # fmt: skip
+def test_statements_that_stand_where_they_do_only_because_they_fit_are_named(
+    statements: dict[str, list[Row]], note: str | None
+) -> None:
+    for r in some_orders(statements):
+        assert r.usable, found(r)
+        assert found(r).get("placed_by_fit") == note
+        assert not set(found(r)) & {"balances_do_not_run_on", "line_order_not_settled"}
+
+
+def test_the_note_is_for_days_of_the_period_only() -> None:
+    fifth, sixth = date(2026, 7, 5), date(2026, 7, 6)
+    for period, note in [((fifth, fifth), {"placed_by_fit": "b:2"}), ((sixth, sixth), {})]:
+        assert found(run(period, **GAP, q=SIXTH)) == note
+    # Balances outside the period count as well.
+    assert found(run((fifth, fifth), p=FOURTH, **GAP, q=SIXTH)) == {}
+
+
+def test_an_unknown_run_does_not_say_what_was_placed_because_it_fits() -> None:
+    for more in (
+        {"q": [(6, 1, 999)]},  # a break
+        {"y": [(6, 1, None)], "z": [(6, 1, None), (6, 2, None)]},  # one line or two
+    ):
+        for r in some_orders(GAP | more):
+            assert not r.usable and "placed_by_fit" not in found(r)
+
+
+def test_the_first_copy_of_a_statement_placed_because_it_fits_is_cited() -> None:
+    assert found(run(**GAP, again=GAP["b"])) == {"repeated_lines": "again:2", "placed_by_fit": "b:2"}
+    assert found(run(again=GAP["b"], **GAP)) == {"repeated_lines": "b:2", "placed_by_fit": "again:2"}
+
+
+def test_the_note_brings_no_repeat_back_into_doubt() -> None:
+    # The 30 between -20 and the second 15 is missing. The 5 and the -30 lead from 140 back to 115.
+    files: dict[str, list[Row]] = {
+        "a": [(2, 15, None), (2, -20, 95)],
+        "c": [(2, 15, 140)],
+        "d": [(2, 5, None)],
+        "e": [(2, -30, None)],
+    }
+    for r in some_orders(files):
+        assert (r.usable, ends(r)) == (True, (125, None))
+        assert found(r) == {"balance_not_stated": "a:2", "placed_by_fit": "e:2 d:2"}
+
+
+def test_a_day_with_places_that_are_not_tried_can_have_the_note() -> None:
+    # The first four of nine close the gap. Not every way to divide the others is tried.
+    nine = [(5, amount, f"b{i}") for i, amount in enumerate((1, 2, 4, 8, 100, 200, 400, 800, 1600))]
+    for r in some_orders(cut_up(100, (5, 7, "s"), *nine[:4], (5, 9, "t"), *nine[4:])):
+        assert (r.usable, ends(r)) == (True, (None, None))
+        assert set(found(r)) == {"balance_not_stated", "line_order_not_settled", "placed_by_fit"}
+        noted, unchecked = (set(found(r)[name].split()) for name in ("placed_by_fit", "balance_not_stated"))
+        assert not noted & unchecked and noted | unchecked == {f"b{i}:2" for i in range(9)}
+
+
+def test_random_accounts_have_the_note_exactly_if_every_order_calls_for_it() -> None:
+    """Accounts cut into statements that do not overlap, many without balances, sometimes one missing. In
+    every order that runs on some without balances stand between two others of their day, or on both sides
+    of them; and no day before states a balance, or none after. Then the advice is followed."""
+    rng = random.Random(93)  # noqa: S311 - test data, not a secret
+    noted = 0
+    for _ in range(2500):
+        n = rng.randint(3, 7)
+        days = sorted(rng.choice((4, 5, 5)) for _ in range(n))
+        balances = list(accumulate((rng.choice((1, 2, 3, 5, 7, 11, -4, -9)) for _ in range(n)), initial=100))
+        rows: list[Row] = [(d, b - a, b) for d, (a, b) in zip(days, pairwise(balances), strict=True)]
+        edges = [0, *sorted(rng.sample(range(1, n), rng.randint(2, min(4, n - 1)))), n]
+        parts = [rows[a:b] if rng.random() < 0.6 else blank(rows[a:b]) for a, b in pairwise(edges)]
+        if len(parts) > 3 and rng.random() < 0.5:
+            del parts[rng.randint(1, len(parts) - 2)]
+        r = run(**{f"s{i}": part for i, part in enumerate(parts)})
+        if not r.usable or "repeated_lines" in found(r):
+            continue
+        orders = every_whole_order(parts)
+        stated = sorted(row[0] for part in parts for row in part if row[2] is not None)
+        want: set[str] = set()
+        for day in {row[0] for part in parts for row in part}:
+            if stated and not stated[0] < day < stated[-1] and all(calls_for_it(o, day) for o in orders):
+                want |= {
+                    f"s{i}:{k}"
+                    for i, part in enumerate(parts)
+                    if part[0][0] == part[-1][0] == day and all(row[2] is None for row in part)
+                    for k in range(2, len(part) + 2)
+                }
+        want -= set(found(r).get("balance_not_stated", "").split())
+        assert set(found(r).get("placed_by_fit", "").split()) == want, parts
+        if want:
+            noted += 1
+            whole: list[Row] = [(3, 1, 100), *rows, (6, 1, balances[-1] + 1)]
+            after = run(**{f"s{i}": part for i, part in enumerate(parts)}, advised=whole)
+            assert (after.usable, set(found(after))) == (True, {"repeated_lines"}), parts
+            assert [(s.amount, s.balance) for s in after.lines] == [(a, b) for _, a, b in whole], parts
+    assert noted > 100
+
+
+def every_whole_order(parts: list[list[Row]]) -> list[tuple[list[Row], ...]]:
+    """Each order in which these statements run on, each whole and read in either direction."""
+    out = []
+    for order in permutations(parts):
+        for read in product(*([part, part[::-1]] if len(part) > 1 else [part] for part in order)):
+            rows = [row for part in read for row in part]
+            moved = accumulate(amount for _, amount, _ in rows)
+            openings = {row[2] - m for row, m in zip(rows, moved, strict=True) if row[2] is not None}
+            if len(openings) <= 1 and all(x[0] <= y[0] for x, y in pairwise(rows)):
+                out.append(read)
+    return out
+
+
+def calls_for_it(order: tuple[list[Row], ...], day: int) -> bool:
+    """Whether of the statements of ``day`` some without a balance stand between two others or on both sides."""
+    here = [part for part in order if any(row[0] == day for row in part)]
+    others = [i for i, part in enumerate(here) if any(row[2] is not None for row in part)]
+    free = [i for i, part in enumerate(here) if i not in others and part[0][0] == part[-1][0]]
+    if all(here[i][0][0] != here[i][-1][0] for i in others):
+        return False  # each has only one place by its date
+    return any(others[0] < i < others[-1] for i in free) or (
+        free[0] < others[0] < free[-1] if free else False
+    )
 
 
 # -- Checks ----------------------------------------------------------------------------------------
