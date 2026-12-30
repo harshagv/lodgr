@@ -55,7 +55,7 @@ related:
 - ISS-0059
 severity: medium
 needs_human: false
-claimed_by: null
+claimed_by: fixer-66
 attempts: []
 notes: |
   Team 2, 2026-12-30. 1 was named by fixer-65 in ISS-0091 ("A FURTHER KIND"). Not a duplicate: ISS-0091 is about places that were not tried.
