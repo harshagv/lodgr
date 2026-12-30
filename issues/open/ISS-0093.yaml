@@ -1,0 +1,90 @@
+id: ISS-0093
+title: 'ledger_vs_feed: statements without balances are put where they happen to fit, and nothing says so: with a file missing, a run can be ok with a wrong total and no hint that a statement may be missing there'
+kind: bug
+milestone: M2
+failing_tests:
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_statements_placed_only_because_they_fit_are_named
+expected: |
+  The run stays ok and gets a note, a finding of its own in data.statement_findings: it names the statements without balances that were placed
+  only because they fit, and says that a missing statement would not show there. That holds for every order of this kind, not only where a
+  repeat was in doubt before (USER DECISION, 2026-12-30: "Add a note"; relayed by the orchestrator).
+actual: |
+  Reproduced on main 4611611 through the task API, July 2026. In both the bank has 100.00 before the first line.
+  1. A REPEAT WAS IN DOUBT, NOW OK WITH A WRONG TOTAL. The bank, all on 2 July: +15.00 (115.00), -20.00 (95.00), +30.00 (125.00), +15.00 (140.00),
+     +5.00 (145.00), -30.00 (115.00). Files: [+15.00 without a balance, -20.00 (95.00)], [+15.00 (140.00)], [+5.00], [-30.00]. The one with the +30.00
+     is not uploaded. Result: ok, net -15.00, opening balance 125.00, and only balance_not_stated for the first +15.00. The bank has +15.00 and
+     100.00. The +5.00 and the -30.00 were put between 140.00 and 115.00, so the balances run on. Before 32096b9 (ISS-0091) this
+     was unknown, repeat_not_settled for the two +15.00.
+  2. NOTHING SAID AT ALL. The bank, all on 2 July: +15.00 (115.00), +30.00 (145.00), -5.00, -20.00, +5.00 (125.00), a file for each line, those with
+     a figure in brackets state it. The one with the +30.00 is not uploaded. Result: ok, net -5.00, 120.00 -> 115.00, no finding. The bank has
+     +25.00, 100.00 -> 125.00. Before 32096b9 this was unknown, balances_do_not_run_on. That the run is ok here is the cost the user has
+     accepted with ISS-0091; that it says nothing is what the note is for.
+  The way out works: with 1 and one statement that has every line and balance from 1 to 3 July the run is right.
+suspected_root_cause: |
+  app/reconcile/statement_run.py. _group() (:729) puts the blocks without a balance wherever the balances then run on: several together into one gap
+  (_closed(), :695), the rest before or after the others. Nothing of that is handed on: _Option keeps the order, not why, and build_run() (:999)
+  has no finding for it. In 1 the doubt goes because _unsettled() (:822) asks _Apart (:850) whether the balances run on from the one
+  +15.00 to the other, and they do, by way of the two that were put between them.
+related:
+- ISS-0091
+- ISS-0061
+- ISS-0059
+severity: medium
+needs_human: false
+claimed_by: team1
+attempts: []
+notes: |
+  Team 2, 2026-12-30. 1 was named by fixer-65 in ISS-0091 ("A FURTHER KIND"). Not a duplicate: ISS-0091 is about places that were not tried.
+  SEVERITY medium, as ISS-0091: a wrong bank total in an ok run, and nothing that says it may be. No tax figure rests on it. Rare.
+
+  ROUTE: Team 1 (rule and tests; at work since 2026-12-30), then a fixer. The failing_tests id is NOT YET WRITTEN: rename freely, then this list is
+  updated, and claimed_by goes back to null.
+
+  THE ORCHESTRATOR (2026-12-30, trial copies of 4611611, made-up accounts, a third of the files without balances):
+  - In 125 of 126 examples of kind 1 the balances prove that the two equal lines are two: no reading gives both the same balance. The old
+    repeat_not_settled was right by luck only.
+  - How often kind 1: 9 of 384,585 accounts with a file missing in this mix; 5 of about 2,200,000 in the earlier runs, whose files had more balances.
+  - The note, trial: an order in which several statements without balances close one gap together, or some stand before the others of their day and
+    some after, and no other order left does without. Of 1,974 totals that are wrong since ISS-0091 (398,318 accounts with a file missing) it is on
+    1,959; the other 15 have a finding already; 14 had none before and have one now. It is also on 11,882 of 210,675 right results (complete accounts),
+    11,645 of which were a false break before ISS-0091. No result changes.
+  - NOT CHOSEN by the user: to keep such a run unknown. It stops all 126, but 56 of 398,242 complete accounts go from right to unknown.
+
+  TEAM 2 (2026-12-30, accounts of my own, a third of the files or of the lines without balances, 4 to 12 lines on one to nine days; scripts not committed):
+  - Kind 1: 13 of 1,499,719 accounts with a file missing and amounts that repeat; none in 241,572 with amounts that hardly repeat.
+  - ONE STATEMENT ALONE IN A GAP is not in the orchestrator's trial, but by its words the decision has it: it too is placed only because it fits.
+    Totals that are wrong with a file missing, in 827,896 accounts, and right results that would have the note, in 390,922 complete ones:
+                                                            wrong total    of these without a finding    right result
+      several close one gap together                             108                62                       2,033
+      some before the others of their day, some after            238                 0                       1,557
+      one alone closes a gap                                   1,345               847                      16,461
+    Each kind is wrong about as often for each right result that would have the note. The wrong ones of the last row are older than ISS-0091.
+    FOR TEAM 1 TO RULE. RECOMMENDED: the note for one alone too. It says the same, and is on four times as many of the wrong totals. The cost: with accounts
+    like mine about one right result in thirteen has a note, instead of one in 76; with files of whole days hardly any.
+
+  ALSO FOR TEAM 1, in the same docstring (tests/scenarios/au/test_ledger_vs_feed_au.py); Team 1 has them since 2026-12-30:
+  a. THE ROW OF line_order_not_settled says "A statement of the day before or after settles it." Tried, 58,321 ok runs with that finding, one
+     statement with every balance added:
+       of the day before alone, or of the day after alone              settles 91 % and 90 %
+       from the day before to the lines, or from them to the day after settles 1 %, the others become repeat_not_settled
+       from the day before to the day after                            settles 85 %, the others become repeat_not_settled
+       of the whole period, with a day before and a day after          settles all
+     So the sentence that fixer-65 proposed ("with every balance from the day before to the day after settles it") does not always hold either: not
+     where another file has lines without balances on the first or last day of that statement. Example, from 10,000.00, a file for each line: 2 July
+     -958.00 (9,042.00), -898.00, -899.00 (7,245.00), -315.00; 3 July -971.00, -590.00, those without a figure state no balance. With a statement of
+     1 to 3 July: unknown, repeat_not_settled for the two lines of 3 July. With one of 1 to 4 July: ok.
+     PROPOSED: "One statement with every balance that covers the whole period, a day before it and a day after it settles it; a shorter one, from the
+     day before these lines to the day after, mostly does." The product's advice says that already ("best is one that does so for the whole
+     period"); the row in README says "settles it", for the fixer.
+  b. A BREAK AT THE EDGE OF THE PERIOD, with a file missing outside it. Example, from 1,000.00: 2 July +50.00 (1,050.00); 3 July -10.00, -20.00 (1,020.00);
+     4 July -10.00, -100.00 (910.00), +50.00, a file for each line, the -10.00 of 3 July not uploaded, period from 4 July: ok, the total is right,
+     no break. Before 32096b9 one was named between 3 and 4 July, which is not where the file is missing. Of 499,462 runs with a break 381 lost
+     one at an edge with the missing file outside the period: 123 like this one, in 258 the files there run on by chance (the accepted cost). Every total right.
+     PROPOSED, after "a break with no line of the period in it or beside it is not mentioned": ", also where statements without balances, put
+     otherwise, would bring it to the edge".
+  c. A SCENARIO CASE for a break that may be in either of two equal gaps. All on 5 July, a file for each line: +10.00 (110.00), +10.00 (125.00), +10.00
+     (140.00), +5.00 without a balance. In every upload order: unknown, balances_do_not_run_on from 125.00 to 130.00, and beside it line_order_not_settled with all four
+     lines. It holds today (tried through the API); only unit/test_statement_run.py::test_a_break_that_may_be_in_either_of_two_gaps_says_so notices if not.
+
+  FOR THE FIXER: REVISIONS in app/computations.py goes up for a figure or a flag on one; a note on the run is neither by the letter. RECOMMENDED: raise it
+  all the same, since a run stored by revision 4 looks as if nothing were to be said.
