@@ -1,0 +1,100 @@
+id: ISS-0091
+title: 'ledger_vs_feed: two or more files of one day without balances are tried in too few places: a break is named where nothing is missing, or, rarely, an ok run states a wrong opening or closing balance'
+kind: bug
+milestone: M2
+failing_tests:
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_statements_without_balances_before_and_after_the_others_of_their_day
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_two_statements_without_balances_close_a_gap_together
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_an_end_is_open_when_the_place_of_a_statement_without_balances_is_not_settled
+expected: |
+  balances_do_not_run_on means that "a statement is missing, or one is of another account" (docstring of
+  tests/scenarios/au/test_ledger_vs_feed_au.py, "The bank statements"). Where the files have every line and one order of them runs on, nothing
+  is missing. And opening_balance_per_bank (closing_...) "is null when the first (last) line of the period states no balance".
+actual: |
+  On main ae9e155, through the task API, July 2026. Every file is whole and nothing is missing; a file with all lines and balances gives the
+  right result each time.
+  1. FALSE BREAK, one before and one after. Bank from 100.00: 1 July -5.00, -13.00 (82.00), +45.00; 2 July -7.00 (120.00). A file for each line;
+     only those with a figure in brackets state their balance. Result: unknown, balances_do_not_run_on 82.00 -> 87.00, and
+     line_order_not_settled. In the order above everything runs on, 100.00 to 120.00.
+  2. FALSE BREAK, two in one gap. Bank from 100.00, all on 2 July: +30.00 (130.00) and -20.00 (110.00) in one file; +8.00; -4.00; +9.00 (123.00).
+     Result: unknown, balances_do_not_run_on 110.00 -> 114.00, and line_order_not_settled. Together the two without a balance close the gap. With the
+     +30.00 on 1 July and the +9.00 on 3 July it is ok.
+  3. A WRONG OPENING AND CLOSING BALANCE in an ok run without any finding. Bank from 100.00: 1 July -5.00, -13.00 (82.00), +45.00; 2 July -5.00
+     (122.00), +5.00, a file for each line. Result: ok, net 27.00 (right), 95.00 -> 122.00. The bank has 100.00 -> 127.00, and both should be null.
+  WHAT IT CHANGES FOR THE FIRM. 1 and 2: there is no reconciliation, and the first advice is to look for a statement that does not exist. The way
+  out is the usual one, a statement with balances from the day before to the day after (tried with 2: ok). 3: only the two balances shown in
+  the totals. Net, difference, matches and status do not use them, and nothing else in app/ reads them.
+  HOW OFTEN: only where two files without any balance lie within one day in which another file begins or ends. Files of whole days: none in 206,560
+  accounts. Else see MEASURED.
+suspected_root_cause: |
+  app/reconcile/statement_run.py. _group() (:715) puts the blocks without a balance that have no place yet (_others(), :637) all before the
+  others of the day or all after them (blanks_first, :609): causes 1 and 3. _closed() (:685) puts one of them where it closes a gap by itself, never two
+  into the same gap: cause 2. In 3 a wrong place fits by chance, and as no other one was tried, nothing is left open.
+related:
+- ISS-0056
+- ISS-0058
+- ISS-0061
+- ISS-0090
+severity: medium
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  Team 2, 2026-12-27. 3 was named by fixer-63 in ISS-0061; 1 and 2 are new. Not a duplicate: point 6 of ISS-0058 was one such file between two others.
+  SEVERITY medium, as ISS-0058: a complete record is unknown, with a wrong reason. By 3 alone it would be low. Rare in practice: three files of one
+  day, two of them exported without balances.
+
+  ROUTE: Team 1 (the failing_tests ids are NOT YET WRITTEN; rename freely, then update this list), then a fixer.
+  FOR TEAM 1, PROPOSED for "Order", in place of its last sentence: "Statements without balances stand wherever the stated balances of their day and of
+  those around it allow: one or several together between two others if they close the gap, and each by itself before or after the others.
+  Nothing is missing there. Where more than one place fits and the opening or closing balance depends on it, that one is null and
+  line_order_not_settled says so."
+
+  MEASURED on a simulation of my own (script not committed): accounts of 4 to 12 lines on one to nine days in July, cut into three to six files that do
+  not overlap; a third of the files without balances, or a third of all lines; a third of the files newest first. "Hardly repeat": amounts with cents;
+  "ordinary": eight different amounts; "refunds": amounts that are often taken back; "returning": +10 and -10. Two files with the same lines are left
+  out, they are a re-upload by the contract. TRIED on a throwaway copy (not committed): both changes named below.
+    lines on          amounts         accounts    false break today -> tried    wrong balance at an end
+    one day           hardly repeat     61,138    3,822 -> 5                    0
+    one day           ordinary          42,362      336 -> 1                    0
+    one day           refunds           39,987       95 -> 6                    0
+    2 or 3 days       hardly repeat     61,140    1,967 -> 0                    0
+    2 or 3 days       ordinary          51,337      657 -> 0                    6 -> 0
+    2 or 3 days       refunds           50,234      181 -> 1                    6 -> 0
+    4 to 9 days       hardly repeat     61,139      366 -> 0                    0
+    4 to 9 days       ordinary          56,572      191 -> 0                    0
+    4 to 9 days       refunds           56,976       50 -> 1                    0
+    any               returning         98,437       18 -> 18                   0
+    files overlap     all four         223,903      199 -> 144                  0
+  - Of the 7,706 false breaks that are gone 7,627 are right now, the others repeat_not_settled. No right result became unknown and none wrong. 88 no
+    longer have an opening or closing balance that was right by luck.
+  - The wrong balances are 28 in some 121,000 ok runs on 2 or 3 days with ordinary amounts or refunds: 1 in 4,300. fixer-63 found 1 in 3,000.
+  THE COST. With one file taken away that was neither the first nor the last (498,098 accounts), 519 breaks of 263,959 are no longer named,
+  since the others can now be put so that they run on. Almost all of these runs have another finding: 5,145 are ok without any, 5,141 today.
+  UPLOAD ORDER: 63,349 accounts in six orders each, no difference.
+
+  FOR THE FIXER. All of unit/test_statement_run.py and of the scenario file pass with the trial (339); no existing case has to change.
+  - _group(): an option for every way to divide those without a place into some before and some after, in place of the two options of today.
+  - _closed(): also several of them together, one after the other, from the balance at which a block ends to that at which another begins.
+  - Both double with each such file, so they need a limit; past it untried=True, as for MAX_CLOSED (:68). Not measured with many files.
+  - REVISIONS["ledger_vs_feed"] in app/computations.py from 3 to 4: results that were unknown have figures then.
+
+  ALSO FOR TEAM 1, no change of the product proposed; 1 and 2 are left from ISS-0061:
+  1. A FILE THAT LIES ON ANOTHER IN TWO WAYS. All of 3 July, from 110.00: -10.00 (100.00), -10.00 (90.00), +10.00 (100.00), +10.00 (110.00), -10.00
+     (100.00), -10.00 (90.00). Files: the first five lines; the last two. The second lies whole in the first, and may as well begin with its last line.
+     Result: ok, net -10.00, repeated_lines; the bank had -20.00. ("Five of them do not" in ISS-0061; two files are enough.)
+     The contract can be read either way. "The whole of one inside the other" is counted once; but where statements "can be laid over each other in
+     more than one way" and the lines differ, "it is repeat_not_settled", which stands under "A blank Balance on one copy" and is built for that.
+     TRIED, in doubt here too unless the shared lines net to nil, 891,883 accounts of two to four files that overlap, all balances stated: 495 wrong ok
+     runs become unknown, and 3,576 right results with them. Of these, 16 and 339 with ordinary amounts or refunds, the others with +10 and -10 only.
+     All 339 tests pass with it, so none holds the one or the other.
+     RECOMMENDED: leave it, and say under "Not detectable, so not promised" that a statement which lies whole in another is counted once
+     even if it might as well overlap its end. That sentence names only lines that net to nil today.
+  2. A BREAK AT AN EDGE OF THE PERIOD that is not named although no order of that day's lines ends at the balance that would connect (fixer-63, one
+     in 968,428 accounts; not tried again). The opening balance is null there and line_order_not_settled asks for more, so nothing wrong is said.
+     RECOMMENDED: leave it; half a sentence beside "a statement missing at the edge of the period".
+  3. A MISSING STATEMENT THAT THE OTHERS HIDE. 2 July, closing at 104.20; a statement of 3 July with +20.00 (124.20) is not uploaded; 4 July -20.00
+     (104.20), +20.00 (124.20), listed newest first. Read the other way round, 4 July opens at 104.20: ok, no finding, net 20.00 too low. A file without
+     balances can fill the gap by chance as well. 4,060 of 369,385 accounts with ordinary amounts or refunds and a file missing, tried with the
+     module alone. The files that are there do run on, so nothing shows it but feed lines without a statement line.
+     RECOMMENDED: name it under "Not detectable, so not promised", which has only gaps at the ends and one beside a repeat in doubt.
