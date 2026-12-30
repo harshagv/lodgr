@@ -3,7 +3,8 @@ title: GET /api/users returns every user's membership number (and name and role)
 kind: bug
 milestone: M3
 failing_tests:
-- tests/canaries/test_auth_tokens.py::test_users_listing_hides_membership_numbers_from_clients_and_viewers
+- tests/canaries/test_auth_tokens.py::test_other_staff_see_only_id_name_and_role_of_each_user
+- tests/canaries/test_auth_tokens.py::test_user_list_follows_the_role_held_now
 expected: |
   Membership numbers (ICAI / CPA / TPB) are needed on sign-off records and by partners managing
   users; a client or viewer user has no need to see them. The firm's user listing shows only what
@@ -29,7 +30,7 @@ related:
 - ISS-0032
 severity: medium
 needs_human: false
-claimed_by: team1
+claimed_by: null
 attempts: []
 notes: |
   Medium with needs_human: a policy question. Membership numbers are partly public (ICAI and TPB
@@ -38,7 +39,7 @@ notes: |
 
   ROUTE: human decision, then Team 1 (claimed_by team1) updates tests/m3_support.py item 1 with a
   per-role user view and writes the test; the failing_tests id above is NOT YET WRITTEN (rename
-  freely and update this list). Team 1 sets claimed_by back to null once the test exists. Keep
+  freely and update this list; written on 2026-12-31, see the last note). Keep
   /api/me returning the caller's own full record.
 
   Reported by the M3 fixers and reviewers (relayed by the orchestrator, 2026-12-04); checked against main a945e4a by Team 2.
@@ -82,3 +83,9 @@ notes: |
   - tenant_id is not among "id, name and role only". RECOMMENDED: leave it out there too; it is the caller's own firm, and /api/me has it.
   Every existing test that reads the list does so as a partner, so none has to change.
   Sign-off records in a return keep the approver's number for every reader; the decision is about the user list only.
+
+  TEAM 1 (2026-12-31): ruled in tests/m3_support.py item 1, as the user decided on 2026-12-11. The two details: the other keys are left out, not
+  null, so that null keeps its one meaning, "has none"; tenant_id is left out with them, as the decision names three fields and GET /api/me says
+  the firm. It holds for the caller's own entry in the list too, and for the role the caller has now. /api/me, the 403 for a client user and
+  sign-off records do not change. Two more cases are guards and pass today: the full record for partners and managers, and /api/me.
+  ROUTE: a fixer.

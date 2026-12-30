@@ -3,10 +3,27 @@ title: 'India bank reconciliation: overlapping, re-exported and newest-first sta
 kind: feature
 milestone: M2
 failing_tests:
-- tests/scenarios/in/test_bank_reco_in.py::test_overlapping_bank_statements
+- tests/scenarios/in/test_bank_reco_in.py::test_overlapping_bank_statements[two-months-each]
+- tests/scenarios/in/test_bank_reco_in.py::test_overlapping_bank_statements[month-exported-again-with-one-line-more]
+- tests/scenarios/in/test_bank_reco_in.py::test_overlapping_bank_statements[year-newest-first-and-months]
 - tests/scenarios/in/test_bank_reco_in.py::test_same_statement_exported_twice
-- tests/scenarios/in/test_bank_reco_in.py::test_newest_first_statement
-- tests/scenarios/in/test_bank_reco_in.py::test_gap_at_the_edge_of_the_period_is_flagged
+- tests/scenarios/in/test_bank_reco_in.py::test_newest_first_statement[one-month]
+- tests/scenarios/in/test_bank_reco_in.py::test_newest_first_statement[quarter]
+- tests/scenarios/in/test_bank_reco_in.py::test_day_that_comes_back_to_its_opening_balance[one-statement]
+- tests/scenarios/in/test_bank_reco_in.py::test_day_that_comes_back_to_its_opening_balance[exported-twice]
+- tests/scenarios/in/test_bank_reco_in.py::test_day_that_comes_back_to_its_opening_balance[newest-first-after-a-line-of-the-day-before]
+- tests/scenarios/in/test_bank_reco_in.py::test_two_equal_payments_of_one_day_are_two_lines[on-two-statements]
+- tests/scenarios/in/test_bank_reco_in.py::test_break_inside_the_period_is_named
+- tests/scenarios/in/test_bank_reco_in.py::test_gap_at_the_edge_of_the_period_is_flagged[june-incomplete]
+- tests/scenarios/in/test_bank_reco_in.py::test_gap_at_the_edge_of_the_period_is_flagged[july-not-uploaded]
+- tests/scenarios/in/test_bank_reco_in.py::test_gap_at_the_edge_of_the_period_is_flagged[september-not-uploaded]
+- tests/scenarios/in/test_bank_reco_in.py::test_repeat_that_no_balance_settles_is_unknown
+- tests/scenarios/in/test_bank_reco_in.py::test_statement_that_covers_the_days_settles_a_repeat
+- tests/scenarios/in/test_bank_reco_in.py::test_copy_that_lacks_a_line_in_the_middle_is_unknown
+- tests/scenarios/in/test_bank_reco_in.py::test_month_without_a_statement_line_is_named[july-only]
+- tests/scenarios/in/test_bank_reco_in.py::test_month_without_a_statement_line_is_named[opening-balance-row-only]
+- tests/scenarios/in/test_bank_reco_in.py::test_opening_and_closing_balance_rows_are_no_lines
+- tests/scenarios/in/test_bank_reco_in.py::test_opening_balance_row_that_does_not_lead_to_the_first_line_is_a_break
 expected: |
   Team 1 rules what India's bank reconciliation does with statements that overlap, are exported twice,
   are listed newest first, or do not run on at the edge of the period, and golden scenarios fix it.
@@ -40,7 +57,7 @@ related:
 - ISS-0062
 severity: medium
 needs_human: false
-claimed_by: team1
+claimed_by: null
 attempts: []
 notes: |
   First three points and the 29 June one reported by Team 1 in ISS-0056; the rest found by Team 2
@@ -50,8 +67,7 @@ notes: |
   a withdrawal) and wrong mismatches in rare ok runs. Not high: bank figures, not tax figures. Not low:
   not only wording.
 
-  ROUTE: Team 1 first. The failing_tests ids are NOT YET WRITTEN (rename, merge or drop freely, then
-  update this list). Then claimed_by null and a fixer.
+  ROUTE: a fixer. Team 1's ruling is in the last note.
 
   COULD statement_run.py SERVE BOTH COUNTRIES? Technically yes; whether it should is Team 1's and the
   fixer's call. It is pure and reads only document id, line, date, amount and balance, all of which
@@ -103,3 +119,15 @@ notes: |
   FOR THE FIXER THEN: REVISIONS["bank"] in app/computations.py goes from 1 to 2, since runs get figures they did not have. Every India bank reconciliation
   stored before is flagged as older from then on; no return rests on one. README has the table of findings under Australia only. The time that many long files of
   one day take (ISS-0090) comes with the module.
+
+  TEAM 1 (2026-12-31): the six questions are answered yes; the contract is the docstring of tests/scenarios/in/test_bank_reco_in.py, "The bank
+  statements", the figures are in the golden README of in-reco-2026q2, section 5.
+  1. The Australian rules hold as they stand, "Not detectable" included. 2. Yes; a balance that nothing settles is there with the value null, never
+  left out and never a likely one. 3. Yes, ok with the finding. 4. Yes. 5. Yes. 6. Yes.
+  WHERE INDIA DIFFERS, besides the blank balance of question 4: a dated row that moves nothing (an opening or closing balance row, both amounts blank
+  or 0.00) is no line. Today it is a missing_in_books of 0.00, and it makes a month without any line ok. It is left out when statements are
+  compared, but its balance has to run on with the rows beside it in its own file, else balances_do_not_run_on with those two rows.
+  build_run() does not know such rows: take them out before, and check them for each file (in the period unknown, at its edge ok with the finding).
+  FOR THE FIXER: a throwaway bank.py that gives India's lines to build_run() passes every case, and no other test of the suite changes with it.
+  REVISIONS["bank"] goes to 2. README has the table of findings under Australia only. app/reconcile/statement_run.py is being changed for ISS-0090.
+  Two more cases are guards and pass today: two equal payments of one day on one statement, and a blank Closing Balance.

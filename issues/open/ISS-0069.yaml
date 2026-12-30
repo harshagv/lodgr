@@ -3,9 +3,14 @@ title: 'Registers uploaded again: three cases the ruling for ISS-0063 leaves ope
 kind: feature
 milestone: M2
 failing_tests:
-- tests/scenarios/in/test_itc_match_in.py::test_register_with_every_number_written_differently
 - tests/scenarios/in/test_itc_match_in.py::test_older_register_uploaded_once_more
-- tests/scenarios/in/test_gstr3b_draft_in.py::test_sales_register_saved_again_or_in_parts
+- tests/scenarios/in/test_itc_match_in.py::test_findings_cite_the_upload_that_missing_names
+- tests/scenarios/in/test_itc_match_in.py::test_number_in_small_letters_is_the_same_document[every-number]
+- tests/scenarios/in/test_itc_match_in.py::test_number_in_small_letters_is_the_same_document[credit-note]
+- tests/scenarios/in/test_itc_match_in.py::test_register_with_every_number_written_differently[every-number]
+- tests/scenarios/in/test_itc_match_in.py::test_register_with_every_number_written_differently[one-number]
+- tests/scenarios/in/test_itc_match_in.py::test_other_values_under_a_number_in_small_letters_are_a_disagreement
+- tests/scenarios/in/test_itc_match_in.py::test_document_awaiting_a_ruling_is_found_in_small_letters
 expected: |
   The contract (docstring of tests/scenarios/in/test_itc_match_in.py, "Several purchase registers") rules on
   these cases, so that a preparer and a reviewer can rely on them.
@@ -34,9 +39,7 @@ notes: |
   by Team 2 (2026-12-23) so that they outlive it. One issue because it is one passage of the contract.
   SEVERITY medium, by agents/team2.md: 3 is a workflow with no way forward inside Lodgr. 1 is a wrong on-hold
   figure in an ok run, but needs a register whose every number is written differently. 2 alone would be low.
-  ROUTE: Team 1. The failing_tests ids are NOT YET WRITTEN and may pass at once where the ruling is today's
-  behaviour (rename, merge or drop freely, then update this list). If 3 becomes a build, give it an issue of
-  its own.
+  ROUTE: a fixer, question 1 only once the user has decided it. Team 1's rulings are in the last note.
 
   TEAM 2 (2026-12-31, 9978b8d): all three tried again through the API, all as described; no code of theirs has changed since. Nothing that was merged settles
   one of them.
@@ -54,3 +57,17 @@ notes: |
      RECOMMENDED: yes, as an issue of its own with golden cases first. Cost: Table 3.1 is a tax figure, and today no such firm gets a wrong one, only
      none; a rule that merges too much would understate the liability. The key would be document type, number and financial year of the client's own
      documents. Until then unknown is the safe answer.
+
+  TEAM 1 (2026-12-31): the contract is the docstring of tests/scenarios/in/test_itc_match_in.py, the figures are in the golden README of in-reco-2026q2,
+  4i to 4o.
+  1. WAITS FOR THE USER'S DECISION; a CA should confirm it. Team 1 recommends the other answer than the one above: numbers that differ in upper and
+  lower case only are ONE document, with GSTR-2B, between registers and for a document set aside for a ruling. Source: GSTN's advisory of 4 April 2025,
+  https://www.gst.gov.in/newsandupdates/read/592 (read 2026-12-31): GSTR-1 already ignores case, and since 1 June 2025 the e-invoice portal turns
+  numbers into upper case. Today, with only the credit note SS/CN/0032 in small letters in the books, an ok run gives eligible ITC 64,400.00, and
+  4(A)(5) with it, 1,800.00 too much; with every number so, 0.00 instead of 62,600.00. Other zeros or inner spaces stay other documents.
+  Its contract text and its six cases (the last six ids above) are a commit of their own (c781c21), so that they can be left out with these ids.
+  2. Yes, the file counts as the later one. missing names the last upload of each register concerned, and the findings cite the rows on that upload.
+  3. Not here. Two different sales registers with lines in the month stay unknown, both named, and a guard in test_gstr3b_draft_in.py holds that; adding
+  them up becomes an issue of its own, with golden cases first.
+  FOR THE FIXER: 1 raises REVISIONS["gstr2b_itc"] to 2 (a stored GSTR-3B is then flagged as older too); 2 raises nothing, as no figure changes. README says
+  today that another case is another document.
