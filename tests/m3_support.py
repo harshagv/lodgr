@@ -186,6 +186,9 @@ Interfaces (defined by Team 1 for M3; Team 3 builds them)
    (4), 4(B), 4(C), 4(D), 5, 5.1, 6.1; BAS: exactly the labels in golden au-bas-2026q1
    ``expected/bas_draft.json`` ``not_prepared``, ISS-0039). They have no figure, never zero.
    Unknown: no sales register -> every 3.1 figure ``unknown``, missing ``document.sales_register``;
+   more than one different sales register with lines in the period (one saved again, or one for each branch
+   or half-month) -> every 3.1 figure ``unknown``, missing ``document:<id>`` of each, 4(A)(5) as always
+   (today's rule, kept by Team 1 on 2026-12-31 until one with golden cases replaces it; ISS-0069);
    no GSTR-2B / purchase register -> 4(A)(5) unknown (``document.gstr2b`` /
    ``document.purchase_register``); no rule version in effect for the period -> missing
    ``rule.<rule_id>``; BAS: ``profile.bas_g1_includes_gst``, ``profile.xero_organisation``,

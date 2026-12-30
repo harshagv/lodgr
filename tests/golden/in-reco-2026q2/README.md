@@ -155,6 +155,9 @@ and `rule53_v1.00.html` beside it, both read 2026-12-23). Rules: `tests/scenario
 | 4f booked twice in one register | the register with line 2 (SS/26-27/0451) again at line 9; alone, or saved again | register 59,422.21 / 20,700.00 / 20,700.00 / 0.00 / **1,00,822.21** (82,822.21 + 18,000.00); eligible **62,600.00**; on hold 13,022.21 / 12,600.00 / 12,600.00 / 0.00 / **38,222.21** (20,222.21 + 18,000.00); line 9 is missing_in_gstr2b 18,000.00 |
 | 4g other months | the register plus two August invoices, then a quarterly one with one of them at another amount, September unchanged and an October invoice | section 2 exactly |
 | 4h two financial years | SS/0001 of 31 Mar 2026 (1,000.00, CGST 90.00, SGST 90.00) and SS/0001 of 1 Apr 2026 (2,000.00, CGST 180.00, SGST 180.00), one register and one GSTR-2B each, matched for March and April together | two invoices, both matched: register = eligible = 0.00 / 270.00 / 270.00 / 0.00 / **540.00** (180.00 + 360.00) |
+| 4i the older file once more (ISS-0069) | the register, 4b's, then the first file again | **unknown**: line 9 of 4b's (VL/889) is not on the last upload; named are 4b's register and the **last** upload of the first file. That upload withdrawn: 4b exactly. The first file uploaded a third time and 4b's withdrawn: section 2 exactly |
+| 4j the same with other values (ISS-0069) | the register, the one with KP/0915 at 13,245.60 (4c), then the first file again | **unknown**; the two rows of KP/0915 cited on the two uploads that are named |
+| 4k zeros and spaces (ISS-0069) | the register with KP/915 and "YD/26/ 3344" for KP/0915 and YD/26/3344 | four entries missing on the other side; eligible 45,000.00 / 8,100.00 / 8,100.00 / 0.00 / **61,200.00** (62,600.00 - 1,400.00); on hold 14,422.21 / 3,600.00 / 3,600.00 / 0.00 / **21,622.21** |
 
 For a CA to confirm: that a document the later register no longer has must be decided by a person (4d),
 rather than taken as removed.

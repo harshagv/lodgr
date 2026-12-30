@@ -72,6 +72,8 @@ again, a corrected one, a later export with more bookings, or one per branch or 
   taxable value, IGST, CGST, SGST and cess are equal as read: line endings, row order, ``100000`` for
   ``100000.00``, quoting and the columns the match does not read never matter. Only rows dated in the
   period are compared.
+- **A number is compared as it is written**, with GSTR-2B and between registers alike: other leading
+  zeros, inner spaces or upper and lower case make another document.
 - **Registers with no document in common** are separate registers: every row of each counts.
 - **Registers with a document in common** are two exports of one register. When the later uploaded one
   has every document of the earlier one, with the same values, each document counts once: the first
@@ -80,6 +82,13 @@ again, a corrected one, a later export with more bookings, or one per branch or 
   register no longer has was removed on purpose, is not for Lodgr to say. ``missing`` is then
   ``document:<id>`` of each register concerned (as for two different GSTR-2B files of one month), and
   ``data`` has ``register_findings`` but no ``matched``, ``mismatches`` or ``totals``.
+- **A file uploaded once more counts as the later one** (Team 1 ruling for ISS-0069, 2026-12-31): whoever
+  uploads an older register again may mean that it is right. Register A, then B (A with one more booking),
+  then A's file again is ``unknown``, like an older export uploaded last. ``missing`` then names the **last**
+  upload of each register concerned, and the findings cite the rows on that same upload, because that is the
+  one that raises the question: with the last A withdrawn B counts, with B withdrawn A counts. If the
+  same file was uploaded before and the registers still disagree, the next run names that upload. In
+  an ok run the first upload stays the one that is matched and cited.
 - **Rows of one register are never merged**, not even equal ones: that register does book the document
   twice. One row is matched and the other stays on hold. A document's rows on two registers are
   compared together.
@@ -98,8 +107,10 @@ again, a corrected one, a later export with more bookings, or one per branch or 
   once, and ``unknown`` with the same ``missing`` when the match is.
 - **Why GSTR-2B files and sales registers differ.** Two different GSTR-2B files of one GSTIN and month
   are always unknown, because the portal generates one statement for them, so one of the two is not
-  it. Two sales registers with lines in the month are unknown too (app/returns/gstr3b.py): nothing
-  wrong is reported, but separate or re-saved ones are refused as well. Neither changes here.
+  it. The rules above are not for sales registers (Team 1 ruling for ISS-0069, 2026-12-31). Two different
+  ones with lines in the month leave Table 3.1 unknown, naming both, even when one is the other saved again
+  or each has a part of the month: a rule that counts too little would understate the tax a firm owes, so
+  it needs golden cases of its own first (tests/m3_support.py item 6, "Unknown").
 """
 
 from __future__ import annotations
@@ -126,6 +137,7 @@ from tests.m2_support import (
     upload_ok,
 )
 from tests.m2_support import normalise as norm
+from tests.m3_support import PEOPLE_IN, put_documents, reconciled, seed_firm, withdraw_ok
 
 DATASET = "in-reco-2026q2"
 REGISTER = "purchase_register_2026-09.csv"
@@ -669,6 +681,81 @@ def test_document_missing_from_a_later_register_is_unknown(
     task, files = _run_registers(harness, {"first.csv": _register(first), "again.csv": _register(again)})
     want = [_finding("not_on_later_register", _at("first.csv", *left_out))]
     _assert_undecided(task, files, ["first.csv", "again.csv"], want)
+
+
+def test_older_register_uploaded_once_more(harness: Harness) -> None:
+    """Golden: in-reco-2026q2 README section 4i. The September register (A), the same with VL/889 (B), then A's
+    file again. That may be a mistake or mean that VL/889 was taken out: unknown, naming B and the upload
+    of A that raises the question, the last one. Either answer takes one withdrawal: without the last A
+    the register is B (84,262.21, eligible 64,040.00); with A uploaded a third time and B withdrawn it is
+    A, the golden match. Sources: CLAUDE.md non-negotiable 5; ISS-0062 (withdrawing a document)."""
+    firm = seed_firm(harness, DATASET, PEOPLE_IN)
+    a, b = _register(SEPTEMBER), _register([*SEPTEMBER, VL_889])
+    ids = put_documents(harness, firm, {"a.csv": a, "b.csv": b, GSTR2B: document_bytes(DATASET, GSTR2B)})
+    period = ("2026-09-01", "2026-09-30")
+    gone = _finding("not_on_later_register", _at("b.csv", 9))
+
+    ids |= put_documents(harness, firm, {"a-again.csv": a})
+    _assert_undecided(
+        reconciled(harness, firm, "gstr2b_itc", period), firm.files, ["a-again.csv", "b.csv"], [gone]
+    )
+    withdraw_ok(harness, firm.manager, firm.client_id, ids["a-again.csv"], "Uploaded by mistake")
+    task = reconciled(harness, firm, "gstr2b_itc", period)
+    assert task["outcome"] == "ok", task["summary"]
+    assert [totals(task)[k]["total"] for k in ("register_itc", "eligible_itc")] == ["84262.21", "64040.00"]
+
+    ids |= put_documents(harness, firm, {"a-third.csv": a})
+    _assert_undecided(
+        reconciled(harness, firm, "gstr2b_itc", period), firm.files, ["a-third.csv", "b.csv"], [gone]
+    )
+    withdraw_ok(harness, firm.manager, firm.client_id, ids["b.csv"], "VL/889 was not received")
+    _assert_golden_match(
+        reconciled(harness, firm, "gstr2b_itc", period), firm.files, {n: _at("a.csv", n)[0] for n in ROW}
+    )
+
+
+def test_findings_cite_the_upload_that_missing_names(harness: Harness) -> None:
+    """Golden: in-reco-2026q2 README section 4j. The September register (A), one with KP/0915 at 13,245.60
+    (B), then A's file again: the two rows of KP/0915 in the finding are those of B and of the last upload of
+    A, the two documents that ``missing`` names, so that the row a person opens is on the upload they may
+    withdraw."""
+    a = _register(SEPTEMBER)
+    b = _register([KP_CORRECTED if row == KP_0915 else row for row in SEPTEMBER])
+    task, files = _run_registers(harness, {"a.csv": a, "b.csv": b, "a-again.csv": a})
+    differs = _finding(
+        "document_differs",
+        [*_at("b.csv", 4), *_at("a-again.csv", 4)],
+        gstin="33ZZZFK3003C1ZJ",
+        document_type="invoice",
+        document_number="KP/0915",
+    )
+    _assert_undecided(task, files, ["a-again.csv", "b.csv"], [differs])
+
+
+def test_number_with_other_zeros_or_spaces_is_another_document(harness: Harness) -> None:
+    """Golden: in-reco-2026q2 README section 4k. The register has KP/915 for KP/0915 and "YD/26/ 3344" for
+    YD/26/3344. No rule was found that makes these the same numbers, so Lodgr does not say they are: each
+    is missing on the other side. Eligible 62,600.00 - 1,400.00 = 61,200.00, on hold 20,222.21 + 1,400.00
+    = 21,622.21. Source: CGST Rules rule 36(4)(b)."""
+    written = {4: KP_0915.replace("KP/0915", "KP/915"), 5: ROW[5].replace("YD/26/3344", "YD/26/ 3344")}
+    register = _register([written.get(n, ROW[n]) for n in ROW])
+    task, files = _run_registers(harness, {"first.csv": register})
+    assert task["outcome"] == "ok", task["summary"]
+    assert totals(task) == {
+        **GOLDEN_TOTALS,
+        "eligible_itc": _heads("45000.00", "8100.00", "8100.00", "61200.00"),
+        "itc_on_hold": _heads("14422.21", "3600.00", "3600.00", "21622.21"),
+    }
+    found = {(m["document_number"], m["category"]) for m in _entries(task, "mismatches", files)}
+    assert found == {
+        ("KP/915", "missing_in_gstr2b"),
+        ("KP/0915", "missing_in_register"),
+        ("YD/26/ 3344", "missing_in_gstr2b"),
+        ("YD/26/3344", "missing_in_register"),
+        ("MT-7802", "gstin_mismatch"),
+        ("HF-2026-118", "missing_in_gstr2b"),
+        ("VL/889", "missing_in_register"),
+    }
 
 
 HALVES = {"1-15.csv": [ROW[n] for n in (2, 3, 4)], "16-30.csv": [ROW[n] for n in (5, 6, 7, 8)]}

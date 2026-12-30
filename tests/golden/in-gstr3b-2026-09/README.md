@@ -119,6 +119,12 @@ anything beyond s.34 timing (e.g. the s.34(2) proviso on incidence passed on), a
 place-of-supply mismatch leaves the 3.1(a) figure computed with the flag or makes it unknown (the
 test pins only the flag).
 
+## ISS-0069: two sales registers for one month (added 2026-12-31)
+
+The golden sales register and the same file with CRLF line endings; or its lines 2-5 and 6-11 as two files.
+Table 3.1 is **unknown** in both cases, both files are named, and 4(A)(5) is the golden one. That is today's
+rule, kept until one for adding up sales registers has golden cases of its own.
+
 ## Judgements a CA must confirm
 
 1. 4(A)(5) claims only ITC on which the books and GSTR-2B agree exactly; the portal would
