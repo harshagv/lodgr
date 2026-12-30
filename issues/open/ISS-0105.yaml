@@ -17,6 +17,9 @@ failing_tests:
 - tests/scenarios/in/test_sales_registers_in.py::test_two_shorter_registers_do_not_prove_the_full_one
 - tests/scenarios/in/test_sales_registers_in.py::test_cash_sales_under_one_name_are_unknown
 - tests/scenarios/in/test_sales_registers_in.py::test_register_of_cash_sales_uploaded_again_is_unknown
+- tests/scenarios/in/test_sales_registers_in.py::test_consumer_bills_on_six_days_prove_one_register
+- tests/scenarios/in/test_sales_registers_in.py::test_fewer_different_days_of_consumer_bills_prove_nothing
+- tests/scenarios/in/test_sales_registers_in.py::test_only_the_bills_in_common_prove_one_register
 - tests/scenarios/in/test_sales_registers_in.py::test_one_sale_under_two_numbers_is_unknown
 - tests/scenarios/in/test_sales_registers_in.py::test_sales_that_only_look_alike_are_added
 - tests/scenarios/in/test_sales_registers_in.py::test_notes_do_in_two_registers_what_they_do_in_one
@@ -51,9 +54,15 @@ notes: |
   THIS CHANGES A TAX FIGURE: Table 3.1 gets figures it does not have today. DECIDED BY THE USER, 2026-12-31, asked "Should several sales registers for one month be added up?":
   "Yes, add them up". The rules below are Team 1's; worked examples in the README of golden in-gstr3b-2026-09, "Several sales registers for one month".
 
+  APPROVED BY THE USER, 2026-12-31, relayed by the orchestrator. Asked "Approve the rules for several sales registers?", with the worked example of the two shops and a table of what
+  stays empty: "Yes, approve them". Offered and not taken: that the full month wins over a shorter export; the table stays empty until the older one is withdrawn. They were told
+  that a cash label shared by two shops leaves the table empty, and that an addition for consumer bills saved again was being tested (it is the one below, "Added after that").
+  Not told by then, the orchestrator tells them: a file with nothing but a few cash lines, uploaded twice byte for byte, gives a figure today and will give none.
+
   RULED BY TEAM 1 (2026-12-31), by the numbers of the questions that stood here:
   1. The key is document type and number. A return period lies in one financial year, so the year needs no comparison.
   2. Only lines without a customer GSTIN, or without a number, in common: unknown, whether the amounts agree or not. The same file twice, byte for byte, with nothing else in it as well.
+     Except as added below.
   3. The same key for credit and debit notes. Their row stays unknown until ISS-0038.
   4. Upper and lower case make no difference; the finding number_written_differently says so.
   5. NO, against the recommendation: the order of the uploads decides nothing. A register that lacks documents of another is unknown, unless the other parts of the month are there.
@@ -61,13 +70,17 @@ notes: |
   6. In the draft's task: register_findings and the summary. On the return too once it has notes (ISS-0106).
   Also new: registers without a common number are not added when there are signs that one sale stands under two numbers (0041 and 41, for example): rule 6 there.
 
+  ADDED AFTER THAT (proposed in the orchestrator's review; items 4b and 8 of the contract): consumer bills prove that two files are one register when those in common, added up by day,
+  come to six or more different totals. Without it nearly every retail register saved again left the table empty. NOT five bills with five different amounts, as first proposed: the
+  rents of two buildings alike, all on the 1st, would pass, and the tax of one would be missing. Six, as a month has no more than five of any weekday.
+
   FOR THE FIXER: app/returns/sales_register.py reads neither number, GSTIN nor place of supply; reading them must never make a file unreadable, and one register is summed as it is
   today. REVISIONS["GSTR-3B"] is 2 with this change; FLAG_CODES in tests/scenarios/test_results_of_older_logic.py has 3 for ISS-0038, which comes after it. README ("Several purchase
   registers", last sentences: "The same goes for ... two different sales registers with rows in the period") needs the new rules, with the ways on.
-  Team 1's throwaway build passes all 28 cases of the file; 71 ways to break it were tried, 70 are caught and one makes no difference from outside.
+  Team 1's throwaway build passes all 31 cases of the file; 84 ways to break it were tried, 83 are caught and one makes no difference from outside.
 
   LEFT OVER FROM ISS-0069 FOR TEAM 1, no defect: fixer-74 made choices where the contract of the purchase registers leaves room, listed in its note there under CHOICES; Team 2 sees
   nothing against any. Without an acceptance case are: a document set aside for a ruling when GSTR-2B has the small letters; the hint "see not_matched" when only the case
   differs; and that a row written as in GSTR-2B is matched before one written otherwise.
 
-  ROUTE: a fixer, once the user has seen the rules and examples; not side by side with ISS-0038, ISS-0104 or ISS-0106 (app/returns/gstr3b.py).
+  ROUTE: a fixer; not side by side with ISS-0038, ISS-0104 or ISS-0106 (app/returns/gstr3b.py).
