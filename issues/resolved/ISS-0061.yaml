@@ -41,6 +41,7 @@ related:
 - ISS-0058
 - ISS-0059
 - ISS-0090
+- ISS-0091
 severity: medium
 needs_human: false
 claimed_by: fixer-63
@@ -224,3 +225,32 @@ notes: |
     do not overlap and partly have no balances). Two or more files of one day without a balance all go before the others or all after them; that
     one goes before and one after is not tried, and nothing says so. Bank from 100.00: 1 July -5.00 (95.00), -13.00 (82.00), +45.00 (127.00); 2 July
     -5.00 (122.00), +5.00 (127.00), a file each, and only -13.00 and the second -5.00 state their balance. Result: 95.00 to 122.00. Not of this issue.
+resolved_on: 2026-12-30
+resolved_by_commit: afa1e1cd80117c824db3ba03cbc6c9995d42a16e
+resolution: |
+  Fixed in afa1e1c (fixer-63); the ruling and the tests in 4b28153.
+
+  TEAM 2 (2026-12-27): full runs on main ae9e155: unit 2,978 passed, PostgreSQL unit 155 passed, acceptance 1,034 passed /
+  2 failed on SQLite and on PostgreSQL, the same two tests, both of ISS-0038.
+  All 5 ids of failing_tests pass on both databases.
+
+  CHECKED through the task API with files of my own (scripts not committed):
+  - A, B and C of "actual": unknown, repeat_not_settled, and the finding names the lines that are in doubt: a:3 and b:3; b:3 and a:2; d:2
+    and b:2 (file:line, the header is line 1).
+  - THE WAY OUT: A with a statement of all its lines and balances: ok, net 20.00, 100.00 -> 120.00. C with one from 1 to 3 July: ok, net
+    -6.00, 99.00 -> 93.00. Both with repeated_lines and nothing else.
+  - What must not change: an ordinary overlap of two statements, and one whose shared charge and refund net to nil: ok, counted once.
+
+  ACCEPTED BY THE USER (2026-12-27, before the merge): about 0.1 % of the right results become unknown, and stored Australian bank
+  reconciliations are flagged as made by an older computation. And on 2026-12-26, with the rule: in 5 of about 78,000 made-up accounts a wrong
+  total appears that was not there before (fixer-63 measured 22 of 1,039,030 with the fix).
+
+  WHERE THE REST WENT:
+  - A wrong opening or closing balance ("Eight have the right net"): ISS-0091. The same cause gives false breaks far more often.
+  - A file that lies on another in two ways, whose lines do not net to nil ("Five of them do not"): ISS-0091, ALSO FOR TEAM 1. The third file of
+    the example is not needed for it.
+  - The one edge of the period where nothing in the contract says why the break is not named (1 in 968,428 accounts): ISS-0091, there too.
+  - Lines that net to nil, a one-day file that lies by chance in another, a missing statement at an edge beside a doubt: "Not
+    detectable, so not promised" in the contract, by Team 1's ruling (4b28153).
+  - The time that many files of one day take, and right results that become unknown because the search gives up: ISS-0090.
+  - India's reconciliation: ISS-0057.
