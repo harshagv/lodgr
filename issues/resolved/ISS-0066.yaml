@@ -137,3 +137,25 @@ notes: |
     draft's, and in 2 sequences a withdrawn document was not flagged while a figure was still unknown for want of it: all
     figures entered through the new code, then cleared through the old one. No wrong figure gets through by that: review is
     refused while a figure is unknown, and once it is entered by hand the document gave none. No request failed.
+resolved_on: 2026-12-30
+resolved_by_commit: d862eefc3613f90f660c614b8118ec11decc786e
+resolution: |
+  Fixed in d862eef (fixer-64); the ruling and the tests in 74bee3e.
+
+  TEAM 2 (2026-12-30): full runs on main 4611611: unit 3,017 passed, PostgreSQL unit 160 passed, acceptance 1,070 passed / 2 failed on SQLite and on
+  PostgreSQL, the same two tests, both of ISS-0038. All 11 ids of failing_tests pass on both databases.
+
+  CHECKED through the API with files of my own (scripts not committed), GSTR-3B of September 2026:
+  - 1 of "actual": the return names both sales registers, as the task does. With the wrong one withdrawn and Table 3.1 entered by hand nothing is missing,
+    the flag is gone, and the return can be sent for review (200).
+  - 2: after the redraft the return says document.sales_register. Entering one figure, and clearing it again, flags nothing.
+  - 360 random sequences of uploads, withdrawals, drafts, entries and clears, 1,085 drafts and 3,999 states: missing is always what the last draft's task says
+    while a figure is unknown, and empty after that. For the BAS only the tests were run.
+
+  WHERE THE REST WENT:
+  - The three cases of ISS-0065: open there, tried again there.
+  - Two starts at the same moment: ISS-0075.
+  - Old and new code at work on one database: no issue. Tried again: the old code's draft leaves the return naming what the draft before lacked, and a
+    redraft by the new code puts it right. Lodgr promises nothing about running two versions at once: README, docs/ and docker-compose.yml do not
+    speak of it. The sentence README lacks, to stop every worker before an upgrade, is with ISS-0076.
+  - What a return says is missing is stored as it came, while its task masks it: ISS-0094. It was so before this fix.

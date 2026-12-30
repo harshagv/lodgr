@@ -71,3 +71,17 @@ notes: |
   - POINT 3 and the rest taken as recommended, no change of the product. Under NOT COVERED: more than ten digits behind such a comma, an
     Aadhaar number or a TFN with letters or cents joined behind it, and the two texts that change when they are masked again. In rule 1 the cost has "to 7
     where the table asks for 8".
+resolved_on: 2026-12-30
+resolved_by_commit: 1907dc8a6913a02d1a0781b8eb98b88966f21827
+resolution: |
+  The contract and both canaries are in 1907dc8 (Team 1). Nothing in app/ had to change.
+
+  TEAM 2 (2026-12-30): full runs on main 4611611: unit 3,017 passed, PostgreSQL unit 160 passed, acceptance 1,070 passed / 2 failed on SQLite and on
+  PostgreSQL, the same two tests, both of ISS-0038. Both ids of failing_tests pass on both databases.
+
+  CHECKED through the API, facts of a client's profile as the audit log shows them: "063 123,456 789 012" is ••3123,•••••9012, and in
+  "BSB 062-000: 5167 211 200,000" the BSB and the account number are masked. Rule 2 has the sentence the user decided on 2026-12-30, with its cost.
+
+  WHERE THE REST WENT: all of it is in the contract (tests/canaries/test_number_spellings.py), as recommended here. Under NOT COVERED: more than ten digits
+  behind such a comma (point 3, unchanged: "063 123,456 •••••2345"), an Aadhaar number or a TFN with letters or cents joined behind it, and the two texts that
+  change when they are masked again. In rule 1: "to 7 where the table asks for 8".

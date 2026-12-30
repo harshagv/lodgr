@@ -199,3 +199,34 @@ notes: |
     right. One more has a missing line in the period and a total that is right all the same.
   - A wrong opening or closing balance with every file there (79 of 2,924,019, the same before): a file that lies whole in another by chance, counted
     once with repeated_lines, as the contract has it.
+resolved_on: 2026-12-30
+resolved_by_commit: 32096b95edc122baae88b3ad552d2c141fbb5c7b
+resolution: |
+  Fixed in 32096b9 (fixer-65); the ruling and the tests in 0925d9b.
+
+  TEAM 2 (2026-12-30): full runs on main 4611611: unit 3,017 passed, PostgreSQL unit 160 passed, acceptance 1,070 passed / 2 failed on SQLite and on
+  PostgreSQL, the same two tests, both of ISS-0038. All 10 ids of failing_tests pass on both databases.
+
+  CHECKED:
+  - The examples of "actual" through the task API. 1: ok, net 20.00, closing 120.00; the opening balance is null, as the first line states none
+    (balance_not_stated). 2: ok, 100.00 -> 123.00, no finding. 3: ok, net 27.00, both balances null, line_order_not_settled.
+  - 435,830 random accounts of my own with every file there, the module before the fix beside today's: false breaks 3,943 -> 27; of those gone 3,862 are
+    right and 54 unknown for another reason. No right result was lost, and no wrong one is new. In a second run, of 1,162,467, the same: 10,411 -> 90.
+  - One file missing, 821,451 accounts: 730 of 520,062 real breaks are ok with a wrong total now (0.14 %). That counts the gaps with no stated balance
+    on one side, which were named by luck only.
+
+  ACCEPTED BY THE USER (2026-12-30, before the merge): the rule, with its cost: about 0.08 % of the real breaks with a file missing become ok with a wrong
+  total.
+
+  WHERE THE REST WENT:
+  - "A further kind", a repeat in doubt that is ok with a wrong total now, and that such a run says nothing: ISS-0093. By the user's decision it gets a note.
+  - A break at the edge of the period, the sentence on what settles line_order_not_settled, a scenario case for a break that may be in either of
+    two gaps, and a gap that is named where nothing is missing: ISS-0093, for Team 1's contract.
+  - line_order_not_settled that goes with the break it stood beside: nothing is left to do. With the same break it is never gone (fixer-65).
+  - The limits on closings, readings and orders, and what a day that was not all tried passes on to the days beside it: held by
+    unit/test_statement_run.py. That is their place, as the contract leaves the number of tries to the code.
+  - A file that lies whole in another by chance: "Not detectable, so not promised" in the contract, and repeated_lines names its lines. Measured, every
+    file there and no overlaps: where the lines lie in a longer file, no break became a wrong total in 552,552 such accounts. Where two files have
+    the very same lines, 177 of 553,477 accounts with ordinary amounts did (0.03 %); another 5,083 were wrong before already. With amounts that
+    hardly repeat, none of 553,848.
+  - The time that many files of one day take: ISS-0090.
