@@ -68,7 +68,8 @@ notes: |
     files overlap     all four         223,903      199 -> 144                  0
   - Of the 7,706 false breaks that are gone 7,627 are right now, the others repeat_not_settled. No right result became unknown and none wrong. 88 no
     longer have an opening or closing balance that was right by luck.
-  - The wrong balances are 28 in some 121,000 ok runs on 2 or 3 days with ordinary amounts or refunds: 1 in 4,300. fixer-63 found 1 in 3,000.
+  - The wrong balances are 28 in some 121,000 ok runs on 2 or 3 days with ordinary amounts or refunds, 1 in 4,300, if a first run of the same
+    simulation is added, which is not in the table (884,774 accounts). fixer-63 found 1 in 3,000.
   THE COST. With one file taken away that was neither the first nor the last (498,098 accounts), 519 breaks of 263,959 are no longer named,
   since the others can now be put so that they run on. Almost all of these runs have another finding: 5,145 are ok without any, 5,141 today.
   UPLOAD ORDER: 63,349 accounts in six orders each, no difference.
