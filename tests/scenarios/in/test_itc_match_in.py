@@ -19,8 +19,8 @@ common rules in tests/m2_support.py item 5):
   ``rtnprd`` (MMYYYY) falls in the period: B2B invoices (``docdata.b2b[].inv[]``) and B2B credit
   notes (``docdata.cdnr[].nt[]`` with ``typ`` "C"). A register row's Document Type is
   ``Invoice`` or ``Credit Note``; values are positive on both sides and a credit note subtracts.
-- Key: (supplier GSTIN, document number, document type). Same key and identical taxable value and
-  taxes -> ``matched``; same key, different values -> ``amount_mismatch`` (``amount`` = GSTR-2B
+- Key: (supplier GSTIN, document number in capitals, document type). Same key and identical taxable value
+  and taxes -> ``matched``; same key, different values -> ``amount_mismatch`` (``amount`` = GSTR-2B
   ITC - register ITC); same number, date and taxable value but a different supplier GSTIN, both
   otherwise unmatched -> ``gstin_mismatch`` (``amount`` = register ITC); register only ->
   ``missing_in_gstr2b`` (``amount`` = register ITC); GSTR-2B only -> ``missing_in_register``
@@ -72,8 +72,16 @@ again, a corrected one, a later export with more bookings, or one per branch or 
   taxable value, IGST, CGST, SGST and cess are equal as read: line endings, row order, ``100000`` for
   ``100000.00``, quoting and the columns the match does not read never matter. Only rows dated in the
   period are compared.
-- **A number is compared as it is written**, with GSTR-2B and between registers alike: other leading
-  zeros, inner spaces or upper and lower case make another document.
+- **A document number is compared without regard to upper and lower case**, everywhere: with GSTR-2B,
+  between registers, and with a GSTR-2B document that is set aside for a ruling. (ISS-0069 question 1: Team 1
+  recommends it, 2026-12-31. It changes eligible ITC, so the user decides, and a CA should confirm it.) GSTN: "GSTR-1
+  ... already treats them as case-insensitive", and since 1 June 2025 the e-invoice portal turns a
+  number into upper case before it makes the IRN (advisory of 4 April 2025,
+  https://www.gst.gov.in/newsandupdates/read/592). So a supplier cannot have two such documents in a year, and
+  GSTR-2B can show in capitals what the paper and the books have in small letters. ``document_number`` is
+  shown as the register writes it (the first uploaded one that has it), and as GSTR-2B writes it where no
+  register has the document. Rows of one register are not merged for it either. Other leading zeros or inner
+  spaces still make another document: no source was found that they are the same.
 - **Registers with no document in common** are separate registers: every row of each counts.
 - **Registers with a document in common** are two exports of one register. When the later uploaded one
   has every document of the earlier one, with the same values, each document counts once: the first
@@ -756,6 +764,84 @@ def test_number_with_other_zeros_or_spaces_is_another_document(harness: Harness)
         ("MT-7802", "gstin_mismatch"),
         ("HF-2026-118", "missing_in_gstr2b"),
         ("VL/889", "missing_in_register"),
+    }
+
+
+def _in_small_letters(*lines: int) -> list[str]:
+    """The September register with the Document Number of these lines in lower case."""
+    out = []
+    for n, row in ROW.items():
+        cells = row.split(",")
+        cells[3] = cells[3].lower() if n in lines else cells[3]
+        out.append(",".join(cells))
+    return out
+
+
+@pytest.mark.parametrize("lines", [range(2, 9), [6]], ids=["every-number", "credit-note"])
+def test_number_in_small_letters_is_the_same_document(harness: Harness, lines: list[int]) -> None:
+    """Golden: in-reco-2026q2 README section 4l. The books have the numbers in small letters, GSTR-2B has them in
+    capitals: the golden match, eligible 62,600.00, each number shown as the register writes it. Compared
+    as written, all seven would be missing in GSTR-2B (eligible 0.00, everything on hold); and with only the
+    credit note ss/cn/0032 written so, its 1,800.00 would not be taken off (eligible 64,400.00, too
+    much). Source: GSTN advisory of 4 April 2025, https://www.gst.gov.in/newsandupdates/read/592."""
+    task, files = _run_registers(harness, {"first.csv": _register(_in_small_letters(*lines))})
+    assert task["outcome"] == "ok", task["summary"]
+    assert totals(task) == GOLDEN_TOTALS
+    place = {n: _at("first.csv", n)[0] for n in ROW}
+    small = {ROW[n].split(",")[3] for n in lines}
+    for key in ("matched", "mismatches"):
+        want = [
+            {**m, "document_number": m["document_number"].lower()} if m["document_number"] in small else m
+            for m in _golden_at(key, place)
+        ]
+        assert _entries(task, key, files) == as_sorted(want), key
+    assert _findings(task, files) == []
+
+
+@pytest.mark.parametrize("lines", [range(2, 9), [5]], ids=["every-number", "one-number"])
+def test_register_with_every_number_written_differently(harness: Harness, lines: list[int]) -> None:
+    """Golden: in-reco-2026q2 README section 4m. The September register, then a copy in which all numbers, or
+    yd/26/3344 alone, are in small letters: the same seven documents, counted once. Register ITC 82,822.21, not
+    1,65,644.42; on hold 20,222.21, not 1,03,044.42. Source: as above."""
+    registers = {"first.csv": _register(SEPTEMBER), "small.csv": _register(_in_small_letters(*lines))}
+    task, files = _run_registers(harness, registers)
+    _assert_golden_match(task, files)
+    assert _findings(task, files) == _repeated("small.csv", *range(2, 9))
+
+
+def test_other_values_under_a_number_in_small_letters_are_a_disagreement(harness: Harness) -> None:
+    """Golden: in-reco-2026q2 README section 4n. The first register has kp/0915 at 12,345.60, the second
+    KP/0915 at 13,245.60: one document with two values, so a person decides; the finding shows the number as the
+    first register writes it. Sources: as above; CLAUDE.md non-negotiable 5."""
+    corrected = _register([KP_CORRECTED if row == KP_0915 else row for row in SEPTEMBER])
+    registers = {"first.csv": _register(_in_small_letters(4)), "again.csv": corrected}
+    task, files = _run_registers(harness, registers)
+    differs = _finding(
+        "document_differs",
+        [*_at("first.csv", 4), *_at("again.csv", 4)],
+        gstin="33ZZZFK3003C1ZJ",
+        document_type="invoice",
+        document_number="kp/0915",
+    )
+    _assert_undecided(task, files, ["first.csv", "again.csv"], [differs])
+
+
+def test_document_awaiting_a_ruling_is_found_in_small_letters(harness: Harness) -> None:
+    """Golden: in-reco-2026q2 README section 4o. The reverse-charge invoice of 3c is VL/889 in GSTR-2B and
+    vl/889 in the register: its row is set aside with it and counts in no total (register ITC 82,822.21, not
+    84,262.21; on hold 20,222.21, not 21,662.21). Sources: as above; GSTR-2B FAQ as in 3c."""
+    statement = "gstr2b_092026_reverse_charge.json"
+    rows = {"first.csv": _register([*SEPTEMBER, VL_889.replace("VL/889", "vl/889")])}
+    task, files = _run_registers(harness, rows, {statement: document_bytes(DATASET, statement)})
+    assert (task["result"] or {}).get("missing") == ["ruling.gstr2b_reverse_charge"]
+    refs = [r for m in _not_matched(task, files) for r in m["lineage"]]
+    assert as_sorted(refs) == [
+        *_at("first.csv", 9),
+        {"file": statement, "locator": "/data/docdata/b2b/3/inv/0"},
+    ]
+    got = totals(task)
+    assert {k: got[k] for k in ("register_itc", "eligible_itc", "itc_on_hold")} == {
+        k: GOLDEN_TOTALS[k] for k in ("register_itc", "eligible_itc", "itc_on_hold")
     }
 
 

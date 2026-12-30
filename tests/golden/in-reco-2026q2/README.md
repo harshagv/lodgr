@@ -158,9 +158,18 @@ and `rule53_v1.00.html` beside it, both read 2026-12-23). Rules: `tests/scenario
 | 4i the older file once more (ISS-0069) | the register, 4b's, then the first file again | **unknown**: line 9 of 4b's (VL/889) is not on the last upload; named are 4b's register and the **last** upload of the first file. That upload withdrawn: 4b exactly. The first file uploaded a third time and 4b's withdrawn: section 2 exactly |
 | 4j the later file once more (ISS-0069) | 4b's register, the first, then 4b's file again | **unknown** all the same: line 9 of the first upload is not on the register after it; those two are named. That first upload withdrawn: 4b exactly |
 | 4k zeros and spaces (ISS-0069) | the register with KP/915 and "YD/26/ 3344" for KP/0915 and YD/26/3344 | four entries missing on the other side; eligible 45,000.00 / 8,100.00 / 8,100.00 / 0.00 / **61,200.00** (62,600.00 - 1,400.00); on hold 14,422.21 / 3,600.00 / 3,600.00 / 0.00 / **21,622.21** |
+| 4l small letters (ISS-0069, a decision for the user) | the register with every number in lower case, or only the credit note ss/cn/0032 | section 2 exactly, numbers shown as the register writes them. Compared as written: eligible 0.00, on hold **82,822.21**; or, for the credit note, eligible 62,600.00 + 1,800.00 = **64,400.00** and on hold 82,822.21 - 64,400.00 = 18,422.21 |
+| 4m a copy in small letters (ISS-0069) | the register, then a copy with every number, or yd/26/3344 alone, in lower case | section 2 exactly; lines 2-8 of the second reported as set aside |
+| 4n other values (ISS-0069) | kp/0915 at 12,345.60, then KP/0915 at 13,245.60 | **unknown**, both registers named, the two rows in one finding |
+| 4o set aside (ISS-0069) | the register with vl/889 at line 9 against 3c's GSTR-2B (reverse charge) | the row is set aside with its document: register ITC **82,822.21**, eligible **62,600.00**, on hold **20,222.21**; `ruling.gstr2b_reverse_charge` |
+
+Source for 4l-4o: GSTN, "Advisory on Case Insensitivity in IRN Generation", 4 April 2025,
+https://www.gst.gov.in/newsandupdates/read/592 (read 2026-12-31): from 1 June 2025 document numbers are turned
+into upper case before the IRN is made, in line with GSTR-1, which already ignores case.
 
 For a CA to confirm: that a document the later register no longer has must be decided by a person (4d),
-rather than taken as removed.
+rather than taken as removed; and that two document numbers of one supplier, type and year that differ only in
+upper and lower case are one document (4l-4o).
 
 ## 5. Bank statements that overlap, are exported again or do not run on (ISS-0057, added 2026-12-31, awaiting CA sign-off)
 
