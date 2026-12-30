@@ -5,6 +5,14 @@ milestone: M3
 failing_tests:
 - unit/test_startup.py::test_processes_that_start_together_all_start
 - unit/test_startup.py::test_a_start_beside_running_work_breaks_neither
+- unit/test_startup.py::test_a_start_with_nothing_to_do_changes_and_locks_nothing
+- unit/test_startup.py::test_an_upgrade_beside_work_lets_the_work_go_first
+- unit/test_startup.py::test_guards_are_put_right_one_table_at_a_time
+- unit/test_startup.py::test_a_process_that_ends_in_the_middle_leaves_nothing_half_done
+- unit/test_startup.py::test_a_process_that_hangs_in_the_middle_does_not_keep_the_others
+- unit/test_startup.py::test_two_processes_seed_the_demo_firm_once
+- unit/test_startup.py::test_a_start_waits_for_a_new_file_that_another_one_uses
+- unit/test_startup.py::test_a_start_does_not_wait_for_a_file_for_ever
 expected: |
   init_db is "safe to call repeatedly" (its docstring). Processes that start together all start, and a start
   changes nothing for those that work: tables and triggers that are there are left alone.
@@ -61,3 +69,50 @@ notes: |
   without that table: PostgreSQL, one of the two ended in 6 of 6 tries, and a start afterwards was fine; the old code on its own database the
   same, 6 of 6. API and worker as processes, the worker 0, 0.06 or 0.3 s later: none of 18 ended (old code on its own database: 1 of 18).
   SQLite: 6 of 6 fine.
+
+  TEAM 2 (2026-12-31, 9978b8d): tried again with python -m app worker as processes. 1: an empty database, two together: one ended in 4 of 4. 2: tables there,
+  two together: one ended in 2 of 4. 3: init_db waits for an open transaction that wrote return_versions (still waiting after 4 s, done when it ended).
+  4: SQLite, a new file, three at once: 1 of 24 ended.
+  POINT 4 HAS NO KNOWN FIX. "One change ends all four" was tried for 1 to 3 only. In 315 starts of init_db alone 4 did not show, neither with today's code nor
+  with a trial that repeats PRAGMA journal_mode=WAL, so that trial proves nothing. If it cannot be shown to be gone, say so and leave it open in an issue.
+  ISS-0065 ADDS A FIFTEENTH APPEND-ONLY TABLE, return_figure_documents. Compare with _APPEND_ONLY and not with a number or a list of its own, and it is covered.
+  A TABLE THAT IS DROPPED TAKES ITS TRIGGER WITH IT: _without_tables_added_since() in tests/acceptance_support.py drops tables and calls init_db again, which
+  has to make both anew.
+
+  FIXER-68 (2026-12-31, branch fix/ISS-0075-start-beside-others from 687317b):
+  WHAT WAS BUILT (app/db.py; one line each in app/seed.py and the docstring of app/identity.py):
+  - ONE AFTER THE OTHER: init_db works in one transaction that first takes an advisory lock of its own (take_turn). Only starts take it, no request does.
+    It creates the tables that are missing, each with its guard, and fills in the membership holders. If the process dies there, none of it stays; if it
+    hangs, PostgreSQL ends its transaction after 30 s and the next one goes on. Seeding the demo firm takes the same turn: two APIs could collide in it.
+  - NOTHING IS TOUCHED THAT IS RIGHT: a trigger is compared by the columns of pg_trigger (switched on, its function, when and for which rows and columns it
+    runs), the function by its text and language. Not by pg_get_triggerdef, whose wording is up to the PostgreSQL version.
+  - A GUARD OF A TABLE IN USE THAT IS NOT RIGHT is made again, one table and one transaction at a time. With all in one, a start never got through beside
+    three people editing without a pause (stopped after 150 s).
+  - A TABLE THAT OTHERS WRITE TO is waited for 200 ms, well below the 1 s after which PostgreSQL looks for deadlocks. Then the start lets go of everything
+    and tries again after 1, 2, 4 ... 30 s, for as long as it takes. The log says so each time. It never goes on without a guard.
+  - POINT 4, THE CAUSE: PRAGMA journal_mode=WAL, the first thing every connection does. SQLite does not wait there, whatever the timeout. Every statement
+    of whole workers was written down, their first connections made in the same moment: in 23 of 40 tries at least one of three ended (36 workers), each at
+    this statement and at once, while another was at the same one. No other statement failed. It is now tried again for up to the 30 s any other wait has.
+    Same probe after it: the error came 109 times in 100 tries (three and five workers), and no worker ended. Two tests hold the lock themselves.
+
+  CHECKED, today's code first, on PostgreSQL 17 and SQLite, with processes:
+  - TOGETHER, in the same moment, on a database that is empty, complete, or lacks one, two or six tables. Today: one ended in 150 of 150 tries on PostgreSQL,
+    18 of 30 on a new SQLite file. Now: none in 325 tries with two, three and six processes on PostgreSQL, 420 on SQLite. API and workers as they are run: the same.
+  - BESIDE WORK (three people editing without a pause, a worker with tasks), today: 12 of 19 starts ended and 11 edits were answered 500; with five new tables 20
+    of 21 ended, 3 edits. Now: 1130 starts, 860 upgrades with the old processes still running (428 with five tables, 432 with ISS-0065's) and 148 starts
+    with every guard gone: all fine, every edit 200, the audit chain verifies. The slowest edit took 0.17 s.
+  - ENDED IN THE MIDDLE: 40 starts killed, nothing left of them, the three others fine. 5 frozen: the others went on after 30 s.
+  - STEP BACK: code from before starts on this database and this code after it; neither finds the other's guards wrong.
+  - AN ORDINARY START of init_db takes 9 ms on PostgreSQL (13 before) and 3 ms on SQLite (3 before).
+  - 36 wrong builds, each caught by unit/test_startup.py (one only after a case was added for it). 56 runs of that file, three or four side by side: no failure.
+  - Put together with main 342655b (ISS-0065) in a copy: no conflict, all unit tests pass on both databases.
+
+  WHAT IS LEFT:
+  - A transaction that never ends (a psql session left open after a write) keeps an upgrade waiting for as long. While it waits, others who write to that table
+    wait up to 200 ms at each try. A guard put right waits for readers too, so also for a backup that is running (pg_dump).
+  - An API that waits there does not hear SIGTERM or Ctrl-C until it is through, as before; Docker ends it after 10 s. A worker ends at once.
+  - A new table locks those it refers to one by one. If a start waited almost 200 ms for five of them in a row, a request could still end in a deadlock. Not seen.
+  - Code from before this fix, started beside work (a step back), still does all of the above. So does an old and a new version started in the same moment
+    on a database that lacks tables.
+  - SQLite: a guard is put back when it is gone, not compared, as before. A start there takes its turn to write like any request, for up to 30 s.
+  - Not tried: another PostgreSQL version than 17, and a real make up (Docker).

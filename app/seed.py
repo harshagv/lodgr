@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app import audit
 from app.config import ROOT
+from app.db import take_turn
 from app.models import Client, Tenant
 
 DEMO_TENANT = "demo-firm"
@@ -20,6 +21,7 @@ def seed_demo(factory: sessionmaker[Session], clients_file: Path = CLIENTS_FILE)
     records = json.loads(clients_file.read_text(encoding="utf-8"))
     added = 0
     with factory.begin() as session:
+        take_turn(session)  # another process may be starting on the same new database
         if session.get(Tenant, DEMO_TENANT) is None:
             session.add(Tenant(id=DEMO_TENANT, name="Demo Practice (synthetic data)", demo=True))
             session.flush()

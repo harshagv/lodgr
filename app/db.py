@@ -7,14 +7,31 @@ the queue and a transaction-scoped advisory lock for the audit chain.
 
 from __future__ import annotations
 
+import logging
+import sqlite3
+import time
+from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import Engine, create_engine, event, text
+from sqlalchemy import Engine, create_engine, event, inspect, text
 from sqlalchemy.engine import make_url
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.config import DB_POOL_SIZE_DEFAULT, DB_POOL_TIMEOUT_DEFAULT
+
+log = logging.getLogger("lodgr.db")
+
+_SQLITE_TIMEOUT = 30.0  # seconds a connection waits for another one's lock on the file
+_PG_START_LOCK_KEY = 7_316_075  # arbitrary, fixed: one process at a time sets up the tables (init_db)
+# How long init_db waits for a table that others use. Far below PostgreSQL's deadlock_timeout (1 s), so that it
+# has given up before a request that waits for it in turn could be ended as part of a deadlock.
+_PG_TABLE_WAIT = "200ms"
+_PG_LOCK_NOT_AVAILABLE = "55P03"  # SQLSTATE lock_not_available: _PG_TABLE_WAIT is over
+_PG_HANGS_AFTER = "30s"  # a start that sends nothing for so long, in the middle, does not go on
+_FIRST_WAIT, _LONGEST_WAIT = 1.0, 30.0  # seconds between two tries of init_db
 
 
 class Base(DeclarativeBase):
@@ -38,7 +55,10 @@ def make_engine(
     else:
         pool = {}  # an in-memory database has one connection per thread (SingletonThreadPool), no pool
     engine = create_engine(
-        url, connect_args={"check_same_thread": False, "timeout": 30}, hide_parameters=True, **pool
+        url,
+        connect_args={"check_same_thread": False, "timeout": _SQLITE_TIMEOUT},
+        hide_parameters=True,
+        **pool,
     )
 
     @event.listens_for(engine, "connect")
@@ -46,7 +66,7 @@ def make_engine(
         # Let SQLAlchemy own transaction boundaries so "begin" below really starts them.
         dbapi_conn.isolation_level = None
         cur = dbapi_conn.cursor()
-        cur.execute("PRAGMA journal_mode=WAL")
+        _use_wal(cur)
         cur.execute("PRAGMA foreign_keys=ON")
         cur.close()
 
@@ -55,6 +75,21 @@ def make_engine(
         conn.exec_driver_sql("BEGIN IMMEDIATE")
 
     return engine
+
+
+def _use_wal(cur: sqlite3.Cursor) -> None:
+    """Put the file in WAL mode, which it keeps. While processes that start together do this to a new file,
+    SQLite answers "database is locked" at once instead of waiting, so the waiting is done here."""
+    deadline = time.monotonic() + _SQLITE_TIMEOUT
+    while True:
+        try:
+            cur.execute("PRAGMA journal_mode=WAL")
+            return
+        except sqlite3.OperationalError as exc:
+            busy = exc.sqlite_errorcode & 0xFF == sqlite3.SQLITE_BUSY  # without what the extended code adds
+            if not busy or time.monotonic() > deadline:
+                raise
+        time.sleep(0.01)
 
 
 def is_postgres(session_or_engine: Session | Engine) -> bool:
@@ -95,34 +130,106 @@ _APPEND_ONLY_SQLITE = [
     for op in ("UPDATE", "DELETE")
 ]
 
-_APPEND_ONLY_POSTGRES = [
-    """CREATE OR REPLACE FUNCTION lodgr_audit_append_only() RETURNS trigger AS $$
-       BEGIN RAISE EXCEPTION '% is append-only', TG_TABLE_NAME; END; $$ LANGUAGE plpgsql""",
-    *(
-        stmt
-        for table in _APPEND_ONLY
-        for stmt in (
-            f"DROP TRIGGER IF EXISTS {table}_append_only ON {table}",
-            f"""CREATE TRIGGER {table}_append_only BEFORE UPDATE OR DELETE ON {table}
-       FOR EACH ROW EXECUTE FUNCTION lodgr_audit_append_only()""",
-        )
-    ),
-]
+# PostgreSQL: one function for all these tables, and a trigger on each (_guard). The catalog keeps the text
+# between the $$ as it is written here.
+_PG_GUARD = """
+       BEGIN RAISE EXCEPTION '% is append-only', TG_TABLE_NAME; END; """
+_PG_CREATE_GUARD = f"""CREATE OR REPLACE FUNCTION lodgr_audit_append_only() RETURNS trigger
+       AS $${_PG_GUARD}$$ LANGUAGE plpgsql"""
+_PG_GUARD_IN_PLACE = text(
+    """SELECT count(*) FROM pg_proc p JOIN pg_language l ON l.oid = p.prolang
+       WHERE p.oid = to_regprocedure('lodgr_audit_append_only()') AND l.lanname = 'plpgsql'
+         AND p.prosrc = :guard"""
+)
+# The tables whose trigger is as _guard makes it: it runs that function, is switched on, BEFORE UPDATE OR DELETE
+# FOR EACH ROW (tgtype 27 = 2 + 16 + 8 + 1), without a WHEN and for every column. Columns of the catalog, not
+# pg_get_triggerdef: how that words a trigger is up to the PostgreSQL version.
+_PG_GUARDED_TABLES = text(
+    """SELECT c.relname FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
+       WHERE pg_table_is_visible(c.oid) AND t.tgname = c.relname || '_append_only'
+         AND t.tgfoid = to_regprocedure('lodgr_audit_append_only()') AND t.tgenabled = 'O'
+         AND t.tgtype = 27 AND t.tgqual IS NULL AND t.tgattr::text = ''"""
+)
 
 
 def init_db(engine: Engine) -> None:
-    """Create tables and the append-only guard on the audit log, and fill in what a table added
-    since a database was created needs from existing rows. Safe to call repeatedly."""
+    """Create the tables and append-only guards that are missing, put right a guard that is switched off or of
+    another definition (PostgreSQL), and fill in what a table added since a database was created needs from
+    existing rows.
+
+    Any number of processes may call it at once, and while others work (ISS-0075): one after the other, each
+    does what is still to be done. Where that is nothing, it changes nothing and, on PostgreSQL, waits for no
+    request and keeps none waiting; on SQLite it takes its turn to write, like every transaction. A process
+    that ends in the middle leaves no new table without its guard."""
+    for table in _in_turn(engine, _create_what_is_missing):
+        _in_turn(engine, partial(_guard, table=table))
+
+
+def take_turn(session: Session) -> None:
+    """Until this transaction ends, no other process sets up the tables (``init_db``) or the demo firm; one that
+    wants to waits. A process that hangs meanwhile loses its transaction, and so its turn. (On SQLite every
+    transaction has the database to itself.)"""
+    if is_postgres(session):
+        session.execute(text(f"SET LOCAL idle_in_transaction_session_timeout = '{_PG_HANGS_AFTER}'"))
+        session.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": _PG_START_LOCK_KEY})
+
+
+def _in_turn[T](engine: Engine, step: Callable[[Session], T]) -> T:
+    """``step`` in a transaction of its own, once it is this process's turn.
+
+    On PostgreSQL a new table locks the tables it refers to against writers, and a new trigger its own. If one
+    is not free within ``_PG_TABLE_WAIT``, everything is let go, so that the others can go on, and tried again
+    later, for as long as it takes."""
+    wait = _FIRST_WAIT
+    while True:
+        try:
+            with Session(engine) as session, session.begin():
+                take_turn(session)
+                if is_postgres(session):
+                    session.execute(text(f"SET LOCAL lock_timeout = '{_PG_TABLE_WAIT}'"))
+                return step(session)
+        except OperationalError as exc:
+            if getattr(exc.orig, "sqlstate", None) != _PG_LOCK_NOT_AVAILABLE:
+                raise
+        log.warning("cannot set up the tables while others use them; next try in %g s", wait)
+        time.sleep(wait)
+        wait = min(2 * wait, _LONGEST_WAIT)
+
+
+def _create_what_is_missing(session: Session) -> list[str]:
+    """Everything ``init_db`` does but this: tables that were there without their guard are returned, to be guarded
+    in a transaction each. Holding one table while it waits for the next, a start would keep the very request
+    waiting that has the next."""
     from app import models  # noqa: F401  (registers the tables on Base.metadata)
     from app.identity import backfill_membership_holders  # identity imports this module
 
-    Base.metadata.create_all(engine)
-    statements = _APPEND_ONLY_POSTGRES if engine.dialect.name == "postgresql" else _APPEND_ONLY_SQLITE
-    with engine.begin() as conn:
-        for stmt in statements:
-            conn.execute(text(stmt))
-    with Session(engine) as session, session.begin():
-        backfill_membership_holders(session)  # ISS-0035: users created before membership_holders
+    conn = session.connection()
+    there = inspect(conn).get_table_names()
+    Base.metadata.create_all(conn)
+    unguarded: list[str] = []
+    if is_postgres(session):
+        if not session.scalar(_PG_GUARD_IN_PLACE, {"guard": _PG_GUARD}):
+            session.execute(text(_PG_CREATE_GUARD))
+        guarded = set(session.scalars(_PG_GUARDED_TABLES))
+        unguarded = [table for table in _APPEND_ONLY if table not in guarded]
+        for table in unguarded:
+            if table not in there:
+                _guard(session, table)
+    else:
+        for stmt in _APPEND_ONLY_SQLITE:
+            session.execute(text(stmt))
+    backfill_membership_holders(session)  # ISS-0035: users created before membership_holders
+    return [table for table in unguarded if table in there]
+
+
+def _guard(session: Session, table: str) -> None:
+    session.execute(text(f"DROP TRIGGER IF EXISTS {table}_append_only ON {table}"))
+    session.execute(
+        text(
+            f"""CREATE TRIGGER {table}_append_only BEFORE UPDATE OR DELETE ON {table}
+       FOR EACH ROW EXECUTE FUNCTION lodgr_audit_append_only()"""
+        )
+    )
 
 
 def make_session_factory(engine: Engine) -> sessionmaker[Session]:

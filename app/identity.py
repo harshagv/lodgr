@@ -41,7 +41,8 @@ its transaction), so no request that does not change a user or token can be in a
 
 Key (``_user_lock_key``): the two-int4 advisory key space, (``_PG_USER_LOCK_CLASS``, the first 32
 bits of SHA-256 of the user id as a signed int). PostgreSQL keeps that space apart from the bigint
-keys (the audit chain's ``audit._PG_LOCK_KEY``, ``_PG_HOLDERS_LOCK_KEY``), so they never collide.
+keys (the audit chain's ``audit._PG_LOCK_KEY``, ``_PG_HOLDERS_LOCK_KEY``, ``db._PG_START_LOCK_KEY``), so
+they never collide.
 Two users whose ids share the 32 bits share a lock: that only serialises their requests and changes
 more than needed (and can turn two changes of them into a 409 cycle), never lets one through early.
 
