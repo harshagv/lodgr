@@ -31,7 +31,7 @@ related:
 - ISS-0103
 severity: low
 needs_human: false
-claimed_by: null
+claimed_by: fixer-75
 attempts: []
 notes: |
   Found by the orchestrator while checking ISS-0095 (1), and by Team 2 (2; 2026-12-31). THE CAUSE IS KNOWN: ISS-0061 names the exception for lines that net to nil

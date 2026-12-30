@@ -22,7 +22,7 @@ related:
 - ISS-0062
 severity: low
 needs_human: false
-claimed_by: null
+claimed_by: fixer-75
 attempts: []
 notes: |
   Left by fixer-73 in ISS-0057 for both countries; tried by Team 2 (2026-12-31). Not a duplicate.
