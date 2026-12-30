@@ -38,10 +38,10 @@ notes: |
   PROPOSED for rule 2, after "wherever it stands there": "There the comma of an amount counts as one of a list where the amount's last three digits and
   the digits behind it, with spaces or dashes between, have 8 digits or more, and those behind it alone have not ("063 123,456 789 012" is a BSB and an
   account number). Then the numbers on either side are masked, and the amount is lost."
-  THE COST, what the product does already. 1,500 facts for each line, a code or an account number, an amount with commas, and more digits in groups:
+  THE COST, what the product does already. 1,500 facts for each line, a ledger code of 3 to 6 digits, an amount with commas, and more digits in groups:
     digits behind the amount      amount not whole      ledger code before it masked
     0 to 4                         0 %                    0 %
-    5 to 7                       100                     83
+    5 to 7                       100                     89 to 100, the longer the code the more
     8 to 10                        1                      1
     {"wages_account": "4010 12,000 123 45"} becomes ••1012,••••2345, and "4010 12,000 15 09 26" ••1012,•••••0926. Only in the audit log: the profile itself
     stays as it was entered.
