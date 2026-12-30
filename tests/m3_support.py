@@ -208,13 +208,17 @@ Interfaces (defined by Team 1 for M3; Team 3 builds them)
    ``{"code", "message", "fields", "lineage"}``.
    - It stands beside ``content``, as ``missing`` does, in every answer that is a whole return. So it is in no version, dry
      run, approval or export, and it is not a flag: nobody has to acknowledge it.
-   - Today a GSTR-3B has the two findings of an ITC match that is made (tests/scenarios/in/test_itc_match_in.py,
+   - A GSTR-3B has the two findings of an ITC match that is made (tests/scenarios/in/test_itc_match_in.py,
      ``register_findings``): ``repeated_documents`` and ``number_written_differently``. ``code`` is the finding, ``fields`` are the
      four of 4(A)(5), ``lineage`` is the finding's. ``message`` says what was noted and what to do if it is wrong; for a
      number written differently also how many documents and that upper and lower case was ignored. How each number is
      written is in the match, not here. A BAS has no notes yet: an empty list.
+   - It has the same two of its sales registers when several were put together (ISS-0105;
+     tests/scenarios/in/test_sales_registers_in.py item 12): ``fields`` are then the twenty of Table 3.1, and how each number is
+     written is in the draft's task. They stand beside those of the match, so one code can be there twice, once for each table.
    - A note never says why a figure is unknown: that is ``missing``. Where 4(A)(5) is unknown but the match is made (documents
-     await a ruling, a credit note is not matched) its notes are there; where registers disagree there is no match, so none.
+     await a ruling, a credit note is not matched) its notes are there; where registers disagree there is no match, so none. Nor
+     has Table 3.1 any where its sales registers do not fit together.
    - Each draft sets them, also one that gives the version the return had. Nothing else changes them: no edit or clear, also
      not of a figure they are about, no step of the workflow, no upload, withdrawal or refused redraft.
    - null: the last draft was made before notes were kept, and nobody knows whether there was something to say. An empty

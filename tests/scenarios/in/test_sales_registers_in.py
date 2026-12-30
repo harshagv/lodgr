@@ -92,8 +92,9 @@ figure and the files are named.
     the wrong register can be withdrawn. The task's ``summary`` says it too, for whoever reads only that: from how many
     sales registers the table was put together and how many documents are on more than one and were counted once; or how many
     sales registers do not fit, and that one can be withdrawn. No customer's name or GSTIN stands in a finding or the
-    summary. When a return has ``notes`` (ISS-0106), the two findings of a table that is given are notes too: ``code`` the
-    finding, ``fields`` the twenty of Table 3.1. The others are not, as ``missing`` says why a figure is unknown.
+    summary. The two findings of a table that is given are ``notes`` of the return too, beside those of the ITC match
+    (tests/m3_support.py item 6; ISS-0106): ``code`` the finding, ``fields`` the twenty of Table 3.1, ``lineage`` the finding's. The
+    others are not, as ``missing`` says why a figure is unknown.
 
 NOT COVERED, because no file shows it:
 - cash sales only, under two names and with two totals (the first half of the month in one file, the whole month in the
@@ -816,6 +817,50 @@ def test_withdrawing_one_of_several_registers(harness: Harness) -> None:
     assert not task["result"]["data"].get("register_findings")
     september.withdraw(["hosur.csv", "peenya-again.csv"])
     september.says(september.now(), [], ["hosur.csv", "peenya-again.csv"])
+
+
+def test_return_notes_what_was_counted_once(harness: Harness) -> None:
+    """Golden: README 2; in-reco-2026q2 README sections 4a and 4l. Hosur Road's register, a copy with the numbers in small
+    letters, and Peenya's; and the purchase register, uploaded twice with a credit note in small letters. Who signs sees
+    the return and not the task: it has both notes about the twenty figures of Table 3.1, with the lines of the task's
+    findings, beside the two about 4(A)(5) and not in their place. With a register that contradicts Hosur Road's there is
+    no figure, so Table 3.1 has no note, and those of the match stay. Sources: tests/m3_support.py item 6; the user's
+    decision of 2026-12-31 on numbers in upper and lower case (ISS-0069)."""
+    books = in_document(PURCHASE_REGISTER).replace(b"SS/CN/0032", b"ss/cn/0032")
+    files = {
+        "hosur.csv": _file(HOSUR),
+        "small.csv": _file(_numbers(HOSUR, str.lower)),
+        "peenya.csv": _file(PEENYA),
+        "books.csv": books,
+        "books-again.csv": books.replace(b"\n", b"\r\n"),
+        GSTR2B: in_document(GSTR2B),
+        "wrong.csv": _file(_change(HOSUR, CLASHES["taxable-value"])),
+    }
+    september = September(harness, files, [name for name in files if name != "wrong.csv"])
+    ret = september.draft([])
+    assert _amounts(ret) == TABLES["both-branches"]
+    assert "notes" in ret, "the return has no place for a note (tests/m3_support.py item 6, notes; ISS-0106)"
+    codes = ["number_written_differently", "repeated_documents"]
+    table_3_1, itc = ([f for f in GOLDEN if f.startswith(row)] for row in ("3.1", "4(A)(5)"))
+    assert (len(table_3_1), len(itc)) == (20, 4)
+    about = sorted((sorted(note["fields"]), note["code"]) for note in ret["notes"])
+    assert about == [(sorted(fields), code) for fields in (table_3_1, itc) for code in codes]
+
+    notes = {n["code"]: n for n in ret["notes"] if sorted(n["fields"]) == sorted(table_3_1)}
+    task = task_as(harness, september.firm.preparer, september.task_id)
+    found = {f["finding"]: sorted_refs(f["lineage"]) for f in task["result"]["data"]["register_findings"]}
+    assert {code: sorted_refs(note["lineage"]) for code, note in notes.items()} == found
+    names = {document_id: name for name, document_id in september.ids.items()}
+    copy = sorted_refs([lineage_name(ref, names) for ref in notes["repeated_documents"]["lineage"]])
+    assert copy == sorted_refs(_at("small.csv", *range(2, 7)))
+    assert all(set(note) == {"code", "message", "fields", "lineage"} for note in notes.values())
+    assert notes["repeated_documents"]["message"].strip()
+    written = notes["number_written_differently"]["message"]
+    assert "lower case" in written and re.search(r"\b4\b", written), written
+
+    september.upload(["wrong.csv"])
+    unknown = september.draft(["hosur.csv", "small.csv", "wrong.csv"])
+    assert sorted((n["fields"], n["code"]) for n in unknown["notes"]) == [(itc, code) for code in codes]
 
 
 def test_one_register_with_both_sales_settles_a_number_used_twice(harness: Harness) -> None:

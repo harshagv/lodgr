@@ -4,6 +4,8 @@ The user on document numbers in upper and lower case, 2026-12-31: "Yes one docum
 report <or other relevant place/section>" (ISS-0069). The findings report has the note; whoever reviews or approves the
 return sees the return. CLAUDE.md "Human-in-the-loop and safety" (a qualified accountant reviews and signs) and
 non-negotiable 5. The rule is ``notes`` in tests/m3_support.py, item 6. No figure, version or flag changes.
+The drafts here have one sales register, so all their notes are about Table 4(A)(5); those about Table 3.1 have their case
+in tests/scenarios/in/test_sales_registers_in.py (ISS-0105).
 Golden: in-gstr3b-2026-09, in-reco-2026q2 (README sections 3c, 4a, 4d and 4l), au-bas-2026q1.
 """
 
