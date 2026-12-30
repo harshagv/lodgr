@@ -50,7 +50,8 @@ notes: |
   with hundreds of equal payments and almost no balances. It is a bug all the same because a client user, who is not of the
   firm, can prepare it, and because nothing tells the firm why its tasks stand still (ISS-0079).
 
-  ROUTE: fixer. READY: ISS-0061, which this waited for, is merged. ISS-0091 changes other functions of the same module (_group(), _closed()); not both at once.
+  ROUTE: fixer. READY: ISS-0061, which this waited for, is merged. But AFTER ISS-0091, which changes _group(), _closed() and _narrow()
+  in the same module and has its tests (2026-12-30); both may raise REVISIONS.
   The failing_tests id is NOT YET WRITTEN: the fixer adds it in unit/ (rename freely, then update this list), with both inputs.
   FOR THE FIXER, not tried: one limit for the whole run on the steps of _ways() and _room(), beyond which a pair is left open. Begin with _ways().
   - That is what MAX_LINKS already means for a pair, so the contract and the findings stay. The result must not depend on the order of the uploads.

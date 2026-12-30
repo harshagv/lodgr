@@ -227,6 +227,45 @@ Rulings and reasons (the full contract is in the test module's docstring):
   chance in another; the contract says so under "Not detectable". Calling them all unknown would lose one right
   result in five on days that come back to a balance.
 
+## ISS-0091 variants (added 2026-12-30, awaiting CPA sign-off)
+
+`checked_by` stays null for these too. Several files of one day that state no balance. The bank's own record of
+each, July 2026, from 100.00, amount and balance after it; (n) is its n-th line. A line in *italics* is alone in a file
+that leaves its balance out; the others are in files with every balance. Synthetic data; the Xero
+organisation is unchanged, so its feed has none of these lines.
+
+| Bank | Lines | Net |
+|---|---|---|
+| D | *1 Jul -5.00* 95.00; 1 Jul -13.00 82.00; *1 Jul +45.00* 127.00; 2 Jul -7.00 120.00 | **20.00** |
+| E | 2 Jul +30.00 130.00, -20.00 110.00 (one file), *+8.00* 118.00, *-4.00* 114.00, +9.00 123.00 | **23.00** |
+| F | *1 Jul -5.00* 95.00; 1 Jul -13.00 82.00; *1 Jul +45.00* 127.00; 2 Jul -5.00 122.00; *2 Jul +5.00* 127.00 | **27.00** |
+| G | 1 Jul +1.00 101.00; *2 Jul +2.50* 103.50; 2 Jul -20.00 83.50; *2 Jul +0.70* 84.20; *3 Jul +6.00* 90.20; *3 Jul -3.10* 87.10; *4 Jul +4.40* 91.50; 4 Jul +11.00 102.50, -12.00 90.50 (one file); *4 Jul +0.35* 90.85; 5 Jul +1.00 91.85 | **-8.15** |
+| H | 1 Jul +1.00 101.00; 2 Jul *+1.10* 102.10, *+2.20* 104.30, *+3.30* 107.60, -20.00 87.60, *-5.05* 82.55, *-6.06* 76.49, *-7.07* 69.42; 3 Jul -1.00 68.42 | **-31.58** |
+| I | 1 Jul +1.00 101.00; 2 Jul *+2.50* 103.50, -20.00 83.50, *+8.00* 91.50, *-4.00* 87.50, +9.00 96.50, *+0.70* 97.20; 3 Jul -1.00 96.20 | **-3.80** |
+| J | 2 Jul +1.00 101.00, *+1.10* 102.10, *+2.20* 104.30, *+3.30* 107.60, *+4.40* 112.00, *+5.50* 117.50, *+6.60* 124.10, -1.00 123.10 | **23.10** |
+
+| Variant | Statements | Expected |
+|---|---|---|
+| (ag) one before, one after | D | **ok**, opening null, closing 120.00; `balance_not_stated`: D(1). 82.00 + 45.00 - 7.00 = 120.00, so +45.00 is after the -13.00; -5.00 after it too would give 115.00. With all of D and 3 July +1.00: 100.00 to 121.00, net **21.00** |
+| (ah) two in one gap | E | **ok**, 100.00 to 123.00, no finding. From 110.00 to 123.00 - 9.00 = 114.00 is 4.00 = 8.00 - 4.00. With 1 July +1.00 from 99.00, all of E and 3 July +1.00: 99.00 to 124.00, net **25.00** |
+| (ai) more than one place | F | **ok**, net 27.00, opening and closing null, `line_order_not_settled`: all lines. From 82.00 to 122.00 + 5.00 = 127.00 is 45.00 = F(3), as the bank has it; or F(1) + F(3) + F(5) = -5.00 + 45.00 + 5.00, and then the files run from 95.00 to 122.00. The same with the +45.00 in 28 files. With all of F and 3 July +1.00: 100.00 to 128.00, net **28.00** |
+| (aj) the day before settles it | F and 30 June +1.00 100.00 | **ok**, net 27.00, both null because the first and the last line state none; `balance_not_stated`: F(5) only |
+| (ak) four days | G | **ok**, 100.00 to 91.85, no finding |
+| (al) three before, three after | H | **ok**, 100.00 to 68.42, no finding |
+| (am) in a gap and around it | I | **ok**, 100.00 to 96.20, no finding |
+| (an) six in one gap | J | **ok**, 100.00 to 123.10, no finding. From 101.00 to 123.10 + 1.00 = 124.10 is 23.10, the sum of the six |
+| (ao) something is missing | E without -4.00; with -5.00, or -4.00 of 1 July, in its place; E with a gap of 8.00 and one file of +4.00 uploaded twice, or a file with +8.00 and +1.00; D with -6.00 for -5.00, after 30 June 100.00 | `balances_do_not_run_on`: **unknown**; the last one ok if the break is between 30 June and the period |
+| (ap) a repeat in doubt | E and a file with 2 July +9.00, no balance | **unknown**, `repeat_not_settled` only: E(5) and that line |
+| (aq) more than can be tried | thirty files of 2 July without a balance and one with; alone, or with 1 and 3 July; or the thirty between two with | the right totals, or null balances, or a break with `line_order_not_settled` beside it |
+
+Rulings and reasons (the full contract is in the test module's docstring):
+
+- **A break says that something is missing.** Where one order of the files runs on, nothing shows that. The advice to
+  look for a statement that does not exist is worse than none.
+- **The price: a missing file that the others hide.** The more places are tried, the more often files without balances
+  fill by chance the gap of one that is missing. Measured in ISS-0091: one or two real breaks in a thousand.
+- **A balance that depends on a guess is null**, as in (v).
+
 ## ISS-0055 variants (added 2026-12-22, awaiting CPA sign-off)
 
 Feed lines of 25 September with no transaction and no statement line, added to `sim/xero.json` in the

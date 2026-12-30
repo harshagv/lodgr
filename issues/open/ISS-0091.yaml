@@ -3,9 +3,16 @@ title: 'ledger_vs_feed: two or more files of one day without balances are tried 
 kind: bug
 milestone: M2
 failing_tests:
-- tests/scenarios/au/test_ledger_vs_feed_au.py::test_statements_without_balances_before_and_after_the_others_of_their_day
-- tests/scenarios/au/test_ledger_vs_feed_au.py::test_two_statements_without_balances_close_a_gap_together
-- tests/scenarios/au/test_ledger_vs_feed_au.py::test_an_end_is_open_when_the_place_of_a_statement_without_balances_is_not_settled
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_statements_without_balances_before_and_after_the_others_of_their_day[one-each]
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_statements_without_balances_before_and_after_the_others_of_their_day[one-each-on-two-days]
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_statements_without_balances_before_and_after_the_others_of_their_day[four-days]
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_statements_without_balances_before_and_after_the_others_of_their_day[three-each]
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_two_statements_without_balances_close_a_gap_together[two]
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_two_statements_without_balances_close_a_gap_together[two-and-one-on-either-side]
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_two_statements_without_balances_close_a_gap_together[six]
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_an_end_is_open_when_the_place_of_a_statement_without_balances_is_not_settled[five]
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_an_end_is_open_when_the_place_of_a_statement_without_balances_is_not_settled[thirty-two]
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_too_many_statements_without_balances_to_try_every_place[in-a-gap]
 expected: |
   balances_do_not_run_on means that "a statement is missing, or one is of another account" (docstring of
   tests/scenarios/au/test_ledger_vs_feed_au.py, "The bank statements"). Where the files have every line and one order of them runs on, nothing
@@ -44,7 +51,7 @@ notes: |
   SEVERITY medium, as ISS-0058: a complete record is unknown, with a wrong reason. By 3 alone it would be low. Rare in practice: three files of one
   day, two of them exported without balances.
 
-  ROUTE: Team 1 (the failing_tests ids are NOT YET WRITTEN; rename freely, then update this list), then a fixer.
+  ROUTE: a fixer, once the user has confirmed THE COST (Team 1's note at the end).
   FOR TEAM 1, PROPOSED for "Order", in place of its last sentence: "Statements without balances stand wherever the stated balances of their day and of
   those around it allow: one or several together between two others if they close the gap, and each by itself before or after the others.
   Nothing is missing there. Where more than one place fits and the opening or closing balance depends on it, that one is null and
@@ -99,3 +106,37 @@ notes: |
      balances can fill the gap by chance as well. 4,060 of 369,385 accounts with ordinary amounts or refunds and a file missing, tried with the
      module alone. The files that are there do run on, so nothing shows it but feed lines without a statement line.
      RECOMMENDED: name it under "Not detectable, so not promised", which has only gaps at the ends and one beside a repeat in doubt.
+
+  TEAM 1 (2026-12-30, main 6597eb0): all three examples reproduced through the API, in every upload order.
+  RULED (docstring of tests/scenarios/au/test_ledger_vs_feed_au.py, "Order", in place of its last sentence): the proposal, and beyond it
+  - each statement stands there once and whole; one of another day never fills a gap of this one;
+  - how many are tried is the fixer's to choose. Tests hold six in one gap, and three before with three after; more is not needed.
+    WHAT IS NOT TRIED IS NOT SETTLED: the balance that depends on it is null, and a break of that day has line_order_not_settled beside
+    it (new: today such a break stands alone);
+  - a balance is null if it depends on the place, also by way of the day beside; line_order_not_settled says so, with the lines of each such day.
+    If the first or last line itself states none, it is null as before, with balance_not_stated or, where the day before settles it, nothing.
+  THE COST, for the user to confirm before the merge: a file that is missing is hidden more often, because the others close its gap by
+  chance. Team 2: 519 of 263,959 real breaks (0.2 %) are no longer named. My trial, other accounts (640,036 with a file missing): 381 of 382,774
+  (0.1 %); 365 of these runs still have another finding, 4 are repeat_not_settled, and 12 are ok and say nothing: 3 in 100,000. In return
+  3,055 of 3,164 false breaks are gone (412,844 accounts with every file; 3,054 right now, one with a pair of lines that nets to nil taken from
+  another file); 36 are repeat_not_settled, 73 stay, most where files overlap. 40 lose an opening or closing balance that was right by luck, 12 a
+  wrong one. Files of whole days: no change at all. 20,731 accounts in six upload orders each: no difference.
+  THE THREE POINTS: 1 taken as recommended. In doubt it would lose seven right results for each wrong one it stops; "Not detectable" says it now.
+  2 taken: half a sentence there. 3 taken: named there, together with the cost above, as it is the same thing.
+
+  TESTS: 22 cases ("ISS-0091 variants" of the golden README). 10 fail on 6597eb0. 12 are guards that pass: the advised statement uploaded
+  (3), a gap that is not closed (6), a repeat in doubt beside a gap, and thirty files alone or between two days (2).
+  FOR THE FIXER, by a trial build that passes all of them (not committed; both whole acceptance suites and all unit tests on SQLite with only the
+  failures of ISS-0038 and ISS-0066; together with the trial of ISS-0066 also on PostgreSQL). NO UNIT CASE HAS TO CHANGE.
+  - _Option has the blocks that go before (a tuple) in place of blanks_first; _Group.lines() puts the rest after.
+  - _group(): one option for each way to divide the rest that gives another opening or closing balance, or another line first or last. Built
+    block by block with a dictionary on these four, so equal ways fall together. Leave out the last two, and an opening balance is given
+    or not by luck (no test holds that).
+  - _closed() takes groups of blocks, the smallest first, and never uses a block twice.
+  - 256 groups, 256 ways to divide, and MAX_CLOSED as it is: 200 such files of one day take 0.1 s, as today.
+  TRAPS. 1. _narrow(): a day with orders that were not tried must not drop the orders of the days beside it, as a loose one does not; else the
+  wrong balance comes back past the limit ([thirty-two]). 2. The first option is the one shown beside a break: all after the others must stay
+  first, or test_a_doubt_before_the_period_hides_no_missing_statement and ..._after_... fail. 3. Tried wrongly: only one of them before the others
+  ([three-each]), two in a gap at most ([six]), a file split into its lines ([a-part-of-a-file]), the first way that fits ([five]), a limit
+  that says nothing ([thirty-two], [in-a-gap]). All are caught.
+  SIDE BY SIDE with ISS-0066: yes, no file in common. ISS-0090 has to wait for this one.
