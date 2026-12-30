@@ -56,3 +56,8 @@ notes: |
   TEAM 2 (2026-12-25, main 6d14422): 27d021e (ISS-0081) added two append-only tables, so 3 locks thirteen, and AN UPGRADE now
   meets 1: with two tables missing, one of two processes that started together ended in 10 of 10 tries, and a start
   afterwards was fine (fixer-58, PostgreSQL; the same on the code before with two tables taken away). Not measured again.
+
+  FIXER-64 (2026-12-30): ISS-0066 added one append-only table, so 3 locks fourteen. Two starts forced into the same moment on a database
+  without that table: PostgreSQL, one of the two ended in 6 of 6 tries, and a start afterwards was fine; the old code on its own database the
+  same, 6 of 6. API and worker as processes, the worker 0, 0.06 or 0.3 s later: none of 18 ended (old code on its own database: 1 of 18).
+  SQLite: 6 of 6 fine.

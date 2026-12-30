@@ -50,8 +50,7 @@ notes: |
   with hundreds of equal payments and almost no balances. It is a bug all the same because a client user, who is not of the
   firm, can prepare it, and because nothing tells the firm why its tasks stand still (ISS-0079).
 
-  ROUTE: fixer. READY: ISS-0061, which this waited for, is merged. But AFTER ISS-0091, which changes _group(), _closed() and _narrow()
-  in the same module and has its tests (2026-12-30); both may raise REVISIONS.
+  ROUTE: fixer. READY: ISS-0061 and ISS-0091, which this waited for, are merged.
   The failing_tests id is NOT YET WRITTEN: the fixer adds it in unit/ (rename freely, then update this list), with both inputs.
   FOR THE FIXER, not tried: one limit for the whole run on the steps of _ways() and _room(), beyond which a pair is left open. Begin with _ways().
   - That is what MAX_LINKS already means for a pair, so the contract and the findings stay. The result must not depend on the order of the uploads.
@@ -71,3 +70,7 @@ notes: |
   does not come to an end even then (88 of 99), and one of them is right again: not known. The user accepted the rule with a cost of about 0.1 % of
   the right results, which was measured with two to six files. No change proposed: ten files of one and the same day
   are not to be expected, and one statement with every balance from the day before to the day after settled all 127 that I followed up.
+
+  FIXER-65 (2026-12-30, with ISS-0091): the times of both inputs are unchanged (60 files of up to 1,000 lines: 9.7 -> 9.8 s and 8.5 -> 8.6 s, the module
+  alone). _group() has limits for one day now: MAX_READINGS, MAX_PLACES, MAX_CLOSED, MAX_ORDERS. They do not touch _ways() and _room(), where the
+  time of this issue goes, and there is still no limit for a whole run. REVISIONS["ledger_vs_feed"] is 4.
