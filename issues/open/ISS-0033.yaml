@@ -30,7 +30,7 @@ related:
 - ISS-0032
 severity: medium
 needs_human: false
-claimed_by: null
+claimed_by: fixer-72
 attempts: []
 notes: |
   Medium with needs_human: a policy question. Membership numbers are partly public (ICAI and TPB
