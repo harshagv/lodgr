@@ -55,7 +55,8 @@ Interface (Team 1, 2026-12-23)
    none. No reason: it is on the document. They are the withdrawn documents the result **used**:
    those it names in its lineage, findings, ``data.document_id`` or ``missing``, and a GSTR-2B or a
    ledger export it took as the period's record although that has no line of the period to cite. A
-   document that only has lines of other periods was not used. For a return this is its current
+   document that only has lines of other periods was not used, with one exception, "A statement that settled a
+   balance" below. For a return this is its current
    version, for an export record the version exported; what a version still uses once figures were entered by hand is
    in item 6, "Figure by figure".
    It is worked out when it is read, so no order of withdrawal and run can miss one. Outcome, summary,
@@ -63,6 +64,14 @@ Interface (Team 1, 2026-12-23)
    exactly as they were: the flag is beside them, never in what a version hashes or a person approved.
    A redraft of a draft (item 5 of tests/m3_support.py, with its refusals) reads the documents that are
    left, and its new version is flagged only if it still uses a withdrawn one.
+
+   **A statement that settled a balance** (Team 1 ruling for ISS-0112, 2026-12-31; both countries). A bank
+   statement with lines of other periods only was used by a reconciliation when the opening or the closing
+   balance rests on it: its balance shows in which order a day of the period ran, and without it that
+   balance would be null. That is so too when it shows this only by way of days between. Where several
+   statements would each do alone, at least one of them is on record. A statement that merely runs on with the
+   period was not used, nor was one that only checks lines which state no balance (``balance_not_stated``):
+   a flag that is always there tells nobody anything, and no figure of the result rests on these.
 
    **``sources_recorded``** (added by the build, confirmed by Team 1 on 2026-12-23) stands beside every
    ``withdrawn_documents``. True: everything the result used is on record, so ``[]`` means none of it is
@@ -147,6 +156,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Callable
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -762,6 +772,92 @@ def test_document_of_another_period_does_not_flag_a_result(harness: Harness) -> 
     withdraw_ok(harness, firm.manager, firm.client_id, ids["october.csv"], "Wrong month")
     assert get_return(harness, firm.preparer, return_id) == before
     assert withdrawn_ids(before) == []
+
+
+_IN_HEADER = "Date,Narration,Chq./Ref.No.,Value Dt,Withdrawal Amt.,Deposit Amt.,Closing Balance"
+
+
+def _statement(dataset: str, *rows: tuple[str, str, str]) -> bytes:
+    """A bank statement of 2026 in the layout of the dataset's country: (dd/mm, signed amount, balance after)."""
+    lines = [AU_HEADER if dataset == AU_RECO else _IN_HEADER]
+    for day, amount, balance in rows:
+        out, into = (amount[1:], "") if amount.startswith("-") else ("", amount)
+        extra = "" if dataset == AU_RECO else f",{day}/2026,"  # Chq./Ref.No. and Value Dt
+        lines.append(f"{day}/2026,LINE,{extra}{out},{into},{balance}")
+    return ("\n".join(lines) + "\n").encode()
+
+
+@pytest.mark.parametrize("dataset", [IN_RECO, AU_RECO])
+def test_statement_that_only_settled_a_balance_flags_the_result(
+    harness_factory: Callable[..., Harness], start_simulator: Callable[..., str], dataset: str
+) -> None:
+    """Synthetic: 2 July +500.00 to 1,500.00 and -500.00 to 1,000.00 run on in both orders, so July alone has no
+    opening and no closing balance. Sources: ISS-0062 USER DECISION ("results that used it"), item 5. Each
+    case for a client of its own:
+    (1) 30 June closes at 1,500.00: July is 1,500.00 to 1,500.00, and rests on June's statement alone; May's,
+    which June runs on from, was not used. (2) 30 June comes back to its balance too, and only 29 June, closing at
+    1,500.00, settles it. (3) June closes and August starts at 1,500.00; either would do. (4) July runs one way
+    only, 1,000.00 to 1,300.00: June's statement merely runs on. The result itself never changes."""
+    both_ways = [("02/07", "500.00", "1500.00"), ("02/07", "-500.00", "1000.00")]
+    june = [("30/06", "10.00", "1500.00")]
+    # name: the statements, the opening and closing balance, and those on which these rest
+    cases: dict[str, tuple[dict[str, list[tuple[str, str, str]]], tuple[str, str], set[str]]] = {
+        "alone": (
+            {"may.csv": [("31/05", "5.00", "1490.00")], "june.csv": june, "july.csv": both_ways},
+            ("1500.00", "1500.00"),
+            {"june.csv"},
+        ),
+        "by-way-of-a-day": (
+            {
+                "29-june.csv": [("29/06", "10.00", "1500.00")],
+                "30-june.csv": [("30/06", "500.00", "1500.00"), ("30/06", "-500.00", "1000.00")],
+                "july.csv": both_ways,
+            },
+            ("1500.00", "1500.00"),
+            {"29-june.csv"},
+        ),
+        "either": (
+            {"june.csv": june, "july.csv": both_ways, "august.csv": [("03/08", "20.00", "1520.00")]},
+            ("1500.00", "1500.00"),
+            {"june.csv", "august.csv"},
+        ),
+        "runs-on": (
+            {
+                "june.csv": [("30/06", "10.00", "1000.00")],
+                "july.csv": [("02/07", "500.00", "1500.00"), ("02/07", "-200.00", "1300.00")],
+            },
+            ("1000.00", "1300.00"),
+            set(),
+        ),
+    }
+    h, first = _firm_for(dataset, harness_factory, start_simulator)
+    country, kind = ("au", "ledger_vs_feed") if dataset == AU_RECO else ("in", "bank")
+    profile = load_json(golden(dataset) / "clients.json")["clients"][0]["profile"]
+    books = {} if dataset == AU_RECO else {TALLY: document_bytes(dataset, TALLY)}
+    for name, (statements, balances, needed) in cases.items():
+        h.seed_client(first.tenant_id, f"settled-{name}", "Settled (synthetic)", country, None)
+        firm = replace(first, client_id=f"settled-{name}", files={})
+        url = f"/api/clients/{firm.client_id}/profile"
+        ok(h.api.put(url, headers=firm.partner.auth, json={"profile": profile}), 200, "profile")
+        ids = put_documents(
+            h, firm, books | {n: _statement(dataset, *rows) for n, rows in statements.items()}
+        )
+        task = reconciled(h, firm, kind, ("2026-07-01", "2026-07-31"))
+        assert task["outcome"] == "ok", (name, task["summary"])
+        totals = task["result"]["data"]["totals"]
+        assert (totals["opening_balance_per_bank"], totals["closing_balance_per_bank"]) == balances, name
+        assert (task["sources_recorded"], withdrawn_ids(task)) == (True, []), name
+        for other in [n for n in statements if n != "july.csv"]:
+            withdraw_ok(h, firm.manager, firm.client_id, ids[other], "Wrong account")
+        after = task_as(h, firm.preparer, task["id"])
+        assert _unflagged(after) == _unflagged(task), name
+        flagged = {n for n in statements if ids[n] in withdrawn_ids(after)}
+        if name == "either":
+            assert flagged and flagged <= needed, (name, flagged)
+        elif name == "by-way-of-a-day":  # 30 June's own statement runs between the two, and may be named
+            assert needed <= flagged, (name, flagged)
+        else:
+            assert flagged == needed, (name, flagged)
 
 
 @pytest.mark.parametrize("state", ["draft", "in_review", "approved", "exported"])
