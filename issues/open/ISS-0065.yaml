@@ -11,8 +11,8 @@ expected: |
   out of withdrawn_documents, and so lifts the refusal of ISS-0064 (user decision 7 of 2026-12-23, ISS-0062).
   "Each withdrawn document counts for itself" (tests/scenarios/test_document_withdrawal.py, item 6).
 actual: |
-  Reproduced on main f7816cb, and again on 7c12d65, through the API with golden in-gstr3b-2026-09, September
-  2026:
+  Reproduced on main f7816cb, and all three again on 4611611 (2026-12-30), through the API with golden in-gstr3b-2026-09,
+  September 2026:
   a. A purchase register that disagrees with the right one is uploaded twice (same bytes). The draft leaves
      4(A)(5) unknown. Both wrong uploads are withdrawn and the four figures entered by hand: no figure is
      unknown, missing is empty, yet the second upload is still in withdrawn_documents. Since 6ce1a5e
@@ -22,13 +22,14 @@ actual: |
      3.1 entered: it stays flagged until 4(A)(5), which it has nothing to do with, is entered as well. The
      same the other way: with everything entered, clearing one 3.1 figure flags a withdrawn GSTR-2B again
      although 4(A)(5) is still entered by hand.
-  With two GSTR-2Bs case a does not occur (identical files after the first are not recorded as used).
+  With two GSTR-2Bs case a does not occur (identical files after the first are not recorded as used), nor with a sales
+  register uploaded twice: the flag is gone and the review goes through (200).
   d. New since 12611d5 (ISS-0013); main 807fc9d, golden in-reco-2026q2, reverse-charge variant. 4(A)(5) is unknown for
      ruling.gstr2b_reverse_charge. The four figures are entered by hand, nothing is missing; then the GSTR-2B is
      withdrawn: it is in withdrawn_documents, the review is refused (409 "redraft it"), and so is the redraft.
 suspected_root_cause: |
-  app/withdrawals.py after_edit() (:214) takes "why a figure was unknown" from the version's missing, which
-  does not say enough:
+  app/withdrawals.py after_edit() (:214) takes "why a figure was unknown" from what the return lacked before the edit
+  (app/returns/service.py missing_of(), :334, since ISS-0066), which does not say enough:
   a. missing names each different register once. The run records every upload of it as used
      (app/reconcile/gstr2b_itc.py _registers_disagree, :420), and nothing marks the second as a reason only,
      so after_edit keeps it like a document that gave a figure.
@@ -60,8 +61,8 @@ notes: |
   GSTR-2B. If only one is built, a matters more.
 
   ROUTE: Team 1 first (the failing_tests ids are NOT YET WRITTEN; rename freely, then update this list), and
-  item 6 says at its end that these cases are not tested. Then a fixer. After ISS-0066: after_edit reads the
-  missing that issue corrects. The refusal of ISS-0064 follows the flag by itself, nothing to change there.
+  item 6 says at its end that these cases are not tested. Then a fixer. READY: ISS-0066, which this waited for, is
+  merged. The refusal of ISS-0064 follows the flag by itself, nothing to change there.
   KEEP: a document that gave any figure stays flagged until a redraft, also one with no line to cite.
 
   TEAM 2 (2026-12-25, main 807fc9d): case d added, seen by fixer-55 in ISS-0013 (WITHDRAWALS) and reproduced through the
@@ -79,3 +80,13 @@ notes: |
   figures. init_db adds no column to a table that exists, so this issue needs a table of its own, or that one is given a shape
   that can hold more. The three tests are still to be written, by Team 1, after ISS-0066 is merged: they rest on the user's
   decision 7, not on the ruling of ISS-0066.
+
+  TEAM 2 (2026-12-30, main 4611611): ISS-0066 is resolved. TEAM 1 CAN WRITE THE THREE TESTS NOW, no decision is open: decision 7 says what is expected.
+  - a, c and d tried again, unchanged: a and d end with 409 at the review and a refused redraft; c names the wrong register until 4(A)(5) is entered as well.
+  - THE TESTS SHOULD ASK FOR withdrawn_documents AND THE REFUSAL, not for a shorter missing: that stays the whole list of the last draft while any
+    figure is unknown (ruled for ISS-0066, tests/m3_support.py item 6).
+  - To go with them: "Not tested" at the end of item 6 in tests/scenarios/test_document_withdrawal.py, and in README, for the fixer, "if the return is still
+    flagged once no figure is unknown, redraft it": today that takes clearing every entry first, and with this fixed it is not needed here.
+  - FOR THE FIXER: return_missing holds a list of names and the draft's task, and init_db adds no column to a table that exists. So which documents are
+    only a reason, and for which figures, needs a table of its own, with a row where store_version() writes the one of return_missing.
+    Drafts from before have none: for them today's flag stays.
