@@ -41,6 +41,7 @@ suspected_root_cause: |
 related:
 - ISS-0072
 - ISS-0079
+- ISS-0099
 severity: medium
 needs_human: false
 claimed_by: fixer-68
@@ -116,3 +117,29 @@ notes: |
     on a database that lacks tables.
   - SQLite: a guard is put back when it is gone, not compared, as before. A start there takes its turn to write like any request, for up to 30 s.
   - Not tried: another PostgreSQL version than 17, and a real make up (Docker).
+resolved_on: 2026-12-31
+resolved_by_commit: 0a0949ad3e638aeb3f2794dbad1724a3f4cdfdfd
+resolution: |
+  Fixed in 0a0949a (fixer-68), all four points, 4 included.
+
+  TEAM 2 (2026-12-31): full runs on 0a0949a: unit 3,102 passed, PostgreSQL unit 205 passed, acceptance 1,133 passed / 2 failed on SQLite and on PostgreSQL, the
+  same two tests, both of ISS-0038. The 10 ids of failing_tests pass: four on both databases, two on SQLite only, four on PostgreSQL only.
+
+  CHECKED with processes (scripts not committed); in brackets what TEAM 2 saw on 9978b8d (above):
+  - 1, an empty database, two workers together: none of 4 tries ended one (4 of 4). 2, tables there: none of 4 (2 of 4).
+  - 3, a transaction that wrote return_versions is open: a start is through in 0.1 s and wants no lock that a writer has to wait for (it waited until the other one
+    ended). Three people editing three returns through python -m app serve without a pause: beside 390 starts on PostgreSQL 1,895 edits, all 200, the slowest 0.11
+    s; beside 100 starts on SQLite 830 edits, all 200, the slowest 1.3 s. No start ended with an error, the audit chain verifies.
+  - 4, a new SQLite file, three workers together: 0 of 24 ended (1 of 24). That alone would prove nothing; the cause was found and is held by two tests (above).
+  Upgrades beside old processes were not tried again; fixer-68 and the orchestrator did.
+
+  WHERE THE REST WENT:
+  - An API that waits at its start does not hear a signal: ISS-0099. So is what belongs to it: a start waits WITHOUT END for a table that others use (a psql session
+    left open, a backup). Recommended by fixer-68, the orchestrator and Team 2 as it is; no human has decided it.
+  - LIMITS, stated here; no human has been asked about them. Each needs old and new processes on one database, which README "Upgrading" rules out:
+    a new table locks those it refers to one by one, so a request could still end in a deadlock if a start waited almost 200 ms for five of them (not seen);
+    code from before this fix, started beside work or together with another start, still does all of the above.
+  - SQLite: a guard that is gone is put back, one that was changed is not noticed, as before. A limit: SQLite is for the demo and the tests (CLAUDE.md
+    "Databases").
+  - Another PostgreSQL than 17: docker-compose.yml pins 17, and nothing promises another. A real make up: not tried; ISS-0073 asks for a look at one, it is there.
+  - A guard against TRUNCATE would not be seen by the new comparison: ISS-0096.
