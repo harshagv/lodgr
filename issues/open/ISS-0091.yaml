@@ -51,7 +51,7 @@ notes: |
   SEVERITY medium, as ISS-0058: a complete record is unknown, with a wrong reason. By 3 alone it would be low. Rare in practice: three files of one
   day, two of them exported without balances.
 
-  ROUTE: a fixer, once the user has confirmed THE COST (Team 1's note at the end).
+  ROUTE: a fixer. The user has confirmed the cost (at the end).
   FOR TEAM 1, PROPOSED for "Order", in place of its last sentence: "Statements without balances stand wherever the stated balances of their day and of
   those around it allow: one or several together between two others if they close the gap, and each by itself before or after the others.
   Nothing is missing there. Where more than one place fits and the opening or closing balance depends on it, that one is null and
@@ -151,3 +151,4 @@ notes: |
     the missing file are not in it; 212 of these with balance_not_stated or line_order_not_settled, 92 with no finding. All have round amounts; with
     amounts that hardly repeat there was none in 154,479. That is what "still have another finding" above means: a note, not a stop.
   - Upload order: no difference.
+  USER DECISION (2026-12-30): the rule is accepted as ruled by Team 1, with this cost.
