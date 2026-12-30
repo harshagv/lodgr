@@ -192,3 +192,25 @@ notes: |
     cleared through the old one, a second upload of a file, or one that only awaits a ruling, could stay unflagged while the figure is unknown. Not seen in the
     turns above. Review is refused then, and once the figure is entered the document gave none. The same kind as in ISS-0066.
   - Only a GSTR-3B says what is behind its figures. A form added later has to say it too, or its returns are flagged as before.
+resolved_on: 2026-12-31
+resolved_by_commit: 342655be6c7def485513d3e21b05592c5eb8e1c7
+resolution: |
+  Fixed in 342655b (fixer-67); the ruling and the tests are Team 1's (2026-12-30, above).
+
+  TEAM 2 (2026-12-31): full runs on 0a0949a: unit 3,102 passed, PostgreSQL unit 205 passed, acceptance 1,133 passed / 2 failed on SQLite and on PostgreSQL, the
+  same two tests, both of ISS-0038. All 14 ids of failing_tests pass on both databases.
+
+  CHECKED through the API with files of my own (script not committed), GSTR-3B of September 2026, the same on SQLite and on PostgreSQL:
+  - a, the wrong register uploaded twice, both withdrawn or only the second: flagged until the last of the four figures of 4(A)(5) is entered, then not, and the
+    review goes through (200).
+  - c, two sales registers and no GSTR-2B: with Table 3.1 entered the wrong one is no longer named, though 4(A)(5) is still unknown and missing is as long as
+    before. The review answer then names the unknown figures and no document, and with those entered it is 200.
+  - d, the reverse-charge invoice: with 4(A)(5) entered the withdrawn GSTR-2B is no longer named, 200.
+  - What has to stay: the sales register that gave Table 3.1, withdrawn too, is still named with nothing unknown, and the review is 409 for it alone.
+
+  WHERE THE REST WENT:
+  - AN API PROCESS OF THE OLD CODE at work during an upgrade: no issue. README "Upgrading" (since 3eda021) says to stop Lodgr before the new version starts, and
+    then there is none. Not followed, a document can stay unflagged only while a figure is unknown, when review is refused anyway (above).
+  - A FORM ADDED LATER has to say which documents are behind its figures, or its returns are flagged for too long, never for too short a time: a limit, and stated
+    in the code ("by a computation that does not say", app/withdrawals.py). A BAS needs nothing: no upload is read for it.
+  - RETURNS DRAFTED BEFORE THIS FIX keep the old flag until they are drafted again: ruled by Team 1 (point 5 above), and README says so.
