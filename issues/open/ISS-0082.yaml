@@ -44,7 +44,7 @@ notes: |
   SEARCHED: every slice, split and shortening format in app/, scripts/ and sim/ (web/ has no code yet). RIGHT AS IT IS:
   app/queue.py fail masks, then cuts to 4,000; app/api.py:615 masks a file name before its length is looked at;
   _in_short keeps the first line of a database error, and a line break is never inside a number for the masker;
-  the log is masked record by record, with its traceback. scripts/gate.py:113 cuts lines of test code.
+  the log is masked record by record, with its traceback. scripts/gate.py:122 cuts lines of test code.
 
   ROUTE: fixer. The failing_tests ids are NOT YET WRITTEN: the fixer adds them in unit/ (rename freely, then update
   this list).
