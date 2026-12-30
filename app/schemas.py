@@ -293,6 +293,15 @@ class UserView(BaseModel):
     client_id: str | None
 
 
+class UserSummary(BaseModel):
+    """A user as ``GET /api/users`` lists them for staff who are not partner or manager. The other fields
+    of ``UserView`` are left out, not null: null there means that the user has none."""
+
+    user_id: str
+    name: str
+    role: str
+
+
 class TokenCreate(BaseModel):
     """Body of ``POST /api/users/{user_id}/tokens``."""
 

@@ -67,7 +67,7 @@ from app.config import Mode, Settings, check, load_settings
 from app.connectors import CONNECTORS
 from app.db import init_db, is_postgres, make_engine, make_session_factory
 from app.documents import MAX_DOCUMENT_BYTES, DocumentIntegrityError, DocumentKeyError, DocumentStore
-from app.identity import PREPARING_ROLES, STAFF_ROLES, Role
+from app.identity import PREPARING_ROLES, STAFF_ROLES, USER_RECORD_ROLES, Role
 from app.masking import install_log_masking, mask_text
 from app.models import (
     ApiToken,
@@ -106,6 +106,7 @@ from app.schemas import (
     TokenIssued,
     TokenView,
     UserCreate,
+    UserSummary,
     UserUpdate,
     UserView,
     WithdrawalRequest,
@@ -809,13 +810,18 @@ def _routes(app: FastAPI) -> None:
         return _user_view(user)
 
     @app.get("/api/users")
-    def list_users(session: SessionDep, user: UserDep) -> list[UserView]:
+    def list_users(session: SessionDep, user: UserDep) -> list[UserView] | list[UserSummary]:
+        """All the firm's users. A partner or manager gets every user's whole record; any other staff role
+        gets ``user_id``, ``name`` and ``role`` of every user and no other field, for themselves too. The
+        caller's role at the time of the request decides. A client user gets 403."""
         # A client user may not: the list names the firm's other clients through their users.
         _require_role(user, STAFF_ROLES, "list the firm's users")
-        users = session.scalars(
-            select(User).where(User.tenant_id == user.tenant_id).order_by(User.created_at, User.id)
-        )
-        return [_user_view(u) for u in users]
+        firm_users = select(User).where(User.tenant_id == user.tenant_id).order_by(User.created_at, User.id)
+        if user.role in USER_RECORD_ROLES:
+            return [_user_view(u) for u in session.scalars(firm_users)]
+        # Only these three columns are read, so no other value of a user can reach the answer.
+        rows = session.execute(firm_users.with_only_columns(User.id, User.name, User.role))
+        return [UserSummary(user_id=row.id, name=row.name, role=row.role) for row in rows]
 
     @app.post("/api/users", status_code=status.HTTP_201_CREATED)
     def create_user(body: UserCreate, session: SessionDep, user: UserDep) -> UserView:

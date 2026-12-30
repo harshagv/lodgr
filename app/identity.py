@@ -128,6 +128,9 @@ PersonName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=
 SIGNING_ROLES = frozenset({Role.PARTNER, Role.MANAGER})  # must record a membership
 PREPARING_ROLES = frozenset({Role.PARTNER, Role.MANAGER, Role.PREPARER, Role.ARTICLE})
 STAFF_ROLES = frozenset(Role) - {Role.CLIENT}  # the firm's own people: never scoped to a client
+# See every user's whole record in GET /api/users (the user's decision of 2026-12-11, ISS-0033). It names the
+# roles that do: any other staff role, one added later too, sees user_id, name and role of each user.
+USER_RECORD_ROLES = frozenset({Role.PARTNER, Role.MANAGER})
 
 
 def client_scope(

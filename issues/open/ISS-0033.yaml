@@ -89,3 +89,21 @@ notes: |
   the firm. It holds for the caller's own entry in the list too, and for the role the caller has now. /api/me, the 403 for a client user and
   sign-off records do not change. Two more cases are guards and pass today: the full record for partners and managers, and /api/me.
   ROUTE: a fixer.
+
+  FIXER-72 (2026-12-31, branch fix/ISS-0033-what-the-user-list-shows, base 5b039e1).
+  CHANGED. app/identity.py: USER_RECORD_ROLES, partner and manager, beside the other sets of roles. It names who sees everything, so a staff
+  role that is added one day gets the short list until somebody decides otherwise. app/api.py list_users: these two get what they got; other
+  staff get UserSummary (app/schemas.py: user_id, name, role), and the query for it reads these three columns only. One query says which
+  users, for both. The role is the one read with the token in the same request. /api/openapi.json names both forms and who gets which.
+  README: who sees what. No change to /api/me, the 403, sign-off records, the database or REVISIONS.
+  CHECKED. All eight users of the golden firm through the API: four get eight whole records, three get eight short ones, the client 403.
+  unit/test_user_list.py holds what the acceptance cases do not: a new role (app.identity loaded with one more), a partner made a viewer who
+  keeps the token, beside a second firm, the columns the query reads, and the API description.
+  Ten wrong builds, each caught by at least one case: null instead of left out; the own entry in full; the role from when the token was made;
+  open for a new role; the whole record built, then stripped; every firm's users; managers short; the description as before; client users let
+  in; /api/me short.
+  OTHER ENDPOINTS: every route (29) as viewer, article and preparer, 1,260 requests, wrong ones among them, on a firm with an approved and
+  exported return and a withdrawn document. A membership number of another user came back in the sign-off records of a return only, as the
+  contract says; besides that only what the caller had sent, in a 422. No user was named together with their firm or client.
+  PostgreSQL: the acceptance suite gives there what it gives on SQLite (1,143 pass, the same 25 known failures); the unit tests marked postgres pass.
+  LEFT: nothing of this issue. docs/ and site/ say nothing about the user list.
