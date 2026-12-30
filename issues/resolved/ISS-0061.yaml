@@ -252,5 +252,6 @@ resolution: |
   - The one edge of the period where nothing in the contract says why the break is not named (1 in 968,428 accounts): ISS-0091, there too.
   - Lines that net to nil, a one-day file that lies by chance in another, a missing statement at an edge beside a doubt: "Not
     detectable, so not promised" in the contract, by Team 1's ruling (4b28153).
-  - The time that many files of one day take, and right results that become unknown because the search gives up: ISS-0090.
+  - The time that many files of one day take: ISS-0090. There too, measured by Team 2: with ten files of one day or more this rule makes many more
+    right results unknown than 0.1 %. No fix is proposed.
   - India's reconciliation: ISS-0057.

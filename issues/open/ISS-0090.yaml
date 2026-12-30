@@ -1,5 +1,5 @@
 id: ISS-0090
-title: 'ledger_vs_feed: many files with equal lines of one day keep the only worker busy for minutes, and nothing limits it; meanwhile no other client''s task runs'
+title: 'ledger_vs_feed: dozens of long files with equal lines of one day keep the only worker busy for minutes, and no limit holds for the whole run; meanwhile no other client''s task runs'
 kind: bug
 milestone: M2
 failing_tests:
@@ -8,29 +8,32 @@ expected: |
   A run gives up at a limit instead of taking as long as the files want, as the module says of itself: "are not tried: what
   they would settle is then unsettled" (docstring of app/reconcile/statement_run.py, "Cost").
 actual: |
-  Main 032d2c4, on a laptop. Files of one day; every line has the same amount, and in each file one line
-  states its balance, the others none. All of them end as unknown, repeat_not_settled.
-  - Each file cut at random from the same lines, its first one with the balance (seconds; "before" is 0b3d418):
-      30 files of up to   500 lines    10      before  19
-      30 files of up to 1,000 lines    23      before  49
-      30 files of up to 2,000 lines    47      before over 60
-      60 files of up to 1,000 lines    91
-      30 files of up to 20,000 lines   over 600, stopped
-    Through the task API, 30 files of up to 1,000 lines, 254 KB in all: 23 s.
-  - All files end with the same line and its balance: 30 files of up to 20,000 lines 44, before 2; 60 of up to 5,000 47,
-    before 1. This is the one fixer-61 names in ISS-0058; it got slower with 915de53, the other one faster.
-  IS THERE A LIMIT? No: a document may have 25 MB, and there is none on the documents of a client, the lines of a file or the
-  statements of a run. MAX_WAYS and MAX_LINKS hold for one pair of statements, not for the run.
+  Main ae9e155, on a laptop, processor time of one run in seconds; "before" is 098a0ae, without the fix for ISS-0061. Files of one day; every line has
+  the same amount, and in each file one line states its balance, the others none. All end as unknown, repeat_not_settled.
+    THE FIRST INPUT: each file cut at random from the same lines, its first one with the balance      before      now
+      30 files of up to    500 lines                                                                       10      1.7
+      30 files of up to  1,000 lines                                                                       22      3.3
+      30 files of up to  2,000 lines                                                                        -      6.5
+      60 files of up to  1,000 lines                                                                        -       14
+      30 files of up to 20,000 lines                                                             over 600       48   (before: 032d2c4)
+    THE SECOND: all files end with the same line and its balance
+      60 files of up to  5,000 lines                                                                       45       44
+      30 files of up to 20,000 lines                                                                        -       42
+      60 files of up to 20,000 lines                                                                        -      178
+  Through the task API, the first input with 30 files of up to 1,000 lines, 322 KB in all: 3.8 s with the uploads (23 on 2026-12-26).
+  IS THERE A LIMIT? Not for a run: MAX_WAYS, MAX_LINKS and MAX_AGAIN hold for one pair of statements. The time grows with the lines and with
+  the square of the files. A document may have 25 MB, and there is no limit on the documents of a client, the lines of a file or the
+  statements of a run.
   WHAT IT BLOCKS: the worker does one task at a time and there is one worker (make up, make dev), so every task of every
   client and firm waits. The API is a process of its own and goes on. A run of more than ten minutes outlives its lease: with
-  a second worker it is run twice (ISS-0076).
+  a second worker it is run twice (ISS-0076). By the figures above that takes some 110 files of 20,000 lines (worked out, not tried).
   WHO CAN DO IT: a client user may upload such files; somebody of the firm has to start the match.
-  ORDINARY FILES ARE QUICK: 30 exports of a rolling week over 600 lines 0.01 s, 241 files of one day with all balances 0.2 s.
+  ORDINARY LINES of one day with every balance, 20 to a file, that overlap by 12: 30 files 0.03 (before 0.01), 120 files 1.5 (0.1), 241 files 5.6
+  (0.4).
 suspected_root_cause: |
-  app/reconcile/statement_run.py. The first: _room() (:408), asked again for every pair on hold after each joint (_assemble,
-  :497), goes through all the lines of each file for each step (_places, :398; _overlays, :336). The second: _ways() (:358)
-  lays every file over every other in both directions of both. Since 915de53 it does not stop at the first exact fit where a
-  file has a blank and shows no direction; that is right, and the cost of it.
+  app/reconcile/statement_run.py. _ways() (:375) lays every file over every other in both directions of both (_overlays(), :353): 98 % of the
+  time of the second input, 82 % of the first, 64 % of the ordinary lines in 241 files. It does not stop at the first exact fit where a file has a
+  blank and shows no direction; that is right (ISS-0058), and the cost of it. The rest is _room() (:431) with _leads() (:451).
 related:
 - ISS-0058
 - ISS-0061
@@ -41,37 +44,29 @@ needs_human: false
 claimed_by: null
 attempts: []
 notes: |
-  Team 2, 2026-12-26; the second input was named by fixer-61 in ISS-0058. Not a duplicate: ISS-0074 is about locks.
+  Team 2, 2026-12-26; the second input was named by fixer-61 in ISS-0058. Not a duplicate: ISS-0074 is about locks. Written anew on 2026-12-30 with
+  measurements of 2026-12-27 on ae9e155; what it said before, with those of Team 1, fixer-63 and the orchestrator, is in its history.
   SEVERITY low: nothing wrong is given out, and no real statements look like this. It takes dozens of files of the same day
   with hundreds of equal payments and almost no balances. It is a bug all the same because a client user, who is not of the
   firm, can prepare it, and because nothing tells the firm why its tasks stand still (ISS-0079).
 
-  ROUTE: fixer. The failing_tests id is NOT YET WRITTEN: the fixer adds it in unit/ (rename freely, then update this list), with
-  both inputs.
-  FOR THE FIXER, not tried: one limit for the whole run on the steps of _room() and _ways(), beyond which a pair is left open.
-  That is what MAX_LINKS already means for a pair, so the contract and the findings stay, and no number of a computation has to
-  be raised unless a run that had figures now has none. The result must not depend on the order of the uploads.
-  If ISS-0061 is built as proposed there, _room() is asked more often: do this after it.
+  ROUTE: fixer. READY: ISS-0061, which this waited for, is merged. ISS-0091 changes other functions of the same module (_group(), _closed()); not both at once.
+  The failing_tests id is NOT YET WRITTEN: the fixer adds it in unit/ (rename freely, then update this list), with both inputs.
+  FOR THE FIXER, not tried: one limit for the whole run on the steps of _ways() and _room(), beyond which a pair is left open. Begin with _ways().
+  - That is what MAX_LINKS already means for a pair, so the contract and the findings stay. The result must not depend on the order of the uploads.
+  - It must not undercut the limits for a pair with 30 files: MAX_AGAIN saves right results where MAX_LINKS gives up (fixer-63 in ISS-0061, "MANY
+    FILES OF ONE DAY"). test_many_statements_of_one_day_cut_anywhere_are_one_run notices that.
+  - If a run that had figures then has none, or the other way round, REVISIONS["ledger_vs_feed"] in app/computations.py goes up by one.
+  - Fixer-63: of six runs of 120 files with statements missing in the middle, one says repeat_not_settled instead of the break.
 
-  TEAM 1 (2026-12-26, trial build for ISS-0061, not committed): it matters more after that fix. Files of one day of 20 lines that overlap by
-  12, all balances stated: 30 files 0.1 s, 120 files 2.2 s instead of 0.1, 241 files 14 s instead of 0.4. And with 120 files or more and a
-  statement really missing, the finding can be repeat_not_settled instead of the break, because the search gives up. Unknown either way.
-
-  FIXER-63 (2026-12-27, with the fix for ISS-0061): measured on that fix; laptop, seconds, main -> fix, both at the same load.
-  - THE FIRST INPUT is seven to ten times faster: 30 files of up to 500 lines 13 -> 1.8, of up to 1,000 28 -> 3.2, of up to 2,000 59 -> 6.0; 60 files of
-    up to 1,000 lines 110 -> 13. _places() now looks up where the balances let one statement begin in another, instead of trying every line. Still no
-    limit for the whole run: it grows with the files and the lines as before.
-  - THE SECOND INPUT is as slow as before: 30 files of up to 20,000 lines 53 -> 53, 60 of up to 5,000 58 -> 56. That is _ways(), not touched.
-  - ORDINARY LINES OF ONE DAY, all balances, are slower than on main, faster than in Team 1's trial build. 20 lines that overlap by 12: 30 files
-    0.01 -> 0.03, 120 files 0.1 -> 1.3, 241 files 0.4 -> 5.8 (trial build 0.1, 2.3 and 14). With 241 files two thirds of it are in _ways(), which lays
-    every file over every other because the search of _room() gives up and they stay apart; one third is _room().
-  - Equal lines with every balance, 30 files of up to 1,000 lines: 0.1 -> 0.1; the trial build took 74.
-  - Team 1's remark still holds: of six runs of 120 files with statements missing in the middle, one says repeat_not_settled instead of the break.
-  FOR THE FIXER: begin with _ways(). _room() has two limits for a pair now: MAX_LINKS, and MAX_AGAIN for a second search that saves right results where
-  the first gives up (ISS-0061, "MANY FILES OF ONE DAY"). A limit for the whole run must not undercut them with 30 files, or those are lost again;
-  test_many_statements_of_one_day_cut_anywhere_are_one_run notices that. If a run that had figures then has none, or the other way round,
-  REVISIONS["ledger_vs_feed"] has to go to 4. The failing_tests id is still not written.
-
-  THE ORCHESTRATOR (2026-12-27, review of that fix): files of one day of 8 to 12 lines, one beginning every fourth line, all balances stated, and only
-  eight round amounts in both directions, so that the account comes back to a balance all the time. Right results of 40, main -> fix: 10 files 40 -> 33,
-  15 files 39 -> 24, 20 files 37 -> 18, 30 files 37 -> 13; the others unknown, none wrong. With amounts that hardly repeat all 40 stay right with 30 files.
+  NOT PART OF THIS: right results that the rule of ISS-0061 makes unknown with many files of one day. Files of 8 to 12 lines, one beginning
+  every fourth line, all balances stated, lines that all fall on one day; right results before -> now:
+    files                                                  5          10           15          20          30
+    eight round amounts in both directions, of 40    40 -> 35    36 -> 19    38 -> 22     33 -> 5     24 -> 1
+    eight ordinary amounts, of 200                       -     193 -> 188       -       195 -> 127       -
+    amounts that hardly repeat, of 40                40 -> 40    40 -> 40    40 -> 40    40 -> 40    40 -> 40
+  All that are lost are unknown, none is wrong. IS IT A LIMIT? With 10 and 15 files not: with MAX_LINKS and MAX_AGAIN a hundred times as high the search
+  comes to its end and the same are lost, since with so many files others really do fit between two that state a line alike. With 20 files it mostly
+  does not come to an end even then (88 of 99), and one of them is right again: not known. The user accepted the rule with a cost of about 0.1 % of
+  the right results, which was measured with two to six files. No change proposed: nobody has ten files of one day, and by ISS-0061 one statement of
+  the whole time settles it.
