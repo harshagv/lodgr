@@ -44,7 +44,7 @@ from app.schemas import Outcome
 REVISIONS: dict[str, int] = {
     "bank": 3,
     "gstr2b_itc": 2,
-    "ledger_vs_feed": 6,
+    "ledger_vs_feed": 7,
     "GSTR-3B": 1,
     "BAS": 1,
 }

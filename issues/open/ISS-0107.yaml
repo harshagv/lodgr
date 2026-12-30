@@ -55,3 +55,25 @@ notes: |
   right is wrong now.
   FOR THE FIXER: a build with these rules passes all cases. test_row_with_neither_an_amount_nor_a_balance_makes_the_statement_unreadable passes today and has to stay so. The case
   "01/07/2026,X,,,1.00" of unit/test_reconcile_ledger_vs_feed.py::test_parse_statement_refuses_anything_but_the_australia_layout asks for the old rule and has to change.
+
+  FIXER-75 (2026-12-31, branch fix/ISS-0107-balance-rows-australia, on top of ISS-0108).
+  BUILT. app/reconcile/balance_rows.py, which India has since ISS-0108, now reads Australia's statements too, with what Team 1 added for blank balances. parse_statement() marks
+  the rows (blank or 0.00; the same amount as debit and as credit is still a line). A break between a row and a line of one file has the advice that India gives: the file lacks lines,
+  export it again. The order that the rows show, and what they state, hold for every copy of the same lines. REVISIONS["ledger_vs_feed"] is 7.
+  README follows with ISS-0102.
+  CHANGED UNIT CASE, as said above: "01/07/2026,X,,,1.00" asked for the old rule; the case is now a row with nothing in it, "01/07/2026,X,,,", which stays unreadable.
+  ONE CHOICE OF MINE: a single row can stand before the lines or after them (rows 1,000.00; +500.00 1,000.00; -500.00 blank). It then states a balance only if both places give the same.
+  CHECKED against an answer worked out from the contract apart from the product, 120,000 made-up accounts of files of whole days (oldest or newest first, balances blank at random, with and without rows, up
+  to three copies with other rows, files missing, up to five upload orders). Not compared: about 6 in 100, whose copies are listed in both directions and nothing shows which. Every other result is as
+  the contract has it; none depends on the upload order. Where an ok run does not have the bank's figures, a file is missing and nothing uploaded shows it.
+  Also 24,000 accounts of both countries whose files are cut anywhere, also within a day, and overlap: the same result in every upload order.
+  OLD CODE AGAINST NEW, 30,000 accounts each:
+  - Files without rows: the same result in every one.
+  - Rows blank: unreadable before, read now.
+  - Rows of 0.00: no figure that was right is wrong now. 8,841 that were unknown are right, 181 that were wrong are right, 5 that were unknown are ok with a wrong balance (a file is missing and nothing shows it).
+    565 are unknown that were ok, wrongly, in most of them the month has no line. All this is the ruling.
+  - Of these, right before: 1,653 lose an opening or closing balance or both. The row that gave it is of another day, or nothing in its file agrees with it (Team 1's cost, above).
+  - Of these, right before: 128 are unknown now. 119 are repeat_not_settled: the lines of one day, all without a balance, are listed in one file from the top and in another from the bottom, and the rows
+    fit both orders. The date of the 0.00 row used to show the direction. Without the rows such files were unknown before too. In 8 a row does not run on in its own file, in 1 a file is missing.
+  WRONG BUILDS: twelve, each caught by a unit test.
+  LEFT, as ruled: rows that fit both orders of a one-day statement show and state nothing.

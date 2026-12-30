@@ -5,7 +5,7 @@ The contract is tests/scenarios/au/test_ledger_vs_feed_au.py, "The bank statemen
 the bank's order, count a line that two statements share once, and check that every stated balance
 follows from the stated balance before it. This module is pure: no I/O, no text for the user.
 
-1. **Direction** (:func:`_read`). Each statement is read oldest first. Its dates show its direction;
+1. **Direction** (:func:`line_orders`). Each statement is read oldest first. Its dates show its direction;
    where they cannot (all one day, or in neither order) its balances do, or the caller says that it is
    oldest first (app/reconcile/balance_rows.py). When the balances run on both ways the statement is kept
    as *undirected* and step 3 looks for evidence around it.
@@ -240,20 +240,24 @@ def _runs_on(lines: Iterable[StatementLine]) -> bool:
     return True
 
 
-def _read(lines: Sequence[StatementLine]) -> tuple[list[StatementLine], bool]:
-    """The statement's lines oldest first, and whether that direction is shown (else it is as listed)."""
+def line_orders(lines: Sequence[StatementLine]) -> list[list[StatementLine]]:
+    """The orders, oldest first, in which a statement may list these lines: the one that its dates show, or
+    those of as listed and from the bottom (within each day) in which its balances run on."""
     dates = [line.date for line in lines]
-    oldest_first = sorted(lines, key=lambda s: s.date)
-    newest_first = sorted(reversed(lines), key=lambda s: s.date)
+    oldest_first = sorted(lines, key=_date)
+    newest_first = sorted(reversed(lines), key=_date)
     if dates[0] != dates[-1]:
         if dates == sorted(dates):
-            return oldest_first, True
+            return [oldest_first]
         if dates == sorted(dates, reverse=True):
-            return newest_first, True
-    forward, backward = _runs_on(oldest_first), _runs_on(newest_first)
-    if backward and not forward:
-        return newest_first, True
-    return oldest_first, not backward
+            return [newest_first]
+    return [way for way in (oldest_first, newest_first) if _runs_on(way)]
+
+
+def _read(lines: Sequence[StatementLine]) -> tuple[list[StatementLine], bool]:
+    """The statement's lines oldest first, and whether that direction is shown (else it is as listed)."""
+    orders = line_orders(lines) or [sorted(lines, key=_date)]
+    return orders[0], len(orders) == 1
 
 
 # -- 2. Overlaps -----------------------------------------------------------------------------------

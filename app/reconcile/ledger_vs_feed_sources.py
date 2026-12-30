@@ -1,4 +1,4 @@
-"""The two sides of the Australian ledger-vs-feed reconciliation (ISS-0012), parsed into typed lines.
+"""The two sides of the Australian ledger-vs-feed reconciliation (ISS-0012, ISS-0107), parsed into typed lines.
 
 Bank side: a bank statement CSV in Lodgr's Australia layout (``Date,Description,Debit,Credit,Balance``,
 dates DD/MM/YYYY; tests/golden/au-reco-2026q1/README.md). Xero side: the body the ``xero`` connector
@@ -98,7 +98,7 @@ def _records(body: Mapping[str, Any], key: str) -> list[Mapping[str, Any]]:
 
 @dataclass(frozen=True)
 class StatementLine:
-    """One bank statement line; ``amount`` is signed (+ into the account, - out)."""
+    """One row of a bank statement; ``amount`` is signed (+ into the account, - out)."""
 
     document_id: str
     line: int  # 1-based physical line in the CSV; the header is line 1
@@ -109,7 +109,8 @@ class StatementLine:
 
 
 def parse_statement(document_id: str, raw: bytes) -> list[StatementLine]:
-    """Every line of an Australia-layout bank statement CSV (signed = Credit - Debit)."""
+    """Every row of an Australia-layout bank statement CSV (signed = Credit - Debit). One with neither an amount
+    nor a balance makes it unreadable: it may be a payment whose amount is lost."""
     try:
         reader = csv.reader(io.StringIO(raw.decode("utf-8-sig"), newline=""), strict=True)
         header = next(reader, None)
@@ -125,8 +126,9 @@ def parse_statement(document_id: str, raw: bytes) -> list[StatementLine]:
                 raise MalformedSource("a statement row does not have five columns")
             day, _description, debit_cell, credit_cell, balance_cell = row
             debit, credit = _csv_amount(debit_cell), _csv_amount(credit_cell)
-            if debit is None and credit is None:
-                raise MalformedSource("a statement row has neither a debit nor a credit")
+            balance = _csv_amount(balance_cell, signed=True)
+            if debit is None and credit is None and balance is None:
+                raise MalformedSource("a statement row has neither an amount nor a balance")
             try:
                 posted = datetime.strptime(day.strip(), "%d/%m/%Y").date()
             except ValueError as exc:
@@ -137,7 +139,8 @@ def parse_statement(document_id: str, raw: bytes) -> list[StatementLine]:
                     line=first,
                     date=posted,
                     amount=(credit or Decimal(0)) - (debit or Decimal(0)),
-                    balance=_csv_amount(balance_cell, signed=True),
+                    balance=balance,
+                    balance_only=not (debit or credit),
                 )
             )
     except (UnicodeDecodeError, csv.Error) as exc:

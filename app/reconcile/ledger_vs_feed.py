@@ -1,4 +1,4 @@
-"""Ledger vs bank feed (Australia, Xero) (ISS-0012, ISS-0016).
+"""Ledger vs bank feed (Australia, Xero) (ISS-0012, ISS-0016, ISS-0107).
 
 ``reconcile.requested`` with kind ``ledger_vs_feed`` reconciles three views of one bank account for
 the period (tests/m2_support.py item 5; tests/scenarios/au/test_ledger_vs_feed_au.py):
@@ -21,7 +21,8 @@ leaves it non-zero, by minus its amount (ISS-0055); two can cancel, so the misma
 line has its own ``suggested_fix``, is the proof that there are none, not a zero.
 
 The statements' lines must form one run of one account, each stated balance following from the one
-before it (ISS-0056; app/reconcile/statement_run.py). ``data.statement_findings`` says where they do
+before it (ISS-0056; app/reconcile/statement_run.py). A row that moves nothing (an opening or closing balance)
+is no line (app/reconcile/balance_rows.py). ``data.statement_findings`` says where they do
 not, which repeated lines were counted once, which lines no balance checks and which statements stand
 where they do only because they fit there. A break between two lines of the period, a repeat that no
 balance settles and a period with no line are unknown.
@@ -53,6 +54,7 @@ import httpx
 from app.agents.base import AgentContext
 from app.connectors import Connector, ConnectorNotVerified
 from app.documents import DocumentIntegrityError
+from app.reconcile.balance_rows import run_of
 from app.reconcile.ledger_vs_feed_sources import (
     BankAccountNotSettled,
     MalformedSource,
@@ -63,13 +65,13 @@ from app.reconcile.ledger_vs_feed_sources import (
 )
 from app.reconcile.shared import Lineage, connector_ref, money
 from app.reconcile.statement_findings import (
-    STATEMENT_FIX,
+    fix_for,
     render_finding,
     statement_ref,
     why_unusable,
     with_findings,
 )
-from app.reconcile.statement_run import Finding, StatementRun, build_run
+from app.reconcile.statement_run import Finding, StatementRun
 from app.schemas import AgentResult, Outcome
 from app.task_types import ReconcileRequested
 
@@ -297,7 +299,7 @@ def _unknown(payload: ReconcileRequested, missing: list[str], summary: str, **da
 
 
 def _statements(ctx: AgentContext, client_id: str) -> tuple[list[list[StatementLine]], list[str]]:
-    """The lines of each of the client's bank statements, in upload order; ids of unreadable ones.
+    """The rows of each of the client's bank statements, in upload order; ids of unreadable ones.
     A file uploaded again (same bytes) is read once and its lines cited on each upload."""
     statements: list[list[StatementLine]] = []
     unreadable: list[str] = []
@@ -323,7 +325,7 @@ def _statements(ctx: AgentContext, client_id: str) -> tuple[list[list[StatementL
 
 
 def _render(findings: Sequence[Finding]) -> list[dict[str, Any]]:
-    return [render_finding(f, STATEMENT_FIX[f.name]) for f in findings]
+    return [render_finding(f, fix_for(f)) for f in findings]
 
 
 def _unusable(payload: ReconcileRequested, run: StatementRun) -> AgentResult:
@@ -358,7 +360,7 @@ def reconcile(ctx: AgentContext, payload: ReconcileRequested) -> AgentResult:
             "it if it is the wrong file."
         )
         return _unknown(payload, unreadable, reason)
-    run = build_run(statements, payload.period_start, payload.period_end)
+    run = run_of(statements, payload.period_start, payload.period_end)
     if not run.usable:
         return _unusable(payload, run)
 

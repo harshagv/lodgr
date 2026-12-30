@@ -90,7 +90,7 @@ _INDIA_FIX = {
         "later day, is mostly enough, but can make the run unknown."
     ),
 }
-_INDIA_BREAK_IN_ONE_FILE = (
+_BREAK_IN_ONE_FILE = (
     "These two rows are in the same file, and the later balance does not follow from the earlier one, so lines "
     "between them are missing from the file. Export the statement again with all its lines and upload it. The "
     "incomplete file stays in the way until a partner or manager withdraws it, with a reason; then run this "
@@ -101,11 +101,16 @@ MAX_BREAKS_NAMED = 40
 MAX_DATES_NAMED = 250
 
 
-def india_fix(finding: Finding) -> str:
-    """The advice for a finding on statements of India's layout."""
+def fix_for(finding: Finding) -> str:
+    """The advice for a finding. Where a break is within one file, no other statement is missing there."""
     if finding.name == BREAK and len({line.document_id for line in finding.lines}) == 1:
-        return _INDIA_BREAK_IN_ONE_FILE
-    return _INDIA_FIX.get(finding.name) or STATEMENT_FIX[finding.name]
+        return _BREAK_IN_ONE_FILE
+    return STATEMENT_FIX[finding.name]
+
+
+def india_fix(finding: Finding) -> str:
+    """The same on statements of India's layout."""
+    return _INDIA_FIX.get(finding.name) or fix_for(finding)
 
 
 def statement_ref(line: StatementLine) -> Lineage:

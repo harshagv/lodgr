@@ -21,7 +21,6 @@ from app.config import Settings
 from app.orchestrator import Orchestrator
 from app.reconcile import statement_run
 from app.reconcile.ledger_vs_feed import (
-    STATEMENT_FIX,
     SUGGESTED_FIX,
     UNCODED_NOT_ON_STATEMENT_FIX,
     _unusable,
@@ -37,6 +36,7 @@ from app.reconcile.ledger_vs_feed_sources import (
     parse_statement,
     parse_xero,
 )
+from app.reconcile.statement_findings import STATEMENT_FIX
 from app.reconcile.statement_run import build_run
 from app.schemas import Outcome
 from app.task_types import ReconcileRequested
@@ -118,7 +118,7 @@ def test_parse_statement_signs_amounts_and_keeps_physical_lines() -> None:
         b"Date,Description,Debit,Credit,Balance\n2026-07-01,X,1.00,,1.00\n",
         b"Date,Description,Debit,Credit,Balance\n01/07/2026,X,1.005,,1.00\n",
         b"Date,Description,Debit,Credit,Balance\n01/07/2026,X,-1.00,,1.00\n",
-        b"Date,Description,Debit,Credit,Balance\n01/07/2026,X,,,1.00\n",
+        b"Date,Description,Debit,Credit,Balance\n01/07/2026,X,,,\n",
         b"Date,Description,Debit,Credit,Balance\n01/07/2026,X,1.00\n",
         b"\xff\xfe not text",
         b"",
@@ -127,6 +127,16 @@ def test_parse_statement_signs_amounts_and_keeps_physical_lines() -> None:
 def test_parse_statement_refuses_anything_but_the_australia_layout(raw: bytes) -> None:
     with pytest.raises(MalformedSource):
         parse_statement("doc1", raw)
+
+
+def test_a_row_that_moves_nothing_is_a_balance_only() -> None:
+    """ISS-0107. One with the same amount as debit and as credit is a line, as in India."""
+    rows = [b",,1.00", b",0.00,-1.00", b"0.00,0.00,", b"5.00,5.00,1.00", b"5.00,,"]
+    raw = b"Date,Description,Debit,Credit,Balance\n" + b"".join(
+        b"01/07/2026,X," + row + b"\n" for row in rows
+    )
+    read = [(s.amount, s.balance, s.balance_only) for s in parse_statement("doc1", raw)]
+    assert read == [(0, 1, True), (0, -1, True), (0, None, True), (0, 1, False), (-5, None, False)]
 
 
 def test_parse_xero_keeps_authorised_transactions_on_the_bank_account() -> None:
@@ -541,6 +551,32 @@ def test_every_statement_finding_has_advice() -> None:
     names = {statement_run.BREAK, statement_run.UNSETTLED, statement_run.EMPTY}
     names |= {statement_run.REPEATED, statement_run.UNCHECKED, statement_run.ORDER, statement_run.PLACED}
     assert set(STATEMENT_FIX) == names and all(STATEMENT_FIX.values())
+
+
+def test_a_break_within_one_file_asks_for_that_file_again(
+    ctx: AgentContext,
+    api: TestClient,
+    factory: sessionmaker[Session],
+    settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """ISS-0107. No other statement is missing between a balance row and a line of its own file."""
+    serve(monkeypatch, tmp_path, {"org-b": xero_body()})
+    header = STATEMENT.splitlines()[0]
+    rows = [b"06/07/2026,OPENING BALANCE,,,1000.00", b"07/07/2026,X,50.00,,", b"08/07/2026,X,,20.00,900.00"]
+    [document] = upload(api, factory, settings, b"\n".join([header, *rows]) + b"\n")
+    result = reconcile(ctx, PAYLOAD)
+    assert (result.outcome, result.missing) == (Outcome.UNKNOWN, ["document.bank_statement"])
+    inside, between = result.data["statement_findings"]
+    assert inside["lineage"] == [{"document_id": document, "locator": f"line:{n}"} for n in (2, 4)]
+    assert (inside["finding"], inside["difference"]) == ("balances_do_not_run_on", "-70.00")
+    assert "missing from the file" in inside["suggested_fix"]
+    # Nor does the file run on from STATEMENT.
+    assert (between["finding"], between["suggested_fix"]) == (
+        inside["finding"],
+        STATEMENT_FIX[inside["finding"]],
+    )
 
 
 def findings_in_the_readme() -> dict[str, str]:
