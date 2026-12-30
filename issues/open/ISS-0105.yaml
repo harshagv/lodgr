@@ -3,12 +3,28 @@ title: 'Two sales registers for one month leave Table 3.1 of the GSTR-3B draft u
 kind: feature
 milestone: M3
 failing_tests:
-- tests/scenarios/in/test_gstr3b_draft_in.py::test_separate_sales_registers_add_up
-- tests/scenarios/in/test_gstr3b_draft_in.py::test_sales_register_repeated_on_a_later_one_counts_once
-- tests/scenarios/in/test_gstr3b_draft_in.py::test_sales_registers_that_disagree_are_unknown
+- tests/scenarios/in/test_sales_registers_in.py::test_separate_sales_registers_add_up
+- tests/scenarios/in/test_sales_registers_in.py::test_golden_register_in_two_parts_gives_the_golden_draft
+- tests/scenarios/in/test_sales_registers_in.py::test_sales_register_saved_again_counts_once
+- tests/scenarios/in/test_sales_registers_in.py::test_branches_and_the_whole_month_count_once
+- tests/scenarios/in/test_sales_registers_in.py::test_numbers_in_small_letters_are_the_same_documents
+- tests/scenarios/in/test_sales_registers_in.py::test_only_lines_of_the_month_are_compared
+- tests/scenarios/in/test_sales_registers_in.py::test_sales_registers_that_disagree_are_unknown
+- tests/scenarios/in/test_sales_registers_in.py::test_an_invoice_on_more_lines_of_one_register_is_a_disagreement
+- tests/scenarios/in/test_sales_registers_in.py::test_two_branches_that_use_the_same_numbers_are_unknown
+- tests/scenarios/in/test_sales_registers_in.py::test_shorter_register_beside_the_full_one_is_unknown
+- tests/scenarios/in/test_sales_registers_in.py::test_part_beside_the_whole_needs_the_other_parts
+- tests/scenarios/in/test_sales_registers_in.py::test_two_shorter_registers_do_not_prove_the_full_one
+- tests/scenarios/in/test_sales_registers_in.py::test_cash_sales_under_one_name_are_unknown
+- tests/scenarios/in/test_sales_registers_in.py::test_register_of_cash_sales_uploaded_again_is_unknown
+- tests/scenarios/in/test_sales_registers_in.py::test_one_sale_under_two_numbers_is_unknown
+- tests/scenarios/in/test_sales_registers_in.py::test_sales_that_only_look_alike_are_added
+- tests/scenarios/in/test_sales_registers_in.py::test_notes_do_in_two_registers_what_they_do_in_one
+- tests/scenarios/in/test_sales_registers_in.py::test_withdrawing_one_of_several_registers
+- tests/scenarios/in/test_sales_registers_in.py::test_drafts_from_before_registers_were_added_up_are_older
 expected: |
-  Several sales registers of one month are put together by rule, as purchase registers are (ISS-0063): separate ones add up, a copy counts once, and one that
-  disagrees leaves Table 3.1 unknown with both named.
+  Several sales registers of one month are put together by the rules in tests/scenarios/in/test_sales_registers_in.py: separate ones add up, a document on several counts once if
+  all say the same of it, and where the files do not show which it is, Table 3.1 stays unknown with the registers named. The draft's task says what was found.
 actual: |
   On ebe822e through the API, golden in-gstr3b-2026-09, each with the golden purchase register and GSTR-2B. All 20 figures of Table 3.1 are unknown and both files are
   named in missing; 4(A)(5) is right (46,400.00 / 8,100.00 / 8,100.00 / 0.00):
@@ -26,31 +42,32 @@ related:
 - ISS-0069
 severity: medium
 needs_human: false
-claimed_by: team1
+claimed_by: null
 attempts: []
 notes: |
   Question 3 of ISS-0069, moved here when that was resolved (2026-12-31): Team 1 had ruled that adding them up becomes an issue of its own, with golden cases first.
   SEVERITY medium, by agents/team2.md: a workflow with no way forward inside Lodgr for a firm with a register per branch. Unknown is the safe answer until then.
 
-  THIS CHANGES A TAX FIGURE: Table 3.1 gets figures it does not have today, and a rule that merges too much would understate the tax a firm owes. So the user first.
-  QUESTION FOR THE USER: shall the rules for purchase registers hold for sales registers too? RECOMMENDED: yes, with golden cases first. COST: work for Team 1 and a fixer, and
-  the risk just named; without it such a firm joins its files by hand each month.
+  THIS CHANGES A TAX FIGURE: Table 3.1 gets figures it does not have today. DECIDED BY THE USER, 2026-12-31, asked "Should several sales registers for one month be added up?":
+  "Yes, add them up". The rules below are Team 1's; worked examples in the README of golden in-gstr3b-2026-09, "Several sales registers for one month".
 
-  FOR TEAM 1 TO RULE:
-  1. The key. RECOMMENDED: document type, number and financial year. They are the client's own numbers, not a supplier's, so no GSTIN is needed.
-  2. Rows without a customer GSTIN: monthly totals of cash sales, which two branches may number alike (NHS/B2C/09-2026 in the golden file). RECOMMENDED: where two registers share
-     only such rows, unknown.
-  3. Credit and debit notes. Their row is unknown today whatever the registers do (ISS-0038). RECOMMENDED: the same key with the type, so that nothing changes here once they count.
-  4. Numbers in upper and lower case. RECOMMENDED: one document, with a note, as the user decided for purchases on 2026-12-31 (ISS-0069).
-  5. Whether an older register uploaded once more counts as the later one, as for purchases (ISS-0069). RECOMMENDED: yes.
-  6. Where a note ("counted once") goes: the draft has no place for one (ISS-0106).
-  THE GUARD UNTIL THEN: tests/scenarios/in/test_gstr3b_draft_in.py::test_sales_register_saved_again_or_in_parts holds that both cases are unknown. Team 1 replaces it with the
-  ruling, declared in the commit (Removed-test).
+  RULED BY TEAM 1 (2026-12-31), by the numbers of the questions that stood here:
+  1. The key is document type and number. A return period lies in one financial year, so the year needs no comparison.
+  2. Only lines without a customer GSTIN, or without a number, in common: unknown, whether the amounts agree or not. The same file twice, byte for byte, with nothing else in it as well.
+  3. The same key for credit and debit notes. Their row stays unknown until ISS-0038.
+  4. Upper and lower case make no difference; the finding number_written_differently says so.
+  5. NO, against the recommendation: the order of the uploads decides nothing. A register that lacks documents of another is unknown, unless the other parts of the month are there.
+     The shorter file may be the older export or, after a cancellation, the newer one, and files are often uploaded together. The way on is to withdraw the wrong one.
+  6. In the draft's task: register_findings and the summary. On the return too once it has notes (ISS-0106).
+  Also new: registers without a common number are not added when there are signs that one sale stands under two numbers (0041 and 41, for example): rule 6 there.
+
+  FOR THE FIXER: app/returns/sales_register.py reads neither number, GSTIN nor place of supply; reading them must never make a file unreadable, and one register is summed as it is
+  today. REVISIONS["GSTR-3B"] is 2 with this change; FLAG_CODES in tests/scenarios/test_results_of_older_logic.py has 3 for ISS-0038, which comes after it. README ("Several purchase
+  registers", last sentences: "The same goes for ... two different sales registers with rows in the period") needs the new rules, with the ways on.
+  Team 1's throwaway build passes all 28 cases of the file; 71 ways to break it were tried, 70 are caught and one makes no difference from outside.
 
   LEFT OVER FROM ISS-0069 FOR TEAM 1, no defect: fixer-74 made choices where the contract of the purchase registers leaves room, listed in its note there under CHOICES; Team 2 sees
   nothing against any. Without an acceptance case are: a document set aside for a ruling when GSTR-2B has the small letters; the hint "see not_matched" when only the case
   differs; and that a row written as in GSTR-2B is matched before one written otherwise.
 
-  ROUTE: the user, then Team 1 (the failing_tests ids are NOT YET WRITTEN, rename freely, then update this list), then a fixer, not side by side with ISS-0038, ISS-0104 or
-  ISS-0106 (app/returns/gstr3b.py). REVISIONS["GSTR-3B"] goes up. The table FLAG_CODES in tests/scenarios/test_results_of_older_logic.py expects 2 for ISS-0038, so whichever
-  of the two comes second needs Team 1 to raise that line first.
+  ROUTE: a fixer, once the user has seen the rules and examples; not side by side with ISS-0038, ISS-0104 or ISS-0106 (app/returns/gstr3b.py).
