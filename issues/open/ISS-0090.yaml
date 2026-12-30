@@ -31,9 +31,9 @@ actual: |
   ORDINARY LINES of one day with every balance, 20 to a file, that overlap by 12: 30 files 0.03 (before 0.01), 120 files 1.5 (0.1), 241 files 5.6
   (0.4).
 suspected_root_cause: |
-  app/reconcile/statement_run.py. _ways() (:375) lays every file over every other in both directions of both (_overlays(), :353): 98 % of the
+  app/reconcile/statement_run.py. _ways() (:379) lays every file over every other in both directions of both (_overlays(), :357): 98 % of the
   time of the second input, 82 % of the first, 64 % of the ordinary lines in 241 files. It does not stop at the first exact fit where a file has a
-  blank and shows no direction; that is right (ISS-0058), and the cost of it. The rest is _room() (:431) with _leads() (:451).
+  blank and shows no direction; that is right (ISS-0058), and the cost of it. The rest is _room() (:435) with _leads() (:455).
 related:
 - ISS-0058
 - ISS-0061
@@ -74,3 +74,10 @@ notes: |
   FIXER-65 (2026-12-30, with ISS-0091): the times of both inputs are unchanged (60 files of up to 1,000 lines: 9.7 -> 9.8 s and 8.5 -> 8.6 s, the module
   alone). _group() has limits for one day now: MAX_READINGS, MAX_PLACES, MAX_CLOSED, MAX_ORDERS. They do not touch _ways() and _room(), where the
   time of this issue goes, and there is still no limit for a whole run. REVISIONS["ledger_vs_feed"] is 4.
+
+  TEAM 2 (2026-12-30, main 4611611): READY, nothing to wait for. Both inputs are as slow as before; other programs were using the machine, so these
+  are higher than the table: the first with 30 files of up to 1,000 lines 3.6 s, of up to 20,000 lines 73 s; the second with 60 files of up to 5,000 lines
+  69 s; 241 files of ordinary lines 5.4 s. Through the task API, the first with 30 files of up to 1,000 lines: 5.6 s. All of equal lines end as
+  repeat_not_settled. _ways() takes 99 % of the first and of the second input, _overlays() within it 86 %; for the 241 files 68 %, _room() 30 %. So the
+  advice above fits: begin with _ways(). Line references updated. ISS-0093 will change the same module (a note on some ok runs, no part of
+  _ways() or _room()): one after the other, not side by side.
