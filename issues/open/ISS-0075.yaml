@@ -35,7 +35,7 @@ related:
 - ISS-0079
 severity: medium
 needs_human: false
-claimed_by: null
+claimed_by: fixer-68
 attempts: []
 notes: |
   1 was seen by fixer-53 (ISS-0072) and 2 by the orchestrator; 3 and 4 found by Team 2 (2026-12-25). Not a
