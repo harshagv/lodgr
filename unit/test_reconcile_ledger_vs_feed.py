@@ -586,6 +586,18 @@ def findings_in_the_readme() -> dict[str, str]:
     return {row.split("`")[1]: row.split(" | ", 2)[2] for row in table.splitlines()}
 
 
+def test_readme_asks_for_statements_of_whole_days() -> None:
+    """ISS-0102: what no finding shows has to be said where a firm reads how to upload, for both countries."""
+    readme = (Path(__file__).parents[1] / "README.md").read_text(encoding="utf-8")
+    section = readme.split("**The bank statements (Australia and India).**")[1].split("| Finding | Run |")[0]
+    [advice] = [text for text in section.split("\n\n") if "whole days" in text]
+    advice = " ".join(advice.split())
+    assert advice.startswith("Upload statements that hold whole days")
+    assert "an `ok` run can then have a line too few or too many, the total can be wrong" in advice
+    # What an opening or closing balance row does is said once, there too (ISS-0107, ISS-0108).
+    assert "opening or closing balance" in section and readme.count("moves nothing") == 1
+
+
 def test_the_advice_that_asks_for_a_statement_says_that_the_whole_period_is_best() -> None:
     """ISS-0095: only a statement with a line on each side of the period settles these findings for certain.
     A shorter one may be offered after it, never as certain, and where the run is ok with what it can cost."""

@@ -58,3 +58,9 @@ notes: |
 
   TEAM 1 (2026-12-31): the entry "Not detectable" in tests/scenarios/au/test_ledger_vs_feed_au.py says it now, once for both countries: counted once, such lines can leave too few lines, and
   beside a third statement that begins or ends within a day also too many; statements that hold whole days avoid both. No rule and no case changes. README is left, for the fixer.
+
+  FIXER-75 (2026-12-31, branch fix/ISS-0102-readme-counted-twice, on top of ISS-0107).
+  README, "The bank statements (Australia and India)", before the table: upload statements that hold whole days, which exports do not (one made during the day, one of the last so many transactions), and
+  what an ok run can then have, without a finding. The unit test has the name listed above. No code changes.
+  In the same section, once for both countries, what an opening or closing balance row does since ISS-0107 and ISS-0108; the sentences that stood under India only are gone there.
+  LEFT: the advice in the findings (app/reconcile/statement_findings.py) does not speak of whole days; that is ISS-0103's text.

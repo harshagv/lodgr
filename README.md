@@ -248,10 +248,8 @@ account with one ledger in Tally. It reads these facts from the client's profile
 The bank statements are CSV files with the columns `Date,Narration,Chq./Ref.No.,Value Dt,Withdrawal
 Amt.,Deposit Amt.,Closing Balance` (dates DD/MM/YYYY, amounts without commas). A statement does not say which
 account it is for, so upload only those of this one. Every row needs its date and its closing balance: a file
-in which one is blank is not read, and the run is `unknown` and names the file. A row with neither a withdrawal
-nor a deposit is an opening or closing balance. It is no line: it is never a mismatch, and a month that has
-nothing else counts as one without a line. But its balance has to run on with the rows beside it in its file,
-or lines are missing from that file. The rest is the same for both countries:
+in which one is blank is not read, and the run is `unknown` and names the file. The rest is the same for both
+countries:
 
 **The bank statements (Australia and India).** A file may list the oldest or the newest line first, and the files
 may be uploaded in any order. Together they must be one continuous record of the one account: each stated
@@ -260,8 +258,29 @@ twice); shared lines are counted once, unless the balance came back to where it 
 again) and they may as well be two, also with lines of other statements of that day between them: then the run
 is `unknown`, except where the shared lines net to nil. The same goes where too many statements of one day
 overlap to try them all. Also upload a statement that reaches past each end of the period if there is one: only
-then does a missing first or last month show. `data.statement_findings` says what was found, with the lines
-concerned and what to do:
+then does a missing first or last month show.
+
+Upload statements that hold whole days, as a monthly one does. An export made during the day, or one of the last
+so many transactions, can begin or end in the middle of a day. If the balance came back to where it was on that
+day (a charge and its refund), an `ok` run can then have a line too few or too many, the total can be wrong,
+and no finding says so.
+
+A row that states a balance and moves nothing (no amount, or 0.00) is an opening or closing balance. It is no
+line: it is never a mismatch, and a month that has nothing else counts as one without a line. But Lodgr reads
+what it says, so leave these rows in the file:
+
+- Its balance has to run on with the other balances in its file, or lines are missing from that file.
+- It shows which way the lines of a file of one day run. A payment and its reversal fit both ways, and without
+  such a row the opening and closing balance may stay empty. It takes a row at each end of the lines, or one that
+  bears the date of that day or of the day before. A single row of any other date settles nothing, as it may be
+  the balance of another time.
+- Australia: where the first or the last line of the file has no balance, the row gives it, if another balance in
+  the file agrees with the row. A row with neither an amount nor a balance may be a payment whose amount is
+  lost: the file is not read, and the run is `unknown` and names it.
+
+The same statement saved without these rows is still a repeat and counted once.
+
+`data.statement_findings` says what was found, with the lines concerned and what to do:
 
 | Finding | Run | Meaning |
 |---|---|---|
