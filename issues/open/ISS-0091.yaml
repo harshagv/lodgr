@@ -44,7 +44,7 @@ related:
 - ISS-0090
 severity: medium
 needs_human: false
-claimed_by: null
+claimed_by: fixer-65
 attempts: []
 notes: |
   Team 2, 2026-12-27. 3 was named by fixer-63 in ISS-0061; 1 and 2 are new. Not a duplicate: point 6 of ISS-0058 was one such file between two others.
