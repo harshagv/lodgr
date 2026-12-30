@@ -115,9 +115,11 @@ plus the lines between them.
   blank even if, as listed, it is a part of the other cell by cell (the user's decision of
   2026-12-25).
   Which statements are uploaded decides, not their order: a statement that settles a repeat settles it
-  for every other copy of those lines (statements of other days alone settle none), so uploading one
-  that states the balances, starts on an earlier day than the lines in doubt and goes on to a later
-  one, leads out. The other way out is withdrawing a copy (ISS-0062).
+  for every other copy of those lines (statements of other days alone settle none). So uploading one
+  that states the balances and covers the whole period, with a line before it and one after it, leads
+  out; a shorter one, from an earlier day than the lines in doubt to a later one, mostly does. Very
+  rarely a file that is cut in the middle of a day with a payment and its reversal still stands in the way of
+  either. The other way out is withdrawing a copy (ISS-0062).
 - **A blank Balance is allowed.** The lines are then checked together, up to the next stated
   balance. ``opening_balance_per_bank`` (``closing_...``) is null when the first (last) line of the
   period states no balance; it is never worked out from other lines.
@@ -131,7 +133,7 @@ plus the lines between them.
   | ``no_line_in_period`` | unknown | no statement has a line in the period. Lineage: empty |
   | ``repeated_lines`` | ok | lines counted once. Lineage: the copies set aside |
   | ``balance_not_stated`` | ok | lines nothing checks: no Balance of their own, and none stated before them or none after them. Lineage: those lines |
-  | ``line_order_not_settled`` | ok; also beside a break of that day | the lines of one day run on in more than one order (a receipt and its reversal, or statements without balances that fit in more than one place), so the balance before or after them is not settled: ``opening_balance_per_bank`` or ``closing_...`` is null if it depends on it. One statement with every balance that covers the whole period, a day before it and a day after it, with a line on each side of the period, settles it; a shorter one, from the day before these lines to the day after, mostly does. Lineage: those lines |
+  | ``line_order_not_settled`` | ok; also beside a break of that day | the lines of one day run on in more than one order (a receipt and its reversal, or statements without balances that fit in more than one place), so the balance before or after them is not settled: ``opening_balance_per_bank`` or ``closing_...`` is null if it depends on it. One statement with every balance that covers the whole period, a day before it and a day after it, with a line on each side of the period, settles it; a shorter one, from the day before these lines to the day after, mostly does, but can also make the run ``unknown``. Lineage: those lines |
   | ``placed_by_fit`` | ok | statements without balances that stand where they do only because they fit there: a statement of that day that is missing would not show, and the totals would lack its lines. Said of a day when, in every order left, one or several of them close a gap between two others of that day, or some stand before the others and some after (the user's decisions of 2026-12-30). A statement with balances that covers several days and ends or begins on that day is one of the others; where two such statements leave those without balances only one place by their dates, they are not placed by their fitting. Not of a day that lies between two days with a stated balance, in the period or outside it: there the lines have to add up, and a missing statement shows as a break, unless its lines net to nil or a day beside is read in the wrong direction (see "Not detectable"). The statement that settles ``line_order_not_settled`` settles this too. Lineage: the lines of that day's statements without balances, except those that ``balance_not_stated`` names |
 
   The last three can stand side by side, as each says something else: which lines no balance checks; why the
