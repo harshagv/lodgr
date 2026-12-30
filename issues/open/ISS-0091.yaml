@@ -140,3 +140,14 @@ notes: |
   ([three-each]), two in a gap at most ([six]), a file split into its lines ([a-part-of-a-file]), the first way that fits ([five]), a limit
   that says nothing ([thirty-two], [in-a-gap]). All are caught.
   SIDE BY SIDE with ISS-0066: yes, no file in common. ISS-0090 has to wait for this one.
+
+  THE ORCHESTRATOR (2026-12-30, review of 0925d9b): today against Team 1's trial build on accounts of my own, 4 to 12 lines on one to five days, cut
+  into three to six files, a third of them without balances.
+  - Every file there, 410,598 accounts: false breaks 10,939 -> 8; 10,736 of them right now, 195 unknown for another reason. None wrong.
+  - One file missing, neither the first nor the last: of 395,896 real breaks 1,004 are no longer named (0.25 %).
+    691 of them are named today by luck only: no statement on one side of the gap states a balance, which "Not detectable" has already. The break
+    that is named was a false one, at another place.
+    313 (0.08 %) are lost through the rule, the gap lying between stated balances: 9 are unknown, and 304 are OK WITH A WRONG TOTAL, since the lines of
+    the missing file are not in it; 212 of these with balance_not_stated or line_order_not_settled, 92 with no finding. All have round amounts; with
+    amounts that hardly repeat there was none in 154,479. That is what "still have another finding" above means: a note, not a stop.
+  - Upload order: no difference.
