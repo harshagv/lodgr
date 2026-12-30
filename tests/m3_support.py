@@ -181,7 +181,8 @@ Interfaces (defined by Team 1 for M3; Team 3 builds them)
    unknown. The return's ``outcome`` is ``unknown`` whenever a figure is.
    ``missing`` is what the return lacks **now** (ISS-0066): after a draft, the first or another, what that draft's task
    says, also when it gives a version the return had before; after an edit or a clear, the list of the last draft while
-   any figure is unknown (all of it: ISS-0065), else empty. A withdrawal or an upload changes it only through a
+   any figure is unknown (all of it, whatever was entered: which documents still flag the return is another question,
+   tests/scenarios/test_document_withdrawal.py item 6), else empty. A withdrawal or an upload changes it only through a
    redraft. It stands beside the version, which does not change with it. A return made current before this was kept
    may say what its version lacked the first time, until it is drafted again.
 
@@ -696,6 +697,13 @@ def nil_gstr2b() -> bytes:
     return json.dumps(body).encode()
 
 
+def older_gstr2b() -> bytes:
+    """The golden GSTR-2B as generated before one supplier had filed (no SS/26-27/0451)."""
+    body = json.loads(in_document(GSTR2B))
+    del body["data"]["docdata"]["b2b"][0]
+    return json.dumps(body).encode()
+
+
 def withdrawn_ids(body: dict[str, Any]) -> list[str]:
     """The ids in ``withdrawn_documents``, each entry checked to be exactly an id and a time."""
     found = body.get("withdrawn_documents")
@@ -849,6 +857,77 @@ def export_again(h: Harness, firm: Firm, return_id: str) -> None:
             201,
             "export again",
         )
+
+
+# -- drafts while documents come and go -----------------------------------------------------------
+
+
+def lacks(task: dict[str, Any], ret: dict[str, Any], missing: list[str]) -> None:
+    """The draft task and the return both say that ``missing`` is what the figures lack."""
+    assert task["result"]["missing"] == missing, "the draft itself is not the one the case is about"
+    assert ret["missing"] == missing, "the return says something else is missing than its draft did"
+    assert ret["outcome"] == task["outcome"] == ("unknown" if missing else "ok")
+    assert ret["version"] == sha256_hex(canonical_bytes(ret["content"]))
+
+
+class September:
+    """The golden firm's GSTR-3B for September 2026, drafted while ``files``, called by their names, come and go. It
+    begins with those in ``names`` uploaded."""
+
+    def __init__(self, h: Harness, files: dict[str, bytes], names: list[str]) -> None:
+        self.h, self.files, self.firm = h, files, seed_firm(h, IN_DATASET, PEOPLE_IN)
+        self.ids: dict[str, str] = {}
+        self.task_id = self.return_id = ""  # of the last draft
+        self.upload(names)
+
+    def upload(self, names: list[str]) -> None:
+        self.ids |= put_documents(self.h, self.firm, {name: self.files[name] for name in names})
+
+    def withdraw(self, names: list[str]) -> None:
+        for name in names:
+            withdraw_ok(self.h, self.firm.manager, self.firm.client_id, self.ids[name], "Not the right one")
+
+    def named(self, names: list[str]) -> list[str]:
+        """``missing`` for these: a file by its document, anything else as it is."""
+        return [f"document:{self.ids[name]}" if name in self.ids else name for name in names]
+
+    def draft(self, missing: list[str]) -> dict[str, Any]:
+        """The return once it was drafted (again), lacking ``missing`` and using no withdrawn document."""
+        task = request_draft(self.h, self.firm.preparer, self.firm, "GSTR-3B", "2026-09-01", "2026-09-30")
+        self.task_id, self.return_id = str(task["id"]), return_id_of(task)
+        ret = self.now()
+        lacks(task, ret, self.named(missing))
+        assert withdrawn_ids(ret) == []
+        return ret
+
+    def now(self) -> dict[str, Any]:
+        return get_return(self.h, self.firm.preparer, self.return_id)
+
+    def _edit(self, entries: list[dict[str, Any]]) -> dict[str, Any]:
+        answer = edit(self.h, self.firm.preparer, self.return_id, self.now()["version"], entries)
+        edited = ok(answer, 200, "edit")
+        assert edited == self.now()
+        return edited
+
+    def enter(self, fields: list[str]) -> dict[str, Any]:
+        return self._edit([{"field": f, "amount": "1.00", "note": "As per books"} for f in fields])
+
+    def clear(self, fields: list[str]) -> dict[str, Any]:
+        return self._edit([{"field": f, "clear": True} for f in fields])
+
+    def says(self, ret: dict[str, Any], missing: list[str], flagged: list[str]) -> None:
+        """What ``ret`` lacks, and the withdrawn documents it is flagged for; the list of returns agrees."""
+        assert ret["missing"] == self.named(missing), f"missing says {ret['missing']}, not {missing}"
+        assert ret["outcome"] == ("unknown" if missing else "ok")
+        names = {document_id: name for name, document_id in self.ids.items()}
+        found = [names.get(document_id, document_id) for document_id in withdrawn_ids(ret)]
+        assert found == flagged, f"flagged for the withdrawn {found}, not for {flagged}"
+        r = self.h.api.get("/api/returns", headers=self.firm.preparer.auth)
+        assert [withdrawn_ids(entry) for entry in r.json()] == [withdrawn_ids(ret)]
+
+
+def unknown_fields(ret: dict[str, Any]) -> list[str]:
+    return [field for field, f in figures(ret).items() if f["status"] == "unknown"]
 
 
 # -- canaries -------------------------------------------------------------------------------------

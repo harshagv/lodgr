@@ -22,28 +22,23 @@ from tests.acceptance_support import Harness, golden, load_json, upgraded_from_b
 from tests.m3_support import (
     AU_DATASET,
     GSTR2B,
-    IN_DATASET,
     PEOPLE_AU,
-    PEOPLE_IN,
     PURCHASE_REGISTER,
     SALES_REGISTER,
     Firm,
+    September,
     bring_to,
-    canonical_bytes,
     edit,
-    figures,
     finish,
     get_return,
     in_document,
+    lacks,
     ok,
-    put_documents,
     request_draft,
     return_id_of,
     seed_firm,
-    sha256_hex,
     take_step,
-    withdraw_ok,
-    withdrawn_ids,
+    unknown_fields,
 )
 
 SEPTEMBER, QUARTER = ("2026-09-01", "2026-09-30"), ("2026-07-01", "2026-09-30")
@@ -61,71 +56,6 @@ TABLE_4 = [PURCHASE_REGISTER, GSTR2B]
 NO_REGISTER = ["document.sales_register"]
 TWO = ["right.csv", "wrong.csv"]
 NO_ORGANISATION, NO_ANSWER = ["profile.xero_organisation"], ["connector.xero"]
-
-
-def _lacks(task: dict[str, Any], ret: dict[str, Any], missing: list[str]) -> None:
-    """The draft task and the return both say that ``missing`` is what the figures lack."""
-    assert task["result"]["missing"] == missing, "the draft itself is not the one the case is about"
-    assert ret["missing"] == missing, "the return says something else is missing than its draft did"
-    assert ret["outcome"] == task["outcome"] == ("unknown" if missing else "ok")
-    assert ret["version"] == sha256_hex(canonical_bytes(ret["content"]))
-
-
-class September:
-    """The golden firm's GSTR-3B for September 2026, with the files it is drafted from by name."""
-
-    def __init__(self, h: Harness, names: list[str]) -> None:
-        self.h, self.firm = h, seed_firm(h, IN_DATASET, PEOPLE_IN)
-        self.ids: dict[str, str] = {}
-        self.return_id = ""
-        self.upload(names)
-
-    def upload(self, names: list[str]) -> None:
-        self.ids |= put_documents(self.h, self.firm, {name: FILES[name] for name in names})
-
-    def withdraw(self, names: list[str]) -> None:
-        for name in names:
-            withdraw_ok(self.h, self.firm.manager, self.firm.client_id, self.ids[name], "Not the right one")
-
-    def named(self, names: list[str]) -> list[str]:
-        """``missing`` for these: a file by its document, anything else as it is."""
-        return [f"document:{self.ids[name]}" if name in self.ids else name for name in names]
-
-    def draft(self, missing: list[str]) -> dict[str, Any]:
-        """The return once it was drafted (again), lacking ``missing`` and using no withdrawn document."""
-        task = request_draft(self.h, self.firm.preparer, self.firm, "GSTR-3B", *SEPTEMBER)
-        self.return_id = return_id_of(task)
-        ret = self.now()
-        _lacks(task, ret, self.named(missing))
-        assert withdrawn_ids(ret) == []
-        return ret
-
-    def now(self) -> dict[str, Any]:
-        return get_return(self.h, self.firm.preparer, self.return_id)
-
-    def _edit(self, entries: list[dict[str, Any]]) -> dict[str, Any]:
-        answer = edit(self.h, self.firm.preparer, self.return_id, self.now()["version"], entries)
-        edited = ok(answer, 200, "edit")
-        assert edited == self.now()
-        return edited
-
-    def enter(self, fields: list[str]) -> dict[str, Any]:
-        return self._edit([{"field": f, "amount": "1.00", "note": "As per books"} for f in fields])
-
-    def clear(self, fields: list[str]) -> dict[str, Any]:
-        return self._edit([{"field": f, "clear": True} for f in fields])
-
-    def says(self, ret: dict[str, Any], missing: list[str], flagged: list[str]) -> None:
-        """What ``ret`` lacks, and the withdrawn documents it is flagged for; the list of returns agrees."""
-        assert ret["missing"] == self.named(missing)
-        assert ret["outcome"] == ("unknown" if missing else "ok")
-        assert withdrawn_ids(ret) == [self.ids[name] for name in flagged]
-        r = self.h.api.get("/api/returns", headers=self.firm.preparer.auth)
-        assert [withdrawn_ids(entry) for entry in r.json()] == [withdrawn_ids(ret)]
-
-
-def _unknown(ret: dict[str, Any]) -> list[str]:
-    return [field for field, f in figures(ret).items() if f["status"] == "unknown"]
 
 
 # -- 1. drafted again ------------------------------------------------------------------------------
@@ -158,7 +88,7 @@ def test_a_redraft_says_what_is_missing_now(harness: Harness, case: str) -> None
     once while documents come and go. Each time the return lacks exactly what that draft's task says. The last
     draft gives a version the return had before, and it is that version: the same figures, the same hash."""
     steps = IN_CASES[case]
-    september = September(harness, [])
+    september = September(harness, FILES, [])
     versions = []
     for upload, gone, missing in steps:
         september.upload(upload)
@@ -183,7 +113,7 @@ class Quarter:
         assert r.status_code == 200, r.text[:300]
         task = request_draft(self.h, self.firm.preparer, self.firm, "BAS", *QUARTER)
         ret = get_return(self.h, self.firm.preparer, return_id_of(task))
-        _lacks(task, ret, missing)
+        lacks(task, ret, missing)
         return ret
 
 
@@ -210,7 +140,7 @@ def test_figures_entered_after_the_redraft_lift_the_flag(harness: Harness) -> No
     both. With every unknown figure entered at once nothing is missing and nothing flagged, and with all or one of them
     cleared both are back. While one is unknown review is refused for the document. With that one entered too, the
     return goes through to export."""
-    september = September(harness, TABLE_4)
+    september = September(harness, FILES, TABLE_4)
     first = september.draft(NO_REGISTER)
     september.upload(TWO)
     drafted = september.draft(TWO)
@@ -220,7 +150,7 @@ def test_figures_entered_after_the_redraft_lift_the_flag(harness: Harness) -> No
     september.says(ret, TWO, ["wrong.csv"])
     assert ret | {"withdrawn_documents": []} == drafted, "a withdrawal changes nothing but the flag"
 
-    *some, last = _unknown(ret)
+    *some, last = unknown_fields(ret)
     assert len(some) == 19  # Table 3.1: four rows of five columns
     september.says(september.enter([*some, last]), [], [])
     september.says(september.clear([*some, last]), TWO, ["wrong.csv"])
@@ -241,11 +171,11 @@ def test_an_edit_after_the_redraft_does_not_bring_the_flag_back(harness: Harness
     used neither. That stays so whatever is entered and cleared, also from a state with nothing unknown, and when a
     redraft is refused because of a figure entered by hand. Cleared, it is the drafted version again; and with the
     right register uploaded the next redraft lacks nothing."""
-    september = September(harness, [*TABLE_4, *TWO])
+    september = September(harness, FILES, [*TABLE_4, *TWO])
     first = september.draft(TWO)
     september.withdraw(TWO)
     assert september.draft(NO_REGISTER)["version"] == first["version"]
-    one, *others = _unknown(first)
+    one, *others = unknown_fields(first)
 
     september.says(september.enter([one]), NO_REGISTER, [])
     september.upload(["right.csv"])
@@ -257,7 +187,7 @@ def test_an_edit_after_the_redraft_does_not_bring_the_flag_back(harness: Harness
     cleared = september.clear(others)
     september.says(cleared, NO_REGISTER, [])
     assert (cleared["version"], cleared["content"]) == (first["version"], first["content"])
-    assert _unknown(september.draft([])) == []
+    assert unknown_fields(september.draft([])) == []
 
 
 def test_the_same_entry_after_another_draft_lacks_what_that_draft_lacks(harness: Harness) -> None:
@@ -265,8 +195,8 @@ def test_the_same_entry_after_another_draft_lacks_what_that_draft_lacks(harness:
     figure is entered into a draft that lacks a sales register and cleared again; two registers arrive and the
     return is drafted again. The same entry then gives the same version as the first time, but what it lacks
     are the two registers, and it is flagged once one of them is withdrawn."""
-    september = September(harness, TABLE_4)
-    one = _unknown(september.draft(NO_REGISTER))[0]
+    september = September(harness, FILES, TABLE_4)
+    one = unknown_fields(september.draft(NO_REGISTER))[0]
     entered = september.enter([one])
     september.says(entered, NO_REGISTER, [])
     september.clear([one])
@@ -307,14 +237,14 @@ def test_a_return_drafted_before_the_record_says_what_it_said(harness: Harness) 
     """Golden: in-gstr3b-2026-09. Sources: CLAUDE.md non-negotiable 5, "Sign-off gates"; ISS-0066. Two registers disagreed when
     an older installation drafted the return, and one was withdrawn. After the upgrade the return is what it was: it
     lacks both and is flagged for the one. Entering and clearing figures by hand gives what it always gave."""
-    september = September(harness, [*TABLE_4, *TWO])
+    september = September(harness, FILES, [*TABLE_4, *TWO])
     first = september.draft(TWO)
     september.withdraw(["wrong.csv"])
     before = september.now()
     upgraded_from_before_iss_0066(harness)
     assert september.now() == before
     september.says(before, TWO, ["wrong.csv"])
-    one, *others = _unknown(first)
+    one, *others = unknown_fields(first)
     september.says(september.enter([one]), TWO, ["wrong.csv"])
     september.says(september.enter(others), [], [])
     september.says(september.clear([one]), TWO, ["wrong.csv"])

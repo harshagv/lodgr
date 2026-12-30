@@ -18,9 +18,9 @@ non-negotiables 1, 2 and 5, "Sign-off gates" (the exact version approved), "Audi
 protection" and "Redrafting over hand edits". Golden: in-gstr3b-2026-09 (expected/gstr3b_draft.json,
 expected/gstr3b_export.json), au-bas-2026q1.
 
-Not tested, because the flag and decision 7 do not agree there: see the end of item 6. Not testable
-through the public interface: a return recorded before withdrawals existed (``sources_recorded`` false),
-and which of two steps at the same moment comes first.
+Which document a figure entered by hand lifts, when there are several or something else is missing too, is in
+tests/scenarios/test_withdrawn_reasons.py. Not testable through the public interface: a return recorded before
+withdrawals existed (``sources_recorded`` false), and which of two steps at the same moment comes first.
 """
 
 from __future__ import annotations
@@ -72,6 +72,7 @@ from tests.m3_support import (
     india_draft,
     nil_gstr2b,
     ok,
+    older_gstr2b,
     project_figure,
     put_documents,
     reopen,
@@ -407,13 +408,6 @@ def test_draft_unknown_because_of_the_document_is_sent_to_redraft(harness: Harne
 # -- 4. figures the document had only made unknown --------------------------------------------------
 
 
-def _older_gstr2b() -> bytes:
-    """The golden GSTR-2B as generated before one supplier had filed."""
-    body = json.loads(in_document(GSTR2B))
-    del body["data"]["docdata"]["b2b"][0]
-    return json.dumps(body).encode()
-
-
 def _enter(h: Harness, firm: Firm, return_id: str, amounts: dict[str, str]) -> dict[str, Any]:
     version = get_return(h, firm.preparer, return_id)["version"]
     entries = [{"field": f, "amount": amount, "note": "As per books"} for f, amount in amounts.items()]
@@ -422,7 +416,7 @@ def _enter(h: Harness, firm: Firm, return_id: str, amounts: dict[str, str]) -> d
 
 @pytest.mark.parametrize(
     ("other", "table"),
-    [(WRONG_SALES, "3.1"), (_older_gstr2b(), "4(A)(5)"), (UNREADABLE_SALES, "3.1")],
+    [(WRONG_SALES, "3.1"), (older_gstr2b(), "4(A)(5)"), (UNREADABLE_SALES, "3.1")],
     ids=["one-of-two-registers", "one-of-two-gstr2bs", "register-that-cannot-be-read"],
 )
 def test_figures_the_document_only_made_unknown_can_be_entered_by_hand(
@@ -475,7 +469,7 @@ def test_hand_entry_does_not_lift_it_when_a_document_gave_a_figure(harness: Harn
         files[SALES_REGISTER] = register + line.replace(b",Invoice,", b",Credit Note,")
         withdrawn, table = [SALES_REGISTER], "3.1(a)"
     else:
-        files["older.json"] = _older_gstr2b()
+        files["older.json"] = older_gstr2b()
         withdrawn, table = [SALES_REGISTER, "older.json"], "4(A)(5)"
     firm, ids, return_id = _seeded(harness, files)
     for name in withdrawn:

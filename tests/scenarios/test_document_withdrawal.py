@@ -56,7 +56,8 @@ Interface (Team 1, 2026-12-23)
    those it names in its lineage, findings, ``data.document_id`` or ``missing``, and a GSTR-2B or a
    ledger export it took as the period's record although that has no line of the period to cite. A
    document that only has lines of other periods was not used. For a return this is its current
-   version, for an export record the version exported.
+   version, for an export record the version exported; what a version still uses once figures were entered by hand is
+   in item 6, "Figure by figure".
    It is worked out when it is read, so no order of withdrawal and run can miss one. Outcome, summary,
    data, ``content``, ``version``, state, approvals, dry runs, exports and the exported bytes stay
    exactly as they were: the flag is beside them, never in what a version hashes or a person approved.
@@ -105,6 +106,31 @@ Interface (Team 1, 2026-12-23)
      still unknown, the document is the reason for it and the answer is this refusal, not the one that lists
      unknown figures. When the document gave any figure of the version, only a redraft lifts it, also when it
      was the reason for others. Each withdrawn document counts for itself: the answer names those left.
+   - **Figure by figure** (ISS-0065; Team 1, 2026-12-30; tests: tests/scenarios/test_withdrawn_reasons.py). The last draft
+     decides what a document is to each figure. It **gave** the figures the draft computed with it, also a 0.00 that
+     cites no line of it. It is a **reason** for those the draft left unknown because of it: it disagrees with another, it
+     cannot be read, or what is missing is a CA's ruling on what is in it (``ruling.gstr2b_reverse_charge``: the
+     GSTR-2B and the purchase registers matched with it, though ``missing`` names neither). A withdrawn document flags the
+     return while it gave any figure, whatever was set by hand since, or while a figure it is a reason for is unknown now.
+
+     - Nothing else counts. Entering the last figure a document is a reason for lifts it, also while other figures are unknown;
+       review is then refused for those, as for any unknown figure. Clearing one brings back the documents that are a
+       reason for that one, and no others.
+     - Each upload counts for itself. When a purchase register that disagrees was uploaded twice, both uploads are a
+       reason, and only a reason, whichever of them is withdrawn. (Of a sales register or a GSTR-2B uploaded twice a
+       draft uses the first only; the second flags nothing.)
+     - While its match awaits a ruling, a GSTR-2B gives no figure of a GSTR-3B: Table 4(A)(5) is the only row drafted from
+       it, and that is unknown as a whole. The same holds for the purchase registers. If another row is ever drafted
+       from one of them, it gave that row, and stays.
+     - ``missing`` is not the measure: while any figure is unknown it is the whole list of the last draft (tests/m3_support.py
+       item 6), so it may name a withdrawn document that no longer flags the return.
+     - The task of the draft is a past result (item 5): it stays flagged for every document it used, given or reason. So does
+       an export record for what the version exported used; since no figure of that is unknown, those are the
+       documents that gave one.
+     - A return drafted before this was recorded, and an export made from it, keep the flag they had: a reason is lifted only if
+       ``missing`` names it, and only once no figure is unknown. The next redraft records it. Too long in doubt, never too
+       short: what a draft does not say counts as given.
+     - A BAS cannot have either: its figures, and what they lack, come from Xero and the client's facts, never from an upload.
    - **The old approval** stays in ``approvals``: ``valid`` while the return is not reopened, though nothing can
      be exported on it (again), then ``invalidated``. It never counts again, not even for the same version.
    - **Still allowed** on a flagged return: reading, dry runs, edits, reopening, redrafting, and downloading
@@ -114,12 +140,6 @@ Interface (Team 1, 2026-12-23)
    - **At the same moment** as the withdrawal, the step either succeeds, and is in the audit log before
      ``document.withdrawn``, or is refused.
    - A return with ``sources_recorded`` false is refused for the withdrawn documents it names, no others.
-
-**Not tested: today's flag stays where the third decision lifts the refusal** (ISS-0065). A draft says what it
-lacks, not which figure lacks it, and names one upload of each register. So the flag stays, and a redraft is the
-only way on, although the document gave no figure, when one of the registers that disagree was uploaded twice,
-or when what was missing is a CA's ruling on the document. And when figures are unknown for another reason as
-well, the answer names the document until those are entered too. The return is refused too long, never too little.
 """
 
 from __future__ import annotations
@@ -167,6 +187,7 @@ from tests.m3_support import (
     new_actor,
     nil_gstr2b,
     ok,
+    older_gstr2b,
     project_figure,
     put_documents,
     reconciled,
@@ -299,13 +320,6 @@ _OTHER_BANK = (
 ).encode()
 
 
-def _older_gstr2b() -> bytes:
-    """The golden GSTR-2B as generated before one supplier had filed (no SS/26-27/0451)."""
-    body = json.loads(document_bytes(IN_RECO, GSTR2B))
-    del body["data"]["docdata"]["b2b"][0]
-    return json.dumps(body).encode()
-
-
 ITC_KEYS = ("category", "document_type", "document_number", "document_date", "register", "gstr2b", "amount", "lineage")  # fmt: skip
 BANK_KEYS = ("category", "amount", "book_amount", "bank_amount", "book_date", "bank_date", "lineage")
 FEED_KEYS = ("category", "date", "amount", "lineage")
@@ -317,7 +331,7 @@ WRONG: dict[str, tuple[str, str, tuple[str, str], list[str], str, tuple[str, ...
     ),
     "in-older-gstr2b": (
         IN_RECO, "gstr2b_itc", SEPTEMBER, [PURCHASE_REGISTER, GSTR2B], "gstr2b_itc.json", ITC_KEYS,
-        _older_gstr2b(),
+        older_gstr2b(),
     ),
     "in-statement-of-another-account": (
         IN_RECO, "bank", QUARTER, BANK_DOCS, "bank_reco.json", BANK_KEYS, _OTHER_BANK,
@@ -390,7 +404,7 @@ def test_draft_is_golden_after_the_wrong_document_is_withdrawn(harness: Harness,
     wrong = {
         SALES_REGISTER: in_document(SALES_REGISTER).replace(b"240000.00", b"204000.00"),
         PURCHASE_REGISTER: "".join(_IN_ROWS[:-1]).encode().replace(b"7777.77,1400.00", b"7777.77,1300.00"),
-    }.get(name) or _older_gstr2b()
+    }.get(name) or older_gstr2b()
     [wrong_id] = put_documents(harness, firm, {f"wrong-{name}": wrong}).values()
     put_documents(harness, firm, {n: in_document(n) for n in IN_DOCS})
     want = {f["field"]: golden_figure(f) for f in load_json(golden(IN_DATASET) / "expected" / "gstr3b_draft.json")["figures"]}  # fmt: skip
@@ -662,7 +676,7 @@ def test_result_that_was_unknown_because_of_it_is_flagged(harness: Harness) -> N
     give an answer. Two withdrawn documents are listed in upload order, whatever order they were
     withdrawn in."""
     firm = seed_firm(harness, IN_RECO, PEOPLE_IN)
-    files = {PURCHASE_REGISTER: document_bytes(IN_RECO, PURCHASE_REGISTER), "older.json": _older_gstr2b(), GSTR2B: document_bytes(IN_RECO, GSTR2B)}  # fmt: skip
+    files = {PURCHASE_REGISTER: document_bytes(IN_RECO, PURCHASE_REGISTER), "older.json": older_gstr2b(), GSTR2B: document_bytes(IN_RECO, GSTR2B)}  # fmt: skip
     ids = put_documents(harness, firm, files)
     task = reconciled(harness, firm, "gstr2b_itc", SEPTEMBER)
     assert (task["outcome"], withdrawn_ids(task)) == ("unknown", [])

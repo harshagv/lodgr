@@ -3,9 +3,20 @@ title: 'A return stays flagged after every figure a withdrawn document had only 
 kind: bug
 milestone: M3
 failing_tests:
-- tests/scenarios/test_flagged_return_refusals.py::test_hand_entry_lifts_it_when_the_wrong_file_was_uploaded_twice
-- tests/scenarios/test_flagged_return_refusals.py::test_hand_entry_lifts_it_while_another_figure_is_still_unknown
-- tests/scenarios/test_flagged_return_refusals.py::test_hand_entry_lifts_it_when_a_ruling_was_missing
+- tests/scenarios/test_withdrawn_reasons.py::test_entering_what_a_document_left_unknown_lifts_the_flag[uploaded-twice-second-withdrawn]
+- tests/scenarios/test_withdrawn_reasons.py::test_entering_what_a_document_left_unknown_lifts_the_flag[uploaded-twice-both-withdrawn]
+- tests/scenarios/test_withdrawn_reasons.py::test_entering_what_a_document_left_unknown_lifts_the_flag[no-gstr2b-either]
+- tests/scenarios/test_withdrawn_reasons.py::test_entering_what_a_document_left_unknown_lifts_the_flag[a-document-for-each-table]
+- tests/scenarios/test_withdrawn_reasons.py::test_entering_what_a_document_left_unknown_lifts_the_flag[ruling-gstr2b-withdrawn]
+- tests/scenarios/test_withdrawn_reasons.py::test_entering_what_a_document_left_unknown_lifts_the_flag[ruling-register-withdrawn]
+- tests/scenarios/test_withdrawn_reasons.py::test_entering_what_a_document_left_unknown_lifts_the_flag[ruling-both-withdrawn]
+- tests/scenarios/test_withdrawn_reasons.py::test_entering_what_a_document_left_unknown_lifts_the_flag[ruling-and-no-register]
+- tests/scenarios/test_withdrawn_reasons.py::test_an_export_is_not_flagged_for_what_was_only_a_reason[uploaded-twice]
+- tests/scenarios/test_withdrawn_reasons.py::test_an_export_is_not_flagged_for_what_was_only_a_reason[ruling]
+- tests/scenarios/test_withdrawn_reasons.py::test_a_document_that_gave_a_figure_stays_beside_those_that_gave_none[uploaded-twice]
+- tests/scenarios/test_withdrawn_reasons.py::test_a_document_that_gave_a_figure_stays_beside_those_that_gave_none[ruling]
+- tests/scenarios/test_withdrawn_reasons.py::test_a_document_that_gave_one_figure_and_left_another_unknown_stays
+- tests/scenarios/test_withdrawn_reasons.py::test_a_redraft_after_the_upgrade_has_the_record
 expected: |
   When a withdrawn document gave no figure and was only why some were unknown, entering those by hand takes it
   out of withdrawn_documents, and so lifts the refusal of ISS-0064 (user decision 7 of 2026-12-23, ISS-0062).
