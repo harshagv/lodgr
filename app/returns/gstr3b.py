@@ -39,6 +39,7 @@ from app.returns.content import DocumentLine, Figure, RuleRef
 from app.returns.rules import missing_rule
 from app.returns.sales_register import SalesLine, read_sales_register
 from app.rules_engine import Rule, schema
+from app.withdrawals import named_documents
 
 # Figure columns -> the source amount they sum (``Amounts`` attributes / ITC tax heads).
 TABLE_3_1_COLUMNS = (
@@ -127,17 +128,20 @@ NOT_PREPARED: tuple[str, ...] = (
 
 @dataclass(frozen=True)
 class Gap:
-    """Why a row cannot be computed: the ``missing`` entries."""
+    """Why a row cannot be computed: the ``missing`` entries, and the uploads that are the reason, if any are."""
 
     missing: tuple[str, ...]
+    documents: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
 class Total:
-    """A row's sums per source amount (``Amounts`` attribute / tax head) and the lines summed."""
+    """A row's sums per source amount (``Amounts`` attribute / tax head), the lines summed, and the uploads it
+    was computed with, also when none of their lines is summed."""
 
     sums: dict[str, Decimal]
     lineage: tuple[DocumentLine, ...]
+    documents: tuple[str, ...]
 
 
 class Sources:
@@ -145,7 +149,6 @@ class Sources:
 
     def __init__(self, request: DraftRequest) -> None:
         self._request = request
-        self.used: set[str] = set()  # the uploads the figures rest on, or why there are none
 
     @cached_property
     def sales_lines(self) -> list[SalesLine] | Gap:
@@ -157,15 +160,15 @@ class Sources:
             try:
                 lines = read_sales_register(document_bytes(r.data, doc), doc.id)
             except UnreadableDocument:
-                return Gap((f"document:{doc.id}",))
+                return Gap((f"document:{doc.id}",), (doc.id,))
             in_period = [line for line in lines if r.period_start <= line.date <= r.period_end]
             if in_period:
                 found.append((doc.id, in_period))
         if not found:
             return Gap(("document.sales_register",))
         if len(found) > 1:
-            return Gap(tuple(f"document:{doc_id}" for doc_id, _ in found))
-        self.used.add(found[0][0])
+            differing = tuple(doc_id for doc_id, _ in found)
+            return Gap(tuple(f"document:{doc_id}" for doc_id in differing), differing)
         return found[0][1]
 
     @cached_property
@@ -176,10 +179,9 @@ class Sources:
         try:
             found = match_period(r.data, r.client, r.period_start, r.period_end)
         except MatchUnknown as unknown:
-            self.used.update(unknown.documents)
-            return Gap(tuple(unknown.missing))
-        self.used.update(found.documents)
-        return Gap(tuple(found.missing)) if found.missing else found
+            reasons = {*unknown.documents, *named_documents(None, unknown.missing)}
+            return Gap(tuple(unknown.missing), tuple(reasons))
+        return Gap(tuple(found.missing), found.documents) if found.missing else found
 
 
 @dataclass(frozen=True)
@@ -195,19 +197,20 @@ class SalesRegisterRows:
         lines = sources.sales_lines
         if isinstance(lines, Gap):
             return lines
+        register = tuple({line.document_id for line in lines})
         selected = [line for line in lines if line.supply_type in self.supply_types]
         unmapped = sorted(
             {(line.document_type, line.supply_type) for line in selected}
             - {(kind, supply) for kind in self.document_types for supply in self.supply_types}
         )
         if unmapped:
-            return Gap(tuple(f"mapping.sales_register:{kind}/{supply}" for kind, supply in unmapped))
+            missing = tuple(f"mapping.sales_register:{kind}/{supply}" for kind, supply in unmapped)
+            return Gap(missing, register)
         sums = {
             name: sum((getattr(line.amounts, name) for line in selected), Decimal("0.00")) for name in AMOUNTS
         }
-        return Total(
-            sums, tuple(DocumentLine(document_id=x.document_id, locator=x.locator) for x in selected)
-        )
+        lineage = tuple(DocumentLine(document_id=x.document_id, locator=x.locator) for x in selected)
+        return Total(sums, lineage, register)
 
 
 @dataclass(frozen=True)
@@ -227,7 +230,7 @@ class EligibleItc:
             for side in (p.register, p.gstr2b)
             if side is not None
         )
-        return Total(itc_total(p.document for p in pairs), lineage)
+        return Total(itc_total(p.document for p in pairs), lineage, found.documents)
 
 
 def from_computes(computes: schema.SalesRegisterRows | schema.EligibleItc) -> SalesRegisterRows | EligibleItc:
@@ -262,31 +265,37 @@ def _figures(row: Row, rules: tuple[RuleRef, ...], total: Total | None) -> list[
 
 
 def compute(request: DraftRequest) -> FormDraft:
-    """The GSTR-3B figures this pass drafts, for ``request``'s client and period."""
+    """The GSTR-3B figures this pass drafts, for ``request``'s client and period, and the uploads behind each: those
+    it was computed with, or why it is unknown."""
     sources = Sources(request)
     figures: list[Figure] = []
     missing: list[str] = []
+    behind: dict[str, tuple[str, ...]] = {}
     for row in ROWS:
         lookup = request.rule(row.rule_id)
         rule, ref = lookup.rule, lookup.ref
+        rules: tuple[RuleRef, ...] = ()
+        result: Total | Gap
         if rule is None or ref is None:
-            figures += _figures(row, (), None)
-            missing.append(missing_rule(row.rule_id))
-            continue
-        mapping = mapping_of(row, rule)
-        result = (
-            mapping.total(sources)
-            if mapping is not None
-            else Gap((f"mapping.{ref.id}:{ref.effective_from.isoformat()}",))
-        )
+            result = Gap((missing_rule(row.rule_id),))
+        else:
+            rules, mapping = (ref,), mapping_of(row, rule)
+            result = (
+                mapping.total(sources)
+                if mapping is not None
+                else Gap((f"mapping.{ref.id}:{ref.effective_from.isoformat()}",))
+            )
         if isinstance(result, Gap):
-            figures += _figures(row, (ref,), None)
+            drafted = _figures(row, rules, None)
             missing += result.missing
         else:
-            figures += _figures(row, (ref,), result)
+            drafted = _figures(row, rules, result)
+        figures += drafted
+        behind |= {figure.field: tuple(sorted(result.documents)) for figure in drafted}
     return FormDraft(
         figures=tuple(figures),
         not_prepared=NOT_PREPARED,
         missing=tuple(dict.fromkeys(missing)),
-        documents=tuple(sorted(sources.used)),
+        documents=tuple(sorted({document_id for ids in behind.values() for document_id in ids})),
+        documents_by_figure=behind,
     )

@@ -35,6 +35,7 @@ class Draft:
     outcome: Outcome  # ok, or unknown whenever a figure is unknown or something is missing
     missing: tuple[str, ...]
     documents: tuple[str, ...] | None  # ``FormDraft.documents``; not part of the content
+    documents_by_figure: dict[str, tuple[str, ...]] | None  # the same of ``FormDraft``
 
 
 class IncompleteDraft(ValueError):
@@ -59,4 +60,10 @@ def draft(request: DraftRequest, compute: Compute) -> Draft:
     if content.unknown and not missing:
         raise IncompleteDraft(f"{request.form}: an unknown figure must say what is missing")
     outcome = Outcome.UNKNOWN if missing else Outcome.OK
-    return Draft(content=content, outcome=outcome, missing=missing, documents=result.documents)
+    return Draft(
+        content=content,
+        outcome=outcome,
+        missing=missing,
+        documents=result.documents,
+        documents_by_figure=result.documents_by_figure,
+    )

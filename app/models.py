@@ -429,6 +429,23 @@ class ReturnDocumentsUsed(Base):
     document_ids: Mapped[list[str]] = mapped_column(JSON)
 
 
+class ReturnFigureDocuments(Base):
+    """Which documents are behind each figure of a return's last draft: those its amount was computed with, or that
+    are why it is unknown (append-only; app.withdrawals). One row each time a version becomes the current one; an
+    edit's repeats what the version it changed had. Only the last row of a return counts, and only if it is of the
+    current version: a redraft can give the same version from other documents. ``documents`` is null when the
+    computation does not say, and for edits of a draft from before ISS-0065, which itself has no row."""
+
+    __tablename__ = "return_figure_documents"
+
+    seq: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    return_id: Mapped[str] = mapped_column(ForeignKey("returns.id"), index=True)
+    version: Mapped[str] = mapped_column(String(64))
+    # {"4(A)(5).cess": [document id, ...], ...}, every field of the return
+    documents: Mapped[dict[str, list[str]] | None] = mapped_column(JSON(none_as_null=True))
+
+
 class ReturnComputations(Base):
     """The revision of each computation that made a version of a return (append-only; app.computations): one
     row each time a version becomes the current one (the last of a version counts: a redraft can give the

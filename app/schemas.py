@@ -50,6 +50,9 @@ class AgentResult(BaseModel):
     # the agent does not say, so every document it read counts. Never part of the stored result: it is
     # recorded beside it (app.withdrawals).
     documents_used: tuple[str, ...] | None = Field(default=None, exclude=True)
+    # Of a return draft: which of them are behind each figure, known or unknown (ISS-0065). None: the agent does not
+    # say. Never part of the stored result either.
+    documents_by_figure: dict[str, tuple[str, ...]] | None = Field(default=None, exclude=True)
 
 
 # -- Proposed writes (ISS-0041) --------------------------------------------------------------------
@@ -85,6 +88,7 @@ class DraftReturn(ProposedWrite):
     missing: tuple[str, ...]
     summary: str
     documents: tuple[str, ...] = ()  # what it rests on (app.withdrawals); not part of ``content``
+    documents_by_figure: dict[str, tuple[str, ...]] | None = None  # the same for each figure; None: not said
 
 
 class TaskCreate(BaseModel):

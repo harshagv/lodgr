@@ -23,7 +23,8 @@ prepare -> **dry run** -> **review** -> **approve** -> **execute = export**.
   the version last exported (null before the first export). No outbound call.
 - **Withdrawn documents** (ISS-0064; tests/scenarios/test_document_withdrawal.py item 6): a return whose
   current version rests on a withdrawn document (``withdrawals.check_return``, the flag every read
-  shows) is not sent for review, approved, exported or exported again, by anyone, until it is redrafted.
+  shows) is not sent for review, approved, exported or exported again, by anyone, until it is redrafted. If
+  the document was only why figures are unknown, entering those by hand is enough (``withdrawals.after_edit``).
   Asked after who asks, which return, its state, version and approval, and before the dry run, unknown
   figures and red flags, which it would be no use to put right. The rows of the version's documents
   are share-locked first (PostgreSQL ``FOR SHARE``), so a withdrawal at the same moment either came
@@ -258,6 +259,7 @@ def edit(session: Session, user: User, return_id: str, version: str, edits: list
         )
         if not missing:  # a computation never leaves a figure unknown without saying what it lacks
             raise LookupError(f"return {ret.id}: an unknown figure but no record of what is missing")
+    by_figure = withdrawals.recorded_by_figure(session, ret)
     new, created = service.store_version(
         session,
         ret,
@@ -266,7 +268,10 @@ def edit(session: Session, user: User, return_id: str, version: str, edits: list
         missing=missing,
         created_by=user.id,
         task_id=None,
-        documents=withdrawals.after_edit(session, ret, lacked),
+        documents=withdrawals.after_edit(
+            session, ret, edited.figures, by_figure, lacked=lacked, lacks=missing
+        ),
+        documents_by_figure=by_figure,
         revisions=computations.revisions_of(session, ret),
     )
     data: dict[str, Any] = {

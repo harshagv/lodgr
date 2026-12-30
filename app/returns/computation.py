@@ -45,12 +45,15 @@ class DraftRequest:
 class FormDraft:
     """A computation's output. ``missing`` names every source or rule version the unknown figures
     lack (``document.<doc_type>``, ``rule.<id>``, ``profile.<fact>``, ...). ``documents`` are the uploads
-    the figures rest on, cited in a lineage or not; None (not said) counts every document that was read."""
+    the figures rest on, cited in a lineage or not; None (not said) counts every document that was read.
+    ``documents_by_figure`` says for every field which uploads its amount was computed with, or are why it is
+    unknown. None is not said: then a withdrawn one can flag the return for longer (app.withdrawals.after_edit)."""
 
     figures: tuple[Figure, ...]
     not_prepared: tuple[str, ...]
     missing: tuple[str, ...] = ()
     documents: tuple[str, ...] | None = None
+    documents_by_figure: dict[str, tuple[str, ...]] | None = None
 
 
 Compute = Callable[[DraftRequest], FormDraft]

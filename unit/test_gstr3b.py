@@ -21,7 +21,7 @@ from app.config import ROOT, Settings
 from app.reconcile.gstr2b_documents import UnreadableDocument
 from app.returns import drafting, gstr3b
 from app.returns.computation import DraftRequest, FormDraft
-from app.returns.content import Figure, FigureStatus
+from app.returns.content import DocumentLine, Figure, FigureStatus
 from app.returns.sales_register import DOCUMENT_TYPES, SUPPLY_TYPES, read_sales_register
 from app.rules_engine import Rule, RulePack, load_pack, schema
 from app.tenant_data import ClientFacts, DocumentInfo
@@ -544,3 +544,102 @@ def test_a_matched_debit_note_adds_to_table_4_a_5(settings: Settings) -> None:
     assert result.missing == ()
     assert amounts(figs, "4(A)(5)") == ["0.00", "83.00", "83.00", "0.00"]  # 90 - 9 + 2
     assert locators(figs["4(A)(5).cess"])[-2:] == ["p@line:5", "g@/data/docdata/cdnr/0/nt/1"]
+
+
+# -- ISS-0065: which uploads are behind each figure ------------------------------------------------
+
+CREDIT_NOTE = SALES.replace(
+    b"Invoice,S1,05-09-2026,29,Zero Rated", b"Credit Note,S1,05-09-2026,29,Zero Rated"
+)
+OTHER_SALES = stored("s2", "sales_register", sales(line("Taxable", "1.00")))
+OTHER_BOOKS = PURCHASES.replace(b"1000.00,0.00,90.00,90.00", b"100.00,0.00,9.00,9.00")
+WITH_ISD = statement(isd=[{"ctin": A, "doclist": [{"docnum": "X1"}]}])
+
+
+@pytest.mark.parametrize(
+    ("docs", "missing", "table_3_1", "table_4_a_5"),
+    [
+        (ALL, [], "s", "g p"),
+        ([], ["document.sales_register", "document.purchase_register", "document.gstr2b"], "", ""),
+        ([*ALL, OTHER_SALES], ["document:s", "document:s2"], "s s2", "g p"),
+        ([stored("s", "sales_register", b"x\n"), OTHER_SALES, *ALL[1:]], ["document:s"], "s", "g p"),
+        # A row Lodgr has no mapping for is unknown because of the register, which gave the other rows.
+        (
+            [stored("s", "sales_register", CREDIT_NOTE), *ALL[1:]],
+            ["mapping.sales_register:Credit Note/Zero Rated"],
+            "s",
+            "g p",
+        ),
+        # Every upload of a purchase register that disagrees with another; the GSTR-2B says nothing of that.
+        (
+            [
+                *ALL,
+                stored("q", "purchase_register", OTHER_BOOKS),
+                stored("q-again", "purchase_register", OTHER_BOOKS),
+            ],
+            ["document:p", "document:q"],
+            "s",
+            "p q q-again",
+        ),
+        ([*ALL, stored("p-again", "purchase_register", PURCHASES)], [], "s", "g p"),
+        (
+            [ALL[0], stored("p", "purchase_register", b"x\n"), ALL[2]],
+            ["document:p"],
+            "s",
+            "p",
+        ),
+        ([*ALL, stored("g2", "gstr2b", WITH_ISD)], ["document:g", "document:g2"], "s", "g g2"),
+        ([*ALL[:2], stored("g", "gstr2b", WITH_ISD)], ["ruling.gstr2b_isd"], "s", "g p"),
+        (
+            [ALL[0], stored("g", "gstr2b", WITH_ISD)],
+            ["document.purchase_register", "ruling.gstr2b_isd"],
+            "s",
+            "g",
+        ),
+        (ALL[:2], ["document.gstr2b"], "s", ""),
+    ],
+    ids=[
+        "all-known",
+        "nothing-uploaded",
+        "two-sales-registers",
+        "unreadable-sales-register",
+        "a-row-without-a-mapping",
+        "a-purchase-register-twice-that-disagrees",
+        "a-purchase-register-twice",
+        "unreadable-purchase-register",
+        "two-gstr2bs",
+        "a-ruling",
+        "a-ruling-and-no-register",
+        "no-gstr2b",
+    ],
+)
+def test_a_draft_says_for_each_figure_which_uploads_gave_it_or_are_why_it_is_unknown(
+    settings: Settings, docs: list[Any], missing: list[str], table_3_1: str, table_4_a_5: str
+) -> None:
+    result, figs = draft(settings, docs)
+    assert list(result.missing) == missing
+    assert result.documents_by_figure == {
+        name: tuple((table_4_a_5 if name.startswith("4") else table_3_1).split()) for name in figs
+    }
+    # The same uploads as the draft as a whole says, those it names among them.
+    assert result.documents == tuple(sorted({*table_3_1.split(), *table_4_a_5.split()}))
+    named = {m.removeprefix("document:") for m in missing if m.startswith("document:")}
+    cited = {x.document_id for f in figs.values() for x in f.lineage if isinstance(x, DocumentLine)}
+    assert named | cited <= set(result.documents)
+
+
+def test_no_upload_is_behind_a_figure_whose_rule_is_missing(settings: Settings) -> None:
+    c = pack_version("in.gst.gstr3b.table_3_1_c")
+    result, figs = draft(settings, ALL, pack=with_versions(revalidated(c, computes=None)))
+    assert unknown_rows(figs) == {"3.1(c)"} and result.documents_by_figure is not None
+    behind = {name.rsplit(".", 1)[0]: ids for name, ids in result.documents_by_figure.items()}
+    register = ("s",)
+    assert behind == {
+        "3.1(a)": register,
+        "3.1(b)": register,
+        "3.1(c)": (),
+        "3.1(e)": register,
+        "4(A)(5)": ("g", "p"),
+    }
+    none, figs = draft(settings, ALL, date(2026, 3, 1), date(2026, 3, 31))  # no version of any rule
+    assert (none.documents_by_figure, none.documents) == (dict.fromkeys(figs, ()), ())

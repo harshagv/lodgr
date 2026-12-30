@@ -154,3 +154,41 @@ notes: |
   one client, 18,568 states, against a model written from the contract alone. The trial's flag is the model's in every state. Today's is
   too long in 505 and never too short; all else is the same, but for 8 reviews that go through. With the record taken away after a
   draft, as at an upgrade, it is too long in 58 and never too short. Of 23 wrong builds each fails at least one of the 22 cases.
+
+  FIXER-67 (2026-12-31, branch fix/ISS-0065-figure-by-figure from ad2acd6): built to the ruling, as is.
+  - app/returns/gstr3b.py says for every figure which uploads are behind it: those it was computed with, or why it is unknown. For
+    4(A)(5) those are the ones the match says it used and those that missing names. It goes the way of documents_used and is never part of the
+    stored result. An untyped result does not say it. A draft that says it for some of its figures only is refused (check_draft()).
+  - app/models.py ReturnFigureDocuments: table return_figure_documents, append-only on both databases, with ids and field names only.
+    store_version() adds a row each time a version becomes the current one; an edit's repeats the one of the version it changed. The newest
+    row of the return counts, if it is of the current version. null: the computation does not say, or the draft is from before.
+  - app/withdrawals.py after_edit(): what is recorded, minus the reasons for entered figures that gave none, plus the reasons for figures unknown
+    now. With null, the rule from before. store_version() no longer adds what missing names (THE TRAP); a draft hands it over itself.
+  - missing, REVISIONS, the refusal, tasks, reconciliations and the BAS draft: unchanged. A BAS has a null row. README changed.
+  - No existing unit test changed. New: cases in unit/test_gstr3b.py, unit/test_figure_documents.py, unit/test_figure_documents_postgres.py.
+
+  SUITES: the gate passes against ad2acd6. Acceptance 1,133 passed / 2 failed on SQLite and on PostgreSQL, before 1,119 / 16; the 2 are ISS-0038.
+  Unit 3,069 passed, on PostgreSQL 162.
+
+  AFTER THE UPGRADE a return drafted before keeps today's flag, through edits too, until it is drafted again; figures set by hand are cleared
+  first. An export made before keeps what is recorded with it, also when the return is drafted again.
+
+  MEASURED (scripts not committed), random sequences through the API of uploads, withdrawals, drafts, entries, clears, reviews, approvals, exports
+  and reopenings: three clients of two firms, two months, 25 kinds of file:
+  - Against a model written from the contract: 225 sequences, 17,120 states of a return on SQLite, 80 and 5,885 on PostgreSQL. The flag of the return, of its
+    exports and of the tasks, and each refusal, are the model's in every state.
+  - Old code beside new, the same 225 sequences: in 240 of 16,560 states the flag is shorter, in 120 of these a figure is still unknown; 47 times that of an
+    export is; 12 steps go through or further. Each time the contract says so. The figures, missing and the state are the same.
+  - 178 SQLite databases and 6 on PostgreSQL written by the old code and then opened by this one: 6,813 states before the next draft on SQLite, each with the flag of
+    the old code; after it, the model's. The table and its triggers are there after the first start, and two more change nothing.
+  - All rows of a return taken away after each draft: 13,574 states, the old flag in each. Every other draft without a row, as from an older worker: 13,440 states,
+    never shorter than the contract, longer in 147.
+  - Old and new rule taking turns on one database (180 sequences, 13,411 states): a withdrawn document that gave a figure is flagged in each.
+  - The code broken in 29 ways: the new unit tests catch all, this issue's 22 cases 21. Among the 8 they do not see: no check of the version, no
+    filter by firm or return, a set built anew, a draft that leaves out a figure.
+
+  WHAT IS LEFT:
+  - An API process of the old code, at work on the database while an upgrade is under way, writes no row. If all figures were entered through the new code and are
+    cleared through the old one, a second upload of a file, or one that only awaits a ruling, could stay unflagged while the figure is unknown. Not seen in the
+    turns above. Review is refused then, and once the figure is entered the document gave none. The same kind as in ISS-0066.
+  - Only a GSTR-3B says what is behind its figures. A form added later has to say it too, or its returns are flagged as before.

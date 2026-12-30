@@ -354,7 +354,14 @@ class Orchestrator:
             result = AgentResult.model_validate(raw.model_dump() if isinstance(raw, AgentResult) else raw)
         except ValidationError as exc:
             raise AgentContractError(f"agent {spec.agent} returned an invalid result: {exc}") from exc
-        return result.model_copy(update={"documents_used": self._documents_used(ctx, raw, result)})
+        # Not in the dump, as they are never stored with the result: taken over from what the agent returned.
+        by_figure = raw.documents_by_figure if isinstance(raw, AgentResult) else None
+        return result.model_copy(
+            update={
+                "documents_used": self._documents_used(ctx, raw, result),
+                "documents_by_figure": by_figure,
+            }
+        )
 
     @staticmethod
     def _documents_used(ctx: AgentContext, raw: object, result: AgentResult) -> tuple[str, ...]:

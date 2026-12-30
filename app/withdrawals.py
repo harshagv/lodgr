@@ -36,6 +36,12 @@ return's current one (``ReturnDocumentsUsed``: the same version can come from ot
 redraft) and per export. They are kept beside the result, never in what a version hashes. Whether a
 result is flagged is worked out on reading, so no order of a run and a withdrawal can miss one.
 
+**After figures were entered by hand** a return rests on the documents that gave a figure of its last draft and
+on those that are the reason for a figure that is unknown now, and on no others (ISS-0065; :func:`after_edit`).
+A draft says which documents are behind each figure (``AgentResult.documents_by_figure``), and that is recorded
+with each version too (``ReturnFigureDocuments``). A return drafted before this was recorded, or by a
+computation that does not say, can be flagged for longer, never for less.
+
 A result from before this was recorded has no such row. It is flagged by the documents it names, and
 ``SourceCheck.recorded`` is False: a document it used without naming it cannot be known, and Lodgr says
 so rather than let an empty list look certain.
@@ -44,7 +50,7 @@ so rather than let an empty list look certain.
 from __future__ import annotations
 
 import json
-from collections.abc import Collection, Iterable
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -62,11 +68,13 @@ from app.models import (
     Return,
     ReturnDocumentsUsed,
     ReturnExportRecord,
+    ReturnFigureDocuments,
     ReturnVersion,
     Task,
     TaskDocumentsUsed,
     User,
 )
+from app.returns.content import Figure
 
 WITHDRAWING_ROLES = SIGNING_ROLES  # partner and manager (user decision, 2026-12-23)
 _MISSING_DOCUMENT = "document:"  # ``missing`` names an unusable document as ``document:<id>``
@@ -211,16 +219,66 @@ def recorded_for(session: Session, ret: Return) -> set[str] | None:
     return set(row.document_ids) if row is not None and row.version == ret.version else None
 
 
-def after_edit(session: Session, ret: Return, missing: Collection[str]) -> set[str] | None:
-    """What an edit of the return's current version still rests on, named by it or not; None when that was
-    never recorded. A document that was the reason a figure was unknown (named in ``missing``, what the return
-    lacked before the edit) goes: once the figure is entered by hand nothing rests on it, and while the figure is
-    unknown the new version names it itself. One cited by the figure that was changed stays: a figure
-    beside it may rest on it with no line to cite (a GSTR-2B whose CGST comes to 0.00), and nothing
-    recorded says otherwise. So an edit can be flagged once too often, never too seldom; a redraft settles
-    it."""
+def record_by_figure(session: Session, ret: Return, documents: Mapping[str, Collection[str]] | None) -> None:
+    """Record which documents are behind each figure of the version just made current; None when that is not known.
+    The return's last row counts."""
+    by_figure = None if documents is None else {field: sorted(ids) for field, ids in documents.items()}
+    session.add(
+        ReturnFigureDocuments(
+            tenant_id=ret.tenant_id, return_id=ret.id, version=ret.version, documents=by_figure
+        )
+    )
+
+
+def recorded_by_figure(session: Session, ret: Return) -> dict[str, list[str]] | None:
+    """Which documents are behind each figure of the return's last draft, as recorded with its current version; None
+    when that was not recorded."""
+    row = session.scalar(
+        select(ReturnFigureDocuments)
+        .where(ReturnFigureDocuments.return_id == ret.id, ReturnFigureDocuments.tenant_id == ret.tenant_id)
+        .order_by(ReturnFigureDocuments.seq.desc())
+        .limit(1)
+    )
+    return row.documents if row is not None and row.version == ret.version else None
+
+
+def after_edit(
+    session: Session,
+    ret: Return,
+    figures: Iterable[Figure],
+    by_figure: Mapping[str, Collection[str]] | None,
+    *,
+    lacked: Collection[str],
+    lacks: Collection[str],
+) -> set[str] | None:
+    """What an edit of the return's current version still rests on, cited by it or not; None when that was never
+    recorded. ``figures`` are those after the edit, ``by_figure`` is what :func:`recorded_by_figure` says.
+
+    A document the last draft computed a figure with stays, whatever was set by hand since: an edited figure
+    keeps its ``computed_amount``, and a 0.00 may cite no line. One that was only why figures were unknown goes
+    when the last of them is entered, whatever else is unknown, and is back when one of them is cleared. One that
+    is recorded but behind no figure stays.
+
+    When ``by_figure`` is None, only ``missing`` can tell: what it named before the edit (``lacked``) goes,
+    unless it still names it (``lacks``). It is one list for the whole return and does not name every reason, so
+    such a return can be flagged too long, never too short. A redraft settles it."""
     documents = recorded_for(session, ret)
-    return None if documents is None else documents - named_documents(None, missing)
+    if documents is None:
+        return None
+    if by_figure is None:
+        return documents - named_documents(None, lacked) | named_documents(None, lacks)
+    gave: set[str] = set()
+    entered: set[str] = set()  # the reasons for figures that were entered by hand
+    unknown: set[str] = set()  # the reasons for figures that are unknown now
+    for figure in figures:
+        behind = by_figure[figure.field]
+        if figure.computed_amount is not None:
+            gave.update(behind)
+        elif figure.amount is not None:
+            entered.update(behind)
+        else:
+            unknown.update(behind)
+    return documents - (entered - gave) | unknown
 
 
 # -- past results that used a withdrawn document ---------------------------------------------------

@@ -133,7 +133,10 @@ POST /api/clients/{client_id}/documents/{document_id}/withdraw   {"reason": "...
   reopened, redrafted and approved again. Its old approval stays on record but no longer counts, and a file
   exported before can still be downloaded. A redraft is refused while figures are entered by hand: clear
   them first. If the document gave no figure and was only why some are unknown, you can enter those by hand
-  instead; if the return is still flagged once no figure is unknown, redraft it.
+  instead: once the last of them is entered, the return is no longer flagged for that document, even if other
+  figures are still unknown. If it is still flagged when no figure is unknown, the document gave at least one
+  figure, or the return was drafted before Lodgr recorded this for each figure (added in December 2026): clear
+  the figures entered by hand and redraft it.
 - **Results from before this feature** have `sources_recorded: false`: Lodgr had not recorded every file
   they used, so only the documents they name are checked, and only those stop a return. For these an empty
   `withdrawn_documents` does not prove that no withdrawn document was used; run or redraft them again to be

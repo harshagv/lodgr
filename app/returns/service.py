@@ -177,6 +177,7 @@ def pending_draft(task: Task, result: AgentResult) -> DraftReturn | None:
                 }
             )
         ),
+        documents_by_figure=result.documents_by_figure,
     )
     check_draft(task, draft)
     return draft
@@ -184,7 +185,8 @@ def pending_draft(task: Task, result: AgentResult) -> DraftReturn | None:
 
 def check_draft(task: Task, draft: DraftReturn) -> None:
     """Raise DraftContractError unless ``draft`` is for exactly the client, form and period ``task``
-    names, with an outcome that fits its figures (ok, or unknown with missing)."""
+    names, with an outcome that fits its figures (ok, or unknown with missing). What it says of the documents
+    behind them has to cover every figure: a document could have given one that is left out."""
     request = ReturnDraftRequested.model_validate(task.payload)
     content = draft.content
     asked = (request.client_id, request.jurisdiction.value, request.form)
@@ -197,6 +199,11 @@ def check_draft(task: Task, draft: DraftReturn) -> None:
     unknown = content.unknown or bool(draft.missing)
     if draft.outcome not in (Outcome.OK, Outcome.UNKNOWN) or unknown != (draft.outcome is Outcome.UNKNOWN):
         raise DraftContractError(f"a draft's outcome is ok, or unknown with missing; got {draft.outcome}")
+    by_figure = draft.documents_by_figure
+    if by_figure is not None and set(by_figure) != {f.field for f in content.figures}:
+        raise DraftContractError(
+            "a draft says for all of its figures which documents are behind them, or for none"
+        )
 
 
 def record_draft(session: Session, task: Task, draft: DraftReturn) -> AgentResult:
@@ -238,6 +245,7 @@ def record_draft(session: Session, task: Task, draft: DraftReturn) -> AgentResul
         created_by=preparer.id,
         task_id=task_id,
         documents=draft.documents,
+        documents_by_figure=draft.documents_by_figure,
         revisions=computations.revisions_now(ret.form),
     )
     audit.append(
@@ -284,15 +292,18 @@ def store_version(
     created_by: str,
     task_id: str | None,
     documents: Collection[str] | None,
+    documents_by_figure: Mapping[str, Collection[str]] | None,
     revisions: Mapping[str, int],
 ) -> tuple[str, bool]:
     """Make ``content`` the return's current version, adding an immutable ``ReturnVersion`` row
     unless one with that hash exists, and add ``created_by`` to ``prepared_by``. Returns the version
     and whether its row is new. ``task_id`` is null for a user's edit (app.returns.workflow). ``missing`` is
     recorded each time (``missing_of``); a row that exists keeps what it said the first time.
-    ``documents`` are those it rests on beside the ones it names, recorded for app.withdrawals; None
-    when that is not known, and then nothing is recorded. ``revisions`` are those of the computations that
-    made it (app.computations): today's for a draft, for an edit those of the version it changed."""
+    ``documents`` are those it rests on beside the ones its content cites, recorded for app.withdrawals; None
+    when that is not known, and then nothing is recorded. What ``missing`` names is not added to them: an edit
+    carries on the whole list of its draft, also for figures entered since. ``documents_by_figure`` says which are
+    behind each figure; None when that is not known. ``revisions`` are those of the computations that made it
+    (app.computations), today's for a draft. For an edit both are those of the version it changed."""
     data = content.as_json()
     text, version = canonical_json(data), version_of(data)
     new_version = version_row(session, ret.tenant_id, ret.id, version) is None
@@ -312,7 +323,8 @@ def store_version(
     ret.version = version
     add_preparer(session, ret, created_by)
     if documents is not None:
-        withdrawals.record_version(session, ret, {*documents, *withdrawals.named_documents(data, missing)})
+        withdrawals.record_version(session, ret, {*documents, *withdrawals.named_documents(data)})
+    withdrawals.record_by_figure(session, ret, documents_by_figure)
     computations.record_version(session, ret, revisions)
     session.add(
         ReturnMissing(
