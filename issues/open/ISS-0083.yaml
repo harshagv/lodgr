@@ -19,7 +19,7 @@ actual: |
   - NOT AFFECTED: creating a client. Nothing there checks an ABN: there is no route for it, and app/seed.py stores
     registration_id as it is. After a word for a bank account eleven digits are masked anyway.
 suspected_root_cause: |
-  app/identifiers.py _ABN (:18): ^[0-9]{11}$ allows a 0 in front. app/masking.py _PUBLIC (:402) and
+  app/identifiers.py _ABN (:18): ^[0-9]{11}$ allows a 0 in front. app/masking.py _PUBLIC (:437) and
   app/agents/health_check.py SCHEMES (:109) use abn_is_valid.
 related:
 - ISS-0077
@@ -28,7 +28,8 @@ needs_human: false
 claimed_by: null
 attempts: []
 notes: |
-  Raised by the orchestrator, checked by Team 2 (2026-12-25). Not a duplicate.
+  Raised by the orchestrator, checked by Team 2 (2026-12-25). Not a duplicate. Tried again on main ae9e155 (2026-12-27), after the fix for ISS-0089: the
+  same (2,228 of 200,000 numbers; 1,099 of 100,000 TFNs).
   SOURCES. Not read in full: both official pages refuse automated reading (403), and I saw only what a search shows of
   them. A person should open them before a test cites them.
   - ATO, "Checking an ABN", https://www.ato.gov.au/businesses-and-organisations/hiring-and-paying-your-workers/payg-withholding/payments-you-need-to-withhold-from/withholding-from-suppliers/checking-an-abn :

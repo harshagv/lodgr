@@ -67,4 +67,8 @@ notes: |
   statements that each have lines the other lacks, or for a newest-first one. Severity unchanged.
 
   TEAM 2 (2026-12-26, main 032d2c4): ISS-0058 and ISS-0059 are resolved, so the Australian contract now rules one-day statements,
-  blank balances and the edges of the period too. ISS-0061 is open: when a line that two statements state alike is in doubt.
+  blank balances and the edges of the period too.
+
+  TEAM 2 (2026-12-30, main ae9e155): ISS-0061 is resolved too: a line that two statements state alike is also in doubt when lines of others of
+  that day fit between the two. app/reconcile/bank.py has not changed. ISS-0091 is open and does not touch India: it is about statements without any
+  balance, which India's layout does not have.
