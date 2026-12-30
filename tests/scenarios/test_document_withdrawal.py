@@ -100,7 +100,8 @@ Interface (Team 1, 2026-12-23)
      Before the checks of the dry run, of unknown figures and of the acknowledged flags: nobody is
      sent to run a dry run of, or acknowledge, a version that goes nowhere, or to enter by hand a figure
      that would then stand in the way of the redraft (CLAUDE.md "Redrafting over hand edits").
-   - **Nothing changes and nothing is audited,** as for every other refused step.
+   - **Nothing changes.** A refused approval or export is in the audit log, as for every other reason
+     (tests/m3_support.py item 9); a refused request for review is not.
    - **A redraft lifts it:** one that was recorded and used no withdrawn document, also when it gives the same
      version again. Not reopening, a new dry run, a new upload, an edit of a version whose figures came from
      the document (of another figure, or of all that cited it) or clearing one, a redraft that was

@@ -72,7 +72,8 @@ Interface (Team 1, 2026-12-25)
    - **Figures set by hand** stand in the way of a redraft (CLAUDE.md "Redrafting over hand edits"), so the answer
      says so: while the version has any (``edited`` or ``preparer_entered``), it has the word "clear" and the field of each.
      With none it has neither. The redraft itself is refused as ever, naming them, and changes nothing.
-   - **Nothing changes and nothing is audited,** as for a withdrawn document. (ISS-0042 will change that for both.)
+   - **Nothing changes.** A refused approval or export is in the audit log, as for a withdrawn document
+     (tests/m3_support.py item 9); a refused request for review is not.
 
 5. **What clears it.** For a return only a redraft that was recorded, also when it gives the very same version again:
    the correction need not concern this client. The old approval does not come back with it. Not reopening, a
@@ -110,6 +111,7 @@ from tests.m3_support import (
     PEOPLE_AU,
     PEOPLE_IN,
     PURCHASE_REGISTER,
+    REFUSED_EVENT,
     SALES_REGISTER,
     STEP_STATUS,
     UNKNOWN_ID,
@@ -131,9 +133,11 @@ from tests.m3_support import (
     get_return,
     in_document,
     is_older,
+    logged_at_most,
     ok,
     put_documents,
     reconciled,
+    refusal_event,
     reopen,
     request_draft,
     return_id_of,
@@ -565,8 +569,8 @@ def test_a_return_made_by_older_logic_goes_no_further(
     export until it is redrafted"); CLAUDE.md non-negotiable 1, "Audit trail" and "Data protection". The next step, for
     an exported return another export, is 409 for everyone who could take it, a partner too, in either format, and
     with a dry run or acknowledged flags that are wrong as well. The answer says why and what to do, and names no
-    person and no file. The return, the exported file, the log and the queue are as they were. A new dry run may be
-    made and does not help."""
+    person and no file. The return, the exported file and the queue are as they were, and nothing is in the log but the
+    refused approvals or exports (ISS-0042). A new dry run may be made and does not help."""
     h, firm, task = drafted(form)
     return_id = return_id_of(task)
     run_id = bring_to(h, firm, return_id, state)
@@ -575,19 +579,27 @@ def test_a_return_made_by_older_logic_goes_no_further(
     assert (before["state"], is_older(before)) == (state, True)
     files, log = exported_files(h, firm, before), audit_rows(h)
 
-    answers = [take_step(h, getattr(firm, who), before, run_id) for who in MAY_TAKE_STEP[state]]
+    asked = [getattr(firm, who) for who in MAY_TAKE_STEP[state]]
+    answers = [take_step(h, who, before, run_id) for who in asked]
     if state in ("approved", "exported"):
+        asked.append(firm.partner2)
         answers.append(take_step(h, firm.partner2, before, run_id, format="csv"))
     wrong: dict[str, Any] = (
         {"acknowledged_flags": ["no such field"]} if state == "in_review" else {"dry_run_id": UNKNOWN_ID}
     )
+    asked.append(firm.partner2)
     answers.append(take_step(h, firm.partner2, before, run_id, **wrong))
     details = " ".join(_refused_as_older(r, state) for r in answers)
     people = [p for a in (firm.manager, firm.partner, firm.preparer) for p in (a.user_id, a.name)]
     assert [text for text in (*people, *firm.files.values()) if text in details] == []
     assert get_return(h, firm.partner, return_id) == before
     assert exported_files(h, firm, before) == files
-    assert audit_rows(h) == log
+    refusals = [
+        refusal_event(who, REFUSED_EVENT[state], return_id, before["version"], r)
+        for who, r in zip(asked, answers, strict=True)
+        if state in REFUSED_EVENT
+    ]
+    logged_at_most(h, log, refusals)
     assert h.drain() == []
 
     again = dry_run(h, firm.preparer, return_id, before["version"])["dry_run_id"]

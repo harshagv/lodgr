@@ -45,6 +45,7 @@ from tests.m3_support import (
     MAY_TAKE_STEP,
     PEOPLE_IN,
     PURCHASE_REGISTER,
+    REFUSED_EVENT,
     SALES_REGISTER,
     STEP_EVENT,
     STEP_STATUS,
@@ -70,11 +71,13 @@ from tests.m3_support import (
     golden_figure,
     in_document,
     india_draft,
+    logged_at_most,
     nil_gstr2b,
     ok,
     older_gstr2b,
     project_figure,
     put_documents,
+    refusal_event,
     reopen,
     request_draft,
     return_id_of,
@@ -164,8 +167,9 @@ def test_flagged_return_goes_no_further(harness: Harness, state: str, used: str)
     is 409 for everyone who could take it, a partner too, and for either export format. The answer names each
     withdrawn document the version used (not October's register, withdrawn as well) and what to do, and
     holds neither the reason, a file name nor a person. The return, its approvals, its dry runs, the
-    stored files, the log and the queue are as they were, and an export made before is flagged and
-    downloads as before. A dry run may be made, and does not help."""
+    stored files and the queue are as they were, nothing is in the log but the refused approvals or exports
+    (ISS-0042), and an export made before is flagged and downloads as before. A dry run may be made, and does
+    not help."""
     names = [f"Kaveri {PAN}.csv", PURCHASE_REGISTER, "nil.json", "october.csv"]
     lines = in_document(SALES_REGISTER).splitlines(keepends=True)
     assert b"-10-2026," in lines[-1]
@@ -182,8 +186,10 @@ def test_flagged_return_goes_no_further(harness: Harness, state: str, used: str)
     log = audit_rows(harness)
     stored = {p: p.read_bytes() for p in harness.settings.documents_dir.rglob("*") if p.is_file()}
 
-    answers = [take_step(harness, getattr(firm, who), before, run_id) for who in MAY_TAKE_STEP[state]]
+    asked = [getattr(firm, who) for who in MAY_TAKE_STEP[state]]
+    answers = [take_step(harness, who, before, run_id) for who in asked]
     if state in ("approved", "exported"):
+        asked.append(firm.partner2)
         answers.append(take_step(harness, firm.partner2, before, run_id, format="csv"))
     details = " ".join(_refused(r, state, [ids[name] for name in gone]) for r in answers)
     people = [p for a in (firm.manager, firm.partner, firm.preparer) for p in (a.user_id, a.name)]
@@ -191,7 +197,12 @@ def test_flagged_return_goes_no_further(harness: Harness, state: str, used: str)
     assert [text for text in private if text in details] == []
     assert get_return(harness, firm.partner, return_id) == before
     assert exported_files(harness, firm, before) == files
-    assert audit_rows(harness) == log
+    refusals = [
+        refusal_event(who, REFUSED_EVENT[state], return_id, before["version"], r)
+        for who, r in zip(asked, answers, strict=True)
+        if state in REFUSED_EVENT
+    ]
+    logged_at_most(harness, log, refusals)
     assert harness.drain() == []
     assert {p: p.read_bytes() for p in harness.settings.documents_dir.rglob("*") if p.is_file()} == stored
 
@@ -582,8 +593,8 @@ def test_new_results_say_what_they_used_is_on_record(harness: Harness) -> None:
 def test_withdrawal_at_the_same_moment_leaves_one_outcome(harness: Harness, state: str) -> None:
     """Golden: in-gstr3b-2026-09. Sources: decisions 1, 2 and 6; CLAUDE.md "Audit trail". The sales register is
     withdrawn at the moment the return is sent for review, approved, exported or exported again. The withdrawal always
-    succeeds. Either the step came first (it is in the log before the withdrawal) or it is refused and
-    is not in the log. Whichever it was, the return is flagged and goes no further. This does not force
+    succeeds. Either the step came first (it is in the log before the withdrawal) or it is refused and is
+    not in the log, other than as a refusal after the withdrawal (ISS-0042). Whichever it was, the return is flagged and goes no further. This does not force
     an order: that needs the fixer's PostgreSQL unit tests."""
     firm, ids, return_id = _seeded(harness, {n: in_document(n) for n in IN_DOCS})
     gone = ids[SALES_REGISTER]
@@ -609,5 +620,6 @@ def test_withdrawal_at_the_same_moment_leaves_one_outcome(harness: Harness, stat
         assert new == [STEP_EVENT[state], "document.withdrawn"]
     else:
         _refused(step.result(), state, [gone])
-        assert new == ["document.withdrawn"] and after["state"] == state
+        assert new in (["document.withdrawn"], ["document.withdrawn", REFUSED_EVENT.get(state)])
+        assert after["state"] == state
     _refused_now(harness, firm, return_id, run_id, [gone])

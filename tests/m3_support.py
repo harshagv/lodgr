@@ -283,6 +283,17 @@ Interfaces (defined by Team 1 for M3; Team 3 builds them)
    ``return.drafted``, ``return.edited``, ``return.dry_run``, ``return.review_requested``,
    ``return.approved``, ``return.reopened``, ``return.exported``; ``actor`` is the user id;
    approval and export events carry the ``version``.
+   **Refused approvals and exports** (ISS-0042, USER DECISION of 2026-12-11; cases in
+   tests/scenarios/test_refused_sign_offs.py): each 403, 404 or 409 to ``approve`` or ``exports`` is one event,
+   ``return.approval_refused`` or ``return.export_refused``, whatever the reason and however often. ``actor`` is the user id,
+   ``subject`` the return id that was asked for, ``data`` = ``{"version": <the one asked for>, "reason": <the answer's
+   detail, masked>}`` and nothing else that was sent.
+   - It is written after the refused request has rolled back, in a transaction of its own, and is there when the answer
+     comes. The answer is what it was. That holds too when the event cannot be written: the server's log then says so.
+   - A 404 is recorded in the firm of the person who asked, never in the firm whose return it may be. An id that is not
+     one Lodgr gives out (32 hex digits) can be any text, so ``subject`` is then ``unknown``.
+   - No event for a request with no valid token (401: no user to name), one whose body is no approval or export (422), one
+     the server had no room or time for (408, 413, 429, 503), or for any other refused step, ``request-review`` too.
 
 10. Withdrawn documents (ISS-0062): ``POST /api/clients/{id}/documents/{id}/withdraw``, the ``withdrawn``
     key of a document, and the ``withdrawn_documents`` and ``sources_recorded`` keys of tasks, returns and
@@ -786,6 +797,12 @@ MAY_TAKE_STEP = {
     "approved": ("partner", "manager", "preparer", "article"),
     "exported": ("partner", "manager", "preparer", "article"),
 }
+# The event when the step is refused; a refused request for review has none (item 9).
+REFUSED_EVENT = {
+    "in_review": "return.approval_refused",
+    "approved": "return.export_refused",
+    "exported": "return.export_refused",
+}
 STEP_EVENT = {
     "draft": "return.review_requested",
     "in_review": "return.approved",
@@ -1021,6 +1038,27 @@ def audit_rows(h: Harness) -> list[tuple[str, str, str, str]]:
             text("SELECT actor, action, subject, CAST(data AS TEXT) FROM audit_events ORDER BY seq")
         ).all()
     return [(str(a), str(b), str(c), str(d)) for a, b, c, d in rows]
+
+
+Event = tuple[str, str, str, dict[str, Any]]  # (actor, action, subject, data)
+
+
+def events_since(h: Harness, log: list[tuple[str, str, str, str]]) -> list[Event]:
+    """The audit events after ``log``, which has to be still there as it was."""
+    rows = audit_rows(h)
+    assert rows[: len(log)] == log, "the audit log only grows"
+    return [(actor, action, subject, json.loads(data)) for actor, action, subject, data in rows[len(log) :]]
+
+
+def refusal_event(actor: Actor, action: str, return_id: str, version: str, r: httpx.Response) -> Event:
+    """What the log says of the refused approval or export that was answered with ``r`` (item 9)."""
+    return actor.user_id, action, return_id, {"version": version, "reason": r.json()["detail"]}
+
+
+def logged_at_most(h: Harness, log: list[tuple[str, str, str, str]], refusals: list[Event]) -> None:
+    """Nothing is in the audit log since ``log`` but ``refusals``: all of them, or none. That there must be one for each
+    is asserted once, in tests/scenarios/test_refused_sign_offs.py."""
+    assert events_since(h, log) in ([], refusals)
 
 
 def audit_text(h: Harness) -> str:
