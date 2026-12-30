@@ -337,6 +337,10 @@ a test); `make dev` works on a clean machine in one command.
   download only their own client's documents and read only their own client's tasks; anything
   outside that answers exactly like an unknown id (404). They cannot `POST /api/tasks` (an upload is
   their only way to start work) and cannot list the firm's users. Interface: `tests/m3_support.py`.
+- **User list (human decision, 2026-12-11, ISS-0033).** `GET /api/users` shows partners and managers
+  every user's whole record; any other staff role sees `user_id`, `name` and `role` only, for
+  themselves too. A role added later gets the short list until a human decides otherwise
+  (`USER_RECORD_ROLES` in `app/identity.py`). Interface: `tests/m3_support.py` item 1.
 - **Model access.** Only through `app/model_adapter.py`. The default provider is `none` (refuses);
   tests use the `recorded` provider with fixtures. A live Claude provider (default model
   `claude-opus-5-5`) needs the security agent's sign-off on the `anthropic` dependency.
