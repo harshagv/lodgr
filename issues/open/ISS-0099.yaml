@@ -33,9 +33,14 @@ notes: |
 
   ROUTE: fixer. The failing_tests id is NOT YET WRITTEN: the fixer adds it in unit/ (rename freely, then update this list). A server that never answers needs no
   PostgreSQL: a socket of the test's own that listens is enough.
-  FOR THE FIXER, tried on a throwaway copy (not committed): without --reload call create_app() first and give uvicorn the app. serve then ends at once in both
-  cases of PostgreSQL above, by either signal, and still by itself when nothing listens. With --reload uvicorn needs the name; leave that as it is.
-  Look at the log of a start then: uvicorn sets up its own logging after create_app instead of before it.
+  FOR THE FIXER, both tried on a throwaway copy (not committed):
+  - DO NOT build the app first and give it to uvicorn (uvicorn.run(create_app(), ...)). It cures this and UNMASKS THE SERVER'S LOG: uvicorn then sets up its
+    log handlers after create_app has put the masking on, and PAN, Aadhaar, TFN, account numbers and tokens are in the log as they came. 16 of the 29 cases of
+    tests/canaries/test_server_log.py fail. No unit test does, so run that file too.
+  - WORKS: leave uvicorn.run as it is, and in _serve(), without --reload, run init_db once on an engine of its own before it. create_app does it again, which
+    takes 3 ms when nothing is left to do. serve then ends at once by either signal in both PostgreSQL cases above, by SIGTERM with a busy SQLite file (Ctrl-C there
+    is as the worker's), by itself when nothing listens; once it runs it answers and stops as today. test_server_log.py and test_number_spellings.py pass.
+    Keep the refusals (check(settings), the document key) before the database is touched, as create_app has them.
 
   A START THAT WAITS NEVER GIVES UP, by choice of ISS-0075: with a table in use by others it tries again after 1, 2, 4 ... 30 s, without end, and says so in the log
   each time. RECOMMENDED by fixer-68, the orchestrator and Team 2: keep it so. It goes on by itself once the other one is through, and giving up would only make
