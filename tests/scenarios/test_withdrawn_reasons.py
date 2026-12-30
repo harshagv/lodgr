@@ -26,6 +26,7 @@ from tests.m3_support import (
     SALES_REGISTER,
     September,
     bring_to,
+    but_notes,
     edit,
     export_again,
     exported_files,
@@ -386,7 +387,7 @@ def _drafted_before(
     september.withdraw(gone)
     before = september.now()
     upgraded_from_before_iss_0065(h)
-    assert september.now() == before
+    assert but_notes(september.now()) == but_notes(before)
     september.says(before, missing, gone)
     return september, unknown
 

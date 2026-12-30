@@ -119,6 +119,7 @@ from tests.m3_support import (
     bootstrap_partner,
     bring_to,
     bring_to_prepared_by_two,
+    but_notes,
     draft_payload,
     dry_run,
     edit,
@@ -362,7 +363,7 @@ def test_a_return_made_by_older_logic_is_flagged_and_unchanged(
 
     after = get_return(h, firm.partner, return_id)
     assert [is_older(body) for body in (after, *after["exports"])] == [True] * (1 + (state == "exported"))
-    assert _unflagged(after) == _unflagged(before)
+    assert but_notes(_unflagged(after)) == but_notes(_unflagged(before))
     assert _listed(h, firm)[return_id] == listed | {"older_computation": True}
     assert task_as(h, firm.partner, task["id"]) == task | {"older_computation": True}
     assert exported_files(h, firm, after) == files

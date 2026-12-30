@@ -140,7 +140,7 @@ Interfaces (defined by Team 1 for M3; Team 3 builds them)
 
      {"return_id", "client_id", "form", "jurisdiction", "period": "<start>/<end>",
       "state": "draft" | "in_review" | "approved" | "exported",
-      "version": "<64 hex>", "outcome": "ok" | "unknown", "missing": [...],
+      "version": "<64 hex>", "outcome": "ok" | "unknown", "missing": [...], "notes": [note, ...] | null,
       "content": {...}, "prepared_by": [user_id, ...],
       "dry_runs": [{"dry_run_id", "version", "export_sha256"}],
       "approvals": [approval record], "exports": [export record]}
@@ -203,6 +203,22 @@ Interfaces (defined by Team 1 for M3; Team 3 builds them)
    tests/scenarios/test_document_withdrawal.py item 6), else empty. A withdrawal or an upload changes it only through a
    redraft. It stands beside the version, which does not change with it. A return made current before this was kept
    may say what its version lacked the first time, until it is drafted again.
+   ``notes`` (ISS-0106, 2026-12-31; cases in tests/scenarios/in/test_draft_notes_in.py) is what whoever reviews or signs should
+   know of how the figures were made, though nothing is wrong and no figure depends on it: a list of
+   ``{"code", "message", "fields", "lineage"}``.
+   - It stands beside ``content``, as ``missing`` does, in every answer that is a whole return. So it is in no version, dry
+     run, approval or export, and it is not a flag: nobody has to acknowledge it.
+   - Today a GSTR-3B has the two findings of an ITC match that is made (tests/scenarios/in/test_itc_match_in.py,
+     ``register_findings``): ``repeated_documents`` and ``number_written_differently``. ``code`` is the finding, ``fields`` are the
+     four of 4(A)(5), ``lineage`` is the finding's. ``message`` says what was noted and what to do if it is wrong; for a
+     number written differently also how many documents and that upper and lower case was ignored. How each number is
+     written is in the match, not here. A BAS has no notes yet: an empty list.
+   - A note never says why a figure is unknown: that is ``missing``. Where 4(A)(5) is unknown but the match is made (documents
+     await a ruling, a credit note is not matched) its notes are there; where registers disagree there is no match, so none.
+   - Each draft sets them, also one that gives the version the return had. Nothing else changes them: no edit or clear, also
+     not of a figure they are about, no step of the workflow, no upload, withdrawal or refused redraft.
+   - null: the last draft was made before notes were kept, and nobody knows whether there was something to say. An empty
+     list says that there was nothing.
 
 7. Workflow: prepare -> dry run -> review -> approve -> execute (all with a bearer token; roles that
    may prepare = partner, manager, preparer, article; ``viewer`` may only read; ``client`` users
@@ -886,6 +902,11 @@ def lacks(task: dict[str, Any], ret: dict[str, Any], missing: list[str]) -> None
     assert ret["missing"] == missing, "the return says something else is missing than its draft did"
     assert ret["outcome"] == task["outcome"] == ("unknown" if missing else "ok")
     assert ret["version"] == sha256_hex(canonical_bytes(ret["content"]))
+
+
+def but_notes(ret: dict[str, Any]) -> dict[str, Any]:
+    """The return without ``notes``, to compare it across an upgrade: an older installation kept none (ISS-0106)."""
+    return {k: v for k, v in ret.items() if k != "notes"}
 
 
 class September:

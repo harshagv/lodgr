@@ -9,7 +9,7 @@ the ORM models from ``app.models``, exactly as the demo seed does. Everything a 
 including client profiles, goes through the API. A second, narrower exception:
 ``Harness.store_profile_row`` writes a ``client_profiles`` row directly, only to model a profile
 already stored that the PUT would now refuse (ISS-0043); no API can create such a row. A third:
-``upgraded_from_before_iss_0081``, ``..._0066`` and ``..._0065`` drop the tables an older installation does not have; no API can
+``upgraded_from_before_iss_0081``, ``..._0066``, ``..._0065`` and ``..._0106`` drop the tables an older installation does not have; no API can
 make a result look as if older code had made it.
 
 Tests never read ``sim/data``; each one starts the simulator against a dataset under
@@ -128,6 +128,8 @@ TABLES_BEFORE_ISS_0081 = frozenset(
 TABLES_BEFORE_ISS_0066 = TABLES_BEFORE_ISS_0081 | {"return_computations", "task_computations"}
 # The tables of main dc8eff5, the last code that did not keep which figures a document was only a reason for (ISS-0065).
 TABLES_BEFORE_ISS_0065 = TABLES_BEFORE_ISS_0066 | {"return_missing"}
+# The tables of main 3321aff, the last code that kept no note with a return (ISS-0106).
+TABLES_BEFORE_ISS_0106 = TABLES_BEFORE_ISS_0065 | {"return_figure_documents"}
 
 
 def _without_tables_added_since(h: Harness, tables: frozenset[str]) -> int:
@@ -165,6 +167,12 @@ def upgraded_from_before_iss_0066(h: Harness) -> None:
 def upgraded_from_before_iss_0065(h: Harness) -> None:
     """Returns drafted until now have no record of the figures each document gave or was only a reason for."""
     _without_tables_added_since(h, TABLES_BEFORE_ISS_0065)
+
+
+def upgraded_from_before_iss_0106(h: Harness) -> None:
+    """Returns drafted until now have no record of what their draft noted."""
+    dropped = _without_tables_added_since(h, TABLES_BEFORE_ISS_0106)
+    assert dropped, "what a draft noted needs a table of its own (ISS-0106)"
 
 
 @contextmanager

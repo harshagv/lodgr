@@ -28,6 +28,7 @@ from tests.m3_support import (
     Firm,
     September,
     bring_to,
+    but_notes,
     edit,
     finish,
     get_return,
@@ -242,7 +243,7 @@ def test_a_return_drafted_before_the_record_says_what_it_said(harness: Harness) 
     september.withdraw(["wrong.csv"])
     before = september.now()
     upgraded_from_before_iss_0066(harness)
-    assert september.now() == before
+    assert but_notes(september.now()) == but_notes(before)
     september.says(before, TWO, ["wrong.csv"])
     one, *others = unknown_fields(first)
     september.says(september.enter([one]), TWO, ["wrong.csv"])
