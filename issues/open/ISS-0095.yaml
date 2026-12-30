@@ -82,3 +82,8 @@ notes: |
 
   LEFT: the contract (tests/) still says that a statement from an earlier day to a later one "leads out"; that is Team 1's.
   NOT RUN by me: the two PostgreSQL suites. The orchestrator runs them before the merge.
+
+  ORCHESTRATOR (2026-12-31): checked with random accounts of my own. Files that hold whole days: the statement for the whole period, with a line on each side,
+  settled all 96,661 cases (51,169 repeat_not_settled, 45,338 balance_not_stated, 154 line_order_not_settled), every line right.
+  NOT ALWAYS where a file begins or ends in the middle of a day on which the account comes back to a balance it had (a payment and its reversal): of 64,512
+  repeats 7 stayed unknown and one run was ok with a pair counted twice. That is the matching and older than this fix; it goes to Team 2 as a candidate.
