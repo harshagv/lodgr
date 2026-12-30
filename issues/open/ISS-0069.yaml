@@ -41,12 +41,11 @@ notes: |
   TEAM 2 (2026-12-31, 9978b8d): all three tried again through the API, all as described; no code of theirs has changed since. Nothing that was merged settles
   one of them.
   QUESTIONS FOR TEAM 1, each to be answered yes or no:
-  1. Are two numbers that differ in upper or lower case only two documents, as today? README says so already ("upper or lower case, leading
-     zeros, inner spaces"). RECOMMENDED: yes, with a sentence in the contract. The match compares
-     numbers with GSTR-2B the same way (the lower-case copy alone: ok, eligible ITC 0.00, all 82,822.21 on hold), so this rule and that one change
-     together or not at all. Cost: with a
-     copy written so throughout, the register ITC and the ITC on hold are too high by the whole copy in an ok run (1,65,644.42 and
-     1,03,044.42); each of its rows shows as missing in GSTR-2B, and eligible ITC is right.
+  1. Are two numbers that differ in upper or lower case only two documents, as today? README says so already ("upper or lower case, leading zeros, inner
+     spaces"). RECOMMENDED: yes, with a sentence in the contract. The match compares numbers with GSTR-2B the same way (the lower-case copy alone: ok,
+     eligible ITC 0.00, all 82,822.21 on hold), so this rule and that one change together or not at all. Cost: with a copy written so throughout, the
+     register ITC and the ITC on hold are too high by the whole copy in an ok run (1,65,644.42 and 1,03,044.42); each of its rows shows as missing in
+     GSTR-2B, and eligible ITC is right.
   2. Does a file that is uploaded once more count as the later one, as today? RECOMMENDED: yes; whoever uploads it again may mean that it is right.
      BUT THE RUN NAMES THE WRONG UPLOAD. A, then B (A and one more booking), then A again: missing names the first A and B. If B is right and the
      first A is withdrawn, the run is still unknown and now names the last A; only without that one is it ok (90,022.21). If A is right, withdrawing B is
