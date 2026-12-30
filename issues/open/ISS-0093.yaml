@@ -15,6 +15,8 @@ failing_tests:
 - tests/scenarios/au/test_ledger_vs_feed_au.py::test_statements_placed_only_because_they_fit_are_named[before-a-stated-balance-outside-the-period]
 - tests/scenarios/au/test_ledger_vs_feed_au.py::test_statements_placed_only_because_they_fit_are_named[one-alone]
 - tests/scenarios/au/test_ledger_vs_feed_au.py::test_statements_placed_only_because_they_fit_are_named[one-alone-or-two-together]
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_statements_placed_only_because_they_fit_are_named[after-one-that-ends-on-that-day]
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_statements_placed_only_because_they_fit_are_named[before-one-that-begins-on-that-day]
 - tests/scenarios/au/test_ledger_vs_feed_au.py::test_a_statement_placed_because_it_fits_is_cited_on_the_first_upload[copy-last]
 - tests/scenarios/au/test_ledger_vs_feed_au.py::test_a_statement_placed_because_it_fits_is_cited_on_the_first_upload[copy-first]
 - tests/scenarios/au/test_ledger_vs_feed_au.py::test_one_day_statement_without_balances_between_two_others_is_named[three-files-blank-last]
@@ -201,3 +203,12 @@ notes: |
   UNIT CASES: the six named above changed by the note only. New ones for the traps, the difference, the advice, and random accounts against every order.
   LEFT: what the contract names under "Not detectable". Most wrong totals with a file missing do not have the note.
   A result stored before this has no note until the reconciliation is run again, and is not flagged as older.
+
+  THE ORCHESTRATOR (2026-12-30), on FIXER-66's difference: the wider reading goes into the contract, with the user's approval of the merge. Checked with
+  scripts of my own: in 497,797 ok runs the fix has the note exactly where every order of the files calls for it in the wider reading, the trial in the
+  narrower one; 515,093 accounts, nothing but the note differs from main. What the wider reading costs, on the mix of the numbers the user saw: with 35 % of
+  the files without balances the note stands on 28 % of the right results instead of 24 %, with 10 % on 12 % instead of 10 %. What it brings: of the wrong
+  totals about which main says nothing it is on 95 of 634 instead of 79, and on 89 of 1,208 instead of 81.
+  ADDED to the scenario file: after-one-that-ends-on-that-day, before-one-that-begins-on-that-day, and three guards (after-one-that-ends-on-that-day-and-
+  before-the-day-after, only-one-place-by-its-date, first-of-the-day-in-one-order-only); (be) and (bf) of the golden README. And in the row of
+  line_order_not_settled: the statement needs a line on each side of the period.

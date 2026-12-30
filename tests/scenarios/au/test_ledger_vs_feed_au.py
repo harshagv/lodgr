@@ -131,8 +131,8 @@ plus the lines between them.
   | ``no_line_in_period`` | unknown | no statement has a line in the period. Lineage: empty |
   | ``repeated_lines`` | ok | lines counted once. Lineage: the copies set aside |
   | ``balance_not_stated`` | ok | lines nothing checks: no Balance of their own, and none stated before them or none after them. Lineage: those lines |
-  | ``line_order_not_settled`` | ok; also beside a break of that day | the lines of one day run on in more than one order (a receipt and its reversal, or statements without balances that fit in more than one place), so the balance before or after them is not settled: ``opening_balance_per_bank`` or ``closing_...`` is null if it depends on it. One statement with every balance that covers the whole period, a day before it and a day after it settles it; a shorter one, from the day before these lines to the day after, mostly does. Lineage: those lines |
-  | ``placed_by_fit`` | ok | statements without balances that stand where they do only because they fit there: a statement of that day that is missing would not show, and the totals would lack its lines. Said of a day when, in every order left, one or several of them close a gap between two others of that day, or some stand before the others and some after (the user's decisions of 2026-12-30). Not of a day that lies between two days with a stated balance, in the period or outside it: there the lines have to add up, and a missing statement shows as a break, unless its lines net to nil or a day beside is read in the wrong direction (see "Not detectable"). The statement that settles ``line_order_not_settled`` settles this too. Lineage: the lines of that day's statements without balances, except those that ``balance_not_stated`` names |
+  | ``line_order_not_settled`` | ok; also beside a break of that day | the lines of one day run on in more than one order (a receipt and its reversal, or statements without balances that fit in more than one place), so the balance before or after them is not settled: ``opening_balance_per_bank`` or ``closing_...`` is null if it depends on it. One statement with every balance that covers the whole period, a day before it and a day after it, with a line on each side of the period, settles it; a shorter one, from the day before these lines to the day after, mostly does. Lineage: those lines |
+  | ``placed_by_fit`` | ok | statements without balances that stand where they do only because they fit there: a statement of that day that is missing would not show, and the totals would lack its lines. Said of a day when, in every order left, one or several of them close a gap between two others of that day, or some stand before the others and some after (the user's decisions of 2026-12-30). A statement with balances that covers several days and ends or begins on that day is one of the others; where two such statements leave those without balances only one place by their dates, they are not placed by their fitting. Not of a day that lies between two days with a stated balance, in the period or outside it: there the lines have to add up, and a missing statement shows as a break, unless its lines net to nil or a day beside is read in the wrong direction (see "Not detectable"). The statement that settles ``line_order_not_settled`` settles this too. Lineage: the lines of that day's statements without balances, except those that ``balance_not_stated`` names |
 
   The last three can stand side by side, as each says something else: which lines no balance checks; why the
   opening or closing balance is null; which lines are checked only by their fitting, so that the movement may
@@ -2111,6 +2111,12 @@ _FILES_IN_DOUBT["a.csv"] = [_blank(_IN_DOUBT[0]), _IN_DOUBT[1]]
 _FILES_SILENT = _files(_SILENT, "1", "2", "~3", "~4", "5")
 _ON_3_JULY = {"z.csv": _july("123.00", (3, "-1.00"))}
 _ALONE = _july("100.00", (2, "10.00"), (2, "4.00"), (2, "9.00"), (2, "8.00"), (2, "-4.00"), (3, "1.00"))
+_FROM_THE_DAY_BEFORE = _july("100.00", (1, "1.00"), (2, "5.00"), (2, "-3.00"), (2, "7.00"), (2, "-3.00"))
+_TO_THE_DAY_AFTER = _july("100.00", (2, "5.00"), (2, "-3.00"), (2, "7.00"), (3, "1.00"))
+_THREE_DAYS = _july("100.00", (1, "1.00"), (2, "5.00"), (2, "-3.00"), (2, "7.00"), (3, "1.00"))
+_FIRST_OR_BETWEEN = _july(
+    "104.00", (1, "1.00"), (2, "-5.00"), (2, "5.00"), (2, "2.00"), (2, "-2.00"), (2, "5.00")
+)
 
 
 def _without(statements: dict[str, list[str]], *names: str) -> dict[str, list[str]]:
@@ -2186,6 +2192,18 @@ def _without(statements: dict[str, list[str]], *names: str) -> dict[str, list[st
             ("100.00", "128.00", "28.00"),
             {"placed_by_fit": "b:2 d:2 e:2"},
         ),
+        (
+            _without(_files(_FROM_THE_DAY_BEFORE, "1-2", "3", "4", "~5"), "b.csv"),
+            JULY_PERIOD,
+            ("100.00", "110.00", "10.00"),
+            {"placed_by_fit": "d:2"},
+        ),
+        (
+            _files(_TO_THE_DAY_AFTER, "1", "~2", "3-4"),
+            JULY_PERIOD,
+            ("100.00", "110.00", "10.00"),
+            {"placed_by_fit": "b:2"},
+        ),
     ],
     ids=[
         "a-repeat-was-in-doubt",
@@ -2200,6 +2218,8 @@ def _without(statements: dict[str, list[str]], *names: str) -> dict[str, list[st
         "before-a-stated-balance-outside-the-period",
         "one-alone",
         "one-alone-or-two-together",
+        "after-one-that-ends-on-that-day",
+        "before-one-that-begins-on-that-day",
     ],
 )  # fmt: skip
 def test_statements_placed_only_because_they_fit_are_named(
@@ -2209,11 +2229,11 @@ def test_statements_placed_only_because_they_fit_are_named(
     totals: tuple[str | None, str | None, str],
     notes: dict[str, str],
 ) -> None:
-    """Golden: au-reco-2026q1 README "ISS-0093 variants" (ar), (as), (au) to (ax), July. Source: the user's decisions of
+    """Golden: au-reco-2026q1 README "ISS-0093 variants" (ar), (as), (au) to (ax), (be), July. Source: the user's decisions of
     2026-12-30 ("Add a note"; one statement alone in a gap: "Yes, cover it too") and CLAUDE.md non-negotiable 5. In every
     order that is left, one or several files without a balance close a gap between two others of their day, or some stand
     before the others and some after, and no balance is stated on an earlier day or none on a later one. The run
-    is ok, right or (first two cases, a file is missing) wrong, and nothing in the files tells which.
+    is ok, right or (first two cases and the last but one, a file is missing) wrong, and nothing in the files tells which.
     ``placed_by_fit`` names those files, never a line that ``balance_not_stated`` names; the other notes and the totals are
     the same as without it."""
     for order, task, files in run_orders(statements, _some_orders(statements), period):
@@ -2273,6 +2293,18 @@ def test_a_statement_placed_because_it_fits_is_cited_on_the_first_upload(
         ),
         (_FILES_IN_A_GAP | _ON_3_JULY, ("2026-07-03", "2026-07-31"), ("123.00", "122.00", "-1.00"), {}),
         (_files(_IN_A_GAP, "1-2", "3", "4", "5"), JULY_PERIOD, ("100.00", "123.00", "23.00"), {}),
+        (_files(_THREE_DAYS, "1-2", "~3", "4", "5"), JULY_PERIOD, ("100.00", "111.00", "11.00"), {}),
+        (
+            {
+                "a.csv": [_blank(_THREE_DAYS[0]), _THREE_DAYS[1]],
+                "b.csv": [_blank(_THREE_DAYS[2])],
+                "c.csv": [_THREE_DAYS[3], _blank(_THREE_DAYS[4])],
+            },
+            JULY_PERIOD,
+            (None, None, "11.00"),
+            {"balance_not_stated": "a:2 c:3"},
+        ),
+        (_files(_FIRST_OR_BETWEEN, "1", "~2", "3", "4-5", "6"), JULY_PERIOD, ("104.00", "110.00", "6.00"), {}),
     ],
     ids=[
         "one-order-has-all-on-one-side",
@@ -2282,6 +2314,9 @@ def test_a_statement_placed_because_it_fits_is_cited_on_the_first_upload(
         "between-two-stated-balances-outside-the-period",
         "on-a-day-outside-the-period",
         "every-balance-stated",
+        "after-one-that-ends-on-that-day-and-before-the-day-after",
+        "only-one-place-by-its-date",
+        "first-of-the-day-in-one-order-only",
     ],
 )  # fmt: skip
 def test_no_note_where_no_statement_is_placed_only_because_it_fits(
@@ -2291,10 +2326,10 @@ def test_no_note_where_no_statement_is_placed_only_because_it_fits(
     totals: tuple[str | None, str | None, str],
     notes: dict[str, str],
 ) -> None:
-    """Golden: au-reco-2026q1 README "ISS-0093 variants" (ay), (az). Source: contract, the row of
+    """Golden: au-reco-2026q1 README "ISS-0093 variants" (ay), (az), (bf). Source: contract, the row of
     ``placed_by_fit``. One of the orders left has all files without a balance on one side of the others, so nothing
     is closed by them; the balances of an earlier and of a later day, here outside the period, prove the sum of the day; the day is
-    outside the period; or every line has its balance. What the other notes say is enough."""
+    outside the period; every line has its balance; or the dates leave the file only one place. What the other notes say is enough."""
     for order, task, files in run_orders(statements, _some_orders(statements), period):
         _assert_totals(task, dict(zip(_TOTALS, (*totals, "0.00"), strict=True)))
         assert _findings(task, files) == _notes(notes), order

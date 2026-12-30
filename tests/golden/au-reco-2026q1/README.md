@@ -281,6 +281,10 @@ data; the Xero organisation is unchanged, so its feed has none of these lines.
 | M | 2 Jul +10.00 110.00, *+3.00* 113.00, *+1.50* 114.50, -2.00 112.50; 3 Jul +20.00 132.50, *-4.00* 128.50, *-1.25* 127.25, +6.00 133.25; 4 Jul -7.00 126.25, *+2.20* 128.45, *+0.40* 128.85, +1.00 129.85 | **29.85** |
 | N | 2 Jul +10.00 110.00, *+4.00* 114.00, +9.00 123.00, *+8.00* 131.00, *-4.00* 127.00; 3 Jul +1.00 128.00 | **28.00** |
 | O, from 9,999.00 | 1 Jul +1.00 10,000.00; 2 Jul -958.00 9,042.00, *-898.00* 8,144.00, -899.00 7,245.00, *-315.00* 6,930.00; 3 Jul *-971.00* 5,959.00, *-590.00* 5,369.00 | **-4,630.00** |
+| P | 1 Jul +1.00 101.00; 2 Jul +5.00 106.00, -3.00 103.00, +7.00 110.00, *-3.00* 107.00 | **7.00** |
+| Q | 2 Jul +5.00 105.00, *-3.00* 102.00, +7.00 109.00; 3 Jul +1.00 110.00 | **10.00** |
+| R | 1 Jul +1.00 101.00; 2 Jul +5.00 106.00, *-3.00* 103.00, +7.00 110.00; 3 Jul +1.00 111.00 | **11.00** |
+| S, from 104.00 | 1 Jul +1.00 105.00; 2 Jul *-5.00* 100.00, +5.00 105.00, +2.00 107.00, -2.00 105.00, +5.00 110.00 | **6.00** |
 
 | Variant | Statements | Expected |
 |---|---|---|
@@ -297,6 +301,8 @@ data; the Xero organisation is unchanged, so its feed has none of these lines.
 | (bb) the advice followed | (ar); L without the +30.00; I without 3 July; D; O; each with every line and balance of its bank and +1.00 on 30 June and on 1 August | the bank's totals: **15.00**, **25.00**, **-2.80**, **20.00**, **-4,630.00**; `repeated_lines` only |
 | (bc) either of two gaps | 5 July, +10.00 each: 110.00, 125.00, 140.00; *+5.00* | **unknown**, `balances_do_not_run_on`, difference 5.00, and `line_order_not_settled`: all four lines |
 | (bd) a gap outside the period | from 99.00: 2 Jul +1.00 100.00; 3 Jul +3.00 103.00 (missing); 4 Jul *-5.00* 98.00, -13.00 85.00, *+45.00* 130.00; 5 Jul -7.00 123.00; period from 5 July | **ok**, 130.00 to 123.00, no finding. Both without a balance before the -13.00: 85.00 to 130.00 would be a break at the edge |
+| (be) beside a statement of several days | P(1-2) in one file, P(4), P(5), without P(3); Q(1), Q(2), Q(3-4) in one file | **ok**. P: 106.00 - 3.00 + 7.00 = 110.00, so 100.00 to 110.00, net **10.00** where the bank has 7.00; `placed_by_fit`: P(5). Q: 105.00 - 3.00 + 7.00 = 109.00, 100.00 to 110.00, right; `placed_by_fit`: Q(2) |
+| (bf) not placed by fitting | R(1-2) in one file, R(3), R(4), R(5); R(1-2) and R(4-5) in one file each, with R(1) and R(5) in italics too, and R(3); S(4-5) in one file, the others alone | **ok**, no `placed_by_fit`. R: 100.00 to 111.00, no finding, as 1 and 3 July state a balance. Second: net **11.00**, both null, `balance_not_stated`: R(1), R(5); by its date R(3) has only the place between the two. S: 104.00 to 110.00, no finding: S(4-5) come back to 105.00, so they stand after S(3) or before S(2), and in the first case S(2) is the first of its day |
 
 Rulings and reasons (the full contract is in the test module's docstring):
 
@@ -305,6 +311,8 @@ Rulings and reasons (the full contract is in the test module's docstring):
 - **The note cannot tell a right result from a wrong one**: (at). It says where nobody but the bank can.
 - **None between two days that state a balance.** There the sum of the lines is known, so a missing statement shows. A
   note there would say something false. What it takes away stands beside right results.
+- **A statement of several days is one of the others of the day it ends or begins on** ((be); raised by the fixer).
+  The same lines have the same risk, wherever the bank or the client cut the files.
 - **No line in two notes that say nothing checks it.** `balance_not_stated` has the lines without any check,
   `placed_by_fit` those checked by their fitting only.
 - **It is no proof that nothing is missing elsewhere.** Measured in ISS-0093: most wrong totals with a file missing
