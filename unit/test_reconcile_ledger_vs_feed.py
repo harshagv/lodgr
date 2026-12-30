@@ -4,6 +4,8 @@ currency, pairing, GST coding flags, totals, unknown and refused."""
 from __future__ import annotations
 
 import json
+import re
+from dataclasses import replace
 from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -539,6 +541,55 @@ def test_every_statement_finding_has_advice() -> None:
     names = {statement_run.BREAK, statement_run.UNSETTLED, statement_run.EMPTY}
     names |= {statement_run.REPEATED, statement_run.UNCHECKED, statement_run.ORDER, statement_run.PLACED}
     assert set(STATEMENT_FIX) == names and all(STATEMENT_FIX.values())
+
+
+def findings_in_the_readme() -> dict[str, str]:
+    """What README.md says of each finding, by name."""
+    readme = (Path(__file__).parents[1] / "README.md").read_text(encoding="utf-8")
+    table = readme.split("| Finding | Run | Meaning |\n|---|---|---|\n")[1].split("\n\n")[0]
+    return {row.split("`")[1]: row.split(" | ", 2)[2] for row in table.splitlines()}
+
+
+def test_the_advice_that_asks_for_a_statement_says_that_the_whole_period_is_best() -> None:
+    """ISS-0095: only a statement with a line on each side of the period settles these findings for certain.
+    A shorter one may be offered after it, never as certain, and where the run is ok with what it can cost."""
+    ok = {statement_run.UNCHECKED, statement_run.ORDER, statement_run.PLACED}
+    for texts in (STATEMENT_FIX, findings_in_the_readme()):
+        assert set(texts) == set(STATEMENT_FIX)
+        asks = {
+            name for name, text in texts.items() if re.search("every balance|balance after each line", text)
+        }
+        assert asks == ok | {statement_run.UNSETTLED}
+        for text in (texts[name] for name in asks):
+            whole = re.search("whole period, (with )?a day before it and a day after it", text)
+            assert whole and re.search("days (with|have no) lines", text), text
+            for shorter in re.finditer(r"(shorter|earlier (day|one)|day before these)[^.]*", text):
+                assert whole.end() < shorter.start() and "mostly" in shorter[0], text
+                assert text == texts[statement_run.UNSETTLED] or "unknown" in shorter[0], text
+    # An account with no line before the period, or none after it yet, needs the other way out.
+    for name in (statement_run.UNCHECKED, statement_run.UNSETTLED):
+        assert re.search("withdraw .*without balances", STATEMENT_FIX[name]), name
+
+
+def test_a_statement_for_the_whole_period_settles_what_a_shorter_one_leaves_in_doubt() -> None:
+    """The example of ISS-0095: why the advice says so. A file for each line, two of them without a balance."""
+    amounts = [(8, "-33.00"), (9, "120.00"), (9, "-9.90"), (10, "-18.50"), (11, "64.20")]
+    bank, balance = [], Decimal("1000.00")
+    for line, (day, amount) in enumerate(amounts, start=2):
+        balance += Decimal(amount)
+        bank.append(StatementLine("advised", line, date(2026, 7, day), Decimal(amount), balance))
+    files = [[replace(s, document_id=f"file-{s.line}")] for s in bank[1:]]
+    for blank in (0, 2):
+        files[blank] = [replace(files[blank][0], balance=None)]
+    outcomes = []
+    for advised in ([], bank[:4], bank):  # none; from the day before the 120.00 to the day after; all
+        run = build_run([*files, advised], date(2026, 7, 9), date(2026, 7, 10))
+        outcomes.append((run.usable, [f.name for f in run.findings]))
+    assert outcomes == [
+        (True, [statement_run.UNCHECKED]),
+        (False, [statement_run.UNSETTLED]),
+        (True, [statement_run.REPEATED]),
+    ]
 
 
 def test_unknown_organisation_and_malformed_feed_are_unknown(

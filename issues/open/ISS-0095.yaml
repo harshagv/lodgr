@@ -51,3 +51,34 @@ notes: |
   STATEMENT_FIX[UNCHECKED]: "best is one that does so for the whole period", as in the other two. Its last sentence (withdraw the statements without balances
   if no longer one can be had) is right and stays.
   It can be built beside any of the others.
+
+  FIXER-71 (2026-12-31, branch fix/ISS-0095-the-whole-period-is-best, base f1cb9b9). Wording only: no rule, finding or figure changes, REVISIONS stays.
+  CHANGED. README.md, the rows of balance_not_stated and repeat_not_settled: the sentence of line_order_not_settled. app/reconcile/ledger_vs_feed.py,
+  the advice for balance_not_stated: "Best is one for the whole period, with a day before it and a day after it (days with lines)", then the shorter one as
+  "mostly enough", then the last sentence as it was. Two more than asked:
+  - The same words now stand in the advice for repeat_not_settled and line_order_not_settled, in place of "best is one that does so for the whole period".
+    That could be read as the days of the period alone, and with those more than half of the runs are unknown (below).
+  - Where the run is ok (balance_not_stated, line_order_not_settled) README and advice say that a shorter statement can make it unknown.
+  docs/ and site/ do not have the promise. README has no section on bank reconciliation in India.
+
+  CHECKED on random accounts (the module alone, scripts not committed): 5 to 16 lines, a third of the files or of the lines without balances, the period cut
+  anywhere, one statement with every balance added. Unknown afterwards, the lines still in doubt always as repeat_not_settled:
+                                                                balance_not_stated      repeat_not_settled
+    from the day before the lines to the day after (old text)    2,087 of 63,691 (3 %)    2,231 of 26,530 (8 %)
+    the same, on other accounts (*)                              6,952 of 88,722 (8 %)   10,194 of 54,357 (19 %)
+    the whole period, with a line before it and one after it         0 of 40,475              0 of 15,160
+    the days of the period alone                                21,539 of 40,475 (53 %)   9,455 of 15,160 (62 %)
+    the whole period, but the account has no line before it,
+    or none after it yet, or neither                            26,595 of 88,045 (30 %)  11,082 of 32,370 (34 %)
+  (*) Up to 9 lines, amounts that repeat, a third of the lines without balances, and all of the account in the period.
+  With a line on each side every total and balance was right, also for 785 runs with line_order_not_settled, 1,067 with placed_by_fit, and 44,851 harder cases
+  (up to 32 files, few different amounts, the last day exported half-way).
+  THE LAST ROW is what the end of the advice is for. With each statement that states no balance at all withdrawn, if its lines are all on the new one, 2 % and
+  7 % of these are still unknown; with each that has a line without one, 1 % and 2 %; with every statement whose lines are all on the new one, none.
+  Through the task API: the example of "actual" at each step, a period that reaches up to today, a new account, and days around the period without lines.
+  TESTS in unit/test_reconcile_ledger_vs_feed.py: the one in failing_tests reads README and advice. It fails on the old texts, each README row alone too, and
+  on ten wrong ones; a promise in quite other words ("any statement with balances is enough") it does not notice. The example is a second test; it holds
+  on the old code too.
+
+  LEFT: the contract (tests/) still says that a statement from an earlier day to a later one "leads out"; that is Team 1's.
+  NOT RUN by me: the two PostgreSQL suites. The orchestrator runs them before the merge.

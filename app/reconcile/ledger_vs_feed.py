@@ -114,6 +114,9 @@ UNCODED_NOT_ON_STATEMENT_FIX = (
     "another. Code it in Xero only once the bank's own record shows it."
 )
 
+# A shorter statement can make an ok run unknown: where another file has lines without balances on its first or
+# last day, nothing tells one payment from two there (ISS-0095). Before and after the period that does no harm.
+_BEST = "Best is one for the whole period, with a day before it and a day after it (days with lines)"
 STATEMENT_FIX = {
     BREAK: (
         "The later balance does not follow from the earlier one. Check whether a statement between these "
@@ -124,11 +127,11 @@ STATEMENT_FIX = {
     UNSETTLED: (
         "These lines are on two statements with the same date and amount, and the stated balances do not "
         "show whether they are one payment or two. There are two ways out. Upload a statement that shows "
-        "the balance after each line, starts with a line of an earlier day and goes on past these lines "
-        "to one of a later day; best is one that does so for the whole period. Or a partner or manager "
-        "can withdraw a statement, with a reason: one that is a repeat or of another account (check with "
-        "the client), or each one without balances, once a statement with balances has all its lines. "
-        "Then run this again."
+        f"the balance after each line. {_BEST}; a shorter one is mostly enough if it starts with a line of "
+        "an earlier day and goes on past these lines to one of a later day. Or a partner or manager can "
+        "withdraw a statement, with a reason: one that is a repeat or of another account (check with the "
+        "client), or each one without balances, once a statement with balances has all its lines. Then run "
+        "this again."
     ),
     EMPTY: (
         "No uploaded bank statement has a line in the period. Upload the statement for the period; if the "
@@ -140,16 +143,17 @@ STATEMENT_FIX = {
     ),
     UNCHECKED: (
         "No stated balance checks these lines, so a missing or repeated line would not show. Compare them "
-        "with the bank's own record, or upload a statement that shows the balance after each line, from "
-        "a line of an earlier day than these to one of a later day. If it cannot start earlier and end "
-        "later, Lodgr may not be able to tell its lines from second payments: then a partner or manager "
-        "also has to withdraw each statement without balances whose lines are all on it, with a reason."
+        f"with the bank's own record, or upload a statement that shows the balance after each line. {_BEST}; "
+        "a shorter one, from a line of an earlier day than these to one of a later day, is mostly enough, "
+        "but can make the run unknown. If it cannot start earlier and end later, Lodgr may not be able to "
+        "tell its lines from second payments: then a partner or manager also has to withdraw each statement "
+        "without balances whose lines are all on it, with a reason."
     ),
     ORDER: (
         "These lines of one day run on in more than one order, so the balance before or after them is not "
         "settled. Take the opening or closing balance from the bank, or upload a statement that shows the "
-        "balance after each line, from a line of an earlier day than these to one of a later day; best is "
-        "one that does so for the whole period."
+        f"balance after each line. {_BEST}; a shorter one, from a line of an earlier day than these to one "
+        "of a later day, is mostly enough, but can make the run unknown."
     ),
     PLACED: (
         "These lines are on statements that show no balance. Lodgr placed them where their amounts fit the "
