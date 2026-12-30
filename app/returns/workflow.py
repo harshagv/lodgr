@@ -250,9 +250,10 @@ def edit(session: Session, user: User, return_id: str, version: str, edits: list
     # unknown figure was entered by hand that list is empty, so a clear that makes a figure unknown
     # again restores what the computation said is missing (unknown means unknown, never unexplained).
     still_unknown = edited.unknown
+    lacked = service.missing_of(session, current)
     missing: tuple[str, ...] = ()
     if still_unknown:
-        missing = tuple(current.missing) or service.drafted_missing(
+        missing = lacked or service.drafted_missing(
             session, ret, [f.field for f in edited.figures if f.status is FigureStatus.UNKNOWN]
         )
         if not missing:  # a computation never leaves a figure unknown without saying what it lacks
@@ -265,7 +266,7 @@ def edit(session: Session, user: User, return_id: str, version: str, edits: list
         missing=missing,
         created_by=user.id,
         task_id=None,
-        documents=withdrawals.after_edit(session, ret, current.missing),
+        documents=withdrawals.after_edit(session, ret, lacked),
         revisions=computations.revisions_of(session, ret),
     )
     data: dict[str, Any] = {

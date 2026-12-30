@@ -254,7 +254,7 @@ class ReturnVersion(Base):
     version: Mapped[str] = mapped_column(String(64))
     content: Mapped[str] = mapped_column(Text)
     outcome: Mapped[str] = mapped_column(String(16))  # ok | unknown
-    missing: Mapped[list[str]] = mapped_column(JSON)
+    missing: Mapped[list[str]] = mapped_column(JSON)  # the first time; what it lacks now: ReturnMissing
     created_by: Mapped[str] = mapped_column(ForeignKey("users.id"))
     task_id: Mapped[str | None] = mapped_column(ForeignKey("tasks.id"))  # null for a user's edit
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
@@ -444,3 +444,19 @@ class ReturnComputations(Base):
     version: Mapped[str] = mapped_column(String(64))
     export_id: Mapped[str | None] = mapped_column(ForeignKey("return_exports.id"), unique=True)
     revisions: Mapped[dict[str, int]] = mapped_column(JSON)  # {"GSTR-3B": 1, "gstr2b_itc": 1}
+
+
+class ReturnMissing(Base):
+    """What a return lacked (its ``missing``) each time a version became its current one, by a draft or an edit
+    (append-only; app.returns.service). The last row of a version counts: unknown figures look the same whatever
+    is missing, so a redraft can give the same version again and lack something else. None for a version that
+    last became current before ISS-0066."""
+
+    __tablename__ = "return_missing"
+
+    seq: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    return_id: Mapped[str] = mapped_column(ForeignKey("returns.id"), index=True)
+    version: Mapped[str] = mapped_column(String(64))
+    task_id: Mapped[str | None] = mapped_column(ForeignKey("tasks.id"))  # the draft's; null for a user's edit
+    missing: Mapped[list[str]] = mapped_column(JSON)

@@ -24,6 +24,8 @@ Lifecycle. One return per (client, form, period), in state ``draft`` -> ``in_rev
 
 Versions are immutable rows (``ReturnVersion``; triggers reject UPDATE and DELETE) holding the
 canonical JSON text whose SHA-256 is the version, so an approval can name exactly what it approved.
+What a return lacks is not part of that: it is recorded beside the version each time one becomes the
+current one (``ReturnMissing``, ISS-0066), and read with ``missing_of``.
 """
 
 from __future__ import annotations
@@ -48,6 +50,7 @@ from app.models import (
     ReturnApprovalInvalidation,
     ReturnDryRun,
     ReturnExportRecord,
+    ReturnMissing,
     ReturnPreparer,
     ReturnVersion,
     Task,
@@ -285,7 +288,8 @@ def store_version(
 ) -> tuple[str, bool]:
     """Make ``content`` the return's current version, adding an immutable ``ReturnVersion`` row
     unless one with that hash exists, and add ``created_by`` to ``prepared_by``. Returns the version
-    and whether its row is new. ``task_id`` is null for a user's edit (app.returns.workflow).
+    and whether its row is new. ``task_id`` is null for a user's edit (app.returns.workflow). ``missing`` is
+    recorded each time (``missing_of``); a row that exists keeps what it said the first time.
     ``documents`` are those it rests on beside the ones it names, recorded for app.withdrawals; None
     when that is not known, and then nothing is recorded. ``revisions`` are those of the computations that
     made it (app.computations): today's for a draft, for an edit those of the version it changed."""
@@ -310,6 +314,11 @@ def store_version(
     if documents is not None:
         withdrawals.record_version(session, ret, {*documents, *withdrawals.named_documents(data, missing)})
     computations.record_version(session, ret, revisions)
+    session.add(
+        ReturnMissing(
+            tenant_id=ret.tenant_id, return_id=ret.id, version=version, task_id=task_id, missing=list(missing)
+        )
+    )
     session.flush()
     return version, new_version
 
@@ -322,16 +331,46 @@ def current_content(session: Session, ret: Return) -> tuple[ReturnVersion, Retur
     return row, ReturnContent.model_validate(json.loads(row.content))
 
 
-def drafted_missing(session: Session, ret: Return, unknown: Collection[str]) -> tuple[str, ...]:
-    """What the computation said is missing for the figures ``unknown`` (ISS-0031): the ``missing``
-    of the latest drafted version (made by a draft task, not a user's edit) in which every one of
-    them is unknown; empty if there is none.
+def missing_of(session: Session, current: ReturnVersion) -> tuple[str, ...]:
+    """What the return lacks at its current version ``current``: what was recorded the last time that version
+    became the current one, or what its row says when that was before ISS-0066. It asks by version, so the
+    answer is true of the version that was read, also when a redraft is stored a moment later."""
+    recorded = session.scalar(
+        select(ReturnMissing.missing)
+        .where(
+            ReturnMissing.return_id == current.return_id,
+            ReturnMissing.tenant_id == current.tenant_id,
+            ReturnMissing.version == current.version,
+        )
+        .order_by(ReturnMissing.seq.desc())
+        .limit(1)
+    )
+    return tuple(current.missing if recorded is None else recorded)
 
-    A redraft is refused while any figure is hand-set and never carries one forward, so a
-    preparer-entered figure cleared back to ``unknown`` was unknown in the draft it was entered
-    over, and lacks what that draft listed. Versions are deduplicated by hash (a redraft that comes
-    back to earlier content reuses that row), so the newest drafted row is not always that draft:
-    a row in which one of these figures was computed is skipped."""
+
+def drafted_missing(session: Session, ret: Return, unknown: Collection[str]) -> tuple[str, ...]:
+    """What the computation said is missing for the figures ``unknown`` (ISS-0031): the ``missing`` of the
+    last draft. A redraft is refused while any figure is hand-set and never carries one forward, so a
+    preparer-entered figure cleared back to ``unknown`` was unknown in the draft it was entered over, and
+    lacks what that draft listed.
+
+    A draft from before ISS-0066 has no record. Then it is the ``missing`` of the latest drafted version
+    (made by a draft task, not a user's edit) in which every one of these figures is unknown; empty if
+    there is none. Versions are deduplicated by hash (a redraft that comes back to earlier content reuses
+    that row), so the newest drafted row is not always that draft: a row in which one of these figures was
+    computed is skipped."""
+    last_draft = session.scalar(
+        select(ReturnMissing.missing)
+        .where(
+            ReturnMissing.return_id == ret.id,
+            ReturnMissing.tenant_id == ret.tenant_id,
+            ReturnMissing.task_id.is_not(None),
+        )
+        .order_by(ReturnMissing.seq.desc())
+        .limit(1)
+    )
+    if last_draft:  # an empty list explains no unknown figure: a worker from before ISS-0066 drafted since
+        return tuple(last_draft)
     rows = session.scalars(
         select(ReturnVersion)
         .where(
@@ -545,7 +584,7 @@ def return_view(session: Session, ret: Return) -> ReturnView:
         state=ret.state,
         version=ret.version,
         outcome=current.outcome,
-        missing=list(current.missing),
+        missing=list(missing_of(session, current)),
         content=content,
         prepared_by=prepared_by(session, ret),
         dry_runs=dry_runs(session, ret),

@@ -92,3 +92,48 @@ notes: |
   - Not testable through the API: that the new table refuses UPDATE and DELETE on both databases (unit/, as for
     return_computations).
   SIDE BY SIDE with ISS-0091: yes, no file in common.
+
+  FIXER-64 (2026-12-30, branch fix/ISS-0066-missing-after-a-redraft from 131ab91): built to the ruling, as is.
+  - app/models.py ReturnMissing: table return_missing, append-only on both databases (app/db.py). store_version() adds a
+    row each time a version becomes the current one: return, version, missing, and the draft's task (null for an edit).
+    It is the same transaction as the version. Nothing else is stored, in the audit log neither.
+  - app/returns/service.py missing_of(): the newest row of the version that was read, or what the version's own row says
+    when there is none. Its readers are return_view() and edit(), which hands it on to after_edit().
+  - drafted_missing(), for a clear after every figure was entered: the newest row that a draft made. That is why the task
+    is recorded; Team 1's trial build looked for the newest row that is not empty, which gives the same. The search
+    through return_versions stays for drafts from before.
+  - Version, hash, approvals, figures and REVISIONS: unchanged. No existing unit test changed. New:
+    unit/test_return_missing.py and unit/test_return_missing_postgres.py. README says nothing that became wrong.
+
+  SUITES: the gate passes against 131ab91. Acceptance 1,060 passed / 12 failed on SQLite and on PostgreSQL, before 1,049 / 23;
+  the 12 are ISS-0091 (10) and ISS-0038 (2), and fail on the base too. Unit 2,991 passed, on PostgreSQL 160.
+
+  AFTER THE UPGRADE a return drafted before says what it said, through edits too, until it is drafted again. So one of
+  this issue's two cases that is there at the upgrade needs a redraft; for that, figures set by hand are cleared first.
+
+  MEASURED (scripts not committed):
+  - Old code beside new through the API, 527 random sequences of uploads, withdrawals, drafts, edits, clears, reviews,
+    approvals and exports, GSTR-3B and BAS, SQLite: 7,115 states. The new code always says what the ruling says, and its
+    flag is what a model of the ruling gives. In 883 states the old code named something else as missing, in 63 its flag
+    was too long, and 4 reviews it refused now go through; each time its list had been wrong since the last draft. All
+    else is the same: version, content, state, preparers, approvals, exported files. In 281 of the sequences the old code
+    wrote the database first: 1,015 states between the upgrade and the next draft, all as the old code has them. On
+    PostgreSQL the new code alone: 804 states.
+  - It follows from the ruling that an export's flag can be shorter too: 25 times the old code flagged an export for a
+    register that had only been the reason for figures entered by hand before the export.
+  - 8 PostgreSQL databases written by the old code and then opened by this one: the same answers, and right after a redraft.
+  - Starts on such a database, PostgreSQL. API and worker as processes, the worker 0, 0.06 or 0.3 s later: none of 18 ended
+    (old code on its own database: 1 of 18). Two starts forced into the same moment: one of the two ended in 6 of 6 tries,
+    with the old code on its own database as well, and the next start was fine. That is ISS-0075, no better and no worse.
+    SQLite: 6 of 6 fine.
+  - The code broken in 25 ways: the new unit tests catch 24, this issue's acceptance tests 17. The one left changes nothing.
+  - The list of returns still takes two queries. One return takes one more; with 40,000 rows that is 0.2 ms.
+
+  WHAT IS LEFT:
+  - The three cases of ISS-0065, unchanged. An edit still carries on the whole list of the last draft.
+  - Old and new code at work on one database, while an upgrade is under way or after a step back to the old version. What
+    the old code stores leaves no row, so a return can name the wrong list until it is drafted again, as before this fix.
+    Tried with both taking turns on every step (202 sequences, 3,245 states): 193 states with another list than the last
+    draft's, and in 2 sequences a withdrawn document was not flagged while a figure was still unknown for want of it: all
+    figures entered through the new code, then cleared through the old one. No wrong figure gets through by that: review is
+    refused while a figure is unknown, and once it is entered by hand the document gave none. No request failed.

@@ -67,8 +67,8 @@ def is_postgres(session_or_engine: Session | Engine) -> bool:
 # and export name the dry run of that exact version), approvals and what ended them (a signed
 # record is never rewritten; a reopen adds an invalidation), exports (what was handed to a human
 # to upload, and on what approval and dry run), the membership history the four-eyes rule reads,
-# document withdrawals with the record of what each result used (app.withdrawals), and the record of
-# which computation made each result (app.computations).
+# document withdrawals with the record of what each result used (app.withdrawals), the record of
+# which computation made each result (app.computations), and what each return lacked (app.returns.service).
 _APPEND_ONLY = (
     "audit_events",
     "return_versions",
@@ -83,6 +83,7 @@ _APPEND_ONLY = (
     "return_documents_used",
     "task_computations",
     "return_computations",
+    "return_missing",
 )
 
 _APPEND_ONLY_SQLITE = [

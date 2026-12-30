@@ -213,8 +213,8 @@ def recorded_for(session: Session, ret: Return) -> set[str] | None:
 
 def after_edit(session: Session, ret: Return, missing: Collection[str]) -> set[str] | None:
     """What an edit of the return's current version still rests on, named by it or not; None when that was
-    never recorded. A document that was the reason a figure was unknown (named in the current version's
-    ``missing``) goes: once the figure is entered by hand nothing rests on it, and while the figure is
+    never recorded. A document that was the reason a figure was unknown (named in ``missing``, what the return
+    lacked before the edit) goes: once the figure is entered by hand nothing rests on it, and while the figure is
     unknown the new version names it itself. One cited by the figure that was changed stays: a figure
     beside it may rest on it with no line to cite (a GSTR-2B whose CGST comes to 0.00), and nothing
     recorded says otherwise. So an edit can be flagged once too often, never too seldom; a redraft settles
