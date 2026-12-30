@@ -1,0 +1,66 @@
+id: ISS-0097
+title: 'The acceptance suite takes 5 minutes on SQLite and 7 to 8 on PostgreSQL, and the gate runs it twice in a row; a third of that is waiting and setting up, and all of it can be split without losing a case'
+kind: feature
+milestone: M3
+failing_tests:
+- tests/test_harness.py::test_a_database_whose_shape_a_test_changed_is_made_anew
+- tests/test_harness.py::test_a_test_does_not_wait_for_its_simulator_to_stop
+expected: |
+  The same 1,135 cases with the same orders and the same outcomes on both databases, in a good deal less time.
+actual: |
+  Measured on 9978b8d on a laptop that others were using too. The suite: SQLite 290 s, PostgreSQL 443 to 485 s. GitHub's gate job took 15 minutes on the last push;
+  it runs the unit tests, then the suite on the new commit, then the suite on the old one, one after the other (scripts/gate.py).
+  tests/scenarios/au/test_ledger_vs_feed_au.py is 42 to 51 % of it with 189 of the 1,135 cases. Its dearest: test_statements_placed_only_because_they_fit_are_named
+  (14 cases, 23 to 39 s), test_an_end_is_open_when_the_place_of_a_statement_without_balances_is_not_settled (2 cases, 14 to 26 s: five files in 120 orders),
+  test_no_note_where_no_statement_is_placed_only_because_it_fits (10 cases, 17 to 29 s).
+  WHERE THE TIME GOES, whole suite, seconds:
+                                                     SQLite    PostgreSQL    each
+    the test waits until the simulator has stopped      36          36       155 ms, 232 times (SimServer.stop() joins the thread)
+    all tables dropped and made again                    -          77       109 ms, 701 times (empty_database())
+    the rule pack read from its YAML files              40          36       19 to 21 ms, 1,938 times: each profile that is stored, and more
+    an app started                                      20          27       29 to 39 ms, 694 times
+    the match itself (build_run())                       0.4         0.2     under 1 ms, 841 times
+  The rest is requests and commits. One case of four files in 24 orders makes 648 commits: for each order a client with its profile, four uploads, four times
+  document.received and document.classified, one match.
+suspected_root_cause: |
+  tests/acceptance_support.py: SimServer.stop() and empty_database(). scripts/gate.py run_acceptance() (:200): one pytest process, and the runs of HEAD and of
+  the base one after the other. app/rules_engine/loader.py load_pack() (:149): yaml.safe_load, which is written in Python.
+related:
+- ISS-0037
+severity: low
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  Team 2, 2026-12-31. Not a duplicate: ISS-0037 brought the PostgreSQL run, no issue is about its time. SEVERITY low: nothing is wrong, it only takes long.
+  NO CASE AND NO ORDER IS TO GO. Several orders in one firm and one app is what run_orders() does already, each order with a client of its own; an order is the
+  order of the uploads, so its uploads cannot be shared.
+
+  A. TEAM 1, tests/acceptance_support.py. TRIED on a throwaway copy (not committed): the same 1,135 ids and outcomes on SQLite and on PostgreSQL.
+  1. Do not wait for the simulator to stop: tell it to, and join all threads at the end of the session. Each has a port of its own. Saves about 36 s on each.
+     (The trial left the join out.)
+  2. PostgreSQL: TRUNCATE all tables with RESTART IDENTITY in place of drop and create, once this process has created them. 35 ms in place of
+     110 to 150, about 50 s in all.
+     TRAP: TRUNCATE keeps a changed table. tests/canaries/test_server_log.py (:171) renames a column, and _without_tables_added_since() drops tables. With
+     only the names of the tables compared, 507 cases failed and 36 had errors. Compare the whole shape with that right after init_db: columns,
+     constraints, indexes, triggers with tgenabled, functions; drop and create when it differs (in the 35 ms). So the trial passes.
+     No test helper uses TRUNCATE today. The append-only triggers do not refuse it; a trigger that did (see ISS-0096) would end this.
+
+  B. THE ORCHESTRATOR, scripts/gate.py (neither team may change it) and scripts/acceptance_postgres.py. The largest gain.
+  1. Several pytest processes over parts of the suite. TRIED on SQLite without a change to any test: four processes, the ids dealt out by the times of an
+     earlier run (72 s of work each; pytest takes them as @file): 151 s in place of 290 while the machine was busier than before, the same 1,135 ids and outcomes.
+     So no case needs another one before it. NOT TRIED on PostgreSQL: each process needs a scratch database of its own. No new package is needed.
+     An id that is in no part must fail the run: compare the ids that ran with those that pytest collects.
+  2. The runs of HEAD and of the base at the same time, as the check on both databases does since 9978b8d. They have folders and databases of their own. Not
+     tried.
+
+  C. A FIXER, app/rules_engine/loader.py: yaml.load(raw, Loader=yaml.CSafeLoader) in place of yaml.safe_load, the same safe subset in C. Both packs give equal
+     data, 21.8 -> 2.3 ms (in, 29 files) and 15.5 -> 1.6 ms (au, 16). About 30 s of each run, and in the product 25 -> 5 ms for storing a profile. Not tried
+     in the suite. A PyYAML without libyaml has no CSafeLoader: keep safe_load for it.
+
+  HOW TO SHOW THAT NOTHING IS LOST: the ids and outcomes of the junit files before and after are equal on both databases, the known failures included;
+  the number of reconcile.requested tasks that are run is the same; and a few builds broken on purpose (one line of _group(), a missing mask, an approval without
+  its check) fail the same cases with the old harness and with the new one. The last two were not done for the trial.
+
+  ROUTE: Team 1 for A, in one go; B and C do not wait for it and can be built beside it. The failing_tests ids are NOT YET WRITTEN and are for A (rename
+  freely, then update this list). Times are to be measured again when nobody else uses the machine: the same 28 cases took 61 s and then 32 s here.
