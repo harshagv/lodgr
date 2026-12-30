@@ -56,7 +56,7 @@ related:
 - ISS-0066
 severity: medium
 needs_human: false
-claimed_by: null
+claimed_by: fixer-67
 attempts: []
 notes: |
   Team 1's question 8 in ISS-0062, cases a and c; reproduced by Team 2 (2026-12-23). Not a duplicate. Case b
