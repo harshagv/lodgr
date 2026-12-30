@@ -31,9 +31,9 @@ actual: |
   ORDINARY LINES of one day with every balance, 20 to a file, that overlap by 12: 30 files 0.03 (before 0.01), 120 files 1.5 (0.1), 241 files 5.6
   (0.4).
 suspected_root_cause: |
-  app/reconcile/statement_run.py. _ways() (:379) lays every file over every other in both directions of both (_overlays(), :357): 98 % of the
+  app/reconcile/statement_run.py. _ways() (:383) lays every file over every other in both directions of both (_overlays(), :361): 98 % of the
   time of the second input, 82 % of the first, 64 % of the ordinary lines in 241 files. It does not stop at the first exact fit where a file has a
-  blank and shows no direction; that is right (ISS-0058), and the cost of it. The rest is _room() (:435) with _leads() (:455).
+  blank and shows no direction; that is right (ISS-0058), and the cost of it. The rest is _room() (:439) with _leads() (:459).
 related:
 - ISS-0058
 - ISS-0061
@@ -79,5 +79,13 @@ notes: |
   are higher than the table: the first with 30 files of up to 1,000 lines 3.6 s, of up to 20,000 lines 73 s; the second with 60 files of up to 5,000 lines
   69 s; 241 files of ordinary lines 5.4 s. Through the task API, the first with 30 files of up to 1,000 lines: 5.6 s. All of equal lines end as
   repeat_not_settled. _ways() takes 99 % of the first and of the second input, _overlays() within it 86 %; for the 241 files 68 %, _room() 30 %. So the
-  advice above fits: begin with _ways(). Line references updated. ISS-0093 will change the same module (a note on some ok runs, no part of
-  _ways() or _room()): one after the other, not side by side.
+  advice above fits: begin with _ways().
+
+  TEAM 2 (2026-12-31, 9978b8d, with ISS-0093 merged): READY, nothing to wait for, and Team 1 need write nothing first: the module already says "What is not
+  tried ... is not settled", and no finding is new. The note of ISS-0093 costs nothing here: module before -> with it, processor seconds, on a busy machine:
+    first input, 30 files of up to 1,000 lines     4.6 -> 4.5          second input, 60 files of up to 1,000 lines    13.8 -> 14.2
+    first input, 60 files of up to 1,000 lines    19.4 -> 18.8         second input, 60 files of up to 5,000 lines    87.8 -> 86.1
+    ordinary lines, 120 files                     1.25 -> 1.24         ordinary lines, 241 files                       6.7 -> 6.7
+  Same findings on the same lines each time. _ways() takes 99 % of both inputs (_overlays() in it 86 %), _Group.fitted(), which is new, none; for the 241 files
+  _ways() 66 % and _room() 32 %. Line references are of today.
+  A STEP LIMIT MUST COUNT STEPS, NOT TIME, or the same files could give another result on a busy machine.
