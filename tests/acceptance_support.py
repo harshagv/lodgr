@@ -175,6 +175,12 @@ def upgraded_from_before_iss_0106(h: Harness) -> None:
     assert dropped, "what a draft noted needs a table of its own (ISS-0106)"
 
 
+def without_tables_since_iss_0096(h: Harness) -> None:
+    """Exports made until now have nothing about them but what main 3321aff kept: should their anchors be in a table of
+    their own, it is empty (ISS-0096)."""
+    _without_tables_added_since(h, TABLES_BEFORE_ISS_0106)
+
+
 @contextmanager
 def read_only_connection(database_url: str) -> Iterator[Connection]:
     """A read-only SQLAlchemy connection to the database under test, separate from the app's own

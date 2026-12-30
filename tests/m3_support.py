@@ -283,6 +283,8 @@ Interfaces (defined by Team 1 for M3; Team 3 builds them)
    ``return.drafted``, ``return.edited``, ``return.dry_run``, ``return.review_requested``,
    ``return.approved``, ``return.reopened``, ``return.exported``; ``actor`` is the user id;
    approval and export events carry the ``version``.
+   An export record has ``audit_hash``, the hash of its own event, and ``GET /api/audit/verify?anchor=<hash>`` says whether
+   the log still has it (ISS-0096): defined in tests/canaries/test_audit_anchor.py.
    **Refused approvals and exports** (ISS-0042, USER DECISION of 2026-12-11; cases in
    tests/scenarios/test_refused_sign_offs.py): each 403, 404 or 409 to ``approve`` or ``exports`` is one event,
    ``return.approval_refused`` or ``return.export_refused``, whatever the reason and however often. ``actor`` is the user id,
