@@ -193,17 +193,19 @@ and `rule53_v1.00.html` beside it, both read 2026-12-23). Rules: `tests/scenario
 | 4o set aside (ISS-0069) | the register with vl/889 at line 9 against 3c's GSTR-2B (reverse charge) | the row is set aside with its document: register ITC **82,822.21**, eligible **62,600.00**, on hold **20,222.21**; `ruling.gstr2b_reverse_charge`. Note for vl/889 (register) and VL/889 (GSTR-2B) |
 | 4p small letters in GSTR-2B (ISS-0069) | the register, or the one with ss/cn/0032, against a GSTR-2B with ss/cn/0032 | section 2 exactly. Note for SS/CN/0032 (register) and ss/cn/0032 (GSTR-2B); none when both write it alike |
 | 4q both in one register (ISS-0069) | the register with ss/26-27/0451 (line 2 in small letters) again at line 9 | as 4f: register **1,00,822.21**, eligible **62,600.00**, on hold **38,222.21**, line 9 missing_in_gstr2b 18,000.00; no note |
+| 4r set aside, small letters in GSTR-2B (ISS-0069) | the register with VL/889 at line 9, and Vl/889 at line 10 from ZZZ Hosur Fasteners, against 3c's GSTR-2B with vl/889 | line 9 is set aside with its document, with a note; line 10 is missing_in_gstr2b, +1,440.00: register ITC **84,262.21** (82,822.21 + 1,440.00), eligible **62,600.00**, on hold **21,662.21** (20,222.21 + 1,440.00); its advice points at the document that is set aside |
+| 4s both in one register, small letters first (ISS-0069) | the register with ss/26-27/0451 at line 2 and SS/26-27/0451 at line 9 | the figures of 4q; line 9, written as in GSTR-2B, is matched and line 2 is missing_in_gstr2b; no note |
 
-4l-4q follow the user's decision of 2026-12-31 on ISS-0069: one document, with a note. The note is the finding
+4l-4s follow the user's decision of 2026-12-31 on ISS-0069: one document, with a note. The note is the finding
 `number_written_differently`: for each such document, how the registers and GSTR-2B write its number.
 
-Source for 4l-4q: GSTN, "Advisory on Case Insensitivity in IRN Generation", 4 April 2025,
+Source for 4l-4s: GSTN, "Advisory on Case Insensitivity in IRN Generation", 4 April 2025,
 https://www.gst.gov.in/newsandupdates/read/592 (read 2026-12-31): from 1 June 2025 document numbers are turned
 into upper case before the IRN is made, in line with GSTR-1, which already ignores case.
 
 For a CA to confirm: that a document the later register no longer has must be decided by a person (4d),
 rather than taken as removed; and that two document numbers of one supplier, type and year that differ only in
-upper and lower case are one document (4l-4q).
+upper and lower case are one document (4l-4s).
 
 ## 5. Bank statements that overlap, are exported again or do not run on (ISS-0057, ISS-0108, added 2026-12-31, awaiting CA sign-off)
 

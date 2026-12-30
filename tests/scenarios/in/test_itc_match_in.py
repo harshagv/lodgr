@@ -60,6 +60,8 @@ its README section 3):
   ``missing`` names each topic awaiting a ruling: ``ruling.gstr2b_reverse_charge``,
   ``ruling.gstr2b_amendments``, ``ruling.gstr2b_isd``, ``ruling.gstr2b_imports``. The sections'
   JSON field names are as unverified as the rest of the GSTR-2B layout (golden README).
+  A register row that is held under the number of such a document, but is of another supplier or type, may
+  be it all the same: its ``suggested_fix`` points at ``not_matched``. Upper and lower case do not matter there.
 
 Credit notes that are not matched (ISS-0104, 2026-12-31; golden in-reco-2026q2 README section 2a; the cases are in
 tests/scenarios/in/test_unmatched_credit_note_in.py). An invoice that is held means less credit; a supplier's credit
@@ -1010,6 +1012,61 @@ def test_document_awaiting_a_ruling_is_found_in_small_letters(harness: Harness) 
         "gstr2b": "VL/889",
     }
     assert _findings(task, files) == [_finding("number_written_differently", both, documents=[written])]
+
+
+def test_document_awaiting_a_ruling_in_small_letters_in_gstr2b(harness: Harness) -> None:
+    """Golden: in-reco-2026q2 README section 4r. GSTR-2B has the reverse-charge invoice of 3c as vl/889. The register has
+    VL/889 from that supplier (line 9), which is set aside with it and noted, and Vl/889 from another (line 10), which is
+    held, +1,440.00: register ITC 84,262.21, on hold 21,662.21, eligible 62,600.00. The advice for line 10, and for no other
+    row, points at not_matched, though the case differs. Sources: as above; GSTR-2B FAQ as in 3c."""
+    statement = "gstr2b_092026_reverse_charge.json"
+    content = document_bytes(DATASET, statement)
+    assert content.count(b"VL/889") == 1
+    others = VL_889.replace("29ZZZPV5005E1Z2,ZZZ Vrishabhavathi Logistics", ",".join(HF_118.split(",")[:2]))
+    others = others.replace("VL/889", "Vl/889")
+    register = _register([*SEPTEMBER, VL_889, others])
+    small = {statement: content.replace(b"VL/889", b"vl/889")}
+    task, files = _run_registers(harness, {"first.csv": register}, small)
+    assert (task["result"] or {}).get("missing") == ["ruling.gstr2b_reverse_charge"]
+    both = [*_at("first.csv", 9), {"file": statement, "locator": "/data/docdata/b2b/3/inv/0"}]
+    assert as_sorted([r for m in _not_matched(task, files) for r in m["lineage"]]) == both
+    got = totals(task)
+    assert {k: got[k]["total"] for k in ("register_itc", "eligible_itc", "itc_on_hold")} == {
+        "register_itc": "84262.21",
+        "eligible_itc": "62600.00",
+        "itc_on_hold": "21662.21",
+    }
+    written = {
+        "gstin": "29ZZZPV5005E1Z2",
+        "document_type": "invoice",
+        "register": ["VL/889"],
+        "gstr2b": "vl/889",
+    }
+    assert _findings(task, files) == [_finding("number_written_differently", both, documents=[written])]
+    held = [m for m in result_data(task)["mismatches"] if "not_matched" in m["suggested_fix"]]
+    assert [m["lineage"][0]["locator"] for m in held] == ["line:10"]
+
+
+def test_row_written_as_in_gstr2b_is_matched_first(harness: Harness) -> None:
+    """Golden: in-reco-2026q2 README section 4s. As 4q, the other way round: ss/26-27/0451 is at line 2 and SS/26-27/0451 at
+    line 9. GSTR-2B has it in capitals, so line 9 is matched and line 2 stays on hold, with the figures of 4q and no
+    note: which row is held does not depend on their order. Sources: as in 4q."""
+    first = ROW[2].replace("SS/26-27/0451", "ss/26-27/0451")
+    task, files = _run_registers(harness, {"first.csv": _register([first, *SEPTEMBER[1:], ROW[2]])})
+    assert task["outcome"] == "ok", task["summary"]
+    assert [totals(task)[k]["total"] for k in ("register_itc", "eligible_itc", "itc_on_hold")] == [
+        "100822.21",
+        "62600.00",
+        "38222.21",
+    ]
+    pairs = [m for key in ("matched", "mismatches") for m in _entries(task, key, files)]
+    assert [
+        (m["document_number"], m["lineage"]) for m in pairs if m["document_number"].lower() == "ss/26-27/0451"
+    ] == [
+        ("SS/26-27/0451", [*_at("first.csv", 9), {"file": GSTR2B, "locator": "/data/docdata/b2b/0/inv/0"}]),
+        ("ss/26-27/0451", _at("first.csv", 2)),
+    ]
+    assert _findings(task, files) == []
 
 
 HALVES = {"1-15.csv": [ROW[n] for n in (2, 3, 4)], "16-30.csv": [ROW[n] for n in (5, 6, 7, 8)]}
