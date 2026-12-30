@@ -13,6 +13,10 @@ Several purchase registers with rows in the period (ISS-0063; app/reconcile/purc
 documents that a later register repeats are counted once, registers with none in common are added, and
 registers that disagree make the run unknown. ``data.register_findings`` says which rows and why.
 
+Document numbers are compared without regard to upper and lower case (ISS-0069; ``Numbered.compared_number``)
+and shown as written. :func:`written_differently` finds the documents recognised only because of that, and
+``register_findings`` and the summary say so.
+
 **Set aside** (ISS-0013; app/reconcile/gstr2b_documents.py decides which). A reverse-charge document, an
 amendment, an ISD credit or an import of goods awaits a CA's ruling. :func:`leave_out` takes the register
 rows of these documents (same supplier GSTIN, number and type, compared as in the match) out before
@@ -33,8 +37,8 @@ match is given as always. Where the contract leaves room, the reading without a 
 Matching, in this order, each document used at most once:
 
 1. Same key (supplier GSTIN, document number, document type): identical taxable value and taxes
-   pair as ``matched``; if exactly one register row and one GSTR-2B document of the key are left,
-   they are an ``amount_mismatch``.
+   pair as ``matched``, a row with the document that writes the number as it does if there is one; if
+   exactly one register row and one GSTR-2B document of the key are left, they are an ``amount_mismatch``.
 2. Left-overs with the same document number, date, type and taxable value but a different supplier
    GSTIN, exactly one on each side, are a ``gstin_mismatch``.
 3. Everything else is ``missing_in_gstr2b`` (register only) or ``missing_in_register``.
@@ -69,7 +73,7 @@ from app.reconcile.gstr2b_documents import (
     read_gstr2b,
     read_purchase_register,
 )
-from app.reconcile.purchase_registers import CombinedRegisters, combine
+from app.reconcile.purchase_registers import CombinedRegisters, DocumentKey, combine, document_key
 from app.reconcile.shared import Lineage, money
 from app.schemas import AgentResult, Outcome
 from app.task_types import ReconcileRequested
@@ -113,7 +117,9 @@ RULINGS: dict[SetAsideReason, tuple[str, str]] = {
     "import_of_goods": ("ruling.gstr2b_imports", "imports of goods"),
 }
 
-RegisterFinding = Literal["repeated_documents", "document_differs", "not_on_later_register"]
+RegisterFinding = Literal[
+    "repeated_documents", "number_written_differently", "document_differs", "not_on_later_register"
+]
 
 _DECIDE = (
     "Until that is settled no ITC figure is given for the period. A partner or manager can withdraw the "
@@ -123,6 +129,12 @@ REGISTER_FIX: dict[RegisterFinding, str] = {
     "repeated_documents": (
         "These rows repeat documents of a purchase register uploaded earlier, with the same values, and "
         "were counted once. Nothing to do if the register was saved or exported again."
+    ),
+    "number_written_differently": (
+        "The number of each of these documents is not written alike everywhere, but only upper and lower case "
+        "differ. That is ignored, so it was counted as one document. Nothing to do if that is right. If the "
+        "numbers really belong to two documents, correct the wrong one in the books and upload the register "
+        "again; a partner or manager can withdraw the old register, with a reason. Then run the match again."
     ),
     "document_differs": (
         "The uploaded purchase registers give this document different dates or amounts, or book it a "
@@ -171,11 +183,31 @@ def _group(
 
 
 def _key(doc: TaxDocument) -> tuple[str, str, str]:
-    return (doc.gstin, doc.number, doc.document_type)
+    return (doc.gstin, doc.compared_number, doc.document_type)
 
 
 def _loose_key(doc: TaxDocument) -> tuple[str, date, Decimal, str]:
-    return (doc.number, doc.date, doc.amounts.taxable_value, doc.document_type)
+    return (doc.compared_number, doc.date, doc.amounts.taxable_value, doc.document_type)
+
+
+def _same_amounts(
+    rows: list[TaxDocument], documents: list[TaxDocument]
+) -> list[tuple[TaxDocument, TaxDocument]]:
+    """The rows and GSTR-2B documents of one key that agree exactly. If there are more on one side, the first
+    ones in the statement are taken, however the number is written, so that this never changes a figure; of the
+    rows, first those that write it as the document does."""
+    found: list[tuple[TaxDocument, TaxDocument]] = []
+    by_amounts = _group(documents, lambda doc: doc.amounts)
+    for amounts, equal in _group(rows, lambda row: row.amounts).items():
+        alike = {number: iter(same) for number, same in _group(equal, lambda row: row.number).items()}
+        taken = [
+            (next(alike.get(doc.number, iter(())), None), doc)
+            for doc in by_amounts.get(amounts, [])[: len(equal)]
+        ]
+        used = {id(row) for row, _ in taken}
+        others = (row for row in equal if id(row) not in used)
+        found += [(row or next(others), doc) for row, doc in taken]
+    return found
 
 
 def match(register: list[TaxDocument], gstr2b: list[TaxDocument]) -> list[Pair]:
@@ -187,14 +219,11 @@ def match(register: list[TaxDocument], gstr2b: list[TaxDocument]) -> list[Pair]:
     by_key = _group(gstr2b, _key)
     for key, rows in _group(register, _key).items():
         candidates = by_key.pop(key, [])
-        unpaired: list[TaxDocument] = []
-        for row in rows:
-            same = next((doc for doc in candidates if doc.amounts == row.amounts), None)
-            if same is None:
-                unpaired.append(row)
-            else:
-                candidates.remove(same)
-                pairs.append(Pair("matched", row, same))
+        same = _same_amounts(rows, candidates)
+        pairs += [Pair("matched", row, doc) for row, doc in same]
+        paired = {id(side) for both in same for side in both}
+        unpaired = [row for row in rows if id(row) not in paired]
+        candidates = [doc for doc in candidates if id(doc) not in paired]
         if len(unpaired) == 1 and len(candidates) == 1:
             pairs.append(Pair("amount_mismatch", unpaired[0], candidates[0]))
         else:
@@ -247,7 +276,7 @@ def leave_out(
     owner: dict[tuple[str, str, str], int] = {}
     for i, document in enumerate(set_aside):
         for document_type in document.types:
-            owner.setdefault((document.gstin, document.number, document_type), i)
+            owner.setdefault((document.gstin, document.compared_number, document_type), i)
     left: list[TaxDocument] = []
     rows: dict[int, list[TaxDocument]] = defaultdict(list)
     for row in register:
@@ -280,6 +309,58 @@ def _left_out_note(not_matched: Collection[NotMatched]) -> str:
     return f"The matches and totals leave them and their {rows} register row(s) out. "
 
 
+# -- Numbers written differently -------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class WrittenDifferently:
+    """A document recognised only because upper and lower case is ignored: its rows on every register, the
+    first uploaded one's first, and its GSTR-2B documents."""
+
+    rows: tuple[TaxDocument, ...]
+    gstr2b: tuple[TaxDocument | SetAside, ...]
+
+    def view(self) -> dict[str, Any]:
+        """How each side writes the number. If GSTR-2B has it in several ways, one that no register has."""
+        register = list(dict.fromkeys(row.number for row in self.rows))
+        gstr2b = [doc.number for doc in self.gstr2b]
+        return {
+            "gstin": self.rows[0].gstin,
+            "document_type": self.rows[0].document_type,
+            "register": register,
+            "gstr2b": next((n for n in gstr2b if n not in register), gstr2b[0] if gstr2b else None),
+        }
+
+
+def written_differently(
+    registers: CombinedRegisters, pairs: Iterable[Pair], not_matched: Iterable[NotMatched]
+) -> tuple[WrittenDifferently, ...]:
+    """The documents with a row that is paired with a GSTR-2B document, or set aside with one, or that several
+    registers have, only because upper and lower case is ignored; in register order. Each comes with all its
+    rows and every GSTR-2B document found for it, paired or not. A few steps per row and document."""
+    of_document: dict[DocumentKey, list[TaxDocument | SetAside]] = defaultdict(list)
+    found = set(registers.recased)
+    for pair in pairs:
+        if pair.gstr2b is not None:
+            key = document_key(pair.document)
+            of_document[key].append(pair.gstr2b)
+            if pair.document.number != pair.gstr2b.number:
+                found.add(key)
+    for n in not_matched:
+        for key, rows in _group(n.rows, document_key).items():
+            of_document[key].append(n.document)
+            if any(row.number != n.document.number for row in rows):
+                found.add(key)
+    if not found:
+        return ()
+    by_document = _group((*registers.rows, *registers.repeated), document_key)
+    return tuple(
+        WrittenDifferently(tuple(rows), tuple(of_document.get(key, ())))
+        for key, rows in by_document.items()
+        if key in found
+    )
+
+
 # -- Output ---------------------------------------------------------------------------------------
 
 
@@ -292,7 +373,7 @@ def _side(doc: TaxDocument | None) -> dict[str, str] | None:
 
 def entry(pair: Pair, set_aside_numbers: Collection[str] = ()) -> dict[str, Any]:
     """The pair as a result shows it. ``set_aside_numbers``: a mismatch with one of these document numbers
-    says that a set-aside document has it too."""
+    (``compared_number``) says that a set-aside document has it too."""
     doc = pair.document
     out: dict[str, Any] = {
         "category": pair.category,
@@ -306,7 +387,7 @@ def entry(pair: Pair, set_aside_numbers: Collection[str] = ()) -> dict[str, Any]
         "lineage": [side.lineage() for side in (pair.register, pair.gstr2b) if side is not None],
     }
     if pair.category != "matched":
-        seen = SEE_NOT_MATCHED if doc.number in set_aside_numbers else ""
+        seen = SEE_NOT_MATCHED if doc.compared_number in set_aside_numbers else ""
         out["suggested_fix"] = SUGGESTED_FIX[pair.category] + seen
     return out
 
@@ -412,8 +493,10 @@ def _readable(doc: DocumentInfo, label: str) -> Iterator[None]:
         ) from None
 
 
-def _register_finding(name: RegisterFinding, rows: Iterable[TaxDocument], **extra: str) -> dict[str, Any]:
-    lineage = [row.lineage() for row in rows]
+def _register_finding(
+    name: RegisterFinding, cited: Iterable[TaxDocument | SetAside], **extra: Any
+) -> dict[str, Any]:
+    lineage = [document.lineage() for document in cited]
     return {"finding": name, **extra, "lineage": lineage, "suggested_fix": REGISTER_FIX[name]}
 
 
@@ -422,7 +505,8 @@ def _registers_disagree(
 ) -> MatchUnknown:
     """Unknown, naming the registers a person must decide between and only the findings that say why.
     ``uploads`` (document id, index into ``documents``) says which files were uploaded more than once:
-    each upload of a register concerned is a reason, as its last one decides what is later."""
+    each upload of a register concerned is a reason, as its last one decides what is later. A register is
+    named by its first upload, but by its last if only that makes it later than one it lacks documents of."""
     findings = [
         _register_finding(
             "document_differs",
@@ -439,11 +523,12 @@ def _registers_disagree(
     if found.gone:
         findings.append(_register_finding("not_on_later_register", found.gone))
         reasons.append(f"{len(found.gone)} row(s) are of documents that a later register no longer has")
+    last = {i: document_id for document_id, i in uploads}
     return MatchUnknown(
         f"{len(found.concerned)} of the client's purchase registers for the period disagree: "
         f"{'; '.join(reasons)}. A person must say which register is right, so no ITC figure was "
         "prepared. See register_findings for the rows and the way out.",
-        [f"document:{documents[i].id}" for i in found.concerned],
+        [f"document:{last[i] if i in found.again else documents[i].id}" for i in found.concerned],
         {"register_findings": findings},
         tuple(document_id for document_id, i in uploads if i in found.concerned),
     )
@@ -533,6 +618,7 @@ class PeriodMatch:
     pairs: list[Pair]
     not_own_gstr2b: int = 0  # statements of another (or no) GSTIN for the period, not used
     repeated: tuple[TaxDocument, ...] = ()  # register rows set aside: a later copy of a document
+    written_differently: tuple[WrittenDifferently, ...] = ()  # recognised only because case is ignored
     documents: tuple[str, ...] = ()  # the uploads it rests on: registers with a row used, GSTR-2Bs
     not_matched: tuple[NotMatched, ...] = ()  # GSTR-2B documents set aside, with their register rows
 
@@ -556,6 +642,15 @@ def _repeated_note(count: int) -> str:
     return (
         f" A purchase register was repeated: {count} row(s) of documents already on one uploaded earlier "
         "were counted once. See register_findings."
+    )
+
+
+def _written_note(count: int) -> str:
+    if not count:
+        return ""
+    return (
+        f" {count} document(s) were recognised only because upper and lower case is ignored in a document "
+        "number. See register_findings."
     )
 
 
@@ -588,12 +683,14 @@ def match_period(data: TenantReader, client: ClientFacts, start: date, end: date
             tuple(sorted({ref["document_id"] for n in not_matched for ref in n.lineage()})),
         )
     gstr2b = found.rows
+    pairs = match(register, gstr2b)
     return PeriodMatch(
         register=register,
         gstr2b=gstr2b,
-        pairs=match(register, gstr2b),
+        pairs=pairs,
         not_own_gstr2b=found.not_own,
         repeated=registers.repeated,
+        written_differently=written_differently(registers, pairs, not_matched),
         documents=tuple(sorted({*(row.document_id for row in registers.rows), *found.statements})),
         not_matched=not_matched,
     )
@@ -606,10 +703,18 @@ def _prepare(ctx: AgentContext, payload: ReconcileRequested) -> AgentResult:
     found = match_period(ctx.data, client, payload.period_start, payload.period_end)
     register, gstr2b, pairs = found.register, found.gstr2b, found.pairs
     not_matched = [n.view() for n in found.not_matched]
-    set_aside_numbers = {n.document.number for n in found.not_matched}
+    set_aside_numbers = {n.document.compared_number for n in found.not_matched}
     matched = [entry(p) for p in pairs if p.category == "matched"]
     mismatches = [entry(p, set_aside_numbers) for p in pairs if p.category != "matched"]
     total = totals(register, gstr2b, pairs)
+    register_findings = []
+    if found.repeated:
+        register_findings.append(_register_finding("repeated_documents", found.repeated))
+    if written := found.written_differently:
+        cited = dict.fromkeys(document for w in written for document in (*w.rows, *w.gstr2b))
+        register_findings.append(
+            _register_finding("number_written_differently", cited, documents=[w.view() for w in written])
+        )
     return AgentResult(
         outcome=Outcome.UNKNOWN if found.missing else Outcome.OK,
         summary=(
@@ -619,6 +724,7 @@ def _prepare(ctx: AgentContext, payload: ReconcileRequested) -> AgentResult:
             f"Eligible ITC INR {total['eligible_itc']['total']} of INR {total['register_itc']['total']} "
             f"in the register; INR {total['itc_on_hold']['total']} on hold. Prepared for review, not filed."
             + _repeated_note(len(found.repeated))
+            + _written_note(len(found.written_differently))
             + _not_own_note(found.not_own_gstr2b)
         ),
         data={
@@ -629,9 +735,7 @@ def _prepare(ctx: AgentContext, payload: ReconcileRequested) -> AgentResult:
             "matched_count": len(matched),
             "mismatches": mismatches,
             "totals": total,
-            "register_findings": (
-                [_register_finding("repeated_documents", found.repeated)] if found.repeated else []
-            ),
+            "register_findings": register_findings,
             **({"not_matched": not_matched} if not_matched else {}),
         },
         missing=found.missing,

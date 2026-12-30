@@ -238,21 +238,36 @@ of the wrong account cannot be detected; once you notice it, withdraw it and run
 
 **Several purchase registers for a month (India).** The `gstr2b_itc` match, and Table 4(A)(5) of the
 GSTR-3B draft with it, reads every purchase register the client uploaded and compares their rows dated in
-the period. A document is one supplier GSTIN, type, number and financial year; a number written another
-way (upper or lower case, leading zeros, inner spaces) is another document.
+the period. A document is one supplier GSTIN, type, number and financial year. Numbers that differ only in
+upper and lower case are one document, also when compared with GSTR-2B, because GSTR-1 ignores case too
+([GSTN advisory of 4 April 2025](https://www.gst.gov.in/newsandupdates/read/592)); a practising CA still has to
+confirm this. They are shown as written, and the run says where it mattered. A number with other leading zeros
+or inner spaces is another document.
 
 | The registers | Run | `data.register_findings` |
 |---|---|---|
 | have no document in common (branches, half-months) | `ok`; every row counts | none |
 | repeat each other: the later one has everything the earlier one has, with the same dates and amounts | `ok`; each document counts once, plus what the later one adds | `repeated_documents` |
+| or GSTR-2B write a document's number differently, but only in upper and lower case | `ok`, or `unknown` only for documents set aside (next section) | `number_written_differently` |
 | give a document different dates or amounts, or book it a different number of times | `unknown` | `document_differs` |
 | share documents, but the later one lacks some of the earlier one's | `unknown` | `not_on_later_register` |
+
+`number_written_differently` lists in `documents` how the registers and GSTR-2B write each such number, and
+the run's summary says how many there are. If two of these numbers really belong to different documents,
+correct the wrong one in the books, upload the register again and withdraw the old one. The GSTR-3B draft
+does not show this finding: run the match as well before you approve Table 4(A)(5). Results from before this
+was added (December 2026) took such a number for another document, so their Table 4(A)(5) can be too low, or too
+high if it was a credit note's. Lodgr flags them (see "Results of an older computation").
 
 With more than two registers, every two of them must fit. An `unknown` run names the registers concerned
 in `missing` and gives no ITC figure: a person has to say which is right. A partner or manager then
 withdraws the wrong one (see "Withdrawing a document"), and the match or the draft is run again. The same
 goes for two different GSTR-2B files for one month, and for two different sales registers with rows in the
 period.
+
+A register file that is uploaded once more counts as a later one again. If it is only for this that it lacks
+documents of another register, `missing` names its last upload: withdraw that one if the other register is
+right, or the other register if this one is.
 
 **GSTR-2B documents Lodgr does not decide (India).** The `gstr2b_itc` match covers B2B invoices, credit notes
 and debit notes. Four kinds of document are set aside until a practising CA has ruled how Lodgr should treat

@@ -81,3 +81,36 @@ notes: |
   register_findings lacks the new one. The docstring of app/reconcile/purchase_registers.py says the same as README. Numbers are compared in four places:
   _key(), _loose_key() and leave_out() in app/reconcile/gstr2b_itc.py, document_key() in purchase_registers.py. A fifth has no case: set_aside_numbers,
   which adds the hint "see not_matched" to a mismatch, should ignore case too.
+
+  FIXER-74 (2026-12-31, branch fix/ISS-0069-numbers-and-capitals from 835bae6): questions 1 and 2 built to the rulings.
+  - app/reconcile/gstr2b_documents.py: Numbered.compared_number is the one place that says how a number is compared. A register row and both kinds of
+    GSTR-2B document have it; all five places use it. A unit test names every function that reads the number as written, so a sixth place that compares
+    it so fails the test. Letters are compared one by one: "é" is "É", but "ß" is not "SS".
+  - gstr2b_itc.py written_differently(): the note, with all rows and GSTR-2B documents of each such document. purchase_registers.combine() says which
+    documents several registers share only because case is ignored.
+  - question 2: combine() also says which registers are later only as their file was uploaded once more, and missing names their last upload.
+  - REVISIONS["gstr2b_itc"] is 2. README changed. The GSTR-3B draft has the right figure and, as ruled, no note.
+  CHOICES where the contract leaves room, for Team 1:
+  - A register that has a document in both ways, in either order: the row written as in GSTR-2B is matched, so there is no note. Which GSTR-2B document
+    counts never depends on how it is written: the first one, as before.
+  - A document booked twice, one row of it recognised only because case is ignored: the note cites both rows.
+  - GSTR-2B has a number in two ways: gstr2b in the note is the one that no register has.
+  - A register that is later than two others, than one of them only as uploaded once more, or that also differs in a value: named by its last upload.
+  UNIT TESTS CHANGED: the four that Team 1 named. test_another_document[case] and [other-case] are gone, new cases say the opposite;
+  test_the_first_file_uploaded_again_after_an_extension_is_unknown and test_every_upload_of_a_disputed_register_is_a_reason_it_is_disputed expect the
+  last upload. Four in test_computations.py and one in test_computations_postgres.py had the revision 1 written into them.
+
+  MEASURED (scripts not committed):
+  - 66,000 random clients against a model written from the contract: up to four registers and six uploads, GSTR-2B with set-aside documents, numbers in any case,
+    also some that are not ASCII, one or two financial years. Figures, pairs, rows set aside, findings, the note and missing are the model's in each. With
+    every number in capitals: the same outcome and figures, no note.
+  - Each number written one way everywhere, 66,000 more: old and new code give the same result word for word, but for missing in 3,541 runs of question 2.
+  - A database written by the old code and opened by this one: the draft with the credit note in small letters (4(A)(5) 64,400.00) and the match are flagged as older,
+    review is refused (409), and the redraft gives 62,600.00.
+  - 20,000 rows: 0.54 s instead of 0.43 s, on four registers 0.78 s instead of 0.58 s, with three of them in small letters 1.2 s.
+  - The code broken in 24 ways: the unit tests catch all, the cases of tests/scenarios/in/test_itc_match_in.py 13.
+  SUITES: the gate passes against 835bae6. Acceptance 1,152 passed / 26 failed on SQLite and on PostgreSQL, before 1,143 / 35: the 9 of failing_tests
+  pass now, the 26 are open issues (ISS-0033: 2, ISS-0038: 2, ISS-0057: 22). Unit 3,143 passed, on PostgreSQL 205.
+
+  WHAT IS LEFT: a CA has to confirm question 1. The GSTR-3B draft does not show the note (an issue of its own). Question 3 (an issue of its own): the
+  sales register reader does not read document numbers at all, so nothing there compares them.

@@ -85,17 +85,44 @@ def test_the_financial_year_starts_on_1_april(day: date, year: int) -> None:
         row("SS/1", kind="credit_note"),
         row("SS/1", kind="debit_note"),
         row("SS/1", when=date(2026, 3, 31)),
-        row("ss/1"),  # as in the GSTR-2B match, the number is compared as written
         row("SS/01"),
         row("SS /1"),
     ],
-    ids=["gstin", "credit-note", "debit-note", "financial-year", "case", "leading-zero", "spacing"],
+    ids=["gstin", "credit-note", "debit-note", "financial-year", "leading-zero", "spacing"],
 )
 def test_another_document(other: TaxDocument) -> None:
     this = row("SS/1")
     assert document_key(this) != document_key(other)
     found = combine([[this], [other]], [0, 1])
     assert (found.agreed, found.rows, found.repeated) == (True, (this, other), ())
+
+
+def test_a_number_in_small_letters_is_the_same_document() -> None:
+    """ISS-0069, as in the GSTR-2B match."""
+    this, other = row("SS/1"), row("ss/1", "r1")
+    assert document_key(this) == document_key(other)
+    found = combine([[this], [other]], [0, 1])
+    assert (found.agreed, found.rows, found.repeated) == (True, (this,), (other,))
+    assert found.recased == {document_key(this)}
+
+
+@pytest.mark.parametrize(
+    ("registers", "recased"),
+    [
+        (["A B", "a B"], "A"),
+        (["A", "A", "a"], "A"),  # the third writes it differently
+        (["A", "B", "a b"], "AB"),
+        (["A a"], ""),  # one register alone: booked twice
+        (["A a", "a A"], ""),  # each of the two is on both registers as it is written
+        (["A a", "A A"], "A"),
+        (["A a2", "a A2"], "A"),  # A at both values, whichever way it is written
+        (["A a2", "a2 A"], ""),
+    ],
+)
+def test_documents_that_are_one_only_because_case_is_ignored(registers: list[str], recased: str) -> None:
+    found = combine([register(f"r{i}", rows) for i, rows in enumerate(registers)], range(len(registers)))
+    assert found.agreed
+    assert sorted(key[2] for key in found.recased) == list(recased)
 
 
 @pytest.mark.parametrize(
@@ -207,6 +234,26 @@ def test_a_document_with_several_values(
     assert (found.concerned, [at(rows) for rows in found.differing], found.gone) == (concerned, differing, ())
 
 
+@pytest.mark.parametrize(
+    ("uploads", "concerned", "again"),
+    [
+        (["a", "a b", "a"], (0, 1), {0}),
+        (["a", "a b", "a", "a"], (0, 1), {0}),
+        (["a b", "a", "a b"], (0, 1), set()),  # the first upload of "a b" is the one in question
+        (["a b", "a", "a"], (0, 1), set()),  # "a" is the later one from its first upload on
+        (["a", "a2", "a"], (0, 1), set()),  # other values: the order says nothing
+        # later than "a z" from the start, than "a c" only as uploaded again
+        (["a z", "a", "a c", "a"], (0, 1, 2), {1}),
+        (["a", "b", "a b c", "b", "a"], (0, 1, 2), {0, 1}),
+    ],
+)
+def test_a_register_that_is_later_only_as_it_was_uploaded_again(
+    uploads: list[str], concerned: tuple[int, ...], again: set[int]
+) -> None:
+    found = together(*uploads)
+    assert (found.concerned, found.again) == (concerned, again)
+
+
 def test_both_kinds_of_disagreement_are_reported() -> None:
     found = together("a b c", "a2 b")
     assert [at(rows) for rows in found.differing] == [["a@r0:2", "a@r1:2"]]
@@ -224,13 +271,15 @@ def values(documents: str) -> dict[str, Counter[str]]:
     return found
 
 
-def by_pairs(uploads: Sequence[str]) -> tuple[set[str], set[str], set[int]]:
+def by_pairs(uploads: Sequence[str]) -> tuple[set[str], set[str], set[int], set[int]]:
     """The slow way: each upload against each later one of another file. Documents with several
-    values, documents gone from a later register, and the files concerned."""
+    values, documents gone from a later register, the files concerned, and those that lack documents of one
+    that was not uploaded before them at first."""
     files = list(dict.fromkeys(uploads))
     differ: set[str] = set()
     gone: set[str] = set()
     concerned: set[int] = set()
+    again: set[int] = set()
     for earlier, later in combinations(uploads, 2):
         old, new = values(earlier), values(later)
         shared = old.keys() & new.keys()
@@ -242,7 +291,9 @@ def by_pairs(uploads: Sequence[str]) -> tuple[set[str], set[str], set[int]]:
         gone |= lacking
         if changed or lacking:
             concerned |= {files.index(earlier), files.index(later)}
-    return differ, gone, concerned
+        if lacking and uploads.index(later) < uploads.index(earlier):
+            again.add(files.index(later))
+    return differ, gone, concerned, again
 
 
 def test_any_set_of_registers_is_judged_pair_by_pair() -> None:
@@ -251,10 +302,11 @@ def test_any_set_of_registers_is_judged_pair_by_pair() -> None:
     agreed = 0
     for uploads in chain.from_iterable(product(files, repeat=n) for n in range(1, 5)):
         found = together(*uploads)
-        differ, gone, concerned = by_pairs(uploads)
+        differ, gone, concerned, again = by_pairs(uploads)
         assert {rows[0].number for rows in found.differing} == differ, uploads
         assert {r.number for r in found.gone} == gone, uploads
         assert set(found.concerned) == concerned, uploads
+        assert found.again == again, uploads
         if found.agreed:
             agreed += 1
             # each document from one register, as often as every register that has it books it

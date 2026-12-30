@@ -99,8 +99,23 @@ class Amounts:
         return self.igst + self.cgst + self.sgst + self.cess
 
 
+class Numbered:
+    """A document with a number (ISS-0069). ``number`` is what the file has, and only for showing; whatever asks
+    whether two numbers are the same one asks for :attr:`compared_number`."""
+
+    number: str
+
+    @property
+    def compared_number(self) -> str:
+        """The number without regard to upper and lower case: in capitals. A letter that is not the one small
+        form of a capital stays as it is: "ß" is not "SS"."""
+        if self.number.isascii():
+            return self.number.upper()
+        return "".join(capital if (capital := c.upper()).lower() == c else c for c in self.number)
+
+
 @dataclass(frozen=True)
-class TaxDocument:
+class TaxDocument(Numbered):
     """One register row or one GSTR-2B document to match; ``amounts`` are positive for credit notes too."""
 
     gstin: str
@@ -126,7 +141,7 @@ class TaxDocument:
 
 
 @dataclass(frozen=True)
-class SetAside:
+class SetAside(Numbered):
     """A GSTR-2B document that is not matched, because its treatment awaits a CA's ruling. It has no
     amounts: nothing here may count them."""
 

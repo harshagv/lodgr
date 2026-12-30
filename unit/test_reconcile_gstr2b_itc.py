@@ -6,15 +6,20 @@ the edge cases around them with small synthetic documents (ZZZ-prefixed, not rea
 
 from __future__ import annotations
 
+import ast
 import hashlib
 import json
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
+from pathlib import Path
+from random import Random
 from typing import Any
 
 import pytest
 
+import app
 from app.agents.base import AgentContext
 from app.config import Settings
 from app.reconcile.gstr2b_documents import (
@@ -34,6 +39,7 @@ HEADER = (
     "Supplier GSTIN,Supplier Name,Document Type,Document Number,Document Date,Place of Supply,"
     "Taxable Value,IGST,CGST,SGST,Cess,Total\n"
 )
+APP = Path(app.__file__).parent
 A = "29ZZZCS1001A1ZG"
 B = "27ZZZCM2002B1ZL"
 
@@ -618,12 +624,14 @@ def test_registers_that_disagree_are_unknown_with_the_findings_only(settings: Se
 
 
 def test_the_first_file_uploaded_again_after_an_extension_is_unknown(settings: Settings) -> None:
-    """The last register uploaded lacks I2, whether or not its bytes were seen before."""
+    """The last register uploaded lacks I2, whether or not its bytes were seen before. Only that upload has to
+    go, so it is the one named (ISS-0069)."""
     first, extended = register_csv(ROW_1), register_csv(ROW_1, ROW_2)
     assert run(settings, registers(first, first, extended)).outcome == "ok"
     result = run(settings, registers(first, extended, first))
-    assert (result.outcome, result.missing) == ("unknown", ["document:r1", "document:r2"])
+    assert (result.outcome, result.missing) == ("unknown", ["document:r3", "document:r2"])
     assert [f["lineage"] for f in result.data["register_findings"]] == [refs("r2:3")]
+    assert result.documents_used == ("r1", "r2", "r3")
 
 
 def test_a_row_moved_out_of_the_period_is_gone_from_the_later_register(settings: Settings) -> None:
@@ -663,7 +671,7 @@ def test_every_upload_of_a_disputed_register_is_a_reason_it_is_disputed(settings
     # Uploaded first again after the longer one, the short register is the later one: it lacks I2.
     docs = [stored(n, "purchase_register", c) for n, c in (("s1", REGISTER), ("l", two), ("s2", REGISTER))]
     result = run(settings, [*docs, stored("g", "gstr2b", GSTR2B)])
-    assert result.missing == ["document:s1", "document:l"] or result.missing == ["document:l", "document:s1"]
+    assert set(result.missing) == {"document:s2", "document:l"}
     assert set(result.documents_used) == {"s1", "s2", "l"}
     assert run(settings, [docs[0], docs[1], stored("g", "gstr2b", GSTR2B)]).outcome == "ok"  # without s2
 
@@ -827,10 +835,11 @@ def test_a_set_aside_section_takes_its_own_register_rows_out(
     [
         (booked("N1", gstin=B), True),
         (booked("N1", "Debit Note"), True),
-        (booked("n1"), False),  # a number is compared as written, as everywhere in the match
+        (booked("n1", gstin=B), True),
         (booked("N1/A"), False),
+        (booked("N 1"), False),
     ],
-    ids=["other-gstin", "other-type", "other-case", "other-number"],
+    ids=["other-gstin", "other-type", "other-gstin-in-small-letters", "other-number", "inner-space"],
 )
 def test_a_reverse_charge_document_booked_as_another_one_is_held(
     settings: Settings, row: str, said: bool
@@ -1028,3 +1037,204 @@ def test_debit_notes_on_several_registers_are_read_like_any_document(settings: S
     corrected = with_registers(both, both.replace(b"D1,05-09-2026,29,1000.00", b"D1,05-09-2026,29,1001.00"))
     (finding,) = corrected.data["register_findings"]
     assert (finding["finding"], finding["document_type"]) == ("document_differs", "debit_note")
+
+
+# -- ISS-0069: upper and lower case in document numbers --------------------------------------------
+
+
+def test_a_number_is_compared_in_capitals_letter_by_letter() -> None:
+    def same(one: str, other: str) -> bool:
+        return doc(one).compared_number == doc(other).compared_number
+
+    for one, other in (("SS/cn-01", "ss/CN-01"), ("é/1", "É/1"), ("ω1", "Ω1")):
+        assert same(one, other)
+    for one, other in (
+        ("ß1", "SS1"),
+        ("ß1", "ss1"),
+        ("ı1", "I1"),
+        ("ſ1", "S1"),
+        ("N1", "N01"),
+        ("N1", "N 1"),
+    ):
+        assert not same(one, other)
+    for c in map(chr, range(0x20000)):  # nothing a file can hold is refused, or becomes longer
+        compared = doc(c).compared_number
+        assert len(compared) == 1 and doc(compared).compared_number == compared
+        assert compared == c or compared.lower() == c
+
+
+def test_nothing_but_what_is_shown_reads_a_number_as_written() -> None:
+    """Whether two numbers are the same is asked of ``compared_number``. Code that reads ``number`` itself is
+    named here; add to it only what shows a number, or tells how it is written."""
+    reads = set()
+    for path in sorted(APP.rglob("*.py")):
+        source = path.read_text(encoding="utf-8")
+        if path.name != "gstr2b_documents.py" and "gstr2b_documents import" not in source:
+            continue
+        for function in ast.walk(ast.parse(source)):
+            if isinstance(function, ast.FunctionDef):
+                for node in ast.walk(function):
+                    if isinstance(node, ast.Attribute) and node.attr == "number":
+                        reads.add(f"{path.stem}.{function.name}")
+    assert reads == {
+        "gstr2b_documents.compared_number",
+        "gstr2b_documents.gstr2b_documents",  # of a Section: under which name the file has it
+        "gstr2b_itc._registers_disagree",
+        "gstr2b_itc._same_amounts",
+        "gstr2b_itc.entry",
+        "gstr2b_itc.view",
+        "gstr2b_itc.written_differently",
+        "purchase_registers._same_values",
+    }
+
+
+WRITTEN = "number_written_differently"
+
+
+def written(result: Any) -> list[tuple[str, str, list[str], str | None]]:
+    """What the note says, after checking that finding and summary go together."""
+    notes = [f for f in result.data["register_findings"] if f["finding"] == WRITTEN]
+    assert ("lower case" in result.summary) == bool(notes) and len(notes) <= 1
+    if not notes:
+        return []
+    documents = notes[0]["documents"]
+    assert f" {len(documents)} document(s) were recognised only because" in result.summary
+    return [(d["gstin"], d["document_type"], d["register"], d["gstr2b"]) for d in documents]
+
+
+def note_refs(result: Any) -> list[str]:
+    (found,) = [f for f in result.data["register_findings"] if f["finding"] == WRITTEN]
+    return [f"{r['document_id']}@{r['locator'].removeprefix('/data/docdata/')}" for r in found["lineage"]]
+
+
+def test_the_note_cites_all_of_a_document_and_shows_how_each_side_writes_it(settings: Settings) -> None:
+    raw = statement(
+        b2b=[
+            {"ctin": A, "inv": [inv("AM1", txval=1100), inv("SAME"), inv("X1")]},
+            {"ctin": B, "inv": [inv("GM1")]},
+        ]
+    )
+    first = register_csv(booked("am1"), booked("SAME"), booked("gm1"), booked("only"), booked("X1"))
+    again = register_csv(booked("Am1"), booked("SAME"), booked("GM1"), booked("ONLY"), booked("X1"))
+    result = run(settings, [*one_register(raw), stored("r1", "purchase_register", first),
+                            stored("r2", "purchase_register", again)])  # fmt: skip
+    assert held(result) == [
+        ("amount_mismatch", "invoice", "am1"),
+        ("gstin_mismatch", "invoice", "gm1"),
+        ("missing_in_gstr2b", "invoice", "only"),
+    ]
+    assert written(result) == [
+        (A, "invoice", ["am1", "Am1"], "AM1"),
+        (A, "invoice", ["gm1", "GM1"], "GM1"),  # the GSTIN is the register's
+        (A, "invoice", ["only", "ONLY"], None),
+    ]
+    assert note_refs(result) == [
+        *("r1@line:2", "r2@line:2", "g@b2b/0/inv/0"),
+        *("r1@line:4", "r2@line:4", "g@b2b/1/inv/0"),
+        *("r1@line:5", "r2@line:5"),
+    ]
+    assert [f["finding"] for f in result.data["register_findings"]] == ["repeated_documents", WRITTEN]
+
+
+@pytest.mark.parametrize(
+    ("rows", "in_2b", "matched_line", "note"),
+    [
+        (["N1", "n1"], ["N1"], 2, []),
+        (["n1", "N1"], ["N1"], 3, []),  # the row that writes it as GSTR-2B does, whatever the order
+        (["n1", "n1"], ["N1"], 2, [(["n1"], "N1")]),
+        (["n1", "N1"], ["n1", "N1"], None, []),
+        (["n1", "N1"], ["N1", "N1"], None, [(["n1", "N1"], "N1")]),
+        (["N1", "N1"], ["N1", "n1"], None, [(["N1"], "n1")]),
+    ],
+)
+def test_a_document_booked_twice_has_a_note_only_if_one_row_needs_it(
+    settings: Settings,
+    rows: list[str],
+    in_2b: list[str],
+    matched_line: int | None,
+    note: list[tuple[list[str], str]],
+) -> None:
+    result = run(settings, one_register(statement(b2b=b2b(*map(inv, in_2b))), *map(booked, rows)))
+    lines = [m["lineage"][0]["locator"] for m in result.data["matched"]]
+    assert lines == (["line:2", "line:3"] if matched_line is None else [f"line:{matched_line}"])
+    assert written(result) == [(A, "invoice", ways, number) for ways, number in note]
+    if note:
+        cited = [f"g@b2b/0/inv/{n}" for n in range(len(in_2b))]
+        assert sorted(note_refs(result)) == [*cited, "r@line:2", "r@line:3"]
+
+
+def test_how_a_number_is_written_never_decides_which_gstr2b_document_counts(settings: Settings) -> None:
+    """GSTR-2B has it twice, first without ITC. As with one way of writing, the first is taken."""
+    for number in ("N1", "n1"):
+        raw = statement(b2b=b2b(inv("N1", itcavl="N"), inv(number)))
+        assert itc(run(settings, one_register(raw, booked(number)))) == ("180.00", "180.00", "0.00", "180.00")
+
+
+def test_all_of_a_documents_gstr2b_entries_are_cited_also_one_that_is_not_paired(settings: Settings) -> None:
+    raw = statement(b2b=b2b(inv("N1"), inv("n1", txval=5)))
+    result = run(settings, one_register(raw, booked("n1")))
+    assert (matched(result), held(result)) == (
+        [("invoice", "n1")],
+        [("missing_in_register", "invoice", "n1")],
+    )
+    assert written(result) == [(A, "invoice", ["n1"], "N1")]
+    assert note_refs(result) == ["r@line:2", "g@b2b/0/inv/0", "g@b2b/0/inv/1"]
+
+
+@pytest.mark.parametrize(("books", "in_2b"), [("n1", "N1"), ("N1", "n1")])
+@pytest.mark.parametrize("section", ["b2b", *(s for s, types in OWN_ROW_TYPES.items() if types)])
+def test_a_set_aside_document_takes_its_row_in_any_case(
+    settings: Settings, section: str, books: str, in_2b: str
+) -> None:
+    kind = "Credit Note" if section == "cdnra" else "Invoice"
+    items = b2b(inv("N1", rev="Y")) if section == "b2b" else SET_ASIDE_SECTIONS[section][0]
+    items = json.loads(json.dumps(items).replace("N1", in_2b))
+    raw = statement(**{section: items}, cdnr=cdnr(note("C1")))
+    rows = [booked("C1", "Credit Note"), booked(books, kind), booked(books, kind, gstin=B)]
+    result = run(settings, one_register(raw, *rows))
+    assert result.outcome == "unknown"
+    assert [n["lineage"][1:] for n in result.data["not_matched"]] == [refs("r:3")]
+    assert matched(result) == [("credit_note", "C1")]
+    (other,) = result.data["mismatches"]  # booked under another GSTIN: held, with a hint
+    assert (other["lineage"], SEE in other["suggested_fix"]) == (refs("r:4"), True)
+    assert written(result) == [(A, kind.lower().replace(" ", "_"), [books], in_2b)]
+
+
+def test_the_same_run_with_every_number_in_capitals_has_the_same_figures_and_no_note(
+    settings: Settings,
+) -> None:
+    """300 random clients: a copy of the register, double bookings, set-aside documents, numbers in any case."""
+    random = Random(69)  # noqa: S311 - not a secret
+    numbers, kinds, values = ("AB1", "AB01", "CD/2"), ("Invoice", "Credit Note"), ("1000.00", "900.00")
+
+    def any_case(number: str) -> str:
+        return "".join(random.choice((c, c.lower())) for c in number)
+
+    def client(books: list[list[str]], reported: list[tuple[str, str]], write: Callable[[str], str]) -> Docs:
+        register = [booked(write(number), kind, gstin, taxable) for number, kind, gstin, taxable in books]
+        again = [booked(write(number), kind, gstin, taxable) for number, kind, gstin, taxable in books[::-1]]
+        sections: dict[str, list[dict[str, Any]]] = {"b2b": [], "cdnr": []}
+        for (number, kind, gstin, taxable), rev in reported:
+            values = {"txval": float(taxable), "rev": rev}
+            if kind == "Invoice":
+                sections["b2b"] += b2b(inv(write(number), **values), gstin=gstin)
+            else:
+                sections["cdnr"] += cdnr(note(write(number), **values), gstin=gstin)
+        return [
+            *one_register(statement(**sections), *register),
+            stored("r2", "purchase_register", register_csv(*again)),
+        ]
+
+    noted = 0
+    for _ in range(300):
+        books = [
+            [random.choice(of) for of in (numbers, kinds, (A, B), values)]
+            for _ in range(random.randint(1, 5))
+        ]
+        reported = [(row, random.choice("NNNY")) for row in books if random.random() < 0.8]
+        mixed, capitals = (run(settings, client(books, reported, write)) for write in (any_case, str))
+        assert (mixed.outcome, mixed.missing) == (capitals.outcome, capitals.missing)
+        assert mixed.data["totals"] == capitals.data["totals"]
+        assert written(capitals) == []
+        noted += bool(written(mixed))
+    assert noted > 150

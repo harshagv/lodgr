@@ -470,6 +470,14 @@ def test_purchase_registers_that_disagree_leave_only_table_4a5_unknown(settings:
     assert amounts(figs, "3.1(a)") == amounts(alone, "3.1(a)")
 
 
+def test_a_credit_note_in_small_letters_still_reduces_table_4a5(settings: Settings) -> None:
+    """ISS-0069: compared as written, its 18.00 would not be taken off."""
+    small = stored("p", "purchase_register", PURCHASES.replace(b",C1,", b",c1,"))
+    result, figs = draft(settings, [ALL[0], small, ALL[2]])
+    assert amounts(figs, "4(A)(5)") == ["0.00", "81.00", "81.00", "0.00"]
+    assert (result, figs) == draft(settings, ALL)
+
+
 # -- ISS-0062: what a draft used -------------------------------------------------------------------
 
 
