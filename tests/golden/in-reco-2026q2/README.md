@@ -159,6 +159,49 @@ and `rule53_v1.00.html` beside it, both read 2026-12-23). Rules: `tests/scenario
 For a CA to confirm: that a document the later register no longer has must be decided by a person (4d),
 rather than taken as removed.
 
+## 5. Bank statements that overlap, are exported again or do not run on (ISS-0057, added 2026-12-31, awaiting CA sign-off)
+
+Built in the tests from the three bank statements of section 1 and the rows below, against the unchanged Tally
+export. Rules: `tests/scenarios/in/test_bank_reco_in.py`, "The bank statements". The layout is still Lodgr's
+own (banks publish no standard), so which exports a bank offers is an assumption, not a source. That banks
+send statements of account monthly is in the RBI's Master Circular on Customer Service in Banks, para 5.6.5
+(https://www.rbi.org.in/Scripts/BS_ViewMasCirculardetails.aspx?id=9862, read 2026-12-31).
+
+Rows added (date, signed amount, Closing Balance):
+
+| Row | Date | Amount | Balance |
+|---|---|---|---|
+| June line | 29/06/2026 | +10,000.00 | 5,00,000.00 (5i, first case: 4,00,000.00) |
+| October line | 05/10/2026 | -18,000.00 (cheque 000103) | 5,66,733.95 |
+| 5f out, back | 20/07/2026 | -500.00, then +500.00 | 1,000.00, then 1,500.00 |
+| 5f day before | 19/07/2026 | +1,500.00 | 1,500.00 |
+| 5g second payment | 10/08/2026 | -25,000.00 | 7,05,989.50; every later balance is 25,000.00 lower than in section 1 |
+| 5j | 19/07; 20/07; 21/07/2026 | +10,000.00; -500.00, +500.00, -500.00, -200.00; +700.00 | 10,000.00; 9,500.00, 10,000.00, 9,500.00, 9,300.00; 10,000.00 |
+| August's opening row, closing row | 01/08/2026, 31/08/2026 | none | 5,19,989.50, 7,67,224.07 |
+
+| Variant | Statements | Expected |
+|---|---|---|
+| 5a two months each | July and August; August and September | section 1 exactly; August's four lines on the later upload set aside |
+| 5b one line more | August up to the 18th; all of August; July; September | section 1 exactly; the three lines of 5, 10 and 18 August on the later upload set aside |
+| 5c a year and its months | one export from June to October, newest first; July; August; September | section 1 exactly; the twelve lines of the period on the later uploads set aside (not the lines of June and October, which are outside it) |
+| 5d saved again | the quarter, and the same with CRLF line endings | section 1 exactly; lines 2-13 of the second set aside |
+| 5e newest first | July, or the whole quarter, newest first (two lines on 31 July) | section 1 exactly; no finding |
+| 5f back to the balance it had | 20 July alone; and its copy; and, listed newest first, with the day before | bank net -500.00 + 500.00 = **0.00**, two lines missing in books, never four. Alone the day can start at 1,500.00 (out, back) or at 1,000.00 (back, out): opening and closing **null**, `line_order_not_settled`. With the day before: **1,500.00** and **1,500.00** |
+| 5g two equal payments | July and August with the second payment, and September; or September's statement has all of August too | vouchers 8 and 9 both matched (9 matches, duplicates 0.00); closing 5,84,733.95 - 25,000.00 = **5,59,733.95**; bank net **59,733.95** = 15,923.95 + 18,000.00 (unpresented) + 34,810.00 - 9,000.00 |
+| 5h no August | July; September | **unknown**: 5,19,989.50 on 31 July, 6,17,224.07 + 1,50,000.00 = 7,67,224.07 before 2 September; missing **2,47,234.57** |
+| 5i edges | (1) June at 4,00,000.00, the quarter | section 1 exactly, with the break 4,00,000.00 to 5,00,000.00: **1,00,000.00** |
+| | (2) June at 5,00,000.00, August, September | opening 7,55,989.50 - 2,36,000.00 = **5,19,989.50**, closing 5,84,733.95, bank net **64,744.45**; July's four vouchers missing in bank with the cheque of 29 September: 1,18,000 - 45,000 - 30,000 - 22,420.50 - 18,000 = **2,579.50**; 15,923.95 - 2,579.50 + 25,000.00 + 35,400.00 - 9,000.00 = 64,744.45. Break **19,989.50** |
+| | (3) July, August, October | closing **7,67,224.07**, bank net **2,67,224.07**; missing in bank -1,50,000.00 - 67,890.12 - 18,000.00 = **-2,35,890.12**; 15,923.95 + 2,35,890.12 + 25,000.00 - 590.00 - 9,000.00 = 2,67,224.07. Break 7,67,224.07 to 5,66,733.95 + 18,000.00 = 5,84,733.95: **-1,82,490.12** |
+| 5j in doubt | 19 July and the first charge; the credit; the second charge and 200.00 | **unknown**, `repeat_not_settled` on the two charges. With a statement of 19-21 July as well: 20-21 July net **0.00**, 10,000.00 to 10,000.00, both charges counted |
+| 5k a line lacking | the quarter; August without the payment of the 10th | **unknown**, a finding on the second file |
+| 5l nothing in the month | July alone, or July with August's opening row; period August | **unknown**, `no_line_in_period` |
+| 5m opening and closing rows | the quarter; August with both rows | section 1 exactly; August's four lines on the later upload set aside, the two rows named nowhere |
+| 5n opening row, first line missing | August's opening row, then the lines from the 10th; period August | **unknown**: 5,19,989.50 against 7,30,989.50 + 25,000.00 = 7,55,989.50; missing **2,36,000.00** |
+| 5o a blank balance | the quarter with 10 August's Closing Balance blank | **unknown**, that document named as unreadable |
+
+For a CA to confirm: that a run with a break beside the period is still a result (5i), with the finding, and
+not refused.
+
 ## Expected outputs
 
 - `expected/classification.json`: doc_type and format Intake must give each document.

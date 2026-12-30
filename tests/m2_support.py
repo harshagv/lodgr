@@ -95,15 +95,15 @@ Interfaces (defined by Team 1 for M2; Team 3 builds them):
    the file); an RFC 6901 JSON Pointer for GSTR-2B (``/data/docdata/b2b/0/inv/1``); for Xero,
    ``StatementLines/<StatementLineID>``, ``BankTransactions/<BankTransactionID>`` or
    ``BankTransactions/<id>/LineItems/<index>``. Every source line in scope appears exactly once.
-   (``ledger_vs_feed``: a bank statement line repeated on a later upload is cited in
-   ``data.statement_findings`` instead of a second time in a pair or mismatch; ISS-0056.
+   (``bank`` and ``ledger_vs_feed``: a bank statement line repeated on a later upload is cited in
+   ``data.statement_findings`` instead of a second time in a pair or mismatch; ISS-0056, ISS-0057.
    ``gstr2b_itc``: likewise a purchase register row counted once, in ``data.register_findings``;
    ISS-0063.)
 
    **Unknown means unknown:** a required input that is absent makes the outcome ``unknown`` with
    ``missing`` naming it: ``document.<doc_type>`` (e.g. ``document.gstr2b``; for
    ``document.bank_statement`` also when the uploaded statements do not form one continuous record of
-   the account, ISS-0056),
+   the account, ISS-0056, ISS-0057),
    ``profile.<key>``, ``client.<field>`` for a fact of the client record itself (e.g.
    ``client.registration_id``), ``connector.<name>`` when the connector cannot be reached, or
    ``ruling.<topic>`` when the input is present but its treatment awaits a practising CA's or
