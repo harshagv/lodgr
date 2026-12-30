@@ -17,7 +17,7 @@ Tests never read ``sim/data``; each one starts the simulator against a dataset u
 
 Databases (CLAUDE.md "Conventions decided at M0", Databases; ISS-0037): by default every test runs
 on its own SQLite file in its tmp_path. With ``LODGR_TEST_DATABASE_URL`` set (CI's PostgreSQL
-acceptance job), every test runs on that database instead, starting from an empty schema
+acceptance job), every test runs on that database instead, starting from empty tables
 (``empty_database``), and reads it back only through SQLAlchemy (``read_only_connection``).
 """
 
@@ -78,10 +78,46 @@ def is_sqlite(database_url: str) -> bool:
     return make_url(database_url).get_backend_name() == "sqlite"
 
 
+# What makes up the current schema of a PostgreSQL database, one line for each part. Not the rows, and not where a
+# sequence is: TRUNCATE ... RESTART IDENTITY puts that right.
+_SHAPE = """
+    SELECT format('relation %s %s', relkind, relname) FROM pg_class WHERE relnamespace = current_schema()::regnamespace
+    UNION ALL
+    SELECT format('column %s %s %s %s not null %s identity %s default %s', attrelid::regclass, attnum, attname,
+                  format_type(atttypid, atttypmod), attnotnull, attidentity, pg_get_expr(adbin, adrelid))
+      FROM pg_attribute JOIN pg_class ON pg_class.oid = attrelid
+      LEFT JOIN pg_attrdef ON adrelid = attrelid AND adnum = attnum
+     WHERE relnamespace = current_schema()::regnamespace AND attnum > 0
+    UNION ALL
+    SELECT format('constraint %s %s %s valid %s', conrelid::regclass, conname, pg_get_constraintdef(oid), convalidated)
+      FROM pg_constraint WHERE connamespace = current_schema()::regnamespace
+    UNION ALL
+    SELECT format('index %s', pg_get_indexdef(indexrelid)) FROM pg_index JOIN pg_class ON pg_class.oid = indexrelid
+     WHERE relnamespace = current_schema()::regnamespace
+    UNION ALL
+    SELECT format('trigger %s %s', pg_get_triggerdef(pg_trigger.oid), tgenabled)
+      FROM pg_trigger JOIN pg_class ON pg_class.oid = tgrelid WHERE relnamespace = current_schema()::regnamespace AND NOT tgisinternal
+    UNION ALL
+    SELECT format('function %s', pg_get_functiondef(oid)) FROM pg_proc
+     WHERE pronamespace = current_schema()::regnamespace AND prokind IN ('f', 'p')
+"""
+
+# The PostgreSQL databases whose tables this process created, with their shape right after that.
+_created_here: dict[str, list[str]] = {}
+
+
+def _shape(conn: Connection) -> list[str]:
+    return sorted(conn.execute(text(_SHAPE)).scalars())
+
+
 def empty_database(database_url: str) -> None:
-    """Drop every table, then create the schema with ``app.db.init_db``, as unit/'s PostgreSQL tests
-    do. A shared database outlives each test's tmp_path, so every test that builds an app on it
-    starts from here (conftest.py ``harness_factory``)."""
+    """An empty database with the schema of ``app.db.init_db``. A shared database outlives each test's tmp_path, so
+    every test that builds an app on it starts from here (conftest.py ``harness_factory``).
+
+    Every table is dropped and created again, as unit/'s PostgreSQL tests do. On PostgreSQL that is needed only
+    the first time, and after a test that changed the schema itself (a column renamed, a guard switched off): as long
+    as the schema is the one that this process created, down to the last trigger, the tables are only emptied and their
+    sequences started again, which is three times as fast (ISS-0097)."""
     engine = make_engine(database_url)
     try:
         with engine.begin() as conn:
@@ -89,8 +125,15 @@ def empty_database(database_url: str) -> None:
                 # A connection left idle in a transaction by an earlier test would block DROP TABLE
                 # for ever; fail loudly instead.
                 conn.execute(text("SET LOCAL lock_timeout = '30s'"))
+                if _created_here.get(database_url) == _shape(conn):
+                    tables = ", ".join(Base.metadata.tables)
+                    conn.execute(text(f"TRUNCATE {tables} RESTART IDENTITY"))
+                    return
             Base.metadata.drop_all(conn)
         init_db(engine)
+        with engine.begin() as conn:
+            if conn.dialect.name == "postgresql":
+                _created_here[database_url] = _shape(conn)
     finally:
         engine.dispose()
 
@@ -345,26 +388,38 @@ class SimServer:
         self.port: int = self._sock.getsockname()[1]
         config = uvicorn.Config(create_sim_app(data_dir), log_level="warning", lifespan="off")
         self._server = uvicorn.Server(config)
-        self._thread = threading.Thread(
-            target=self._server.run, kwargs={"sockets": [self._sock]}, daemon=True
-        )
+        self.thread = threading.Thread(target=self._server.run, kwargs={"sockets": [self._sock]}, daemon=True)
 
     @property
     def base_url(self) -> str:
         return f"http://127.0.0.1:{self.port}"
 
     def start(self) -> None:
-        self._thread.start()
+        self.thread.start()
         deadline = time.monotonic() + 15
         while not self._server.started:
-            if time.monotonic() > deadline or not self._thread.is_alive():
+            if time.monotonic() > deadline or not self.thread.is_alive():
                 raise RuntimeError("simulator did not start")
             time.sleep(0.02)
 
     def stop(self) -> None:
+        """Tell it to stop, and do not wait the up to 0.2 s until it has: each has a port of its own, so nothing that
+        comes after meets it. :func:`join_simulators` waits for all of them, at the end of the session (ISS-0097)."""
         self._server.should_exit = True
-        self._thread.join(timeout=15)
+        _stopping.append(self)
+
+    def join(self) -> None:
+        self.thread.join(timeout=15)
         self._sock.close()
+
+
+_stopping: list[SimServer] = []
+
+
+def join_simulators() -> None:
+    """Wait until every simulator that was told to stop has."""
+    while _stopping:
+        _stopping.pop().join()
 
 
 # -- calendar and digest helpers ----------------------------------------------------------------

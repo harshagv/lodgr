@@ -9,7 +9,20 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.api import create_app
-from tests.acceptance_support import Harness, SimServer, empty_database, make_settings, shared_database_url
+from tests.acceptance_support import (
+    Harness,
+    SimServer,
+    empty_database,
+    join_simulators,
+    make_settings,
+    shared_database_url,
+)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _no_simulator_outlives_the_session() -> Iterator[None]:
+    yield
+    join_simulators()
 
 
 @pytest.fixture
