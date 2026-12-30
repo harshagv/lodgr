@@ -65,7 +65,7 @@ golden au-reco-2026q1 README "ISS-0016 variants"):
   converted and never labelled AUD when the account is not in AUD.
 
 The bank statements (Team 1 rulings for ISS-0056, 2026-12-22, ISS-0058, 2026-12-25, ISS-0061,
-2026-12-26, ISS-0091 and ISS-0093, 2026-12-30; golden au-reco-2026q1 README, the "variants" of each). The lines of all
+2026-12-26, ISS-0091 and ISS-0093, 2026-12-30, ISS-0107, 2026-12-31; golden au-reco-2026q1 README, the "variants" of each). The lines of all
 the client's statements must form **one run** of one account: each stated Balance is the stated balance before it
 plus the lines between them.
 
@@ -122,7 +122,26 @@ plus the lines between them.
   either. The other way out is withdrawing a copy (ISS-0062).
 - **A blank Balance is allowed.** The lines are then checked together, up to the next stated
   balance. ``opening_balance_per_bank`` (``closing_...``) is null when the first (last) line of the
-  period states no balance; it is never worked out from other lines.
+  period states no balance; it is never worked out from other lines. A balance row can state it (next point).
+- **A dated row that moves nothing** (an opening or closing balance row: Debit and Credit blank or 0.00; ruling
+  for ISS-0107; README "ISS-0107 variants"). The rules of tests/scenarios/in/test_bank_reco_in.py, "A dated
+  row that moves nothing" and "A statement of one day runs the way its own balance rows say", hold for
+  Australia as they stand there. In short: the row is no line, so it is never matched or a mismatch of 0.00, a
+  month with nothing else has no line, and it is left out when two statements are compared; its Balance has to
+  run on within its own statement; and it says which way the lines of a one-day statement run. What differs,
+  because a Balance may be blank here:
+
+  - The row is held against the nearest stated Balance on either side of it in its statement, with the lines
+    between them. A break names the row and the line, or other row, that states that Balance.
+  - Where the two agree, the row states what the line beside it leaves blank: the Balance of the statement's
+    first line is the row's before it plus that line, the Balance of its last line is the row's after it. It is
+    then as good as stated on the line: the opening or closing balance is given, and the lines from there to
+    the next stated Balance are checked, so they are not ``balance_not_stated``. A row that has no other stated
+    Balance in its statement to agree with gives none, as it may be the balance of another time; nor do rows
+    that fit both orders of a one-day statement. What the rows of one copy of the same lines state holds for
+    every copy, so a copy saved without the rows is still a copy (``repeated_lines``).
+  - A row of 0.00 with a blank Balance says nothing. A row with neither an amount nor a Balance makes the
+    statement unreadable, as before: it may be a payment whose amount is lost.
 - **``data.statement_findings``** says what was found, as ``{finding, lineage, suggested_fix, ...}``
   (``suggested_fix`` non-empty; the list is empty or absent when there is nothing to say):
 
@@ -158,13 +177,16 @@ plus the lines between them.
   uploaded close by chance, because some without balances fit there (``placed_by_fit`` says so within a day, not
   where all of a day stand on one side of the others, next to the day before or after), because a day that comes
   back to a balance it had runs on without the missing one, or because a day can be read in the other
-  direction; lines on two statements that are not the same ones, when they net to nil or when one statement
-  lies whole in the other, even if it might as well overlap its end: counted once, they can leave too few
-  lines and the total wrong, and beside a third statement that begins or ends within a day also too many
-  (ISS-0102; statements that hold whole days avoid both); that the gap named is the one where the statement is missing: the balances may fit better elsewhere, and
-  then a statement with every balance for the whole period shows it, mostly also one for the days named; a
-  statement missing at the edge of the period, beside a repeat in doubt outside it, when one way to
-  count those lines runs on to the period, or beside a day whose order is not settled. The feed lines
+  direction and no balance row of its statement says which is right; that a statement lacks lines beside its
+  balance rows, when the lines it has run on with these rows in one order only, and that is the wrong one;
+  lines on two statements that are not the same ones, when they net to nil or when one statement lies whole
+  in the other, even if it might as well overlap its end: counted once, they can leave too few lines and the
+  total wrong, and beside a third statement that begins or ends within a day also too many (ISS-0102;
+  statements that hold whole days avoid both); that the gap named is the one where the statement is missing:
+  the balances may fit better elsewhere, and then a statement with every balance for the whole period shows
+  it, mostly also one for the days named; a statement missing at the edge of the period, beside a repeat in
+  doubt outside it, when one way to count those lines runs on to the period, or beside a day whose order is
+  not settled. The feed lines
   without a statement line show there.
 
 A feed line that only the feed has (Team 1 ruling for ISS-0055, 2026-12-22; README "ISS-0055
@@ -2465,6 +2487,158 @@ def test_a_break_between_days_outside_the_period_is_not_brought_to_its_edge(
     for order, task, files in run_orders(statements, _some_orders(statements), ("2026-07-05", "2026-07-31")):
         _assert_totals(task, dict(zip(_TOTALS, ("130.00", "123.00", "-7.00", "0.00"), strict=True)))
         assert _findings(task, files) == [], order
+
+
+# -- ISS-0107 variants: opening and closing balance rows ---------------------------------------------
+
+
+def _balance(day: int, balance: str, zero: str = "") -> str:
+    """A row of July that moves nothing: Debit and Credit blank, or 0.00 as Credit if ``zero``."""
+    return f"{day:02}/07/2026,BALANCE,,{zero},{balance}"
+
+
+def test_opening_and_closing_balance_rows_are_no_lines(run_orders: Callable[..., list[Ordered]]) -> None:
+    """Golden: au-reco-2026q1 README "ISS-0107 variants" (bb), in either upload order. The quarter, and August's
+    own statement with an opening row of 23,938.00 and a closing one of 29,988.00, one with blank amounts and one
+    with 0.00. They can be read, are no mismatch, and do not hide that August's two lines are those of the
+    quarter: the golden result, and only those lines are named as repeated."""
+    august = ["01/08/2026,OPENING BALANCE,,,23938.00", *AUGUST, "31/08/2026,CLOSING BALANCE,,0.00,29988.00"]
+    statements = {"quarter.csv": QUARTER, "aug.csv": august}
+    again = {"quarter.csv": _at("quarter.csv", 6, 7), "aug.csv": _at("aug.csv", 3, 4)}
+    for order, task, files in run_orders(statements, period=("2026-07-01", "2026-09-30")):
+        _assert_golden(task, files, {name: statements[name] for name in order})
+        assert _findings(task, files) == [_finding("repeated_lines", again[order[1]])], order
+
+
+def test_month_with_only_an_opening_balance_row_is_named(run_orders: Callable[..., list[Ordered]]) -> None:
+    """Golden: au-reco-2026q1 README "ISS-0107 variants" (bc), August 2026. Source: CLAUDE.md non-negotiable 5.
+    August's statement has an opening balance row and nothing else, with blank amounts or with 0.00. A quiet
+    month and a missing statement look the same: unknown with ``no_line_in_period``, as without that file."""
+    statements = {
+        "jul.csv": JULY,
+        "blank.csv": ["01/08/2026,OPENING BALANCE,,,23938.00"],
+        "zero.csv": ["01/08/2026,OPENING BALANCE,,0.00,23938.00"],
+    }
+    orders = [["jul.csv", "blank.csv"], ["jul.csv", "zero.csv"]]
+    for order, task, files in run_orders(statements, orders, ("2026-08-01", "2026-08-31")):
+        _assert_unknown(task)
+        assert _findings(task, files) == [_finding("no_line_in_period", [])], order
+
+
+def test_balance_row_that_the_next_stated_balance_does_not_follow_is_a_break(
+    run_orders: Callable[..., list[Ordered]],
+) -> None:
+    """Golden: au-reco-2026q1 README "ISS-0107 variants" (bd), July. Source: CLAUDE.md non-negotiable 5. The
+    statement opens at 1,000.00. After -50.00, whose Balance is blank, and +20.00 it states 900.00, so it was
+    930.00 before them: 70.00 is missing from the file. Unknown; the row and the line with the Balance are named."""
+    rows = [_balance(1, "1000.00"), "02/07/2026,LINE,50.00,,", "03/07/2026,LINE,,20.00,900.00"]
+    ((_, task, files),) = run_orders({"jul.csv": rows})
+    _assert_unknown(task)
+    gap = {
+        "date_before": "2026-07-01",
+        "date_after": "2026-07-03",
+        "balance_before": "1000.00",
+        "balance_after": "930.00",
+        "difference": "-70.00",
+    }
+    assert _findings(task, files) == [_finding("balances_do_not_run_on", _at("jul.csv", 2, 4), **gap)]
+
+
+# From 1,000.00: -50.00 (950.00), +20.00 (970.00), -5.00 (965.00).
+_THREE = _july("1000.00", (2, "-50.00"), (3, "20.00"), (6, "-5.00"))
+_THREE_BLANK = [_blank(row) for row in _THREE]
+_BY_DAY_END = [_THREE_BLANK[0], _THREE[1], _THREE_BLANK[2]]
+
+
+def test_balance_rows_state_what_the_lines_beside_them_leave_blank(
+    run_orders: Callable[..., list[Ordered]],
+) -> None:
+    """Golden: au-reco-2026q1 README "ISS-0107 variants" (be), July; each file alone, for a client of its own.
+    From 1,000.00 to 965.00 in three lines. A statement that prints a balance on some lines only, or on none, says
+    where it begins and ends in its opening and closing rows: these are the opening and closing balance, and
+    as they agree with the rest the lines are checked. Where nothing in the file agrees or disagrees with its one
+    row, or the row's own Balance is blank, the file is read as if it had none. Source: CLAUDE.md non-negotiable 5."""
+    rows_around = (_balance(1, "1000.00"), _balance(31, "965.00"))
+    files = {
+        "some.csv": ([rows_around[0], *_BY_DAY_END, rows_around[1]], ("1000.00", "965.00"), ()),
+        "some-newest-first.csv": (
+            [rows_around[1], *_BY_DAY_END[::-1], rows_around[0]],
+            ("1000.00", "965.00"),
+            (),
+        ),
+        "none.csv": ([rows_around[0], *_THREE_BLANK, rows_around[1]], ("1000.00", "965.00"), ()),
+        "one-row.csv": ([rows_around[0], *_THREE_BLANK], (None, None), (3, 4, 5)),
+        "blank-row.csv": ([_balance(1, "", "0.00"), _THREE_BLANK[0], *_THREE[1:]], (None, "965.00"), (3,)),
+    }
+    statements = {name: rows for name, (rows, _, _) in files.items()}
+    for (name,), task, ids in run_orders(statements, [[name] for name in files]):
+        _, ends, unchecked = files[name]
+        _assert_totals(task, dict(zip(_TOTALS, (*ends, "-35.00", "0.00"), strict=True)))
+        notes = [_finding("balance_not_stated", _at(name, *unchecked))] if unchecked else []
+        assert _findings(task, ids) == notes, name
+
+
+def test_copy_without_the_balance_rows_is_still_a_copy(run_orders: Callable[..., list[Ordered]]) -> None:
+    """Golden: au-reco-2026q1 README "ISS-0107 variants" (bh), July, in either upload order. Lines without a Balance,
+    once with their opening and closing rows and once saved without them: the three lines above, and one day that
+    is listed newest first, -30.00 and -20.00 between 950.00 and 1,000.00. The rows state what the first and the
+    last line leave blank; that must not make the copies different, or count a line twice. Each line once, both
+    balances, and only the later copy is named."""
+    day = [_blank(row) for row in _july("1000.00", (20, "-20.00"), (20, "-30.00"))][::-1]
+    statements = {
+        "rows.csv": [_balance(1, "1000.00"), *_THREE_BLANK, _balance(31, "965.00")],
+        "plain.csv": _THREE_BLANK,
+        "day-rows.csv": [_balance(20, "950.00"), *day, _balance(20, "1000.00")],
+        "day-plain.csv": day,
+    }
+    lines = {"rows.csv": (3, 4, 5), "plain.csv": (2, 3, 4), "day-rows.csv": (3, 4), "day-plain.csv": (2, 3)}
+    month, twentieth = ("rows.csv", "plain.csv"), ("day-rows.csv", "day-plain.csv")
+    orders = [month, month[::-1], twentieth, twentieth[::-1]]
+    for order, task, files in run_orders(statements, orders):
+        closing, net = ("965.00", "-35.00") if set(order) == set(month) else ("950.00", "-50.00")
+        _assert_totals(task, dict(zip(_TOTALS, ("1000.00", closing, net, "0.00"), strict=True)))
+        assert _findings(task, files) == [_finding("repeated_lines", _at(order[1], *lines[order[1]]))], order
+
+
+def test_row_with_neither_an_amount_nor_a_balance_makes_the_statement_unreadable(
+    run_orders: Callable[..., list[Ordered]],
+) -> None:
+    """Golden: au-reco-2026q1 README "ISS-0107 variants" (bf), July. Source: CLAUDE.md non-negotiable 5. A dated row
+    with nothing in it may be a payment whose amount is lost, and with no Balance after it nothing would show
+    that. The statement cannot be read, as before, and the run is unknown and names it."""
+    rows = [_balance(1, "1000.00"), _THREE_BLANK[0], "02/07/2026,CARD PAYMENT,,,", *_THREE_BLANK[1:]]
+    ((_, task, files),) = run_orders({"jul.csv": rows})
+    assert task["outcome"] == "unknown", task["summary"]
+    assert (task["result"] or {}).get("missing") == [f"document:{next(iter(files))}"]
+
+
+def test_balance_rows_settle_the_order_of_their_own_day(run_orders: Callable[..., list[Ordered]]) -> None:
+    """Golden: au-reco-2026q1 README "ISS-0107 variants" (bg), 20 July; each file alone, for a client of its own.
+    Source: the user's decision of 2026-12-31 on ISS-0108, for Australia too. 500.00 in and out again run on from
+    1,000.00 as listed and from 1,500.00 from the bottom; the file's own row says which. So it does for -20.00
+    without a Balance and -30.00 to 950.00: from 1,000.00 as listed, or from 980.00 with the -30.00 first, and
+    then the closing balance is stated nowhere. A single row of the day after settles nothing."""
+    pair = _july("1000.00", (20, "500.00"), (20, "-500.00"))
+    blank = [_blank(row) for row in _july("1000.00", (20, "-20.00"))] + _july("980.00", (20, "-30.00"))
+    unsettled, unchecked = "line_order_not_settled", "balance_not_stated"
+    files: dict[str, tuple[list[str], tuple[str | None, str | None, str], dict[str, tuple[int, ...]]]] = {
+        "opening.csv": ([_balance(20, "1500.00"), *pair], ("1500.00", "1500.00", "0.00"), {}),
+        "closing.csv": ([*pair, _balance(20, "1000.00")], ("1000.00", "1000.00", "0.00"), {}),
+        "blank-as-listed.csv": ([_balance(20, "1000.00"), *blank], ("1000.00", "950.00", "-50.00"), {}),
+        "blank-newest-first.csv": (
+            [_balance(20, "980.00"), *blank],
+            ("980.00", None, "-50.00"),
+            {unchecked: (3,)},
+        ),
+        "day-after.csv": ([*pair, _balance(21, "1500.00")], (None, None, "0.00"), {unsettled: (2, 3)}),
+    }
+    statements = {name: rows for name, (rows, _, _) in files.items()}
+    for (name,), task, ids in run_orders(statements, [[name] for name in files]):
+        _, totals, notes = files[name]
+        _assert_totals(task, dict(zip(_TOTALS, (*totals, "0.00"), strict=True)))
+        assert _findings(task, ids) == as_sorted([_finding(f, _at(name, *at)) for f, at in notes.items()]), (
+            name
+        )
 
 
 # -- ISS-0055 variants -----------------------------------------------------------------------------

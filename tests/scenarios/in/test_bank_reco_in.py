@@ -96,9 +96,6 @@ Where India differs:
   A balance row never settles the order of another statement. Copies of the same lines are one set of lines
   (``repeated_lines``), so what the rows of one copy settle is settled, whichever copy was uploaded first. In a
   statement with lines of several days the dates show the order, not these rows.
-- **Not detectable**, by that list: a gap that closes "because a day can be read in the other direction" is left
-  only where no balance row settles the day. In its place: that a statement lacks lines next to its only balance
-  row, when the lines it has run on with the row in one order only, and that is the wrong one.
 """
 
 from __future__ import annotations

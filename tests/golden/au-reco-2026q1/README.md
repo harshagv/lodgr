@@ -318,6 +318,32 @@ Rulings and reasons (the full contract is in the test module's docstring):
 - **It is no proof that nothing is missing elsewhere.** Measured in ISS-0093: most wrong totals with a file missing
   have other reasons, which the contract names under "Not detectable".
 
+## ISS-0107 variants (added 2026-12-31, awaiting CPA sign-off)
+
+`checked_by` stays null for these too. Statements with opening and closing balance rows: dated, Debit and Credit
+blank or 0.00. That Australian exports have such rows is an assumption (banks publish no standard for this layout).
+A line in *italics* leaves its balance out. Synthetic data; the Xero organisation is unchanged, so its feed has none
+of the lines of (bd) to (bh).
+
+| Variant | Statement | Expected |
+|---|---|---|
+| (bb) no lines | the quarter; August (lines 6, 7) after a row of 1 Aug 23,938.00 and before one of 31 Aug 29,988.00 | the golden result; `repeated_lines`: August's two lines on the later upload. The rows are named nowhere |
+| (bc) nothing else in the month | July; for August only a row of 1 Aug 23,938.00, blank or 0.00; period August | **unknown**, `no_line_in_period` |
+| (bd) lines missing | row of 1 Jul 1,000.00; 2 Jul *-50.00*; 3 Jul +20.00 900.00 | **unknown**: 900.00 - 20.00 + 50.00 = 930.00 after the row's 1,000.00, difference **-70.00**; `balances_do_not_run_on`: the row and the +20.00 |
+| (be) blank balances | 2 Jul -50.00 950.00, 3 Jul +20.00 970.00, 6 Jul -5.00 965.00: only 970.00 stated, or none, with rows of 1 Jul 1,000.00 and 31 Jul 965.00; none stated, with the first row only; 950.00 blank, with a row of 0.00 whose own balance is blank | net **-35.00** each. The first two: **1,000.00** and **965.00**, no finding, as 1,000.00 - 50.00 + 20.00 = 970.00 and 970.00 - 5.00 = 965.00. One row, nothing to hold it against: both null, `balance_not_stated`: the three lines. The last: opening null, closing 965.00, `balance_not_stated`: the -50.00 |
+| (bf) a row with nothing in it | row of 1 Jul 1,000.00; *-50.00*; 2 Jul, no amount, no balance; *+20.00*; *-5.00* | **unknown**, the document named as unreadable |
+| (bg) the order of a day | 20 Jul +500.00 1,500.00, -500.00 1,000.00: with a row before them of 1,500.00, or after them of 1,000.00, or of 21 Jul 1,500.00 after them. 20 Jul *-20.00*, -30.00 950.00: with a row before them of 1,000.00, or of 980.00 | 1,500.00 and 1,500.00 (read from the bottom); 1,000.00 and 1,000.00; both null, `line_order_not_settled`. Net **-50.00**: 1,000.00 - 20.00 - 30.00 = 950.00 as listed, so **1,000.00** and **950.00**; or 980.00 - 30.00 = 950.00 first, then the -20.00, whose balance nothing states: **980.00** and null, `balance_not_stated`: the -20.00 |
+| (bh) a copy without the rows | the three lines of (be), none with a balance, with both rows; and the same lines alone. 20 Jul *-30.00*, *-20.00* (newest first) between rows of 950.00 and 1,000.00; and the same lines alone | **1,000.00** to **965.00**, net **-35.00**, not -70.00; **1,000.00** to **950.00**, net **-50.00**, not -100.00; `repeated_lines`: the later upload |
+
+Rulings and reasons (the full contract is in the test modules' docstrings, India's for the rows and for the order of a day):
+
+- **As in India.** The rows are what the bank says of its own statement, so they are neither lines nor ignored. A
+  month that was ok with such a row of 0.00 and nothing else becomes unknown.
+- **They state what the first and last line leave blank.** Statements that print a balance once a day, or not at all, say
+  where they begin and end only there. But a row alone, with nothing in its file to agree with, gives no balance: it
+  may be the balance of another time.
+- **A row with nothing in it stays unreadable**, as before: it may be a payment whose amount is lost.
+
 ## ISS-0055 variants (added 2026-12-22, awaiting CPA sign-off)
 
 Feed lines of 25 September with no transaction and no statement line, added to `sim/xero.json` in the
