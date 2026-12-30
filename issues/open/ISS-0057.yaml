@@ -70,5 +70,5 @@ notes: |
   blank balances and the edges of the period too.
 
   TEAM 2 (2026-12-30, main ae9e155): ISS-0061 is resolved too: a line that two statements state alike is also in doubt when lines of others of
-  that day fit between the two. app/reconcile/bank.py has not changed. ISS-0091 is open and does not touch India: it is about statements without any
-  balance, which India's layout does not have.
+  that day fit between the two. app/reconcile/bank.py has not changed. ISS-0091 (resolved) and ISS-0093 (open) do not touch India: they are about statements
+  without any balance, which India's layout does not have.
