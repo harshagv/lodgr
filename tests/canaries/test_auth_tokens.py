@@ -15,6 +15,7 @@ from __future__ import annotations
 import io
 import logging
 from collections.abc import Iterator
+from typing import Any
 
 import pytest
 
@@ -187,6 +188,87 @@ def test_bearer_token_works_on_m0_endpoints_and_ignores_the_header(harness: Harn
     )
     assert r.status_code == 202, r.text[:300]
     assert r.json()["tenant_id"] == firm.tenant_id
+
+
+USER_KEYS = {"user_id", "tenant_id", "name", "role", "membership_body", "membership_number", "client_id"}
+
+
+def _user_list(h: Harness, caller: Actor) -> list[dict[str, Any]]:
+    """GET /api/users as this caller, in the order of the user ids."""
+    r = h.api.get("/api/users", headers=caller.auth)
+    assert r.status_code == 200, (caller.role, r.status_code, r.text[:300])
+    return sorted(r.json(), key=lambda u: str(u["user_id"]))
+
+
+def test_partners_and_managers_see_every_users_full_record(harness: Harness) -> None:
+    """Source: the user's decision of 2026-12-11 (ISS-0033). Interface item 1. A partner and a manager get
+    all eight users of the golden firm with every field: the four membership numbers, the client user's
+    client, and null for those who have none."""
+    firm = seed_firm(harness, IN_DATASET, PEOPLE_IN)
+    want = sorted(
+        (
+            {
+                "user_id": actor.user_id,
+                "tenant_id": firm.tenant_id,
+                "name": name,
+                "role": actor.role,
+                "membership_body": body,
+                "membership_number": number,
+                "client_id": firm.client_id if key == "client" else None,
+            }
+            for key, (name, body, number) in PEOPLE_IN.items()
+            for actor in [getattr(firm, key)]
+        ),
+        key=lambda u: str(u["user_id"]),
+    )
+    assert len(want) == 8 and sum(u["membership_number"] is not None for u in want) == 4
+    assert {a.role: _user_list(harness, a) for a in (firm.partner, firm.manager)} == {
+        "partner": want,
+        "manager": want,
+    }
+
+
+def test_other_staff_see_only_id_name_and_role_of_each_user(harness: Harness) -> None:
+    """Source: the user's decision of 2026-12-11 (ISS-0033). Interface item 1. A preparer, an article and a
+    viewer get the same eight users, themselves included, with ``user_id``, ``name`` and ``role`` and no
+    other key: no membership body or number, no client of a client user, and not as null either."""
+    firm = seed_firm(harness, IN_DATASET, PEOPLE_IN)
+    want = [{k: u[k] for k in ("user_id", "name", "role")} for u in _user_list(harness, firm.partner)]
+    assert len(want) == 8
+    callers = (firm.preparer, firm.article, firm.viewer)
+    assert {a.role: _user_list(harness, a) for a in callers} == {a.role: want for a in callers}
+
+
+def test_user_list_follows_the_role_held_now(harness: Harness) -> None:
+    """Source: the user's decision of 2026-12-11 (ISS-0033). Interface item 1. The caller's role now decides,
+    not the one their token was issued under: a manager made a viewer no longer gets the fields, and a
+    preparer made a manager does."""
+    firm = seed_firm(harness, IN_DATASET, PEOPLE_IN)
+    changes: dict[str, dict[str, str]] = {
+        firm.manager.user_id: {"role": "viewer"},
+        firm.preparer.user_id: {
+            "role": "manager",
+            "membership_body": "ICAI",
+            "membership_number": "990031",
+        },
+    }
+    for user_id, change in changes.items():
+        r = harness.api.patch(f"/api/users/{user_id}", headers=firm.partner.auth, json=change)
+        assert r.status_code == 200, r.text[:300]
+    seen = {a.name: {k for u in _user_list(harness, a) for k in u} for a in (firm.manager, firm.preparer)}
+    assert seen == {firm.manager.name: {"user_id", "name", "role"}, firm.preparer.name: USER_KEYS}
+
+
+def test_everyone_sees_their_own_full_record(harness: Harness) -> None:
+    """Source: the user's decision of 2026-12-11 (ISS-0033): GET /api/me still returns the caller's own full
+    record to every role. Interface item 1."""
+    firm = seed_firm(harness, IN_DATASET, PEOPLE_IN)
+    records = {u["user_id"]: u for u in _user_list(harness, firm.partner)}
+    for key in PEOPLE_IN:
+        actor: Actor = getattr(firm, key)
+        me = harness.api.get("/api/me", headers=actor.auth)
+        assert me.status_code == 200, (key, me.text[:300])
+        assert set(me.json()) >= USER_KEYS and me.json() == records[actor.user_id], key
 
 
 @pytest.mark.parametrize("role", ["viewer", "client"])

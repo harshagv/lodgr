@@ -35,9 +35,21 @@ Interfaces (defined by Team 1 for M3; Team 3 builds them)
      client user to another client. Changing a client user to a staff role sets ``client_id`` to
      null; a non-null ``client_id`` with a staff role -> **422**. A refused request changes
      nothing (role and ``client_id`` as before, no ``user.role_changed`` audit event).
-   - ``GET /api/users`` -> 200 list of the firm's users, for a staff caller; a client user gets
-     **403** (the list would name the firm's other clients through their client users);
-     ``GET /api/me`` -> 200 the caller (a client user sees their own ``client_id``).
+   - ``GET /api/users`` -> 200 list of all the firm's users, for a staff caller; what it says of each
+     depends on the caller's role now (the user's decision of 2026-12-11, ISS-0033):
+
+     | caller | each user, the caller included |
+     |---|---|
+     | partner, manager | the whole user object |
+     | preparer, article, viewer | ``user_id``, ``name`` and ``role`` only |
+     | client user | **403** (the list would name the firm's other clients through their client users) |
+
+     The other keys are left out, not null (Team 1, 2026-12-31): null keeps its one meaning, "this user
+     has none". ``tenant_id`` is left out with them: the decision names three fields, and it is the
+     caller's own firm, which ``GET /api/me`` says. The rule is about this list only: the record of a
+     sign-off (item 6) names the approver's membership for every reader.
+   - ``GET /api/me`` -> 200 the caller's own whole user object, for every role (a client user sees their
+     own ``client_id``).
 
    **Client users (ISS-0032; CLAUDE.md "Human-in-the-loop and safety": roles "client (uploads
    and confirms)", data protection "per-client tenancy").** A request authenticated by a client
