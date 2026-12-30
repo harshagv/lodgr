@@ -1,0 +1,35 @@
+id: ISS-0100
+title: 'On PostgreSQL, when the first profile of a client is sent twice at the same moment, one of the two is answered 500'
+kind: bug
+milestone: M1
+failing_tests:
+- unit/test_client_profile_postgres.py::test_two_first_profiles_at_the_same_moment_are_both_answered
+expected: |
+  PUT /api/clients/{client_id}/profile "replaces the whole profile" (README), so of two that come together the later one stays and both are 200, as on SQLite and as
+  for a client that has a profile already.
+actual: |
+  On 0a0949a: two people send the first profile of one client at once, 40 clients. PostgreSQL: one of the two is 500 "Internal Server Error" for 39 of them. SQLite:
+  both 200 for all 40. In the log: IntegrityError, duplicate key value violates unique constraint "client_profiles_pkey".
+  Nothing is stored or audited of the refused one, and the other one is complete. Sent again it is 200.
+suspected_root_cause: |
+  app/api.py put_client_profile (:1017) looks for the row and adds one when there is none, with nothing between two requests that both find none.
+related:
+- ISS-0003
+- ISS-0049
+severity: low
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  Found by Team 2 (2026-12-31) while looking for requests that end in a deadlock. Not a duplicate: ISS-0049 is about users and tokens.
+  SEVERITY low: only the first profile of a client, only two within some milliseconds (a double click on "save"), and nothing is wrong afterwards.
+
+  NO OTHER REQUEST DOES IT: some 10,900 requests of six to eight threads on PostgreSQL beside two workers, over the same few returns, documents and users (edits, dry
+  runs, reviews, approvals, exports, reopenings, uploads, withdrawals, users changed, tokens given and ended): no 5xx, no deadlock in the log, the audit chain
+  verifies. By reading, the other rows that may exist only once are added behind a lock or have an answer of their own (409 for a membership number).
+
+  ROUTE: fixer. The failing_tests id is NOT YET WRITTEN: the fixer adds it in unit/, marked postgres (rename freely, then update this list), without timing: one
+  request has added its row and is not through, the second has to wait for it.
+  FOR THE FIXER, tried on a throwaway copy (not committed): lock the client's row before looking (with_for_update(key_share=True) on PostgreSQL); 120 pairs, all
+  200. No cycle, by reading: who holds a client's row goes on to the return and the audit chain, and nobody who holds one of those waits for a client. The same lock puts two
+  changes of one profile in the order of their audit events.
