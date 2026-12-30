@@ -2138,6 +2138,12 @@ def _without(statements: dict[str, list[str]], *names: str) -> dict[str, list[st
             {"balance_not_stated": "g:2", "placed_by_fit": "b:2 d:2 e:2"},
         ),
         (
+            _files(_july("100.00", (1, "1.00"), (2, "2.50"), (2, "-20.00"), (2, "0.70")), "1", "~2", "3", "~4"),
+            JULY_PERIOD,
+            ("100.00", None, "-15.80"),
+            {"balance_not_stated": "d:2", "placed_by_fit": "b:2"},
+        ),
+        (
             _FILES_IN_A_GAP | {"e.csv": _no_balance((2, "-7.00"))},
             JULY_PERIOD,
             (None, None, "16.00"),
@@ -2184,6 +2190,7 @@ def _without(statements: dict[str, list[str]], *names: str) -> dict[str, list[st
         "nothing-was-said",
         "with-the-missing-file",
         "in-a-gap-and-around-it",
+        "one-before-and-one-after",
         "beside-both-other-notes",
         "first-and-last-day-only",
         "a-file-of-two-lines",
@@ -2251,6 +2258,12 @@ def test_a_statement_placed_because_it_fits_is_cited_on_the_first_upload(
             {},
         ),
         (
+            _files(_july("100.00", (1, "1.00"), (2, "-5.00"), (2, "5.00")), "1", "~2", "3"),
+            JULY_PERIOD,
+            ("100.00", "101.00", "1.00"),
+            {},
+        ),
+        (
             _FILES_IN_A_GAP | _ENDING_AT_100 | _ON_3_JULY,
             ("2026-07-01", "2026-07-02"),
             ("100.00", "123.00", "23.00"),
@@ -2263,6 +2276,7 @@ def test_a_statement_placed_because_it_fits_is_cited_on_the_first_upload(
         "one-order-has-all-on-one-side",
         "two-that-cancel-out",
         "next-to-the-day-before",
+        "back-to-the-balance-of-the-day-before",
         "between-two-stated-balances-outside-the-period",
         "on-a-day-outside-the-period",
         "every-balance-stated",
