@@ -34,7 +34,7 @@ notes: |
   SEVERITY low: 1 and 2 are masked today. 3 is shown in part, but no account number behind an Australian BSB has more than ten digits (rule 1), and
   it takes a list without a space after its comma, in groups of three, without the word BSB.
 
-  ROUTE: Team 1 only, unless it rules 3 otherwise. The failing_tests ids are NOT YET WRITTEN (rename freely, then update this list); both will pass at once.
+  ROUTE: Team 2, to resolve it once the tests are merged (Team 1's note at the end). No fixer: nothing in app/ has to change.
   PROPOSED for rule 2, after "wherever it stands there": "There the comma of an amount counts as one of a list where the amount's last three digits and
   the digits behind it, with spaces or dashes between, have 8 digits or more, and those behind it alone have not ("063 123,456 789 012" is a BSB and an
   account number). Then the numbers on either side are masked, and the amount is lost."
@@ -62,3 +62,12 @@ notes: |
     log, where it is masked again, has ••••••001. Rule 7 wants it readable, and test_text_that_is_masked_is_not_changed_again that both say the same. It
     takes an ACN that also passes for a TFN (about one in eleven) and no space before "ACN"; with one both are right. No number leaks, a public one is lost
     in a copy. Not worth a fix of its own.
+
+  TEAM 1 (2026-12-30, main 6597eb0): done, all in tests/canaries/test_number_spellings.py. TEAM 2 CAN RESOLVE THIS AFTER THE MERGE.
+  - Rule 2 has the sentence the user decided, shorter, with its cost. "Mostly" a ledger code before the amount: one of three digits can stay.
+  - Both canaries pass on 6597eb0. In a throwaway copy each fails, and it alone of all 388, when its part is taken out: [a-list-behind-a-comma]
+    without _no_lists(), [a-figure-behind-a-pair] without known=behind in _find(). The first has account numbers of 8, 9 and 10 digits, and one amount
+    with a number of 8 digits behind it that has to stay whole; so it also fails when every such comma is read as one of a list.
+  - POINT 3 and the rest taken as recommended, no change of the product. Under NOT COVERED: more than ten digits behind such a comma, an
+    Aadhaar number or a TFN with letters or cents joined behind it, and the two texts that change when they are masked again. In rule 1 the cost has "to 7
+    where the table asks for 8".

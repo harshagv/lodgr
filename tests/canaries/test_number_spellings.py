@@ -1,5 +1,5 @@
 """Identifiers are masked however people write them, and ordinary text is not (ISS-0071, ISS-0077, ISS-0078,
-ISS-0084, ISS-0085, ISS-0087, ISS-0089).
+ISS-0084, ISS-0085, ISS-0087, ISS-0089, ISS-0092).
 
 Sources: CLAUDE.md "Data protection" (PAN, Aadhaar, TFN and bank numbers "masked in the UI and never sent to
 logs, alerts or model prompts") and "Canary tests"; the user's decisions of 2026-12-23 (ISS-0068: more words
@@ -7,8 +7,9 @@ announce a bank number, for every use of the masker; a GSTIN stays readable, tho
 names and other words may stay), of 2026-12-24 (ISS-0071: the rulings below) and of 2026-12-25 (ISS-0071: an ABN
 directly after an account word is masked; ISS-0078: an ACN stays readable after "ACN"; ISS-0084: the account number
 behind a BSB; ISS-0085: "_" between the groups of a number, only after the word that names it; ISS-0087: ":" and another
-figure behind that account number, more signs and longer names before a number with "_") and of 2026-12-26 (ISS-0089: an
-amount with commas or a date is no part of the number before it). It goes on from
+figure behind that account number, more signs and longer names before a number with "_"), of 2026-12-26 (ISS-0089: an
+amount with commas or a date is no part of the number before it) and of 2026-12-30 (ISS-0092: in the audit log its
+comma may be one of a list). It goes on from
 tests/canaries/test_server_log.py, rule 2: how a number is written does not matter. What bank wording was checked is
 under "Wording" below.
 
@@ -66,17 +67,20 @@ THE CONTRACT, for whatever is masked before it is stored, shown or logged: agent
      not directly behind a BSB, where no code is written: there it is read so too ("BSB 062-000, 1234 567,200.50");
    - of several groups with enough digits none is shown ("123 456 789,200.50": 789 is what the amount shows already);
    - ``BSB`` takes its six digits first ("BSB 062 000,123 456").
-   The cost, accepted by the user: after an account word a number of six to eight digits in two groups, the first of 3 to 5,
-   stays readable with an amount directly behind it ("account 1234 567,200.50").
+   The cost, accepted by the user: after an account word a number of six to eight digits in two groups, the first of 3 to 5
+   (to 7 where the table asks for 8), stays readable with an amount directly behind it ("account 1234 567,200.50").
    After a dash alone ("12345678-1,200.50") the figure stays whole where enough digits stand before it. Fewer, and a date of
    digits and dashes only ("12345678-2026-09-15"), are read with it as one number.
 
 2. **Client profiles, and any other data in the audit log.** The name of a fact counts as the word before its
    value, also for a JSON number and for each value of a list. There is less doubt here than in a sentence, so
    the words of rule 1 count anywhere in the name (``bank_account_zzz``, also ``account_code``), and any number of
-   8 digits or more in the value is masked, wherever it stands there. A JSON number is also masked when the name
-   has ``tfn``, ``tax_file_number``, ``aadhaar``, ``aadhar`` or ``uid`` in it and it is one. Any other JSON number
-   stays a number.
+   8 digits or more in the value is masked, wherever it stands there. The comma of an amount is one of a list there if
+   the amount's last three digits have 8 or more with those behind it (spaces or dashes between), and those behind it
+   alone have fewer: "063 123,456 789 012" is a BSB and an account number (ISS-0092). The cost, accepted by the user:
+   an amount before five to seven more digits is lost, and mostly a ledger code before it too ("4010 12,000 123 45").
+   A JSON number is also masked when the name has ``tfn``, ``tax_file_number``, ``aadhaar``, ``aadhar`` or ``uid`` in
+   it and it is one. Any other JSON number stays a number.
    In place of a number stands the masked text, as in a sentence. An identifier in a name is masked too. If two
    names become the same, both entries stay, told apart in any way that shows no more of the number.
    Only the audit log: the profile the firm stored and reads back stays exactly as it was entered.
@@ -178,11 +182,16 @@ for amounts only, as a list has no "/", ":" or month between its fields; a dash 
 since a "-" there is a minus sign or stands between two things, and no account number is grouped so.
 
 NOT COVERED, and not tested: a bank number with no such word before it, with other words or a date between ("A/c with
-ZZZ Bank 0012..."), the second of two ("from A/c 0012... to 0013..."), or with letters in it; the number after an
-IFSC, which in Indian statements is often the reference of a UPI payment; a compact date (20260901) after a word,
-which is masked; a "%" directly before a number whose first two digits read as an encoded character with it
-("%12345678"). Digits behind a number or a code that nothing tells from its own, and that are read with it: a whole
-amount ("account 4010 1200"), "15 Sep" without a year, "15th Sep 2026", "15 09 2026", "12%"; and a month before a field of a CSV file ("account 2026-10,250").
+ZZZ Bank 0012..."), the second of two ("from A/c 0012... to 0013..."), or with letters in it; in the audit log one of
+more than ten digits behind the comma of a list ("063 123,456 789 012 345": the BSB and the first three stay); an
+Aadhaar number or a TFN with letters or cents joined behind it ("TFN 876 543 202abc"); the number after an IFSC, which
+in Indian statements is often the reference of a UPI payment; a compact date (20260901) after a word, which is masked;
+a "%" directly before a number whose first two digits read as an encoded character with it ("%12345678"). Digits
+behind a number or a code that nothing tells from its own, and that are read with it: a whole amount ("account 4010
+1200"), "15 Sep" without a year, "15th Sep 2026", "15 09 2026", "12%"; and a month before a field of a CSV file
+("account 2026-10,250"). Two joined texts that change when they are masked again: an ACN directly behind the digits
+shown of a masked number ("account 12345670700ACN 876 543 001"), and digits, a financial year and "BSB" ("account
+952026/27BSB 062-000").
 For rules 6 and 7: an Aadhaar number without its name whose last four digits begin a date, a month or a financial year
 ("2345 6789 2055-12"), which reads as eight digits and a month; "15 09 26" with nothing but spaces before a TFN; numbers written together without any sign between
 (eighteen digits); groups with one space here and two there; whether the last digits of a number are shown when
@@ -1766,6 +1775,12 @@ NAMED_FACTS: dict[str, dict[str, Any]] = {
         "nominee_aadhaar": "«2345 6789 2093»-12",
         "escrow_account": "«1895 2039»-12,000.50",
     },
+    # ISS-0092: read as the comma of a list, but not where the digits behind the amount are a number by themselves
+    "a-list-behind-a-comma": {
+        "payroll_account": ["«063 123»,«456 789 012»", "«063 124»,«457 789 13»", "«063 125»,«458 789 0144»"],
+        "contract_account": "4010 12,000 «1234 5882»",
+    },
+    "a-figure-behind-a-pair": {"super_account": "BSB «062-882»: «5167 882» 200,000"},
     "as-before": {"tfn_text": "«876 543 438»", "aadhaar_text": "«2345 6789 0343»", "pan": "«ZZZPL3011Q»"},
 }
 
