@@ -107,7 +107,9 @@ Interfaces (defined by Team 1 for M2; Team 3 builds them):
    ``profile.<key>``, ``client.<field>`` for a fact of the client record itself (e.g.
    ``client.registration_id``), ``connector.<name>`` when the connector cannot be reached, or
    ``ruling.<topic>`` when the input is present but its treatment awaits a practising CA's or
-   CPA's ruling that Lodgr does not make (e.g. ``ruling.gstr2b_reverse_charge``; ISS-0013).
+   CPA's ruling that Lodgr does not make (e.g. ``ruling.gstr2b_reverse_charge``; ISS-0013), or
+   ``match.gstr2b_credit_note:<supplier GSTIN>/<number>`` when GSTR-2B has a credit note that the
+   books do not have as reported (ISS-0104).
 """
 
 from __future__ import annotations

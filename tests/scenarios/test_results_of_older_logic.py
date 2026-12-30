@@ -86,7 +86,8 @@ Interface (Team 1, 2026-12-25)
 NOT COVERED: calendars, digests and health checks, whose key is false whatever made them: nothing of theirs is
 approved or exported, and they are made again as a matter of course. Results of newer code read by older code (an
 upgrade taken back). And that a fix raises the number: no test can tell that a figure was meant to change, or that
-an old flag now stands in more cases. One can tell that a code is new: ``FLAG_CODES`` below.
+an old flag now stands in more cases. One can tell that a code is new: ``FLAG_CODES`` below; and a change that Team 1
+ruled beforehand can be listed before it is built: ``RULED_CHANGES``.
 """
 
 from __future__ import annotations
@@ -464,6 +465,28 @@ def test_a_new_red_flag_raises_the_number() -> None:
     }
     assert {code: names for code, names in not_raised.items() if names} == {}, (
         "raise these in app.computations.REVISIONS"
+    )
+
+
+# Item 1, a figure or whether there is one: what Team 1 has ruled to change, and the number its computations have once
+# it is built, as in FLAG_CODES. Whoever raises that number for another reason first asks Team 1 to raise the line.
+RULED_CHANGES: dict[str, dict[str, int]] = {
+    "ISS-0104: no eligible ITC while a credit note of GSTR-2B is not matched": {"gstr2b_itc": 3},
+}
+
+
+def test_a_ruled_change_of_a_figure_raises_the_number() -> None:
+    """Source: the user's decision of 2026-12-25 (ISS-0081: a result made by an older computation is flagged). Item 1. No
+    test can tell that a figure was meant to change, but where it was ruled beforehand the number can be. Without
+    it a match and a Table 4(A)(5) that are too high look like new ones, and the return goes on."""
+    from app.computations import REVISIONS
+
+    not_raised = {
+        change: {name: number for name, number in numbers.items() if REVISIONS[name] < number}
+        for change, numbers in RULED_CHANGES.items()
+    }
+    assert {change: names for change, names in not_raised.items() if names} == {}, (
+        "raise these in app.computations.REVISIONS, in the commit that builds the change"
     )
 
 

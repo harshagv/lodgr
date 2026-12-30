@@ -190,7 +190,10 @@ Interfaces (defined by Team 1 for M3; Team 3 builds them)
    or half-month) -> every 3.1 figure ``unknown``, missing ``document:<id>`` of each, 4(A)(5) as always
    (today's rule, kept by Team 1 on 2026-12-31 until one with golden cases replaces it; ISS-0069);
    no GSTR-2B / purchase register -> 4(A)(5) unknown (``document.gstr2b`` /
-   ``document.purchase_register``); no rule version in effect for the period -> missing
+   ``document.purchase_register``); a supplier's credit note in GSTR-2B that the books do not have as reported ->
+   4(A)(5) unknown, missing ``match.gstr2b_credit_note:<supplier GSTIN>/<number>`` for each, and the summary of the
+   draft's task says how many and what to do (the user's decision of 2026-12-31, ISS-0104;
+   tests/scenarios/in/test_itc_match_in.py, "Credit notes that are not matched"); no rule version in effect for the period -> missing
    ``rule.<rule_id>``; BAS: ``profile.bas_g1_includes_gst``, ``profile.xero_organisation``,
    ``connector.xero``; an unmapped Xero line -> ``mapping.xero:<Type>/<TaxType>`` and G1, 1A and 1B
    unknown. The return's ``outcome`` is ``unknown`` whenever a figure is.

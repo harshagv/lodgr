@@ -33,7 +33,8 @@ common rules in tests/m2_support.py item 5):
   ``eligible_itc`` and ``itc_on_hold`` (= register - eligible), each ``{igst, cgst, sgst, cess,
   total}``. ``eligible_itc`` = matched invoices minus matched credit notes: only figures on which
   the register and GSTR-2B agree exactly. Amount and GSTIN mismatches are held for the preparer,
-  never resolved by picking one side's figure.
+  never resolved by picking one side's figure. While a credit note of GSTR-2B is not matched, this
+  is not the period's eligible ITC ("Credit notes that are not matched", below).
 
 Debit notes and sections set aside for a CA's ruling (ISS-0013; variants of in-reco-2026q2 in
 its README section 3):
@@ -59,6 +60,34 @@ its README section 3):
   ``missing`` names each topic awaiting a ruling: ``ruling.gstr2b_reverse_charge``,
   ``ruling.gstr2b_amendments``, ``ruling.gstr2b_isd``, ``ruling.gstr2b_imports``. The sections'
   JSON field names are as unverified as the rest of the GSTR-2B layout (golden README).
+
+Credit notes that are not matched (ISS-0104, 2026-12-31; golden in-reco-2026q2 README section 2a; the cases are in
+tests/scenarios/in/test_unmatched_credit_note_in.py). An invoice that is held means less credit; a supplier's credit
+note that is held means more. What the user decided on 2026-12-31, for the time until a practising CA has ruled, when
+asked what Table 4(A)(5) should show then: "No figure, with reason".
+
+- **Which notes.** A credit note of GSTR-2B with ``itcavl`` "Y" that is in ``mismatches``, whatever its category
+  (``missing_in_register``, ``amount_mismatch``, ``gstin_mismatch``), if GSTR-2B or the register row it is paired with
+  has any tax on it. Not: a matched one; a debit note or an invoice, whose credit is only held; a credit note that only
+  the register has, and one with ``itcavl`` "N" (both ISS-0020, not ruled); one without tax, which reduces nothing.
+- **The run is** ``unknown``, and so are the four figures of 4(A)(5) in a GSTR-3B draft, which follows the match.
+  ``missing`` of both has ``match.gstr2b_credit_note:<supplier GSTIN>/<number>`` for each of these notes, the number as
+  GSTR-2B writes it, beside any ``ruling.`` there is. It is given with the supplier because two suppliers can use one
+  number.
+- **What is matched stays in the result,** as with documents set aside: ``matched``, ``mismatches`` (the note is there, in
+  its category, with its amount) and ``totals`` are what they are by the rules above. ``eligible_itc`` is then the ITC
+  of what is matched, not that of the period: it is too high by whatever the note takes off. So the ``summary`` does not
+  give that amount. It says how many such notes there are and what a person can do.
+- **The way on,** in the note's ``suggested_fix`` and in the summary: book it as the supplier reported it (GSTIN,
+  number, date, amounts), upload the register again and run again (a partner or manager withdraws the register it
+  replaces if that one has the note otherwise); or enter 4(A)(5) by hand, which is flagged ``untraced`` and has to be
+  acknowledged, as ever. The advice says that a credit note reduces the credit, and never what is right for an invoice
+  only, that its ITC is held or not taken until both agree. A note dated outside the period (reported late by the
+  supplier) cannot be matched by booking it, as only register rows dated in the period are compared: its advice is to
+  enter the figure by hand.
+- The summary of the draft's task says the same: how many credit notes, and both ways on.
+- It gives no other figure than before, only none. Whether the note reduces the credit all the same, and whose values
+  count, is for the CA; then this section is replaced.
 
 Several purchase registers (Team 1 ruling for ISS-0063, 2026-12-23; golden in-reco-2026q2 README
 section 4). A client may upload more than one register with rows in the period: the same one saved

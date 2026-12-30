@@ -106,6 +106,35 @@ Judgement a CA must confirm: amount and GSTIN mismatches are held in full rather
 the lower figure. Lodgr reports both sides and never chooses one; whether the preparer then
 claims the lower figure is their call.
 
+## 2a. A supplier's credit note that is not matched (ISS-0104, added 2026-12-31, awaiting CA sign-off)
+
+Built in the tests (`tests/scenarios/in/test_unmatched_credit_note_in.py`) from the September register and GSTR-2B
+above by changing what is said here and nothing else. The user's decision of 2026-12-31, until a CA has ruled: Table
+4(A)(5) has "No figure, with reason". So the match is **unknown** and `missing` has
+`match.gstr2b_credit_note:29ZZZCS1001A1ZG/SS/CN/0032`. The totals below are those of what is matched, not the
+period's: eligible is 18,000 + 45,000 + 1,400 = 46,400.00 / 9,000.00 / 9,000.00 / 0.00 / **64,400.00** each time, which
+is the 62,600.00 of section 2 without the 1,800.00 of the note. GSTR-2B ITC stays **77,224.21**. Totals are IGST / CGST /
+SGST / cess / total.
+
+| SS/CN/0032 in the books | Entry | Register ITC | On hold (register - 64,400.00) |
+|---|---|---|---|
+| not booked | missing_in_register, -1,800.00 | 59,422.21 / 12,600.00 / 12,600.00 / 0.00 / **84,622.21** (82,822.21 + 1,800.00) | 13,022.21 / 3,600.00 / 3,600.00 / 0.00 / **20,222.21** |
+| taxable 5,000.00, CGST 450.00, SGST 450.00 | amount_mismatch, -1,800.00 - (-900.00) = -900.00 | 59,422.21 / 12,150.00 / 12,150.00 / 0.00 / **83,722.21** (84,622.21 - 900.00) | 13,022.21 / 3,150.00 / 3,150.00 / 0.00 / **19,322.21** |
+| under 29ZZZCM2002B1ZH | gstin_mismatch, -1,800.00 | as section 2: **82,822.21** | 13,022.21 / 2,700.00 / 2,700.00 / 0.00 / **18,422.21** |
+| dated 2 October | missing_in_register, -1,800.00 | as not booked | as not booked |
+| as GSTR-2B has it, but dated 28 August in both | missing_in_register, -1,800.00: a row of August is not compared in September | as not booked | as not booked |
+
+Two notes with one number: GSTR-2B of 3c with a second credit note SS/CN/0032, of 27ZZZCM2002B1ZL, which the books have as
+ss/cn/0032 at half the amount, and the first one not booked. `missing` names both with their suppliers, and
+`ruling.gstr2b_reverse_charge`.
+
+No doubt, so a figure as before: the debit note of 3a in GSTR-2B only, and a credit note MT/CN/0009 of 1,000.00 without
+tax in GSTR-2B only (both: eligible **62,600.00**); a credit note that only the books have, and one with `itcavl` "N" that
+is not booked (both ISS-0020: a figure, but none is given here, as no CA has ruled on it).
+
+For a CA to rule: whether the note reduces 4(A)(5) all the same; whose values count when the books have others; and what
+holds if the credit of its invoice was not taken (questions 1 to 3 in ISS-0104).
+
 ## 3. ITC match variants for ISS-0013 (added 2026-12-07, awaiting CA sign-off)
 
 Each variant is the September register and/or statement above with one change, so each test
