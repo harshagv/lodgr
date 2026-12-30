@@ -1,0 +1,43 @@
+id: ISS-0094
+title: 'A return stores and shows what it lacks as it came, while its draft task shows the same masked: an identifier in a code of Xero stays readable in GET /api/returns/{id} and in two tables that nobody can change'
+kind: bug
+milestone: M3
+failing_tests:
+- tests/canaries/test_returns_pii.py::test_what_a_return_lacks_is_masked
+expected: |
+  CLAUDE.md "Data protection": "PAN, Aadhaar, TFN and bank numbers masked in the UI". The contract of tests/canaries/test_number_spellings.py covers "whatever
+  is masked before it is stored, shown or logged: agents' summaries, errors and missing". And missing of a return is "after a draft, the first or
+  another, what that draft's task" says (tests/m3_support.py item 6, ruled for ISS-0066).
+actual: |
+  Reproduced on main 4611611 through the API with golden au-bas-2026q1, the quarter from July to September 2026. One transaction of the simulator has
+  "TFN 876 543 210" (the TFN of the canaries) where Xero has a code. The BAS is drafted:
+    the task        missing: mapping.xero:RECEIVE/TFN ••••••210
+    the return      missing: mapping.xero:RECEIVE/TFN 876 543 210
+  The same for LineAmountTypes, CurrencyCode and the end of Type (RECEIVE...). Every user of the firm sees it, a viewer too. It stays after an
+  edit, until every figure is entered. Stored in return_versions and return_missing, which refuse UPDATE and DELETE.
+  NOT THERE: the return's content and so its version, lineage and exports; the list of returns; dry run, answer to a refused review, tasks, audit log.
+suspected_root_cause: |
+  app/queue.py complete() masks missing for the task (:131, ISS-0007) and app/audit.py masks what is audited. app/returns/service.py store_version()
+  (:277) writes the draft's missing as it is. app/returns/bas.py unmapped() (:142) puts Xero's own text into it. GSTR-3B has no such text: the
+  columns of a sales register it names may hold a few fixed values only.
+related:
+- ISS-0007
+- ISS-0026
+- ISS-0066
+severity: low
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  Team 2, 2026-12-30. Not a duplicate: ISS-0007 is about the task. Older than ISS-0066, which added the second table.
+  SEVERITY low: CAN SUCH TEXT COME FROM XERO? As far as I know not by itself: these four are codes that Xero gives (OUTPUT, TAX001), and what a person types,
+  such as the name of a tax rate, is another field that Lodgr does not read. Not checked with Xero, and Lodgr has only been run against the
+  simulator. But the code takes any text there, and once stored it cannot be taken out. IT BECOMES medium if a connector passes on text that a person typed.
+
+  ROUTE: Team 1 (one canary; the failing_tests id is NOT YET WRITTEN, rename freely, then update this list), then a fixer. Not urgent: before Lodgr
+  reads a real Xero organisation.
+  FOR THE FIXER: mask_text for each entry at the start of store_version(), as complete() does. Then the return, the edits after it and both tables have it.
+  DOES IT HARM THE RULE that missing names what a user has to map? No:
+  - An ordinary code stays as it is (tried with 27, RECEIVE/TAX001 among them).
+  - Where a number is masked the rest still says which field and which kind of transaction, and it is what the task says today.
+  - missing also names documents by id, and app/withdrawals.py reads them from it. None of 2,075,323 random ids is changed by the masker.
