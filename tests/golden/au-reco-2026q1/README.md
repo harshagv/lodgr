@@ -183,7 +183,7 @@ Synthetic data. Every file named "31 July" has lines of that day only.
 | (v) both ways | 31 July: second fee, refund. Alone; with July (2-5); with August (6-7) | **ok**, net of the two 0.00. Alone: opening and closing null, `line_order_not_settled`: both lines. With July: 20,000.00 and 23,938.00; with August: 23,938.00 and 23,938.00; no finding |
 | (w) two places | 31 July: second fee, refund; and second fee, then lines 6-10 after two fees. Or 31 July: line 5; and refund of line 5, line 5 again, lines 6-10. Each also with the days before | **unknown**, `repeat_not_settled`: the line on both. First pair: one fee 23,938.00 -> 23,916.00 on both, or two with the refund between. Second pair: line 5 again, or the first of two. Counted once or twice the net differs by 22.00. With a statement from 15 July to 12 August: 3,938.00 - 22.00 + 22.00 - 22.00 + 6,050.00 - 2,090.00 = **7,876.00**, `missing_in_feed` 3,300.00 - 22.00 + 22.00 - 22.00 = **3,278.00**; and 7,898.00 + 22.00 - 22.00 = **7,898.00**, 3,300.00 |
 | (x) nets to nil | July (2-5), fee and refund of August; and the same two, with the card fee of August on either file or not at all, or listed newest first | to 3 August: closing 23,933.00, net **3,933.00**; without the card fee 23,938.00, **3,938.00**. `repeated_lines`: the two lines on the later upload |
-| (y) a gap that is closed | three files of 31 July: second fee; card fee, blank; refund after the card fee. Alone, or with July | **ok**, closing 23,933.00, no finding. Alone: 23,938.00 - 22.00 - 5.00 + 22.00, net **-5.00**. With July: 3,938.00 - 5.00 = **3,933.00**. With a card fee of 8.00, one of 30 July, or +5.00 instead: **unknown**, `balances_do_not_run_on` |
+| (y) a gap that is closed | three files of 31 July: second fee; card fee, blank; refund after the card fee. Alone, or with July | **ok**, closing 23,933.00, `placed_by_fit`: the card fee (since ISS-0093). Alone: 23,938.00 - 22.00 - 5.00 + 22.00, net **-5.00**. With July: 3,938.00 - 5.00 = **3,933.00**. With a card fee of 8.00, one of 30 July, or +5.00 instead: **unknown**, `balances_do_not_run_on` |
 | (z) cell by cell | 31 July: fee and fee, blank, card fee after two fees; and fee, blank, card fee after two fees | **unknown**, `repeat_not_settled`: all five lines. Listed oldest first the second is the end of the first (net -49.00); newest first it goes on after it: -22.00 - 22.00 - 5.00 - 22.00 = -71.00, 23,960.00 to 23,889.00. The same with the days around it. Counted once, net **-49.00**, where dates or balances show how both run, where the files are the same, or where both readings leave the same lines (fee, card fee, fee) |
 
 Rulings and reasons (the full contract is in the test module's docstring):
@@ -246,14 +246,14 @@ organisation is unchanged, so its feed has none of these lines.
 
 | Variant | Statements | Expected |
 |---|---|---|
-| (ag) one before, one after | D | **ok**, opening null, closing 120.00; `balance_not_stated`: D(1). 82.00 + 45.00 - 7.00 = 120.00, so +45.00 is after the -13.00; -5.00 after it too would give 115.00. With all of D and 3 July +1.00: 100.00 to 121.00, net **21.00** |
-| (ah) two in one gap | E | **ok**, 100.00 to 123.00, no finding. From 110.00 to 123.00 - 9.00 = 114.00 is 4.00 = 8.00 - 4.00. With 1 July +1.00 from 99.00, all of E and 3 July +1.00: 99.00 to 124.00, net **25.00** |
+| (ag) one before, one after | D | **ok**, opening null, closing 120.00; `balance_not_stated`: D(1). 82.00 + 45.00 - 7.00 = 120.00, so +45.00 is after the -13.00; -5.00 after it too would give 115.00. `placed_by_fit` (since ISS-0093): D(3). With all of D and 3 July +1.00: 100.00 to 121.00, net **21.00** |
+| (ah) two in one gap | E | **ok**, 100.00 to 123.00, `placed_by_fit` (since ISS-0093): E(3), E(4). From 110.00 to 123.00 - 9.00 = 114.00 is 4.00 = 8.00 - 4.00. With 1 July +1.00 from 99.00, all of E and 3 July +1.00: 99.00 to 124.00, net **25.00** |
 | (ai) more than one place | F | **ok**, net 27.00, opening and closing null, `line_order_not_settled`: all lines. From 82.00 to 122.00 + 5.00 = 127.00 is 45.00 = F(3), as the bank has it; or F(1) + F(3) + F(5) = -5.00 + 45.00 + 5.00, and then the files run from 95.00 to 122.00. The same with the +45.00 in 28 files. With all of F and 3 July +1.00: 100.00 to 128.00, net **28.00** |
 | (aj) the day before settles it | F and 30 June +1.00 100.00 | **ok**, net 27.00, both null because the first and the last line state none; `balance_not_stated`: F(5) only |
 | (ak) four days | G | **ok**, 100.00 to 91.85, no finding |
 | (al) three before, three after | H | **ok**, 100.00 to 68.42, no finding |
 | (am) in a gap and around it | I | **ok**, 100.00 to 96.20, no finding |
-| (an) six in one gap | J | **ok**, 100.00 to 123.10, no finding. From 101.00 to 123.10 + 1.00 = 124.10 is 23.10, the sum of the six |
+| (an) six in one gap | J | **ok**, 100.00 to 123.10, `placed_by_fit` (since ISS-0093): J(2) to J(7). From 101.00 to 123.10 + 1.00 = 124.10 is 23.10, the sum of the six |
 | (ao) something is missing | E without -4.00; with -5.00, or -4.00 of 1 July, in its place; E with a gap of 8.00 and one file of +4.00 uploaded twice, or a file with +8.00 and +1.00; D with -6.00 for -5.00, after 30 June 100.00 | `balances_do_not_run_on`: **unknown**; the last one ok if the break is between 30 June and the period |
 | (ap) a repeat in doubt | E and a file with 2 July +9.00, no balance | **unknown**, `repeat_not_settled` only: E(5) and that line |
 | (aq) more than can be tried | thirty files of 2 July without a balance and one with; alone, or with 1 and 3 July; or the thirty between two with | the right totals, or null balances, or a break with `line_order_not_settled` beside it |
@@ -263,8 +263,52 @@ Rulings and reasons (the full contract is in the test module's docstring):
 - **A break says that something is missing.** Where one order of the files runs on, nothing shows that. The advice to
   look for a statement that does not exist is worse than none.
 - **The price: a missing file that the others hide.** The more places are tried, the more often files without balances
-  fill by chance the gap of one that is missing. Measured in ISS-0091: one or two real breaks in a thousand.
+  fill by chance the gap of one that is missing. Measured in ISS-0091: one or two real breaks in a thousand. Since
+  ISS-0093 `placed_by_fit` says where that may be.
 - **A balance that depends on a guess is null**, as in (v).
+
+## ISS-0093 variants (added 2026-12-30, awaiting CPA sign-off)
+
+`checked_by` stays null for these too. Files without balances that stand where they do only because they fit there.
+Written as in the section above: the bank's own record, July 2026, from 100.00 unless it says otherwise, amount and
+balance after it; a line in *italics* leaves its balance out; a file for each line unless it says otherwise. Synthetic
+data; the Xero organisation is unchanged, so its feed has none of these lines.
+
+| Bank | Lines | Net |
+|---|---|---|
+| K | 2 Jul *+15.00* 115.00, -20.00 95.00 (one file), +30.00 125.00, +15.00 140.00, *+5.00* 145.00, *-30.00* 115.00 | **15.00** |
+| L | 2 Jul +15.00 115.00, +30.00 145.00, *-5.00* 140.00, *-20.00* 120.00, +5.00 125.00 | **25.00** |
+| M | 2 Jul +10.00 110.00, *+3.00* 113.00, *+1.50* 114.50, -2.00 112.50; 3 Jul +20.00 132.50, *-4.00* 128.50, *-1.25* 127.25, +6.00 133.25; 4 Jul -7.00 126.25, *+2.20* 128.45, *+0.40* 128.85, +1.00 129.85 | **29.85** |
+| N | 2 Jul +10.00 110.00, *+4.00* 114.00, +9.00 123.00, *+8.00* 131.00, *-4.00* 127.00; 3 Jul +1.00 128.00 | **28.00** |
+| O, from 9,999.00 | 1 Jul +1.00 10,000.00; 2 Jul -958.00 9,042.00, *-898.00* 8,144.00, -899.00 7,245.00, *-315.00* 6,930.00; 3 Jul *-971.00* 5,959.00, *-590.00* 5,369.00 | **-4,630.00** |
+
+| Variant | Statements | Expected |
+|---|---|---|
+| (ar) a repeat was in doubt | K without the +30.00 | **ok**, net 15.00 + 5.00 - 30.00 - 20.00 + 15.00 = **-15.00**, which is wrong by the 30.00. The two that state none move 140.00 to 115.00, and the first file is read from its last line: opening 125.00, closing null. `balance_not_stated`: K(1); `placed_by_fit`: K(5), K(6) |
+| (as) nothing was said | L without the +30.00; and L | **ok**, 120.00 + 5.00 - 5.00 - 20.00 + 15.00 = 115.00, net **-5.00**, wrong by the 30.00; `placed_by_fit`: L(3), L(4). With it net **25.00**, both balances null, `line_order_not_settled`: all lines; and the same note |
+| (at) the same files, another bank | D is also what is left of: from 50.00, 1 Jul *+45.00* 95.00, -13.00 82.00, **+50.00** 132.00, *-5.00* 127.00; 2 Jul -7.00 120.00, without the +50.00. E of: 2 Jul +30.00, -20.00 110.00, **+4.00** 114.00, +9.00 123.00, *+8.00* 131.00, *-4.00* 127.00, without the +4.00. N(1-3) of: 2 Jul +10.00 110.00, **+4.00** 114.00, +9.00 123.00, *+4.00* 127.00, without the first +4.00 | what D, E and (ax) have: net 20.00 where the bank has **70.00**; 23.00 where it has **27.00**, twice. So the note is there whether or not a file is missing |
+| (au) beside the other notes | I without 3 July; E and a file with 2 July *-7.00*; E with the +8.00 uploaded twice; E with +8.00, -3.00 (one file) and -1.00 for its two | **ok**. I: 100.00, closing null, net -3.80 + 1.00 = **-2.80**; `balance_not_stated`: I(7), `placed_by_fit`: I(2), I(4), I(5). E: net 23.00 - 7.00 = **16.00**, both null; `balance_not_stated`: the -7.00, `line_order_not_settled`: all lines, `placed_by_fit`: E(3), E(4). Twice: `repeated_lines`: the later upload, `placed_by_fit`: the first one and E(4). One file of two lines: all three lines |
+| (av) three days | M | **ok**, 100.00 to 129.85; `placed_by_fit`: M(2), M(3), M(10), M(11). Not 3 July, whose lines have to move 112.50 to 126.25 + 7.00 = 133.25 |
+| (aw) a balance on one side only | E after 30 June +1.00 100.00; E before 3 July -1.00 122.00, period 1 to 2 July | **ok**, 100.00 to 123.00, `placed_by_fit`: E(3), E(4) |
+| (ax) one alone | N(1-3); N | **ok**, `placed_by_fit`: N(2), as 114.00 - 110.00 = 4.00. All of N: 100.00 to 128.00; N(2), N(4), N(5), as +8.00 - 4.00 would close the gap as well |
+| (ay) all on one side | K; 2 Jul +10.00 110.00, *+5.00* 115.00, *-5.00* 110.00, +3.00 113.00; 1 Jul +1.00 101.00, 2 Jul *+2.00* 103.00, *+3.00* 106.00, -4.00 102.00; E with every balance | **ok**, no `placed_by_fit`. K: net **15.00**, both null, `balance_not_stated`: K(1), K(5), K(6), `line_order_not_settled`: all lines. Second: net **13.00**, both null, the same two notes: 110.00 is where the +3.00 starts without them. Third: 100.00 to 102.00, no finding; 101.00 + 5.00 = 106.00, both before the -4.00. Fourth: no finding |
+| (az) two days around it, or outside | E, 30 June and 3 July as in (aw), period 1 to 2 July; E and 3 July, period from 3 July; I without one of I(2) to I(7) | **ok**, 100.00 to 123.00, no finding; **ok**, 123.00 to 122.00, no finding; **unknown**, `balances_do_not_run_on` |
+| (ba) unknown | E, 4 July -1.00 120.00 and 5 July -1.00 119.00; E, two files of 4 July: *-1.00*, and *-1.00*, *-3.00* | **unknown**, only `balances_do_not_run_on` from 123.00 to 120.00 + 1.00 = 121.00, difference -2.00; only `repeat_not_settled`: the two -1.00 |
+| (bb) the advice followed | (ar), L of (as), I without 3 July, D, O; each with every line and balance of its bank and +1.00 on 30 June and on 1 August | the bank's totals: **15.00**, **25.00**, **-2.80**, **20.00**, **-4,630.00**; `repeated_lines` only |
+| (bc) either of two gaps | 5 July, +10.00 each: 110.00, 125.00, 140.00; *+5.00* | **unknown**, `balances_do_not_run_on`, difference 5.00, and `line_order_not_settled`: all four lines |
+| (bd) a gap outside the period | from 99.00: 2 Jul +1.00 100.00; 3 Jul +3.00 103.00 (missing); 4 Jul *-5.00* 98.00, -13.00 85.00, *+45.00* 130.00; 5 Jul -7.00 123.00; period from 5 July | **ok**, 130.00 to 123.00, no finding. Both without a balance before the -13.00: 85.00 to 130.00 would be a break at the edge |
+
+Rulings and reasons (the full contract is in the test module's docstring):
+
+- **The user's decisions** of 2026-12-30: the run stays ok and a note is added; it covers one statement alone in a gap
+  too. Not chosen: to keep such a run unknown.
+- **The note cannot tell a right result from a wrong one**: (at). It says where nobody but the bank can.
+- **None between two days that state a balance.** There the sum of the lines is known, so a missing statement shows. A
+  note there would say something false. What it takes away stands beside right results.
+- **No line in two notes that say nothing checks it.** `balance_not_stated` has the lines without any check,
+  `placed_by_fit` those checked by their fitting only.
+- **It is no proof that nothing is missing elsewhere.** Measured in ISS-0093: most wrong totals with a file missing
+  have other reasons, which the contract names under "Not detectable".
 
 ## ISS-0055 variants (added 2026-12-22, awaiting CPA sign-off)
 

@@ -65,8 +65,8 @@ golden au-reco-2026q1 README "ISS-0016 variants"):
   converted and never labelled AUD when the account is not in AUD.
 
 The bank statements (Team 1 rulings for ISS-0056, 2026-12-22, ISS-0058, 2026-12-25, ISS-0061,
-2026-12-26, and ISS-0091, 2026-12-30; golden au-reco-2026q1 README, the "variants" of each). The lines of all the client's
-statements must form **one run** of one account: each stated Balance is the stated balance before it
+2026-12-26, ISS-0091 and ISS-0093, 2026-12-30; golden au-reco-2026q1 README, the "variants" of each). The lines of all
+the client's statements must form **one run** of one account: each stated Balance is the stated balance before it
 plus the lines between them.
 
 - **Order.** Upload order never matters. Lines run in date order and, within a day, in the
@@ -131,12 +131,21 @@ plus the lines between them.
   | ``no_line_in_period`` | unknown | no statement has a line in the period. Lineage: empty |
   | ``repeated_lines`` | ok | lines counted once. Lineage: the copies set aside |
   | ``balance_not_stated`` | ok | lines nothing checks: no Balance of their own, and none stated before them or none after them. Lineage: those lines |
-  | ``line_order_not_settled`` | ok; also beside a break of that day | the lines of one day run on in more than one order (a receipt and its reversal, or statements without balances that fit in more than one place), so the balance before or after them is not settled: ``opening_balance_per_bank`` or ``closing_...`` is null if it depends on it. A statement of the day before or after settles it. Lineage: those lines |
+  | ``line_order_not_settled`` | ok; also beside a break of that day | the lines of one day run on in more than one order (a receipt and its reversal, or statements without balances that fit in more than one place), so the balance before or after them is not settled: ``opening_balance_per_bank`` or ``closing_...`` is null if it depends on it. One statement with every balance that covers the whole period, a day before it and a day after it settles it; a shorter one, from the day before these lines to the day after, mostly does. Lineage: those lines |
+  | ``placed_by_fit`` | ok | statements without balances that stand where they do only because they fit there: a statement of that day that is missing would not show, and the totals would lack its lines. Said of a day when, in every order left, one or several of them close a gap between two others of that day, or some stand before the others and some after (the user's decisions of 2026-12-30). Not of a day that lies between two days with a stated balance, in the period or outside it: there the lines have to add up, and a missing statement shows as a break. The statement that settles ``line_order_not_settled`` settles this too. Lineage: the lines of that day's statements without balances, except those that ``balance_not_stated`` names |
+
+  The last three can stand side by side, as each says something else: which lines no balance checks; why the
+  opening or closing balance is null; which lines are checked only by their fitting, so that the movement may
+  lack a statement. No line is in the first and the last of them. Where one of the orders left has all
+  statements without balances of the day on one side of the others, ``line_order_not_settled`` or
+  ``balance_not_stated`` is enough. ``placed_by_fit`` changes no figure, and where it is absent that is no
+  proof that nothing is missing (see "Not detectable").
 
   Only lines of the period matter, plus the nearest line on either side of it: that is how a
   missing first or last month shows. Such a break is reported but does not stop the run, because
   the missing movement may lie outside the period; a break with no line of the period in it or
-  beside it is not mentioned.
+  beside it is not mentioned, also where statements without balances, put otherwise, would bring it to the
+  edge. The other findings name lines of the period only.
 - **Unknown** here means ``missing: ["document.bank_statement"]``, only the findings that caused it,
   and no ``matched``, ``mismatches`` or ``totals``. The task summary names both dates (ISO) of every
   ``balances_do_not_run_on``, whatever the outcome; past 250 dates the first 250 and how many more
@@ -144,7 +153,9 @@ plus the lines between them.
 - **Not detectable, so not promised:** a statement that is the only one and of the wrong account (its
   own balances run on); a missing first or last month when no statement outside the period is
   uploaded; a gap when no line before it, or none after it, states a balance; a gap that the statements
-  uploaded close by chance, because some without balances fit there or a day can be read in the other
+  uploaded close by chance, because some without balances fit there (``placed_by_fit`` says so within a day, not
+  where all of a day stand on one side of the others, next to the day before or after), because a day that comes
+  back to a balance it had runs on without the missing one, or because a day can be read in the other
   direction; lines on two statements that are not the same ones, when they net to nil or when one statement
   lies whole in the other, even if it might as well overlap its end: counted once, they can leave the total
   wrong; a statement missing at the edge of the period, beside a repeat in doubt outside it, when one way to
@@ -1511,7 +1522,8 @@ def test_one_day_statement_without_balances_between_two_others(
 ) -> None:
     """Golden: au-reco-2026q1 README "ISS-0058 variants" (y), July. Three files of 31 July with one line
     each: a fee (23,916.00), a card fee of 5.00 without a balance, a refund (23,933.00). The card fee
-    closes the gap: 23,916.00 - 5.00 + 22.00 = 23,933.00. Nothing is missing, so no break is named."""
+    closes the gap: 23,916.00 - 5.00 + 22.00 = 23,933.00. So no break is named; that it stands there rests on its
+    fitting only, and ``placed_by_fit`` says so (ISS-0093, the user's decision of 2026-12-30)."""
     statements = {**beside, **_AROUND_A_CARD_FEE, "card.csv": [_blank(CARD_FEE)]}
     task, files = run_statements(_upload_orders(statements)[order], period=JULY_PERIOD)
     want = {
@@ -1521,7 +1533,7 @@ def test_one_day_statement_without_balances_between_two_others(
         "unexplained_difference": "0.00",
     }
     _assert_totals(task, want)
-    assert _findings(task, files) == []
+    assert _findings(task, files) == [_finding("placed_by_fit", _at("card.csv", 2))]
 
 
 @pytest.mark.parametrize(
@@ -1867,6 +1879,7 @@ _SIX_IN_A_GAP = _july("100.00", (2, "1.00"), *[(2, f"{n}.{n}0") for n in range(1
 _FILES_AROUND = _files(_AROUND, "~1", "2", "~3", "4")
 _FILES_IN_A_GAP = _files(_IN_A_GAP, "1-2", "~3", "~4", "5")
 _FILES_BY_CHANCE = _files(_BY_CHANCE, "~1", "2", "~3", "4", "~5")
+_FILES_OF_BOTH = _files(_BOTH, "1", "~2", "3", "~4", "~5", "6", "~7", "8")
 
 
 def _thirty_by_chance() -> dict[str, list[str]]:
@@ -1880,6 +1893,15 @@ def _thirty_by_chance() -> dict[str, list[str]]:
     }
 
 
+def _notes(notes: dict[str, str]) -> list[dict[str, Any]]:
+    """Findings from their names and lines: "a:2 b:3" is line 2 of a.csv and line 3 of b.csv."""
+    out = []
+    for name, lines in notes.items():
+        places = [line.split(":") for line in lines.split()]
+        out.append(_finding(name, [_at(f"{file}.csv", int(n))[0] for file, n in places]))
+    return as_sorted(out)
+
+
 def _some_orders(statements: dict[str, list[str]]) -> list[list[str]]:
     """Every upload order of up to four files, of more a few."""
     names = list(statements)
@@ -1889,12 +1911,12 @@ def _some_orders(statements: dict[str, list[str]]) -> list[list[str]]:
 
 
 @pytest.mark.parametrize(
-    ("statements", "totals", "unchecked"),
+    ("statements", "totals", "notes"),
     [
-        (_FILES_AROUND, (None, "120.00", "20.00"), ["a.csv"]),
-        ({**_FILES_BY_CHANCE, **_ENDING_AT_100}, (None, None, "27.00"), ["e.csv"]),
-        (_files(_FOUR_DAYS, "1", "~2", "3", "~4", "~5", "~6", "~7", "8-9", "~10", "11"), ("100.00", "91.85", "-8.15"), []),
-        (_files(_SIX, "1", "~2", "~3", "~4", "5", "~6", "~7", "~8", "9"), ("100.00", "68.42", "-31.58"), []),
+        (_FILES_AROUND, (None, "120.00", "20.00"), {"balance_not_stated": "a:2", "placed_by_fit": "c:2"}),
+        ({**_FILES_BY_CHANCE, **_ENDING_AT_100}, (None, None, "27.00"), {"balance_not_stated": "e:2"}),
+        (_files(_FOUR_DAYS, "1", "~2", "3", "~4", "~5", "~6", "~7", "8-9", "~10", "11"), ("100.00", "91.85", "-8.15"), {}),
+        (_files(_SIX, "1", "~2", "~3", "~4", "5", "~6", "~7", "~8", "9"), ("100.00", "68.42", "-31.58"), {}),
     ],
     ids=["one-each", "one-each-on-two-days", "four-days", "three-each"],
 )  # fmt: skip
@@ -1902,37 +1924,46 @@ def test_statements_without_balances_before_and_after_the_others_of_their_day(
     run_orders: Callable[..., list[Ordered]],
     statements: dict[str, list[str]],
     totals: tuple[str | None, str | None, str],
-    unchecked: list[str],
+    notes: dict[str, str],
 ) -> None:
     """Golden: au-reco-2026q1 README "ISS-0091 variants" (ag), (aj), (ak), (al), July. Source: CLAUDE.md non-negotiable 5. Of the
     files of a day that state no balance some belong before the one that does and some after it, on one day or on
-    several. The days around leave one way in which every balance follows from the one before it. So nothing is
-    missing and nothing is left open; a balance is null where the first or last line states none."""
+    several. The days around leave one way in which every balance follows from the one before it. So no break is
+    named and nothing is left open; a balance is null where the first or last line states none. ``placed_by_fit``
+    stands where no earlier day states a balance (ISS-0093): the files of (ag) are also what is left of (at), where
+    one is missing."""
     for order, task, files in run_orders(statements, _some_orders(statements)):
         _assert_totals(task, dict(zip(_TOTALS, (*totals, "0.00"), strict=True)))
-        want = [_finding("balance_not_stated", [_at(name, 2)[0] for name in unchecked])] if unchecked else []
-        assert _findings(task, files) == want, order
+        assert _findings(task, files) == _notes(notes), order
 
 
 @pytest.mark.parametrize(
-    ("statements", "totals"),
+    ("statements", "totals", "notes"),
     [
-        (_FILES_IN_A_GAP, ("100.00", "123.00", "23.00")),
-        (_files(_BOTH, "1", "~2", "3", "~4", "~5", "6", "~7", "8"), ("100.00", "96.20", "-3.80")),
-        (_files(_SIX_IN_A_GAP, "1", "~2", "~3", "~4", "~5", "~6", "~7", "8"), ("100.00", "123.10", "23.10")),
+        (_FILES_IN_A_GAP, ("100.00", "123.00", "23.00"), {"placed_by_fit": "b:2 c:2"}),
+        (_FILES_OF_BOTH, ("100.00", "96.20", "-3.80"), {}),
+        (
+            _files(_SIX_IN_A_GAP, "1", "~2", "~3", "~4", "~5", "~6", "~7", "8"),
+            ("100.00", "123.10", "23.10"),
+            {"placed_by_fit": "b:2 c:2 d:2 e:2 f:2 g:2"},
+        ),
     ],
     ids=["two", "two-and-one-on-either-side", "six"],
 )
 def test_two_statements_without_balances_close_a_gap_together(
-    run_orders: Callable[..., list[Ordered]], statements: dict[str, list[str]], totals: tuple[str, str, str]
+    run_orders: Callable[..., list[Ordered]],
+    statements: dict[str, list[str]],
+    totals: tuple[str, str, str],
+    notes: dict[str, str],
 ) -> None:
     """Golden: au-reco-2026q1 README "ISS-0091 variants" (ah), (am), (an), July. Source: CLAUDE.md non-negotiable 5. Two
     or more files without a balance close the gap between two others of their day, though none does alone; in one case
-    another one stands before those and another after them. Nothing is missing, so no break is named. In which order
-    the files stand in the gap is not known and changes nothing, so there is nothing to say."""
+    another one stands before those and another after them. The files run on, so no break is named. In which order
+    they stand in the gap is not known and changes nothing. That they stand there rests on their fitting only, and
+    ``placed_by_fit`` says so (ISS-0093), but not between two days that state a balance."""
     for order, task, files in run_orders(statements, _some_orders(statements)):
         _assert_totals(task, dict(zip(_TOTALS, (*totals, "0.00"), strict=True)))
-        assert _findings(task, files) == [], order
+        assert _findings(task, files) == _notes(notes), order
 
 
 @pytest.mark.parametrize("statements", [_FILES_BY_CHANCE, _thirty_by_chance()], ids=["five", "thirty-two"])
@@ -2061,6 +2092,325 @@ def test_too_many_statements_without_balances_to_try_every_place(
     net = f"{Decimal(closing) - 100}"
     _assert_totals(task, dict(zip(_TOTALS, (*ends, net, "0.00"), strict=True)))
     assert place != "alone" or "line_order_not_settled" in found
+
+
+# -- ISS-0093 variants: statements that stand where they do only because they fit --------------------
+
+_IN_DOUBT = _july(
+    "100.00", (2, "15.00"), (2, "-20.00"), (2, "30.00"), (2, "15.00"), (2, "5.00"), (2, "-30.00")
+)
+_SILENT = _july("100.00", (2, "15.00"), (2, "30.00"), (2, "-5.00"), (2, "-20.00"), (2, "5.00"))
+_THREE_GAPS = _july(
+    "100.00", (2, "10.00"), (2, "3.00"), (2, "1.50"), (2, "-2.00"), (3, "20.00"), (3, "-4.00"), (3, "-1.25"), (3, "6.00"),
+    (4, "-7.00"), (4, "2.20"), (4, "0.40"), (4, "1.00"),
+)  # fmt: skip
+_FILES_IN_DOUBT = _files(_IN_DOUBT, "1-2", "3", "4", "~5", "~6")
+_FILES_IN_DOUBT["a.csv"] = [_blank(_IN_DOUBT[0]), _IN_DOUBT[1]]
+_FILES_SILENT = _files(_SILENT, "1", "2", "~3", "~4", "5")
+_ON_3_JULY = {"z.csv": _july("123.00", (3, "-1.00"))}
+_ALONE = _july("100.00", (2, "10.00"), (2, "4.00"), (2, "9.00"), (2, "8.00"), (2, "-4.00"), (3, "1.00"))
+
+
+def _without(statements: dict[str, list[str]], *names: str) -> dict[str, list[str]]:
+    return {name: rows for name, rows in statements.items() if name not in names}
+
+
+@pytest.mark.parametrize(
+    ("statements", "period", "totals", "notes"),
+    [
+        (
+            _without(_FILES_IN_DOUBT, "b.csv"),
+            JULY_PERIOD,
+            ("125.00", None, "-15.00"),
+            {"balance_not_stated": "a:2", "placed_by_fit": "d:2 e:2"},
+        ),
+        (_without(_FILES_SILENT, "b.csv"), JULY_PERIOD, ("120.00", "115.00", "-5.00"), {"placed_by_fit": "c:2 d:2"}),
+        (
+            _FILES_SILENT,
+            JULY_PERIOD,
+            (None, None, "25.00"),
+            {"line_order_not_settled": "a:2 b:2 c:2 d:2 e:2", "placed_by_fit": "c:2 d:2"},
+        ),
+        (
+            _without(_FILES_OF_BOTH, "h.csv"),
+            JULY_PERIOD,
+            ("100.00", None, "-2.80"),
+            {"balance_not_stated": "g:2", "placed_by_fit": "b:2 d:2 e:2"},
+        ),
+        (
+            _FILES_IN_A_GAP | {"e.csv": _no_balance((2, "-7.00"))},
+            JULY_PERIOD,
+            (None, None, "16.00"),
+            {
+                "balance_not_stated": "e:2",
+                "line_order_not_settled": "a:2 a:3 b:2 c:2 d:2 e:2",
+                "placed_by_fit": "b:2 c:2",
+            },
+        ),
+        (
+            _files(_THREE_GAPS, "1", "~2", "~3", "4", "5", "~6", "~7", "8", "9", "~10", "~11", "12"),
+            JULY_PERIOD,
+            ("100.00", "129.85", "29.85"),
+            {"placed_by_fit": "b:2 c:2 j:2 k:2"},
+        ),
+        (
+            _FILES_IN_A_GAP | {"b.csv": _no_balance((2, "8.00"), (2, "-3.00")), "c.csv": _no_balance((2, "-1.00"))},
+            JULY_PERIOD,
+            ("100.00", "123.00", "23.00"),
+            {"placed_by_fit": "b:2 b:3 c:2"},
+        ),
+        (
+            _FILES_IN_A_GAP | _ENDING_AT_100,
+            JULY_PERIOD,
+            ("100.00", "123.00", "23.00"),
+            {"placed_by_fit": "b:2 c:2"},
+        ),
+        (
+            _FILES_IN_A_GAP | _ON_3_JULY,
+            ("2026-07-01", "2026-07-02"),
+            ("100.00", "123.00", "23.00"),
+            {"placed_by_fit": "b:2 c:2"},
+        ),
+        (_files(_ALONE, "1", "~2", "3"), JULY_PERIOD, ("100.00", "123.00", "23.00"), {"placed_by_fit": "b:2"}),
+        (
+            _files(_ALONE, "1", "~2", "3", "~4", "~5", "6"),
+            JULY_PERIOD,
+            ("100.00", "128.00", "28.00"),
+            {"placed_by_fit": "b:2 d:2 e:2"},
+        ),
+    ],
+    ids=[
+        "a-repeat-was-in-doubt",
+        "nothing-was-said",
+        "with-the-missing-file",
+        "in-a-gap-and-around-it",
+        "beside-both-other-notes",
+        "first-and-last-day-only",
+        "a-file-of-two-lines",
+        "after-a-stated-balance",
+        "before-a-stated-balance-outside-the-period",
+        "one-alone",
+        "one-alone-or-two-together",
+    ],
+)  # fmt: skip
+def test_statements_placed_only_because_they_fit_are_named(
+    run_orders: Callable[..., list[Ordered]],
+    statements: dict[str, list[str]],
+    period: tuple[str, str],
+    totals: tuple[str | None, str | None, str],
+    notes: dict[str, str],
+) -> None:
+    """Golden: au-reco-2026q1 README "ISS-0093 variants" (ar), (as), (au) to (ax), July. Source: the user's decisions of
+    2026-12-30 ("Add a note"; one statement alone in a gap: "Yes, cover it too") and CLAUDE.md non-negotiable 5. In every
+    order that is left, one or several files without a balance close a gap between two others of their day, or some stand
+    before the others and some after, and no balance is stated on an earlier day or none on a later one. The run
+    is ok, right or (first two cases, a file is missing) wrong, and nothing in the files tells which.
+    ``placed_by_fit`` names those files, never a line that ``balance_not_stated`` names; the other notes and the totals are
+    the same as without it."""
+    for order, task, files in run_orders(statements, _some_orders(statements), period):
+        _assert_totals(task, dict(zip(_TOTALS, (*totals, "0.00"), strict=True)))
+        assert _findings(task, files) == _notes(notes), order
+
+
+@pytest.mark.parametrize("order", [0, 1], ids=["copy-last", "copy-first"])
+def test_a_statement_placed_because_it_fits_is_cited_on_the_first_upload(
+    run_orders: Callable[..., list[Ordered]], order: int
+) -> None:
+    """Golden: au-reco-2026q1 README "ISS-0093 variants" (au), July: (ah) with the +8.00 uploaded twice. Source: contract,
+    "The first uploaded copy is the one matched and cited". The copy set aside is in ``repeated_lines``, the other one in
+    ``placed_by_fit``."""
+    statements = _FILES_IN_A_GAP | {"again.csv": _FILES_IN_A_GAP["b.csv"]}
+    names = list(statements) if order == 0 else list(statements)[::-1]
+    ((_, task, files),) = run_orders(statements, [names])
+    _assert_totals(task, dict(zip(_TOTALS, ("100.00", "123.00", "23.00", "0.00"), strict=True)))
+    first, second = ("b", "again") if order == 0 else ("again", "b")
+    assert _findings(task, files) == _notes(
+        {"repeated_lines": f"{second}:2", "placed_by_fit": f"{first}:2 c:2"}
+    )
+
+
+@pytest.mark.parametrize(
+    ("statements", "period", "totals", "notes"),
+    [
+        (
+            _FILES_IN_DOUBT,
+            JULY_PERIOD,
+            (None, None, "15.00"),
+            {"balance_not_stated": "a:2 d:2 e:2", "line_order_not_settled": "a:2 a:3 b:2 c:2 d:2 e:2"},
+        ),
+        (
+            _files(_july("100.00", (2, "10.00"), (2, "5.00"), (2, "-5.00"), (2, "3.00")), "1", "~2", "~3", "4"),
+            JULY_PERIOD,
+            (None, None, "13.00"),
+            {"balance_not_stated": "b:2 c:2", "line_order_not_settled": "a:2 b:2 c:2 d:2"},
+        ),
+        (
+            _files(_july("100.00", (1, "1.00"), (2, "2.00"), (2, "3.00"), (2, "-4.00")), "1", "~2", "~3", "4"),
+            JULY_PERIOD,
+            ("100.00", "102.00", "2.00"),
+            {},
+        ),
+        (
+            _FILES_IN_A_GAP | _ENDING_AT_100 | _ON_3_JULY,
+            ("2026-07-01", "2026-07-02"),
+            ("100.00", "123.00", "23.00"),
+            {},
+        ),
+        (_FILES_IN_A_GAP | _ON_3_JULY, ("2026-07-03", "2026-07-31"), ("123.00", "122.00", "-1.00"), {}),
+        (_files(_IN_A_GAP, "1-2", "3", "4", "5"), JULY_PERIOD, ("100.00", "123.00", "23.00"), {}),
+    ],
+    ids=[
+        "one-order-has-all-on-one-side",
+        "two-that-cancel-out",
+        "next-to-the-day-before",
+        "between-two-stated-balances-outside-the-period",
+        "on-a-day-outside-the-period",
+        "every-balance-stated",
+    ],
+)  # fmt: skip
+def test_no_note_where_no_statement_is_placed_only_because_it_fits(
+    run_orders: Callable[..., list[Ordered]],
+    statements: dict[str, list[str]],
+    period: tuple[str, str],
+    totals: tuple[str | None, str | None, str],
+    notes: dict[str, str],
+) -> None:
+    """Golden: au-reco-2026q1 README "ISS-0093 variants" (ay), (az). Source: contract, the row of
+    ``placed_by_fit``. One of the orders left has all files without a balance on one side of the others, so nothing
+    is closed by them; the balances of an earlier and of a later day, here outside the period, prove the sum of the day; the day is
+    outside the period; or every line has its balance. What the other notes say is enough."""
+    for order, task, files in run_orders(statements, _some_orders(statements), period):
+        _assert_totals(task, dict(zip(_TOTALS, (*totals, "0.00"), strict=True)))
+        assert _findings(task, files) == _notes(notes), order
+
+
+@pytest.mark.parametrize("missing", ["b.csv", "c.csv", "d.csv", "e.csv", "f.csv", "g.csv"])
+def test_a_missing_statement_shows_between_two_days_that_state_a_balance(
+    run_orders: Callable[..., list[Ordered]], missing: str
+) -> None:
+    """Golden: au-reco-2026q1 README "ISS-0093 variants" (az), July: (am) without one of its files of 2 July. Source: contract,
+    the row of ``placed_by_fit``. The lines between 1 and 3 July have to move the balance from 101.00 to 97.20, so whichever file
+    is missing, no order of the others runs on. That is why (am) has no note."""
+    statements = _without(_FILES_OF_BOTH, missing)
+    for order, task, files in run_orders(statements, [statements, reversed(statements)]):
+        _assert_unknown(task)
+        found = {f["finding"] for f in _findings(task, files)}
+        assert "balances_do_not_run_on" in found and "placed_by_fit" not in found, order
+
+
+@pytest.mark.parametrize("reason", ["a-break", "a-repeat"])
+def test_an_unknown_run_does_not_say_which_statements_were_placed_because_they_fit(
+    run_orders: Callable[..., list[Ordered]], reason: str
+) -> None:
+    """Golden: au-reco-2026q1 README "ISS-0093 variants" (ba), July. Source: contract, "Unknown here means ... only the findings that
+    caused it". The files of (ah), and on 4 July a break, or a line that may be one or two. Nothing was reconciled, so there is no
+    total that could lack a statement."""
+    more = {"y.csv": _july("121.00", (4, "-1.00")), "z.csv": _july("120.00", (5, "-1.00"))}
+    want = _finding(
+        "balances_do_not_run_on",
+        [*_at("d.csv", 2), *_at("y.csv", 2)],
+        date_before="2026-07-02",
+        date_after="2026-07-04",
+        balance_before="123.00",
+        balance_after="121.00",
+        difference="-2.00",
+    )
+    if reason == "a-repeat":
+        more = {"y.csv": _no_balance((4, "-1.00")), "z.csv": _no_balance((4, "-1.00"), (4, "-3.00"))}
+        want = _finding("repeat_not_settled", [*_at("y.csv", 2), *_at("z.csv", 2)])
+    statements = _FILES_IN_A_GAP | more
+    for order, task, files in run_orders(statements, _some_orders(statements)):
+        _assert_unknown(task)
+        assert _findings(task, files) == [want], order
+
+
+_ON_THE_LAST_DAY = _july(
+    "9999.00",
+    (1, "1.00"),
+    (2, "-958.00"),
+    (2, "-898.00"),
+    (2, "-899.00"),
+    (2, "-315.00"),
+    (3, "-971.00"),
+    (3, "-590.00"),
+)
+
+
+@pytest.mark.parametrize(
+    ("statements", "bank"),
+    [
+        (_without(_FILES_IN_DOUBT, "b.csv"), _IN_DOUBT),
+        (_without(_FILES_SILENT, "b.csv"), _SILENT),
+        (_without(_FILES_OF_BOTH, "h.csv"), _BOTH[:-1]),
+        (_FILES_AROUND, _AROUND),
+        (_files(_ON_THE_LAST_DAY[1:], "1", "~2", "3", "~4", "~5", "~6"), _ON_THE_LAST_DAY),
+    ],
+    ids=[
+        "a-repeat-was-in-doubt",
+        "nothing-was-said",
+        "in-a-gap-and-around-it",
+        "one-each",
+        "lines-on-the-last-day",
+    ],
+)
+def test_a_statement_for_the_whole_period_makes_the_note_go_away(
+    run_orders: Callable[..., list[Ordered]], statements: dict[str, list[str]], bank: list[str]
+) -> None:
+    """Golden: au-reco-2026q1 README "ISS-0093 variants" (bb), July, after the advice of ``placed_by_fit`` and ``line_order_not_settled`` was
+    followed: one statement with every line and balance from 30 June to 1 August, uploaded first or last. Every other file is
+    a copy of a part of it, the totals are the bank's, also where a file was missing, and only ``repeated_lines`` is
+    left. In the last case a statement from 1 to 3 July would not do: two lines of 3 July without a balance might be more
+    payments after it."""
+
+    def balance(row: str) -> Decimal:
+        return Decimal(row.rsplit(",", 1)[1])
+
+    cells = bank[0].split(",")
+    opening = balance(bank[0]) - (Decimal(cells[3]) if cells[3] else -Decimal(cells[2]))
+    closing = balance(bank[-1])
+    advised = [
+        f"30/06/2026,LINE,,1.00,{opening}",
+        *bank,
+        f"01/08/2026,LINE,,1.00,{closing + 1}",
+    ]
+    every = {**statements, "advised.csv": advised}
+    for order, task, files in run_orders(every, [every, reversed(every)]):
+        totals = (f"{opening}", f"{closing}", f"{closing - opening}", "0.00")
+        _assert_totals(task, dict(zip(_TOTALS, totals, strict=True)))
+        assert {f["finding"] for f in _findings(task, files)} == {"repeated_lines"}, order
+
+
+def test_a_break_that_may_be_in_either_of_two_equal_gaps_leaves_the_order_open(
+    run_orders: Callable[..., list[Ordered]],
+) -> None:
+    """Golden: au-reco-2026q1 README "ISS-0093 variants" (bc), July, in every upload order. Source: contract, the row of
+    ``line_order_not_settled`` ("also beside a break of that day"). Two gaps of 5.00 and one file of 5.00 without a balance:
+    it closes either, so which one the missing statement belongs in is not settled."""
+    rows = [_july(opening, (5, "10.00")) for opening in ("100.00", "115.00", "130.00")]
+    statements = dict(zip(("a.csv", "b.csv", "c.csv"), rows, strict=True)) | {
+        "d.csv": _no_balance((5, "5.00"))
+    }
+    for order, task, files in run_orders(statements):
+        _assert_unknown(task)
+        found = _findings(task, files)
+        assert {f["finding"] for f in found} == {"balances_do_not_run_on", "line_order_not_settled"}, order
+        (gap,) = [f for f in found if f["finding"] == "balances_do_not_run_on"]
+        assert gap["difference"] == "5.00", order
+        assert _notes({"line_order_not_settled": "a:2 b:2 c:2 d:2"})[0] in found, order
+
+
+def test_a_break_between_days_outside_the_period_is_not_brought_to_its_edge(
+    run_orders: Callable[..., list[Ordered]],
+) -> None:
+    """Golden: au-reco-2026q1 README "ISS-0093 variants" (bd), 5 to 31 July. Source: contract, "Only lines of the period matter".
+    The +3.00 of 3 July is not uploaded. With the -5.00 of 4 July before the -13.00 and the +45.00 after it the files run on
+    from 4 July, and the gap lies between 2 and 4 July. No line of the period is missing, and nothing is said; both on one
+    side would show a break at the edge that is not there. Nor is a note given for 4 July, which is outside the period."""
+    rows = _july("99.00", (2, "1.00"), (3, "3.00"), (4, "-5.00"), (4, "-13.00"), (4, "45.00"), (5, "-7.00"))
+    statements = _without(_files(rows, "1", "2", "~3", "4", "~5", "6"), "b.csv")
+    for order, task, files in run_orders(statements, _some_orders(statements), ("2026-07-05", "2026-07-31")):
+        _assert_totals(task, dict(zip(_TOTALS, ("130.00", "123.00", "-7.00", "0.00"), strict=True)))
+        assert _findings(task, files) == [], order
 
 
 # -- ISS-0055 variants -----------------------------------------------------------------------------
