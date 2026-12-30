@@ -179,7 +179,7 @@ Rows added (date, signed amount, Closing Balance):
 | 5f out, back | 20/07/2026 | -500.00, then +500.00 | 1,000.00, then 1,500.00 |
 | 5f day before | 19/07/2026 | +1,500.00 | 1,500.00 |
 | 5g second payment | 10/08/2026 | -25,000.00 | 7,05,989.50; every later balance is 25,000.00 lower than in section 1 |
-| 5j | 19/07; 20/07; 21/07/2026 | +10,000.00; -500.00, +500.00, -500.00, -200.00; +700.00 | 10,000.00; 9,500.00, 10,000.00, 9,500.00, 9,300.00; 10,000.00 |
+| 5j | 19/07; 20/07; 21/07; 22/07/2026 | +10,000.00; -500.00, +500.00, -500.00, -200.00; +700.00; -50.00 | 10,000.00; 9,500.00, 10,000.00, 9,500.00, 9,300.00; 10,000.00; 9,950.00 |
 | August's opening row, closing row | 01/08/2026, 31/08/2026 | none | 5,19,989.50, 7,67,224.07 |
 
 | Variant | Statements | Expected |
@@ -195,7 +195,7 @@ Rows added (date, signed amount, Closing Balance):
 | 5i edges | (1) June at 4,00,000.00, the quarter | section 1 exactly, with the break 4,00,000.00 to 5,00,000.00: **1,00,000.00** |
 | | (2) June at 5,00,000.00, August, September | opening 7,55,989.50 - 2,36,000.00 = **5,19,989.50**, closing 5,84,733.95, bank net **64,744.45**; July's four vouchers missing in bank with the cheque of 29 September: 1,18,000 - 45,000 - 30,000 - 22,420.50 - 18,000 = **2,579.50**; 15,923.95 - 2,579.50 + 25,000.00 + 35,400.00 - 9,000.00 = 64,744.45. Break **19,989.50** |
 | | (3) July, August, October | closing **7,67,224.07**, bank net **2,67,224.07**; missing in bank -1,50,000.00 - 67,890.12 - 18,000.00 = **-2,35,890.12**; 15,923.95 + 2,35,890.12 + 25,000.00 - 590.00 - 9,000.00 = 2,67,224.07. Break 7,67,224.07 to 5,66,733.95 + 18,000.00 = 5,84,733.95: **-1,82,490.12** |
-| 5j in doubt | 19 July and the first charge; the credit; the second charge and 200.00 | **unknown**, `repeat_not_settled` on the two charges. With a statement of 19-21 July as well: 20-21 July net **0.00**, 10,000.00 to 10,000.00, both charges counted |
+| 5j in doubt | 19 July and the first charge; the credit; the second charge and 200.00 | **unknown**, `repeat_not_settled` on the two charges. With a statement of 19-22 July as well: 20-21 July net **0.00**, 10,000.00 to 10,000.00, both charges counted |
 | 5k a line lacking | the quarter; August without the payment of the 10th | **unknown**, a finding on the second file |
 | 5l nothing in the month | July alone, or July with August's opening row; period August | **unknown**, `no_line_in_period` |
 | 5m opening and closing rows | the quarter; August with both rows | section 1 exactly; August's four lines on the later upload set aside, the two rows named nowhere |

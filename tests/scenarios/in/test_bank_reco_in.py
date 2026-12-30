@@ -49,7 +49,8 @@ in another order; which of them it uploads, and in which order, must not change 
   another (same dates, amounts and balances in the same order), the lines are the same ones. The first
   uploaded copy is matched and cited; ``repeated_lines`` (ok) names the others. Two equal payments of one
   day on **one** statement are two lines, always. Where the balances leave open whether it is one line or
-  two: ``repeat_not_settled`` (unknown).
+  two: ``repeat_not_settled`` (unknown). The way out is a statement that covers the whole period, with a
+  line before it and one after it, or withdrawing a copy.
 - **A break** (``balances_do_not_run_on``) names the two lines, both dates and the difference. Between two
   lines of the period it makes the run ``unknown``. Beside the period (the nearest line before or after it
   does not run on) the run is ok with the finding, because what is missing may lie outside the period.
@@ -679,6 +680,7 @@ _WHOLE = [
     *_DOUBT["credit.csv"],
     *_DOUBT["from-20.csv"],
     _row("21/07/2026", "700.00", "10000.00"),
+    _row("22/07/2026", "-50.00", "9950.00"),
 ]
 
 
@@ -697,7 +699,8 @@ def test_repeat_that_no_balance_settles_is_unknown(run_statements: Runner) -> No
 
 def test_statement_that_covers_the_days_settles_a_repeat(run_statements: Runner) -> None:
     """Golden: in-reco-2026q2 README 5j. The way out of the case above without withdrawing anything: the
-    statement of 19-21 July, uploaded last or first. Four lines on 20 July and one on the 21st, bank net
+    statement of 19-22 July, uploaded last or first, which has a line on each side of the period of
+    20-21 July. Four lines on 20 July and one on the 21st, bank net
     -500.00 + 500.00 - 500.00 - 200.00 + 700.00 = 0.00, from 10,000.00 to 10,000.00."""
     statements = {**_DOUBT, "whole.csv": _WHOLE}
     names = list(statements)
