@@ -1,5 +1,5 @@
 """One continuous run of bank statement lines out of a client's uploaded statements (ISS-0056, ISS-0058,
-ISS-0059, ISS-0061, ISS-0090, ISS-0091, ISS-0093).
+ISS-0059, ISS-0061, ISS-0090, ISS-0091, ISS-0093, ISS-0109).
 
 The contract is tests/scenarios/au/test_ledger_vs_feed_au.py, "The bank statements": put the lines in
 the bank's order, count a line that two statements share once, and check that every stated balance
@@ -259,7 +259,8 @@ def _read(lines: Sequence[StatementLine]) -> tuple[list[StatementLine], bool]:
 
 
 def _blocks(statements: Sequence[Sequence[StatementLine]]) -> list[_Block]:
-    """One block per distinct statement; statements whose lines are all the same share one."""
+    """One block per distinct statement; statements whose lines are all the same share one, and what shows the
+    direction of one of them shows it of all."""
     read = [(n, *_read(lines)) for n, lines in enumerate(statements) if lines]
     cells = {(s.date, s.amount, s.balance) for _, lines, _ in read for s in lines}
     # Numbered by content, not by upload, so that sorting by id is the same whatever came first. Of
@@ -274,6 +275,7 @@ def _blocks(statements: Sequence[Sequence[StatementLine]]) -> list[_Block]:
         if same is not None:
             for copies, line in zip(same.copies, lines, strict=True):
                 copies.append((n, line))
+            same.directed = same.directed or directed
             continue
         blocks[tuple(ids)] = _Block(
             ids,

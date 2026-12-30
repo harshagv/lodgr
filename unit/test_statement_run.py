@@ -1009,6 +1009,50 @@ def test_a_day_open_both_ways_in_mid_period_is_not_mentioned() -> None:
     assert (r.usable, found(r), ends(r)) == (True, {}, (110, 111))
 
 
+@pytest.mark.parametrize(
+    ("period", "by_date", "others", "want", "breaks"),
+    [
+        # The first example of ISS-0109: the balance at the end of each day.
+        (JULY, [(6, -31, 969), (7, 99, None), (7, -99, None), (7, -31, 938)], {}, (1000, 938), None),
+        # The second: read the wrong way round, 1 July would hide that lines are missing before it.
+        (
+            (date(2026, 6, 1), date(2026, 7, 31)),
+            [(1, 10, 110), (1, -10, 100), (2, 5, None)],
+            {"june": [(0, 3, 110)]},
+            None,
+            "june:2 dated:2",
+        ),
+        (
+            JULY,
+            [(1, 10, 110), (1, -10, 100), (2, 5, None)],
+            {"june": [(0, 3, 110)]},
+            (100, None),
+            "june:2 dated:2",
+        ),
+    ],
+    ids=["ordinary-files", "hidden-break", "break-beside-the-period"],
+)
+def test_a_copy_in_another_order_does_not_hide_the_direction_of_a_statement(
+    period: tuple[date, date],
+    by_date: list[Row],
+    others: dict[str, list[Row]],
+    want: tuple[int | None, int | None] | None,
+    breaks: str | None,
+) -> None:
+    """ISS-0109. The same lines by date and once sorted by a spreadsheet, which leaves their dates in no order.
+    The dates of the first show its direction, so that of the second is known too, whichever came first."""
+    receipts_first = sorted(by_date, key=lambda row: row[1] < 0)
+    assert [row[0] for row in receipts_first] != sorted(row[0] for row in by_date)
+    copies = {"dated": by_date, "sorted": receipts_first}
+    for order in permutations([*copies, *others]):
+        r = run(period, **{name: (copies | others)[name] for name in order})
+        assert (r.usable, ends(r) if r.usable else None) == (want is not None, want), order
+        # Which copy is cited is the only thing that the upload order decides.
+        said = {name: lines.replace("sorted:", "dated:") for name, lines in found(r).items()}
+        assert said.get("balances_do_not_run_on") == breaks, order
+        assert "line_order_not_settled" not in said, order
+
+
 def test_a_longer_statement_settles_an_order() -> None:
     longer: list[Row] = [(4, 1, 100), *REVERSAL]
     for a in (REVERSAL, REVERSAL[::-1]):

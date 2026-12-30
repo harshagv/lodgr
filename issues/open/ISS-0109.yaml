@@ -3,7 +3,9 @@ title: 'ledger_vs_feed: with the same statement uploaded once by date and once s
 kind: bug
 milestone: M2
 failing_tests:
-- unit/test_statement_run.py::test_a_copy_in_another_order_does_not_hide_the_direction_of_a_statement
+- unit/test_statement_run.py::test_a_copy_in_another_order_does_not_hide_the_direction_of_a_statement[ordinary-files]
+- unit/test_statement_run.py::test_a_copy_in_another_order_does_not_hide_the_direction_of_a_statement[hidden-break]
+- unit/test_statement_run.py::test_a_copy_in_another_order_does_not_hide_the_direction_of_a_statement[break-beside-the-period]
 expected: |
   "Nothing depends on the upload order except which copy of a shared line is kept: the first uploaded" (docstring of app/reconcile/statement_run.py; the contract in
   tests/scenarios/au/test_ledger_vs_feed_au.py says the same).
@@ -42,3 +44,10 @@ notes: |
   depends on the order then, and the unit tests of the module and all 189 cases of tests/scenarios/au/test_ledger_vs_feed_au.py pass. REVISIONS["ledger_vs_feed"] goes up, as a run can have a
   balance or a break that it did not have; "bank" does not.
   Not side by side with ISS-0108, ISS-0110 or ISS-0111 (statement_run.py).
+
+  FIXER-75 (2026-12-31, branch fix/ISS-0109-direction-of-a-copy, base ebc5e8b).
+  BUILT as tried above: where a statement joins a block that is there, the block has a direction if either has one (_blocks()). The unit test has both examples of "actual", in every
+  upload order. REVISIONS["ledger_vs_feed"] is 6; "bank" stays, as in India no copy with other dates in order lacks a balance.
+  CHECKED: 40,000 made-up accounts (a statement, a copy sorted otherwise, sometimes a third file), every upload order. Before, the result of 414 depended on the order, now of none. Each of the
+  414 now has, in every order, a result that one order gave before; nothing else changes. Mostly a balance is given that was null; in 27 results of an order a hidden break is
+  named and the run is unknown, in 26 a balance that came from the wrong reading is another one or null. Without the line all three cases of the unit test fail.
