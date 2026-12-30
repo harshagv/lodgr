@@ -132,7 +132,7 @@ plus the lines between them.
   | ``repeated_lines`` | ok | lines counted once. Lineage: the copies set aside |
   | ``balance_not_stated`` | ok | lines nothing checks: no Balance of their own, and none stated before them or none after them. Lineage: those lines |
   | ``line_order_not_settled`` | ok; also beside a break of that day | the lines of one day run on in more than one order (a receipt and its reversal, or statements without balances that fit in more than one place), so the balance before or after them is not settled: ``opening_balance_per_bank`` or ``closing_...`` is null if it depends on it. One statement with every balance that covers the whole period, a day before it and a day after it settles it; a shorter one, from the day before these lines to the day after, mostly does. Lineage: those lines |
-  | ``placed_by_fit`` | ok | statements without balances that stand where they do only because they fit there: a statement of that day that is missing would not show, and the totals would lack its lines. Said of a day when, in every order left, one or several of them close a gap between two others of that day, or some stand before the others and some after (the user's decisions of 2026-12-30). Not of a day that lies between two days with a stated balance, in the period or outside it: there the lines have to add up, and a missing statement shows as a break, unless its lines net to nil. The statement that settles ``line_order_not_settled`` settles this too. Lineage: the lines of that day's statements without balances, except those that ``balance_not_stated`` names |
+  | ``placed_by_fit`` | ok | statements without balances that stand where they do only because they fit there: a statement of that day that is missing would not show, and the totals would lack its lines. Said of a day when, in every order left, one or several of them close a gap between two others of that day, or some stand before the others and some after (the user's decisions of 2026-12-30). Not of a day that lies between two days with a stated balance, in the period or outside it: there the lines have to add up, and a missing statement shows as a break, unless its lines net to nil or a day beside is read in the wrong direction (see "Not detectable"). The statement that settles ``line_order_not_settled`` settles this too. Lineage: the lines of that day's statements without balances, except those that ``balance_not_stated`` names |
 
   The last three can stand side by side, as each says something else: which lines no balance checks; why the
   opening or closing balance is null; which lines are checked only by their fitting, so that the movement may
@@ -158,7 +158,9 @@ plus the lines between them.
   back to a balance it had runs on without the missing one, or because a day can be read in the other
   direction; lines on two statements that are not the same ones, when they net to nil or when one statement
   lies whole in the other, even if it might as well overlap its end: counted once, they can leave the total
-  wrong; a statement missing at the edge of the period, beside a repeat in doubt outside it, when one way to
+  wrong; that the gap named is the one where the statement is missing: the balances may fit better elsewhere, and
+  then a statement with every balance for the whole period shows it, mostly also one for the days named; a
+  statement missing at the edge of the period, beside a repeat in doubt outside it, when one way to
   count those lines runs on to the period, or beside a day whose order is not settled. The feed lines
   without a statement line show there.
 
@@ -1517,7 +1519,7 @@ _AROUND_A_CARD_FEE = {"fee.csv": [SECOND_FEE], "refund.csv": [REFUND_AFTER_CARD]
     [({}, "23938.00", "-5.00"), ({"july.csv": JULY}, "20000.00", "3933.00")],
     ids=["three-files", "with-the-days-before"],
 )
-def test_one_day_statement_without_balances_between_two_others(
+def test_one_day_statement_without_balances_between_two_others_is_named(
     run_statements: Runner, beside: dict[str, list[str]], opening: str, net: str, order: int
 ) -> None:
     """Golden: au-reco-2026q1 README "ISS-0058 variants" (y), July. Three files of 31 July with one line
@@ -1918,7 +1920,7 @@ def _some_orders(statements: dict[str, list[str]]) -> list[list[str]]:
         (_files(_FOUR_DAYS, "1", "~2", "3", "~4", "~5", "~6", "~7", "8-9", "~10", "11"), ("100.00", "91.85", "-8.15"), {}),
         (_files(_SIX, "1", "~2", "~3", "~4", "5", "~6", "~7", "~8", "9"), ("100.00", "68.42", "-31.58"), {}),
     ],
-    ids=["one-each", "one-each-on-two-days", "four-days", "three-each"],
+    ids=["one-each-named", "one-each-on-two-days", "four-days", "three-each"],
 )  # fmt: skip
 def test_statements_without_balances_before_and_after_the_others_of_their_day(
     run_orders: Callable[..., list[Ordered]],
@@ -1948,7 +1950,7 @@ def test_statements_without_balances_before_and_after_the_others_of_their_day(
             {"placed_by_fit": "b:2 c:2 d:2 e:2 f:2 g:2"},
         ),
     ],
-    ids=["two", "two-and-one-on-either-side", "six"],
+    ids=["two-named", "two-and-one-on-either-side", "six-named"],
 )
 def test_two_statements_without_balances_close_a_gap_together(
     run_orders: Callable[..., list[Ordered]],
