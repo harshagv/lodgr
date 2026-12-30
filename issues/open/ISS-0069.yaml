@@ -4,12 +4,6 @@ kind: feature
 milestone: M2
 failing_tests:
 - tests/scenarios/in/test_itc_match_in.py::test_older_register_uploaded_once_more
-- tests/scenarios/in/test_itc_match_in.py::test_number_in_small_letters_is_the_same_document[every-number]
-- tests/scenarios/in/test_itc_match_in.py::test_number_in_small_letters_is_the_same_document[credit-note]
-- tests/scenarios/in/test_itc_match_in.py::test_register_with_every_number_written_differently[every-number]
-- tests/scenarios/in/test_itc_match_in.py::test_register_with_every_number_written_differently[one-number]
-- tests/scenarios/in/test_itc_match_in.py::test_other_values_under_a_number_in_small_letters_are_a_disagreement
-- tests/scenarios/in/test_itc_match_in.py::test_document_awaiting_a_ruling_is_found_in_small_letters
 expected: |
   The contract (docstring of tests/scenarios/in/test_itc_match_in.py, "Several purchase registers") rules on
   these cases, so that a preparer and a reviewer can rely on them.
@@ -58,13 +52,14 @@ notes: |
      documents. Until then unknown is the safe answer.
 
   TEAM 1 (2026-12-31): the contract is the docstring of tests/scenarios/in/test_itc_match_in.py, the figures are in the golden README of in-reco-2026q2,
-  4i to 4o.
+  4i to 4k (4l to 4o come with question 1).
   1. WAITS FOR THE USER'S DECISION; a CA should confirm it. Team 1 recommends the other answer than the one above: numbers that differ in upper and
   lower case only are ONE document, with GSTR-2B, between registers and for a document set aside for a ruling. Source: GSTN's advisory of 4 April 2025,
   https://www.gst.gov.in/newsandupdates/read/592 (read 2026-12-31): GSTR-1 already ignores case, and since 1 June 2025 the e-invoice portal turns
   numbers into upper case. Today, with only the credit note SS/CN/0032 in small letters in the books, an ok run gives eligible ITC 64,400.00, and
   4(A)(5) with it, 1,800.00 too much; with every number so, 0.00 instead of 62,600.00. Other zeros or inner spaces stay other documents.
-  Its contract text and its six cases (the last six ids above) are a commit of their own (c781c21), so that they can be left out with these ids.
+  Its contract text and its six cases are a commit of their own (c781c21 on tests/2026-12-31-india-statements-registers-users). They are NOT on main until
+  the user has decided, and their ids are not in the list above; until then the contract says what the product does, that case matters.
   2. Yes, the file counts as the later one, and its first upload still counts as the earlier one: uploading again raises the question and never settles
   it (B, then A, then B again stays unknown). missing names the last upload of a register that is the later one only because its file was uploaded once
   more, as only that one has to go. Every other register is named by its first upload, as today; eight cases of ISS-0065 rest on that.
