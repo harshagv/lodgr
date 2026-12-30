@@ -1,0 +1,45 @@
+id: ISS-0098
+title: 'On PostgreSQL two values can be longer than their column: a worker with a host name of about 60 characters never takes a task, and a membership number that grows in upper case is answered 500'
+kind: bug
+milestone: M3
+failing_tests:
+- unit/test_worker_outage.py::test_a_worker_with_a_long_host_name_takes_tasks
+- unit/test_identity.py::test_a_membership_number_too_long_in_upper_case_is_refused
+expected: |
+  A worker runs on any host name. A membership number that is too long is 422, as one of 33 digits is today. The same on SQLite and PostgreSQL.
+actual: |
+  On 0a0949a, tried on both databases. SQLite does not look at the length of a column and stores both values; PostgreSQL refuses them.
+  1. THE WORKER. Its id is "<host name>:<process id>" and tasks.locked_by holds 64 characters. python -m app worker with a host name of 63 characters
+     (set in the process, not on the machine): it runs on, the task stays queued with 0 attempts, and the log says after 1, 2, 4, 8 ... 30 s "worker could not take
+     a task (failed tries: 4 in 7 s), next try in 8 s: DataError: value too long for type character varying(64)". With 56 characters: done at once. The limit is
+     64 less the colon and the digits of the process id. Nothing but that log says so (ISS-0079).
+  2. A MEMBERSHIP NUMBER is checked for 32 characters and then put in upper case, which makes some characters two: "ß" becomes "SS". 17 of them are 34 characters:
+     POST /api/users and PATCH /api/users/{id} answer 500 on PostgreSQL, 201 and 200 on SQLite. Nothing is stored of a refused one. bootstrap-partner ends
+     with a traceback for it.
+suspected_root_cause: |
+  1: app/orchestrator.py Orchestrator.__init__ (:252) takes the host name as it is. 2: app/identity.py MembershipNumber (:121): StringConstraints
+  compares max_length before to_upper. app/models.py MembershipHolder says that upper case can lengthen a character, and its column has room for it;
+  users, user_memberships and return_approvals do not.
+related:
+- ISS-0070
+- ISS-0079
+severity: low
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  1 was named by fixer-69 (ISS-0076), 2 found by Team 2 (2026-12-31). Not a duplicate: ISS-0070 is about a character that PostgreSQL cannot store, not about length;
+  both change MembershipNumber, so not side by side with it. ONE ISSUE: one rule, the length that counts is that of the value as it is stored.
+  SEVERITY low: a container has a host name of 12 characters, and Lodgr's own (docker-compose.yml) are containers. A Kubernetes pod can have 63, and so can a
+  machine named so by hand. It loses nothing: the tasks wait, and run with a shorter name. 2 takes a number nobody has.
+
+  LOOKED AT every column with a length in app/models.py that takes a value from outside; at its limit and one above: names (200), labels (100), file names after
+  masking (255), content types (100), forms (32), client ids and task types (64), the firm in the header. All others are checked before they are stored.
+
+  ROUTE: fixer. No rule of Team 1 is needed. The failing_tests ids are NOT YET WRITTEN: the fixer adds them in unit/, marked postgres where only that shows it
+  (rename freely, then update this list).
+  FOR THE FIXER, both tried on a throwaway copy (not committed):
+  - 1: cut the host name, not the whole id, so that the process id stays: socket.gethostname()[: 64 - len(pid)] + pid. queue.held compares locked_by with what
+    claim stored, so one place is enough, and attempts tells two equal names apart. With 200 characters the task is done.
+  - 2: a check after to_upper (AfterValidator). A number of 32 characters is still taken, 17 "ß" are 422 for both requests.
+  - SQLite may hold a longer number from before. It stays readable: the type is for what comes in.
