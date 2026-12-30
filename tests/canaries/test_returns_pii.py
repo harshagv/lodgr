@@ -33,7 +33,9 @@ from tests.m3_support import (
     Firm,
     approve,
     audit_text,
+    database_bytes,
     dry_run,
+    edit,
     export,
     export_content,
     flagged_fields,
@@ -179,3 +181,41 @@ def test_australia_return_flow_leaks_nothing(
     return_id = return_id_of(task)
     seen = full_flow(h, firm, return_id, task["id"])
     check(seen, log_buffer.getvalue(), [a.token for a in actors(firm)])
+
+
+def test_what_a_return_lacks_is_masked(
+    tmp_path: Path, harness_factory: Callable[..., Harness], start_simulator: Callable[..., str]
+) -> None:
+    """Golden: au-bas-2026q1. Sources: CLAUDE.md "Data protection"; ISS-0094; tests/m3_support.py item 6 (``missing`` of a
+    return is what its draft's task says). Four codes of Xero have an identifier in them, so the BAS cannot be computed and
+    ``missing`` names them. The return names them as the task does, with the identifier masked and the rest there to map,
+    also after an edit, to a viewer too. No identifier is in the database: what a return lacks is kept for good."""
+    sim = tmp_path / "sim"
+    shutil.copytree(golden(AU_DATASET) / "sim", sim)
+    data: dict[str, Any] = load_json(sim / "xero.json")
+    transactions = data["karri-joinery"]["BankTransactions"]
+    assert [transactions[i]["Type"] for i in (8, 9, 10, 14)] == ["RECEIVE"] * 4
+    transactions[8]["LineItems"][0]["TaxType"] = f"TFN {TFN}"
+    transactions[9]["LineAmountTypes"] = f"ACCOUNT NO {BANK}"
+    transactions[10]["CurrencyCode"] = f"PAN {PAN}"
+    transactions[14]["Type"] = f"RECEIVE AADHAAR {AADHAAR}"
+    (sim / "xero.json").write_text(json.dumps(data), encoding="utf-8")
+    h = harness_factory(LODGR_SIM_URL=start_simulator(sim))
+    firm = seed_firm(h, AU_DATASET, PEOPLE_AU)
+    task = request_draft(h, firm.preparer, firm, "BAS", "2026-07-01", "2026-09-30")
+    ret = get_return(h, firm.viewer, return_id_of(task))
+    entry = [{"field": "1B", "amount": "1.00", "note": "As per books"}]
+    edited = ok(edit(h, firm.preparer, ret["return_id"], ret["version"], entry), 200, "edit")
+
+    lacks = task["result"]["missing"]
+    kinds = ("RECEIVE/TFN ", "LineAmountTypes/ACCOUNT NO ", "CurrencyCode/PAN ", "RECEIVE AADHAAR ")
+    named = {kind: [m for m in lacks if m.startswith(f"mapping.xero:{kind}")] for kind in kinds}
+    assert {kind: len(found) for kind, found in named.items()} == dict.fromkeys(kinds, 1), lacks
+    shown = {
+        "task": json.dumps(task, ensure_ascii=False),
+        "return": json.dumps(ret, ensure_ascii=False),
+        "edited return": json.dumps(edited, ensure_ascii=False),
+        "database": database_bytes(h).decode(errors="replace"),
+    }
+    check(shown, "", [])
+    assert (ret["missing"], edited["missing"]) == (lacks, lacks)
