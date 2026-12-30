@@ -1,0 +1,50 @@
+id: ISS-0096
+title: 'Audit log: once its newest events are gone, or all of them, /api/audit/verify still says ok, and the last hash that would show it is in no export, although app/audit.py says so'
+kind: bug
+milestone: M3
+failing_tests:
+- tests/canaries/test_audit_anchor.py::test_a_return_export_carries_the_hash_of_its_own_audit_event
+- tests/canaries/test_audit_anchor.py::test_a_log_that_lost_its_newest_events_does_not_verify_against_an_anchor
+expected: |
+  CLAUDE.md "Audit trail": "hash-chained, append-only log ... Exportable for peer review and quality-control reviews." app/audit.py: "Removing the newest
+  rows is only detectable against an exported anchor (the last hash); exports include it for peer-review files." So a firm can get an anchor, keep it, and
+  find out later whether the log still goes back to it.
+actual: |
+  On 9978b8d. No part of app/ gives a hash of the chain out: of 45 events none has its hash in a return, a task, the list of returns or documents, /api/me or
+  /api/audit/verify. With a GSTR-3B approved and exported as JSON and as CSV (50 events) none is in the export records or in the two files. There is no export
+  of the log either.
+  GET /api/audit/verify after events were taken out in the database (SQLite, by hand, with the trigger removed):
+    all 45 there                         ok true, events 45
+    the five newest gone                 ok true, events 40
+    one from the middle gone as well     ok false
+    all gone                             ok true, events 0
+  On PostgreSQL TRUNCATE audit_events does the same without an error: ok true, events 0.
+  WHO CAN DO IT: only somebody with access to the database, or whoever puts back an older backup: the end of the log is then missing without any ill will,
+  and Lodgr says ok. No request reaches it: every SQL text in app/ is fixed, and nothing in the product deletes or empties these tables.
+suspected_root_cause: |
+  app/audit.py, docstring: the anchor was planned with the skeleton (0f8a781) and not built with the exports of M3. verify() (:89) starts at the first event
+  it finds and has nothing to compare the last one with; an empty log is a sound chain.
+related:
+- ISS-0029
+severity: low
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  Team 2, 2026-12-31. Found while checking a note of fixer-67, that TRUNCATE is not refused on PostgreSQL. Not a duplicate: no issue, open or resolved, is
+  about an anchor or an export of the log.
+  SEVERITY low: it takes access to the database, and nothing wrong is given out by itself. The site says "An audit trail the client firm can verify"
+  (site/src/components/Firms.astro); that holds for changes, not for a missing end.
+
+  TRUNCATE ALONE IS NO ISSUE, and no trigger against it is proposed. The guard is described as what it is ("database triggers reject UPDATE and DELETE",
+  app/models.py), all fourteen tables behave alike, and the role that may TRUNCATE is the owner of the tables: it may switch the triggers off as well
+  (tried). Such a trigger stops a slip, not a person; an anchor shows both. If somebody wants it all the same: FOR EACH STATEMENT, after ISS-0075, which
+  rewrites these statements. ISS-0097 proposes to empty the scratch database of the tests with TRUNCATE; the two would have to be agreed on.
+
+  ROUTE: Team 1 first (what an export shows), then a fixer. The failing_tests ids are NOT YET WRITTEN (rename freely, then update this list).
+  PROPOSED, not tried:
+  - The export record of a return shows the hash of its own audit event (return.exported). It covers every event before it, and it belongs to the firm
+    itself. The last hash of the whole chain would not do: it is one chain across firms, and verify leaves its head out on purpose (app/api.py :1145).
+  - GET /api/audit/verify takes such a hash and says whether the chain still has it. One of another firm: the same answer as one that is not there.
+  - An export of the firm's own events for a peer review is a build of its own and not part of this. Until it is there, the docstring should not say
+    that exports include the anchor.
