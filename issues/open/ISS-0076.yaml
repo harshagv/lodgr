@@ -67,3 +67,16 @@ notes: |
 
   TEAM 2 (2026-12-26, main 032d2c4): 915de53 made the first such pair (REVISIONS["ledger_vs_feed"] 1 and 2), and the last point
   holds: with a record of 1 stored after one of 2, older_computation is true. Tried with the records alone, not with two workers.
+
+  TEAM 2 (2026-12-31, 9978b8d): READY, nothing to wait for, no rule or test of Team 1 needed. Tried again on SQLite with the real agents, all as above:
+  - The draft: B gives 46,400.00 / 8,100.00 / 8,100.00; a second register that disagrees and a redraft give unknown; A stores: the three figures again,
+    ok, nothing missing, no flag, older_computation false. (In 1 above the second register was one that agreed.)
+  - The reconciliation: B with all documents 84,733.95, then A's 267,224.07, without the September statement.
+  - The upload: two document.classified for one upload.
+  Line references are right. TWO DOCSTRINGS go out of date with the fix, not one: withdrawals.record_task, and app/computations.py, "At the same moment"
+  (:27, "when two workers complete one task, the last record belongs to the result that stays").
+  WITH ONE WORKER NOTHING CHANGES: only a worker that is free ends a lease (app/orchestrator.py :395). With two, a run that takes more than ten minutes
+  each time is never stored and is "failed" after the third lease, where today its first result stays. None is known but the made-up input of ISS-0090.
+  TWO PLACES IN _process() MUST STAY APART: held() gives None for "not mine any more", which is no failure. Neither _fail() nor the last log line
+  ("task ... -> ok") may follow it.
+  SIDE BY SIDE with ISS-0065 (other functions of the same files) and with ISS-0075 (app/db.py) it can be built.
