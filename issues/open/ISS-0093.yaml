@@ -60,7 +60,7 @@ notes: |
       one alone closes a gap                                   1,345               847                      16,461
     Each kind is wrong about as often for each right result that would have the note. The wrong ones of the last row are older than ISS-0091.
     FOR TEAM 1 TO RULE. RECOMMENDED: the note for one alone too. It says the same, and is on four times as many of the wrong totals. The cost: with accounts
-    like mine about one right result in thirteen has a note, instead of one in 76; with files of whole days hardly any.
+    like mine about one right result in 14 has a note, instead of one in 76. It takes several files with lines of one and the same day.
 
   ALSO FOR TEAM 1, in the same docstring (tests/scenarios/au/test_ledger_vs_feed_au.py); Team 1 has them since 2026-12-30:
   a. THE ROW OF line_order_not_settled says "A statement of the day before or after settles it." Tried, 58,321 ok runs with that finding, one
