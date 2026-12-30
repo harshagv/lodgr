@@ -187,7 +187,7 @@ Rows added (date, signed amount, Closing Balance):
 | 5a two months each | July and August; August and September | section 1 exactly; August's four lines on the later upload set aside |
 | 5b one line more | August up to the 18th; all of August; July; September | section 1 exactly; the three lines of 5, 10 and 18 August on the later upload set aside |
 | 5c a year and its months | one export from June to October, newest first; July; August; September | section 1 exactly; the twelve lines of the period on the later uploads set aside (not the lines of June and October, which are outside it) |
-| 5d saved again | the quarter, and the same with CRLF line endings | section 1 exactly; lines 2-13 of the second set aside |
+| 5d saved again | the quarter, and the same with CRLF line endings, or the very same file once more | section 1 exactly; lines 2-13 of the second set aside |
 | 5e newest first | July, or the whole quarter, newest first (two lines on 31 July) | section 1 exactly; no finding |
 | 5f back to the balance it had | 20 July alone; and its copy; and, listed newest first, with the day before | bank net -500.00 + 500.00 = **0.00**, two lines missing in books, never four. Alone the day can start at 1,500.00 (out, back) or at 1,000.00 (back, out): opening and closing **null**, `line_order_not_settled`. With the day before: **1,500.00** and **1,500.00** |
 | 5g two equal payments | July and August with the second payment, and September; or September's statement has all of August too | vouchers 8 and 9 both matched (9 matches, duplicates 0.00); closing 5,84,733.95 - 25,000.00 = **5,59,733.95**; bank net **59,733.95** = 15,923.95 + 18,000.00 (unpresented) + 34,810.00 - 9,000.00 |

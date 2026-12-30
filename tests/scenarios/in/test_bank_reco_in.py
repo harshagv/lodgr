@@ -424,11 +424,13 @@ def test_overlapping_bank_statements(
         _assert_findings(*ordered[1:], _finding("repeated_lines", copies))
 
 
-def test_same_statement_exported_twice(run_statements: Runner) -> None:
-    """Golden: in-reco-2026q2 README 5d. The quarter's twelve lines saved again with CRLF line endings are
-    a re-upload, not twelve more payments: golden figures, lines 2-13 of the second file named."""
+@pytest.mark.parametrize("crlf", [("again.csv",), ()], ids=["saved-again", "same-file"])
+def test_same_statement_exported_twice(run_statements: Runner, crlf: tuple[str, ...]) -> None:
+    """Golden: in-reco-2026q2 README 5d. The quarter's twelve lines saved again with CRLF line endings, or the
+    very same file uploaded twice, are a re-upload, not twelve more payments: golden figures, and lines 2-13 of
+    the second file are named, so that nobody has to wonder what became of it."""
     statements = {"quarter.csv": QUARTER, "again.csv": QUARTER}
-    (ordered,) = run_statements(statements, [list(statements)], crlf=("again.csv",))
+    (ordered,) = run_statements(statements, [list(statements)], crlf=crlf)
     _assert_golden(ordered, statements)
     _assert_findings(*ordered[1:], _finding("repeated_lines", _at("again.csv", *range(2, 14))))
 
