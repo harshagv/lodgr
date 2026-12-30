@@ -56,7 +56,7 @@ related:
 - ISS-0066
 severity: medium
 needs_human: false
-claimed_by: team1
+claimed_by: null
 attempts: []
 notes: |
   Team 1's question 8 in ISS-0062, cases a and c; reproduced by Team 2 (2026-12-23). Not a duplicate. Case b
@@ -71,13 +71,12 @@ notes: |
   matters, when the redraft is refused until 20 entries are cleared and the step needed is the missing
   GSTR-2B. If only one is built, a matters more.
 
-  ROUTE: Team 1 first (the failing_tests ids are NOT YET WRITTEN; rename freely, then update this list), and
-  item 6 says at its end that these cases are not tested. Then a fixer. READY: ISS-0066, which this waited for, is
+  ROUTE: Team 1 first (DONE 2026-12-30, last note), then a fixer. READY: ISS-0066, which this waited for, is
   merged. The refusal of ISS-0064 follows the flag by itself, nothing to change there.
   KEEP: a document that gave any figure stays flagged until a redraft, also one with no line to cite.
 
   TEAM 2 (2026-12-25, main 807fc9d): case d added, seen by fixer-55 in ISS-0013 (WITHDRAWALS) and reproduced through the
-  API. Its test is NOT YET WRITTEN either. It is the likeliest of the three: any month with a reverse-charge invoice, an
+  API. It is the likeliest of the three: any month with a reverse-charge invoice, an
   amendment, an ISD credit or an import needs 4(A)(5) by hand until a CA has ruled. The way out is the same. Line
   reference to _registers_disagree updated; a and c not tried again.
 
@@ -101,3 +100,57 @@ notes: |
   - FOR THE FIXER: return_missing holds a list of names and the draft's task, and init_db adds no column to a table that exists. So which documents are
     only a reason, and for which figures, needs a table of its own, with a row where store_version() writes the one of return_missing.
     Drafts from before have none: for them today's flag stays.
+
+  TEAM 1 (2026-12-30, main dc8eff5): RULED, and the tests are written. The contract is item 6 of tests/scenarios/test_document_withdrawal.py,
+  "Figure by figure"; it decides wherever this is shorter. The last draft decides which figures a document GAVE (computed with it, a 0.00
+  that cites nothing too) and for which it was only a REASON (unknown because of it). Withdrawn, it flags the return while it gave any
+  figure, whatever was set by hand since, or while a figure it is a reason for is unknown now. Nothing else counts.
+  1. Case a: both uploads are only a reason, whichever is withdrawn. Costs nothing that was found.
+  2. Case c: the last figure a document is a reason for lifts it, whatever else is unknown; clearing one brings back the documents behind
+     that one only. Cost: the draft has to record it figure by figure. The review answer is then the one for unknown figures.
+  3. Case d: ONLY A REASON. On in-reco-2026q2's reverse-charge files a draft without the GSTR-2B has the same figures as one with it, and so has
+     one without the register: 4(A)(5) is the only row from either, and is unknown as a whole. In the ordinary golden month both
+     give that row and nothing else. Cost: 4(A)(5) was probably worked out by hand from that very GSTR-2B, and after the
+     withdrawal only the red flag "untraced" and the preparer's note tell the approver.
+  4. A document that gave one figure and is a reason for another stays until a redraft (decision 7). Cost: all entries are cleared first.
+  5. Drafted before the record: today's flag, through edits too, until drafted again. Cost: there the way out stays clear and redraft.
+  6. An export is flagged for documents that gave a figure of the version exported, as follows from ISS-0062 and ISS-0066: none of its figures
+     is unknown. Exports made before the fix keep what is recorded with them. Cost: as 3.
+  7. A BAS has none of the cases: no upload is read for it. Tried complete, without an organisation and without an answer from Xero, with every
+     upload withdrawn: not flagged. So no test.
+
+  TESTS: 22 cases in tests/scenarios/test_withdrawn_reasons.py. The 14 above fail today. These 8 pass and have to go on passing:
+  test_entering_what_a_document_left_unknown_lifts_the_flag[uploaded-twice-first-withdrawn],
+  test_a_document_that_gave_a_figure_stays_beside_those_that_gave_none[nothing-to-cite], test_a_redraft_in_between_has_reasons_of_its_own,
+  test_a_reason_that_became_a_source_stays, test_what_lifts_it_for_one_return_does_not_for_another (2 cases),
+  test_a_return_drafted_before_the_record_keeps_its_flag, test_an_uncited_source_from_before_the_record_stays.
+
+  FOR THE FIXER, by a trial build that passes all of them (not committed). With it 3,017 unit tests and 160 on PostgreSQL pass
+  as they are, so NO UNIT CASE HAS TO CHANGE, and the acceptance suite fails only for ISS-0038 (2) and ISS-0093 (21), on both databases.
+  - The computation says it, because nothing else can: for each figure the uploads behind it, known or unknown. In app/returns/gstr3b.py
+    Sources.used is one set for the whole form; the sales register and the match need one each. The match's is what it says it used
+    (MatchUnknown.documents, PeriodMatch.documents) and what missing names as document:<id>.
+  - It goes the way of documents_used: FormDraft, the agent's result (never stored in the task), DraftReturn. Orchestrator._run_agent validates a
+    copy that lacks excluded fields, so it has to be put back there, as documents_used is.
+  - A table of its own, append-only (_APPEND_ONLY in app/db.py): return, version, that mapping. A row in store_version() each time a version becomes
+    the current one; an edit carries on the mapping of the version it changed. null when there is none: a computation that does not say, a
+    return from before. Read the newest row of the return, and only if it is of the current version, as recorded_for() does. Not the first row
+    of a version: a redraft can give the same version from other documents.
+  - after_edit() needs the figures after the edit, not only missing: recorded, minus the reasons that gave nothing, plus the reasons for figures
+    unknown now. Subtract, do not build the set anew: what the record does not know then stays. With null, today's rule.
+  - GAVE is computed_amount, not amount, status or lineage: an edited figure still rests on the document, and a 0.00 may cite nothing.
+  - THE TRAP: store_version() (app/returns/service.py:315) adds what missing names to the documents, and an edit carries on the whole missing of its
+    draft (ISS-0066). Unless that is left out for an edit with a record, case c stays as it is, however right after_edit() is.
+  - Nothing to change in check_return, check_returns, record_export, lock_documents, the refusal, missing or REVISIONS (no figure and no red flag of
+    a figure changes). A task keeps its flag.
+  - TEXT: README.md "Withdrawing a document" ("if the return is still flagged once no figure is unknown, redraft it": now only for a document that
+    gave a figure, or a return drafted before); the docstring of after_edit().
+  - ONLY FOR unit/: that the new table refuses UPDATE and DELETE on both databases, and that a computation which does not say is flagged as today.
+  SIDE BY SIDE: with ISS-0075 yes (both touch app/db.py: this one adds a line to _APPEND_ONLY, that one changes init_db; the new table makes its fourteen
+  locks fifteen). With ISS-0076 yes (both touch app/orchestrator.py, other functions, and docstrings of app/withdrawals.py). Not with ISS-0094, which
+  also changes store_version().
+
+  MEASURED (scripts not committed): 440 random sequences of uploads, withdrawals, drafts, entries, clears, reviews, exports and reopenings, two months of
+  one client, 18,568 states, against a model written from the contract alone. The trial's flag is the model's in every state. Today's is
+  too long in 505 and never too short; all else is the same, but for 8 reviews that go through. With the record taken away after a
+  draft, as at an upgrade, it is too long in 58 and never too short. Of 23 wrong builds each fails at least one of the 22 cases.
