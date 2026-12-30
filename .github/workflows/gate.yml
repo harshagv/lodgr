@@ -56,10 +56,11 @@ jobs:
 
   # ISS-0037: the acceptance suite on PostgreSQL must give what it gives on SQLite (same tree,
   # both databases; known failures are held to their issues by the gate job). The service
-  # database is scratch: every acceptance test drops every table in it.
+  # database is scratch: every acceptance test drops every table in it. The script runs both at the
+  # same time; the limit is for a run that hangs, so keep it at about twice what the job takes.
   postgres-acceptance:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     services:
       postgres:
         image: postgres:17

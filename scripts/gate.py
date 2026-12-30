@@ -26,6 +26,7 @@ import subprocess
 import sys
 import tempfile
 import xml.etree.ElementTree as ET
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from fnmatch import fnmatch
 from pathlib import Path
@@ -63,9 +64,17 @@ class Gate:
         print(f"  note {message}", flush=True)
 
 
-def run(cmd: list[str], *, cwd: Path = ROOT, env: dict[str, str] | None = None) -> int:
+def run(
+    cmd: list[str], *, cwd: Path = ROOT, env: dict[str, str] | None = None, log: Path | None = None
+) -> int:
+    """Run ``cmd`` and return its exit code; what it prints goes to ``log`` when one is given."""
     print(f"$ {' '.join(cmd)}", flush=True)
-    return subprocess.call(cmd, cwd=cwd, env=env)  # noqa: S603 - fixed argv, no shell
+    if log is None:
+        return subprocess.call(cmd, cwd=cwd, env=env)  # noqa: S603 - fixed argv, no shell
+    with log.open("wb") as output:
+        return subprocess.call(  # noqa: S603 - fixed argv, no shell
+            cmd, cwd=cwd, env=env, stdout=output, stderr=subprocess.STDOUT
+        )
 
 
 def git(*args: str) -> str:
@@ -188,14 +197,18 @@ def step_deps(gate: Gate, offline: bool) -> None:
         gate.fail("deps", "pip-audit reported vulnerable or unresolvable dependencies")
 
 
-def run_acceptance(tree: Path, out: Path) -> dict[str, str]:
-    """Run tests/ in ``tree``; return {test id: passed|failed|error|skipped}."""
+def run_acceptance(
+    tree: Path, out: Path, *, environ: Mapping[str, str] | None = None, log: Path | None = None
+) -> dict[str, str]:
+    """Run tests/ in ``tree``; return {test id: passed|failed|error|skipped}. ``environ`` replaces this
+    process's environment, and ``log`` receives what pytest prints (scripts/acceptance_postgres.py)."""
     out.parent.mkdir(parents=True, exist_ok=True)
     if out.exists():
         out.unlink()
     if not (tree / "tests").is_dir():
         return {}
-    env = {**os.environ, "LODGR_MODE": "test", "PYTHONDONTWRITEBYTECODE": "1"}
+    inherited = os.environ if environ is None else environ
+    env = {**inherited, "LODGR_MODE": "test", "PYTHONDONTWRITEBYTECODE": "1"}
     code = run(
         [
             PY,
@@ -210,6 +223,7 @@ def run_acceptance(tree: Path, out: Path) -> dict[str, str]:
         ],
         cwd=tree,
         env=env,
+        log=log,
     )
     if code not in (0, 1, 5) and not out.exists():
         raise RuntimeError(f"acceptance run in {tree} crashed (pytest exit {code})")
