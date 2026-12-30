@@ -1,0 +1,45 @@
+id: ISS-0099
+title: 'python -m app serve does not hear SIGTERM or Ctrl-C while it waits for the database at its start: by hand only kill -9 ends it, Docker kills it after 10 seconds'
+kind: bug
+milestone: M3
+failing_tests:
+- unit/test_serve.py::test_a_start_that_waits_for_the_database_can_be_stopped
+expected: |
+  Lodgr can be stopped at any time, also while it starts, as the worker can.
+actual: |
+  On 0a0949a, with processes. The signal was sent after 3 to 4 s and the process looked at for 11 s:
+                                                                       serve, SIGTERM and Ctrl-C      worker, SIGTERM    worker, Ctrl-C
+    PostgreSQL, a table is missing, a transaction that wrote                still there                  ends at once       ends at once
+      to one it refers to is open ("next try in 2 s" in the log)
+    a server that takes the connection and never answers                    still there                  ends at once       ends at once
+    SQLite, another process holds the file                                  still there                  ends at once       still there
+    nothing listens on the port                                     ends by itself after 1 s, exit 1, both
+  A second signal changes nothing. When the table is free again it goes on at its next try, up to 30 s later, and then ends as it was told.
+  Nothing is lost by a kill: what a start has begun is rolled back (ISS-0075).
+suspected_root_cause: |
+  app/__main__.py _serve() (:68) gives uvicorn the name of create_app. uvicorn takes over both signals first, only notes them, and then calls create_app, which
+  runs init_db (app/api.py :142) in the same thread. Nobody looks at the note until that is through. The worker calls init_db before it sets its handlers.
+related:
+- ISS-0072
+- ISS-0075
+severity: low
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  Named by fixer-68 in ISS-0075, tried by Team 2 (2026-12-31). Older than ISS-0075. Not a duplicate.
+  SEVERITY low: it takes a stop within a start that waits, and make down and make dev kill after 10 s. A worker and Ctrl-C with a busy SQLite file is no part of
+  this: SQLite waits outside Python, for 30 s at most.
+
+  ROUTE: fixer. The failing_tests id is NOT YET WRITTEN: the fixer adds it in unit/ (rename freely, then update this list). A server that never answers needs no
+  PostgreSQL: a socket of the test's own that listens is enough.
+  FOR THE FIXER, tried on a throwaway copy (not committed): without --reload call create_app() first and give uvicorn the app. serve then ends at once in both
+  cases of PostgreSQL above, by either signal, and still by itself when nothing listens. With --reload uvicorn needs the name; leave that as it is.
+  Look at the log of a start then: uvicorn sets up its own logging after create_app instead of before it.
+
+  A START THAT WAITS NEVER GIVES UP, by choice of ISS-0075: with a table in use by others it tries again after 1, 2, 4 ... 30 s, without end, and says so in the log
+  each time. RECOMMENDED by fixer-68, the orchestrator and Team 2: keep it so. It goes on by itself once the other one is through, and giving up would only make
+  Docker start it again to wait anew. COST: a psql session left open after a write, or a backup under way (pg_dump, for a guard that has to be put right),
+  keeps an upgrade waiting for as long as it lasts. No human has decided this; nothing waits for an answer.
+  ALSO, one sentence for README "Upgrading": if the log says "cannot set up the tables while others use them", something still has the database open (an old
+  Lodgr, a psql session, a backup); Lodgr goes on by itself once it is closed.
