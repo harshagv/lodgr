@@ -176,7 +176,7 @@ For a CA to confirm: that a document the later register no longer has must be de
 rather than taken as removed; and that two document numbers of one supplier, type and year that differ only in
 upper and lower case are one document (4l-4q).
 
-## 5. Bank statements that overlap, are exported again or do not run on (ISS-0057, added 2026-12-31, awaiting CA sign-off)
+## 5. Bank statements that overlap, are exported again or do not run on (ISS-0057, ISS-0108, added 2026-12-31, awaiting CA sign-off)
 
 Built in the tests from the three bank statements of section 1 and the rows below, against the unchanged Tally
 export. Rules: `tests/scenarios/in/test_bank_reco_in.py`, "The bank statements". The layout is still Lodgr's
@@ -195,6 +195,10 @@ Rows added (date, signed amount, Closing Balance):
 | 5g second payment | 10/08/2026 | -25,000.00 | 7,05,989.50; every later balance is 25,000.00 lower than in section 1 |
 | 5j | 19/07; 20/07; 21/07; 22/07/2026 | +10,000.00; -500.00, +500.00, -500.00, -200.00; +700.00; -50.00 | 10,000.00; 9,500.00, 10,000.00, 9,500.00, 9,300.00; 10,000.00; 9,950.00 |
 | August's opening row, closing row | 01/08/2026, 31/08/2026 | none | 5,19,989.50, 7,67,224.07 |
+| 5p-5s in, out | 20/07/2026 | +500.00, then -500.00 | 1,500.00, then 1,000.00 (the two lines of 5f, the other way round) |
+| 5s before them | 20/07/2026 | -200.00, then -500.00 | 1,500.00, then 1,000.00 (so 1,700.00 at the start) |
+| 5t | 30/06/2026; 05/08/2026 | +500.00, -500.00; +200.00 | 1,500.00, 1,000.00; 1,700.00 |
+| 5p-5t balance rows | as said there | none | as said there |
 
 | Variant | Statements | Expected |
 |---|---|---|
@@ -215,6 +219,15 @@ Rows added (date, signed amount, Closing Balance):
 | 5m opening and closing rows | the quarter; August with both rows | section 1 exactly; August's four lines on the later upload set aside, the two rows named nowhere |
 | 5n opening row, first line missing | August's opening row, then the lines from the 10th; period August | **unknown**: 5,19,989.50 against 7,30,989.50 + 25,000.00 = 7,55,989.50; missing **2,36,000.00** |
 | 5o a blank balance | the quarter with 10 August's Closing Balance blank | **unknown**, that document named as unreadable |
+| 5p a day and its balance rows | 20 July, in and out, with rows of 1,000.00 or of 1,500.00: before and after the lines, on the 20th or on the 1st and the 31st; only before, on the 20th or the 19th; only after, on the 20th; listed oldest or newest first | as listed the day runs 1,000.00, 1,500.00, 1,000.00; from the bottom 1,500.00, 1,000.00, 1,500.00. A row of 1,000.00 fits only the first, one of 1,500.00 only the second. Opening and closing are the row's balance, net **0.00**, no finding |
+| 5q rows that settle nothing | the same two lines with a row of 1,500.00: only after them, on the 21st; only before them, on the 1st; between them; in a file of its own | as 5f alone: both **null**, `line_order_not_settled` |
+| 5r rows that fit neither way | a row of 1,000.00 before the lines and one of 1,500.00 after them | **unknown**: 1,000.00 + 500.00 - 500.00 is not 1,500.00; **500.00** missing |
+| 5s the rows and another file | (1) -200.00, -500.00, +500.00; and the day with rows of 1,000.00 | the first file closes at 1,500.00, the second starts at 1,000.00, so its +500.00 is the first one's last line: four lines, 1,700.00 - 200.00 - 500.00 + 500.00 - 500.00 = **1,000.00**, net **-700.00**; one line set aside |
+| | (2) the two lines without rows; and with rows of 1,000.00 | two lines, **1,000.00** and **1,000.00**; two set aside |
+| 5t a month missing beside it | 30 June with rows of 1,000.00; August from 1,700.00 - 200.00 = 1,500.00; period June to August | **unknown**: 1,000.00 on 30 June, 1,500.00 before 5 August; missing **500.00** |
+
+5p-5t follow the user's decision of 2026-12-31 on ISS-0108: the balance rows of a one-day statement say which way
+it runs. 5q is Team 1's ruling: what may be the balance of another time settles nothing.
 
 For a CA to confirm: that a run with a break beside the period is still a result (5i), with the finding, and
 not refused.

@@ -159,8 +159,9 @@ plus the lines between them.
   where all of a day stand on one side of the others, next to the day before or after), because a day that comes
   back to a balance it had runs on without the missing one, or because a day can be read in the other
   direction; lines on two statements that are not the same ones, when they net to nil or when one statement
-  lies whole in the other, even if it might as well overlap its end: counted once, they can leave the total
-  wrong; that the gap named is the one where the statement is missing: the balances may fit better elsewhere, and
+  lies whole in the other, even if it might as well overlap its end: counted once, they can leave too few
+  lines and the total wrong, and beside a third statement that begins or ends within a day also too many
+  (ISS-0102; statements that hold whole days avoid both); that the gap named is the one where the statement is missing: the balances may fit better elsewhere, and
   then a statement with every balance for the whole period shows it, mostly also one for the days named; a
   statement missing at the edge of the period, beside a repeat in doubt outside it, when one way to
   count those lines runs on to the period, or beside a day whose order is not settled. The feed lines
