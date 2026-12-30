@@ -1,12 +1,12 @@
-"""Bank reconciliation, India (ISS-0010, ISS-0057): bank statement lines vs the Tally bank ledger.
+"""Bank reconciliation, India (ISS-0010, ISS-0057, ISS-0108): bank statement lines vs the Tally bank ledger.
 
 Interface: tests/scenarios/in/test_bank_reco_in.py (docstring) and tests/m2_support.py item 5.
 
 - Bank side: every line of the client's ``bank_statement`` documents (India layout) dated in the
   period; signed amount = Deposit - Withdrawal. The statements' lines must form one run of one account, by
   the rules of every country (app/reconcile/statement_run.py); ``data.statement_findings`` says where they
-  do not and what else was found. A row that moves nothing (an opening or closing balance) is no line: it is
-  only held against the rows beside it in its own file (:func:`bank_run`).
+  do not and what else was found. A row that moves nothing (an opening or closing balance) is no line; what it
+  says of its own file is the work of app/reconcile/balance_rows.py.
 - Book side: every Tally voucher dated in the period with a line on the ledger named by
   ``profile.tally_bank_ledger``; signed amount = -(that line's AMOUNT). The vouchers come from the
   client's uploaded Tally export(s), else from the ``tally`` connector for ``profile.tally_company``.
@@ -24,15 +24,15 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from functools import partial
-from itertools import pairwise
 from typing import Any
 
 from app.agents.base import AgentContext
 from app.connectors import ConnectorNotVerified
+from app.reconcile.balance_rows import run_of
 from app.reconcile.bank_statement_in import StatementLine as Row
 from app.reconcile.bank_statement_in import UnreadableStatement, parse_statement
 from app.reconcile.ledger_vs_feed_sources import StatementLine
@@ -44,7 +44,7 @@ from app.reconcile.statement_findings import (
     why_unusable,
     with_findings,
 )
-from app.reconcile.statement_run import BREAK, Finding, StatementRun, build_run
+from app.reconcile.statement_run import Finding, StatementRun
 from app.reconcile.tally import BankVoucher, TallyUnavailable, UnreadableExport, bank_vouchers, fetch_export
 from app.schemas import AgentResult, Outcome
 from app.task_types import ReconcileRequested
@@ -252,49 +252,12 @@ def _bank_side(ctx: AgentContext, docs: list[DocumentInfo], payload: ReconcileRe
 
 
 def bank_run(statements: Sequence[Statement], start: date, end: date) -> StatementRun:
-    """The run that the statements' lines form in the period, and what is to be said about it. Rows that move
-    nothing are taken out first, or a month's own opening row would hide that its lines are those of the
-    year's statement. Where such a row does not run on with the one before or after it in its file, lines are
-    missing from that file: a break like any other, which leaves the run usable only beside the period."""
-    lines: list[list[StatementLine]] = []
-    breaks: list[Finding] = []
-    for document_id, rows in statements:
-        lines.append([_line(document_id, row) for row in rows if not row.balance_only])
-        for before, after in _breaks_beside_balance_rows(rows):
-            pair = (_line(document_id, before), _line(document_id, after))
-            breaks.append(Finding(BREAK, pair, (before.closing_balance, _opening(after))))
-    run = build_run(lines, start, end)
-    breaks = [f for f in breaks if f.lines[0].date <= end and f.lines[1].date >= start]
-    inside = [f for f in breaks if f.lines[0].date >= start and f.lines[1].date <= end]
-    if inside:  # when unknown, only what makes it so
-        return replace(run, findings=(*inside, *(() if run.usable else run.findings)), usable=False)
-    return replace(run, findings=(*breaks, *run.findings)) if run.usable else run
+    """The run that the statements' lines form in the period, and what is to be said about it."""
+    return run_of([[_line(document_id, row) for row in rows] for document_id, rows in statements], start, end)
 
 
 def _line(document_id: str, row: Row) -> StatementLine:
-    return StatementLine(document_id, row.line, row.date, row.amount, row.closing_balance)
-
-
-def _opening(row: Row) -> Decimal:
-    """The balance before this row."""
-    return row.closing_balance - row.amount
-
-
-def _breaks_beside_balance_rows(rows: Sequence[Row]) -> list[tuple[Row, Row]]:
-    """Where a balance row of a file does not run on with the row before or after it, in the bank's order."""
-    listed = list(rows)
-    moving = [i for i, row in enumerate(listed) if not row.balance_only]
-    top, bottom = (moving[0], moving[-1] + 1) if moving else (0, 0)
-    # Oldest first; newest first; or newest first, but with the opening row at the top and the closing one at
-    # the bottom. The dates show which. Where they do not (all one day, or in no order), it is the way in which
-    # the lines run on best, and then the balance rows.
-    ways = [listed, listed[::-1], listed[:top] + listed[top:bottom][::-1] + listed[bottom:]]
-    by_date = [sorted(way, key=lambda row: row.date) for way in ways]
-    shown = [way for way, dated in zip(ways, by_date, strict=True) if way == dated] or by_date[:2]
-    apart = [[(a, b) for a, b in pairwise(way) if a.closing_balance != _opening(b)] for way in shown]
-    beside = [[(a, b) for a, b in pairs if a.balance_only or b.balance_only] for pairs in apart]
-    best = min(range(len(shown)), key=lambda n: (len(apart[n]) - len(beside[n]), len(beside[n])))
-    return beside[best]
+    return StatementLine(document_id, row.line, row.date, row.amount, row.closing_balance, row.balance_only)
 
 
 def _bank_line(line: StatementLine) -> BankLine:

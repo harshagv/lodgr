@@ -105,6 +105,7 @@ class StatementLine:
     date: date
     amount: Decimal
     balance: Decimal | None
+    balance_only: bool = False  # it moves nothing: an opening or closing balance row, not a line
 
 
 def parse_statement(document_id: str, raw: bytes) -> list[StatementLine]:

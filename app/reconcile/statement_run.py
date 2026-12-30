@@ -1,13 +1,14 @@
 """One continuous run of bank statement lines out of a client's uploaded statements (ISS-0056, ISS-0058,
-ISS-0059, ISS-0061, ISS-0090, ISS-0091, ISS-0093, ISS-0109).
+ISS-0059, ISS-0061, ISS-0090, ISS-0091, ISS-0093, ISS-0108, ISS-0109).
 
 The contract is tests/scenarios/au/test_ledger_vs_feed_au.py, "The bank statements": put the lines in
 the bank's order, count a line that two statements share once, and check that every stated balance
 follows from the stated balance before it. This module is pure: no I/O, no text for the user.
 
 1. **Direction** (:func:`_read`). Each statement is read oldest first. Its dates show its direction;
-   where they cannot (all one day, or in neither order) its balances do. When the balances run on both
-   ways the statement is kept as *undirected* and step 3 looks for evidence around it.
+   where they cannot (all one day, or in neither order) its balances do, or the caller says that it is
+   oldest first (app/reconcile/balance_rows.py). When the balances run on both ways the statement is kept
+   as *undirected* and step 3 looks for evidence around it.
 2. **Overlaps** (:func:`_assemble`). Two statements share lines when one lies whole inside the other,
    or the end of one is the start of the other, compared as sequences of (date, amount); a blank balance
    says nothing. A shared line that both state proves it (:func:`_relate`), but not where the account
@@ -258,10 +259,12 @@ def _read(lines: Sequence[StatementLine]) -> tuple[list[StatementLine], bool]:
 # -- 2. Overlaps -----------------------------------------------------------------------------------
 
 
-def _blocks(statements: Sequence[Sequence[StatementLine]]) -> list[_Block]:
+def _blocks(statements: Sequence[Sequence[StatementLine]], ordered: Collection[int]) -> list[_Block]:
     """One block per distinct statement; statements whose lines are all the same share one, and what shows the
     direction of one of them shows it of all."""
-    read = [(n, *_read(lines)) for n, lines in enumerate(statements) if lines]
+    read = [
+        (n, *((lines, True) if n in ordered else _read(lines))) for n, lines in enumerate(statements) if lines
+    ]
     cells = {(s.date, s.amount, s.balance) for _, lines, _ in read for s in lines}
     # Numbered by content, not by upload, so that sorting by id is the same whatever came first. Of
     # one date and amount the blank one has the highest number.
@@ -1154,10 +1157,13 @@ def _set_aside(blocks: list[_Block]) -> list[StatementLine]:
     return [line for _, line in sorted(copies, key=lambda c: (c[0], c[1].line))]
 
 
-def build_run(statements: Sequence[Sequence[StatementLine]], start: date, end: date) -> StatementRun:
+def build_run(
+    statements: Sequence[Sequence[StatementLine]], start: date, end: date, ordered: Collection[int] = ()
+) -> StatementRun:
     """The run of the period ``start`` to ``end`` that ``statements`` (each a statement's lines as it
-    lists them, in upload order) form, and what is to be said about it."""
-    blocks, relations, untried = _assemble(_blocks(statements))
+    lists them, in upload order) form, and what is to be said about it. Those whose positions are in
+    ``ordered`` are known to be oldest first, by more than their lines."""
+    blocks, relations, untried = _assemble(_blocks(statements, ordered))
     lines, undecided, by_fit = _arrange(blocks, relations)
     low = bisect_left(lines, start, key=_date)
     high = bisect_right(lines, end, key=_date)

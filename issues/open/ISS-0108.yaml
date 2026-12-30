@@ -68,3 +68,20 @@ notes: |
     the opening and closing balance are wrong now (3 have a break named), 1 of which was right and 7 null. The lines are right in all 8. "Not detectable" says so.
   FOR THE FIXER: a build with these rules passes all cases. test_balance_row_that_may_mislead_settles_nothing and test_balance_rows_that_fit_neither_order_are_a_break pass today and have to stay so.
   The copy without the rows needs ISS-0109's cause gone in _blocks() too (a set of lines is directed if one of its copies is). REVISIONS["bank"] goes up. README, "The bank statements": say it.
+
+  FIXER-75 (2026-12-31, branch fix/ISS-0108-own-balance-rows, on top of ISS-0109).
+  BUILT. The balance rows have a home of their own, app/reconcile/balance_rows.py, on the shared StatementLine (new field balance_only), so that Australia can use it (ISS-0107); bank.py only hands
+  over its rows. A file of one day whose rows leave one order goes to build_run() oldest first, and `ordered` says so. Everything else is read as before. With ISS-0109's repair a copy without the
+  rows needs nothing more here. REVISIONS["bank"] is 3; "ledger_vs_feed" stays. README follows with ISS-0102.
+  ONE MORE KIND OF FILE IS READ: "one at each end of the lines, of whatever days" holds also where the two rows bear a day that fits neither place (both the day of the export, say). Sorted by date they stood
+  on one side of the lines, a false break where the lines move the balance. Now they may stand where the file has them.
+  CHECKED against an answer worked out from the contract apart from the product (every order of every one-day file tried), 80,000 made-up accounts, files of whole days, oldest or newest first, with and
+  without rows, up to three copies with other rows, files missing, up to five upload orders: every result as the contract has it, none depends on the upload order. 38 ok runs do not have the
+  bank's figures; in each a file is missing and nothing uploaded shows it.
+  OLD CODE AGAINST NEW, 40,000 of these. The lines and every total are the same in every run that is ok in both. What changes, all of it the ruling:
+  - 3,912: both balances are given that were null. No other balance is null that was given.
+  - 15: another opening and closing balance, a break beside the period named; 14: a break beside the period named, the same figures. 61: ok before, a break in the period now.
+    In all of these a file is missing.
+  - The rest (about 290) differ only in line_order_not_settled beside a break.
+  WRONG BUILDS: ten, each caught by a unit test.
+  LEFT, as ruled: a day that another statement orders against the rows of its own file, where these settle nothing.
