@@ -183,39 +183,58 @@ which replaces the whole profile):
   one bank account it is optional.
 
 The bank statements are CSV files with the columns `Date,Description,Debit,Credit,Balance` (dates
-DD/MM/YYYY), oldest or newest line first, uploaded in any order. Together they must be one continuous
-record of the one account: each stated balance follows from the one before it. They may overlap (a
-quarter on top of its months, or the same export twice); shared lines are counted once, unless the
-balance came back to where it was (a fee refunded and charged again) and they may as well be two, also
-with lines of other statements of that day between them: then the run is `unknown`, except where the
-shared lines net to nil. The same goes where too many statements of one day overlap to try them all. A
-blank balance says nothing: a line that only one copy states has that balance, and where no shared line is
-stated on both, the balances around them decide whether it is one payment or two. Several statements of one
-day may be uploaded without balances: each stands where the stated balances leave room for it, alone or with
-others between two statements whose gap they close, or before or after the others, and a break is named only
-if no such order runs on. If there are more than eight of one day, not every order is tried. Still keep the
-Balance column filled: without it Lodgr cannot check the lines, often cannot tell a repeated line from a
-second payment, and may take statements that close a gap by chance for the one that is missing there
-(`placed_by_fit` says where that may be, but only within one day). Also upload a statement with balances
-that reaches past each end of the period if there is one: only then does a missing first or last month show.
-`data.statement_findings` says what was found, with the lines concerned and what to do:
-
-| Finding | Run | Meaning |
-|---|---|---|
-| `balances_do_not_run_on` | `unknown`; `ok` if one of the two lines is outside the period | Between these two lines a statement is missing (upload it), or one is of another account (withdraw it). `difference` is the net movement that is missing. |
-| `repeat_not_settled` | `unknown` | Two statements have a line of the same date and amount, and the balances do not tell whether it is one payment or two. One statement with every balance that covers the whole period, a day before it and a day after it (days with lines) settles it; a shorter one, from the day before these lines to the day after, mostly does. Or withdraw the statement that is a repeat or of another account, or each one without balances once a statement with balances has all its lines. |
-| `no_line_in_period` | `unknown` | No statement has a line in the period. |
-| `repeated_lines` | `ok` | These lines are also on another uploaded statement and were counted once. |
-| `balance_not_stated` | `ok` | No balance checks these lines. One statement with every balance that covers the whole period, a day before it and a day after it (days with lines) checks them; a shorter one, from the day before these lines to the day after, mostly does, but can make the run `unknown`. |
-| `line_order_not_settled` | `ok`; also beside a break of that day | These lines of one day run on in more than one order (a receipt and its reversal, say, or statements without balances that fit in more than one place), or there are too many to try every order. The opening or closing balance is left empty if it depends on that. One statement with every balance that covers the whole period, a day before it and a day after it (days with lines) settles it; a shorter one, from the day before these lines to the day after, mostly does, but can make the run `unknown`. |
-| `placed_by_fit` | `ok` | These statements state no balance and stand where they do only because they fit the balances on the other statements of that day. If one more statement of that day is missing, that would not show, and the totals would lack its lines. One statement with every balance that covers the whole period, a day before it and a day after it (days with lines) settles it. Without this finding a statement may still be missing. |
-
-An `unknown` run reports `document.bank_statement` as missing and gives no figures. A single statement
-of the wrong account cannot be detected; once you notice it, withdraw it and run again.
+DD/MM/YYYY). What they have to be together, and what Lodgr says of them, is under "The bank statements"
+below. The balance may be blank, which says nothing: a line that only one copy states has that balance, and
+where no shared line is stated on both, the balances around them decide whether it is one payment or two.
+Several statements of one day may be uploaded without balances: each stands where the stated balances leave
+room for it, alone or with others between two statements whose gap they close, or before or after the others,
+and a break is named only if no such order runs on. If there are more than eight of one day, not every order
+is tried. Still keep the Balance column filled: without it Lodgr cannot check the lines, often cannot tell a
+repeated line from a second payment, and may take statements that close a gap by chance for the one that is
+missing there (`placed_by_fit` says where that may be, but only within one day). A missing month does not show
+either where no balance is stated before it or none after it.
 
 Figures are in the bank account's own currency (`data.currency`), never converted. If Xero states no
 currency for the account or its transactions in the period, or states different ones, the run is
 `unknown`.
+
+**Tally bank reconciliation (India).** `reconcile.requested` with kind `bank` compares the bank statements of one
+account with one ledger in Tally. It reads these facts from the client's profile (set as above):
+
+- `tally_bank_ledger`: the name of the Tally ledger that is the bank account, exactly as in Tally. Required.
+- `tally_company`: the company to ask the Tally connector for. Only needed if no Tally export (XML) is
+  uploaded; if one is, the connector is not asked.
+
+The bank statements are CSV files with the columns `Date,Narration,Chq./Ref.No.,Value Dt,Withdrawal
+Amt.,Deposit Amt.,Closing Balance` (dates DD/MM/YYYY, amounts without commas). A statement does not say which
+account it is for, so upload only those of this one. Every row needs its date and its closing balance: a file
+in which one is blank is not read, and the run is `unknown` and names the file. A row with neither a withdrawal
+nor a deposit is an opening or closing balance. It is no line: it is never a mismatch, and a month that has
+nothing else counts as one without a line. But its balance has to run on with the rows beside it in its file,
+or lines are missing from that file. The rest is the same for both countries:
+
+**The bank statements (Australia and India).** A file may list the oldest or the newest line first, and the files
+may be uploaded in any order. Together they must be one continuous record of the one account: each stated
+balance follows from the one before it. They may overlap (a quarter on top of its months, or the same export
+twice); shared lines are counted once, unless the balance came back to where it was (a fee refunded and charged
+again) and they may as well be two, also with lines of other statements of that day between them: then the run
+is `unknown`, except where the shared lines net to nil. The same goes where too many statements of one day
+overlap to try them all. Also upload a statement that reaches past each end of the period if there is one: only
+then does a missing first or last month show. `data.statement_findings` says what was found, with the lines
+concerned and what to do:
+
+| Finding | Run | Meaning |
+|---|---|---|
+| `balances_do_not_run_on` | `unknown`; `ok` if one of the two lines is outside the period | Between these two lines a statement is missing (upload it), or one is of another account (withdraw it). If both are in one file, lines are missing from it: upload a complete one, then withdraw the incomplete one. `difference` is the net movement that is missing. |
+| `repeat_not_settled` | `unknown` | Two statements have a line of the same date and amount, and the balances do not tell whether it is one payment or two. One statement with every balance that covers the whole period, a day before it and a day after it (days with lines) settles it; a shorter one, from the day before these lines to the day after, mostly does. Or withdraw the statement that is a repeat or of another account, or (Australia) each one without balances once a statement with balances has all its lines. |
+| `no_line_in_period` | `unknown` | No statement has a line in the period. |
+| `repeated_lines` | `ok` | These lines are also on another uploaded statement and were counted once. |
+| `balance_not_stated` | `ok` | Australia only. No balance checks these lines. One statement with every balance that covers the whole period, a day before it and a day after it (days with lines) checks them; a shorter one, from the day before these lines to the day after, mostly does, but can make the run `unknown`. |
+| `line_order_not_settled` | `ok`; also beside a break of that day | These lines of one day run on in more than one order (a receipt and its reversal, say, or statements without balances that fit in more than one place), or there are too many to try every order. The opening or closing balance is left empty (`null`) if it depends on that. One statement with every balance that covers the whole period, a day before it and a day after it (days with lines) settles it; a shorter one, from the day before these lines to the day after, mostly does, but can make the run `unknown`. |
+| `placed_by_fit` | `ok` | Australia only. These statements state no balance and stand where they do only because they fit the balances on the other statements of that day. If one more statement of that day is missing, that would not show, and the totals would lack its lines. One statement with every balance that covers the whole period, a day before it and a day after it (days with lines) settles it. Without this finding a statement may still be missing. |
+
+An `unknown` run reports `document.bank_statement` as missing and gives no figures. A single statement
+of the wrong account cannot be detected; once you notice it, withdraw it and run again.
 
 **Several purchase registers for a month (India).** The `gstr2b_itc` match, and Table 4(A)(5) of the
 GSTR-3B draft with it, reads every purchase register the client uploaded and compares their rows dated in

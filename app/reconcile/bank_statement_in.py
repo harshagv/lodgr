@@ -35,10 +35,11 @@ class StatementLine:
     date: date
     amount: Decimal  # signed: + into the account, - out
     closing_balance: Decimal
+    balance_only: bool = False  # neither a withdrawal nor a deposit: an opening or closing balance row
 
 
 def parse_statement(raw: bytes) -> list[StatementLine]:
-    """Every transaction line of an India-layout statement, in file order."""
+    """Every dated row of an India-layout statement, in file order."""
     try:
         reader = csv.reader(io.StringIO(raw.decode("utf-8-sig"), newline=""), strict=True)
         header = next(reader, None)
@@ -66,4 +67,7 @@ def _line(number: int, row: list[str]) -> StatementLine:
     deposit = parse_amount(row[_DEPOSIT], blank_is_zero=True)
     if withdrawal < 0 or deposit < 0:
         raise UnreadableStatement(f"line {number} has a negative withdrawal or deposit")
-    return StatementLine(number, when, deposit - withdrawal, parse_amount(row[_BALANCE]))
+    balance = parse_amount(row[_BALANCE])
+    return StatementLine(
+        number, when, deposit - withdrawal, balance, balance_only=not (withdrawal or deposit)
+    )

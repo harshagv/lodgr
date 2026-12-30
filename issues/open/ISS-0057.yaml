@@ -135,3 +135,41 @@ notes: |
 
   ORCHESTRATOR (2026-12-31): one case added, test_same_statement_exported_twice[same-file]. A build that keeps _distinct() for the bank statements
   drops a file with the same bytes and says nothing of it; the contract has its lines named, as in Australia. No figure depends on it.
+
+  FIXER-73 (2026-12-31, branch fix/ISS-0057-india-bank-statements, base 5b039e1).
+  BUILT. app/reconcile/bank.py gives India's lines to build_run(), which is not changed. Rows that move nothing are taken out before and held against the
+  rows beside them in their own file (_breaks_beside_balance_rows). A break there has the two rows and dates; in the period it makes the run unknown, beside
+  it the run is ok with the finding. An unknown run has only the findings that make it so. A balance that nothing settles is null. A file uploaded twice with
+  the same bytes is read once and named on each upload.
+  The texts have a home of their own, app/reconcile/statement_findings.py, used by both countries. Different for India: the advice for repeat_not_settled and
+  line_order_not_settled (Australia's speaks of statements without balances) and for a break between two rows of one file (export it again, then withdraw
+  the incomplete one). In ledger_vs_feed.py only moves and names; REVISIONS["ledger_vs_feed"] stays, REVISIONS["bank"] is 2.
+  README: what both countries share is one section with one table of findings; India has a section on its facts, columns and balance rows.
+  ALSO: an amount or balance of more than 20 digits before the point makes the statement unreadable. The sums overflowed on 30 digits.
+
+  A CHOICE: a row with the same amount out and in is still a line of 0.00, as before; the contract speaks of "both amounts blank or 0.00" only.
+
+  CHECKED with scripts of my own (not committed), on made-up accounts whose right answer is known: cut anywhere, overlapping, exported again, oldest or
+  newest first, opening row on top of a newest-first file, balance rows or none, files that lack lines, the period anywhere.
+  - Amounts that do not repeat, 35,084 accounts: no wrong figure in an ok run, no unknown run that should be ok.
+  - Amounts from a handful, on few days (the hardest kind), 148,542 accounts: 89 ok runs with a wrong figure or a missing line not named. In 71 every
+    uploaded file is right and complete in what the run says, so nothing uploaded shows it. In 18 only the balance rows of a one-day file show it, see LEFT. All are
+    of the kinds that the contract lists under "Not detectable". 1,877 runs were unknown with repeat_not_settled though every line was there.
+  - Three upload orders for each account: never another figure or finding.
+  - THE ADVICE for repeat_not_settled followed in 1,504 runs: the statement of the whole period led out in 1,503, a shorter one in 1,498; the last
+    after a copy was withdrawn too.
+  - Old code against new, 30,000 uploads: 13,550 of the unknown ones are ok now. Of those that were ok, 10,384 have the same figures and 1,645 differ only by the
+    rows of 0.00 that are gone; of both, some have a finding now. 14 are unknown (repeat_not_settled). About 45 have other balances, or null, or a repeat that nets
+    to nil once instead of twice. Where every line was uploaded, no right result became a wrong one.
+  - Not in that sample, but wanted by the ruling: a month with only a balance row was ok and is unknown; so is a file whose balance row does not run on.
+  - Australia, old code against new, 11,997 uploads: every result is the same to the letter.
+  - Time: 42 files (36 months, three calendar years, three financial years) with 900 lines a month: 1.6 s for a run; with 100 lines 0.3 s.
+  - The code broken in 27 ways: a test notices 26. Not the revision that is not raised.
+  UNIT CASES: no expectation changed; one more case for the digits; the rest is new.
+
+  LEFT
+  - A one-day file that comes back to its own opening balance can be read both ways, and build_run() may take the way that its balance rows rule out. By the
+    ruling they are not asked. Then a line can be missing from an ok run (18 of the 148,542, none of 88,908 with fewer repeats). Text for an issue is in my report.
+  - Several files of one day that do not run on: build_run() names the break of one order only, which can be the wrong place, or a break beside the period that is not
+    there. No figure is wrong. Both countries. Text for an issue is in my report.
+  - A statement outside the period that settles an order or the edge is not recorded as used, so withdrawing it does not flag the result. As in Australia.

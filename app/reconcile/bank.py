@@ -1,9 +1,12 @@
-"""Bank reconciliation, India (ISS-0010): bank statement lines vs the Tally bank ledger.
+"""Bank reconciliation, India (ISS-0010, ISS-0057): bank statement lines vs the Tally bank ledger.
 
 Interface: tests/scenarios/in/test_bank_reco_in.py (docstring) and tests/m2_support.py item 5.
 
 - Bank side: every line of the client's ``bank_statement`` documents (India layout) dated in the
-  period; signed amount = Deposit - Withdrawal.
+  period; signed amount = Deposit - Withdrawal. The statements' lines must form one run of one account, by
+  the rules of every country (app/reconcile/statement_run.py); ``data.statement_findings`` says where they
+  do not and what else was found. A row that moves nothing (an opening or closing balance) is no line: it is
+  only held against the rows beside it in its own file (:func:`bank_run`).
 - Book side: every Tally voucher dated in the period with a line on the ledger named by
   ``profile.tally_bank_ledger``; signed amount = -(that line's AMOUNT). The vouchers come from the
   client's uploaded Tally export(s), else from the ``tally`` connector for ``profile.tally_company``.
@@ -20,8 +23,8 @@ only, never narrations, party names or account details.
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
 from functools import partial
@@ -30,8 +33,18 @@ from typing import Any
 
 from app.agents.base import AgentContext
 from app.connectors import ConnectorNotVerified
+from app.reconcile.bank_statement_in import StatementLine as Row
 from app.reconcile.bank_statement_in import UnreadableStatement, parse_statement
-from app.reconcile.shared import Lineage, connector_ref, document_ref, line_locator, money
+from app.reconcile.ledger_vs_feed_sources import StatementLine
+from app.reconcile.shared import Lineage, connector_ref, document_ref, money
+from app.reconcile.statement_findings import (
+    india_fix,
+    render_finding,
+    statement_ref,
+    why_unusable,
+    with_findings,
+)
+from app.reconcile.statement_run import BREAK, Finding, StatementRun, build_run
 from app.reconcile.tally import BankVoucher, TallyUnavailable, UnreadableExport, bank_vouchers, fetch_export
 from app.schemas import AgentResult, Outcome
 from app.task_types import ReconcileRequested
@@ -43,6 +56,7 @@ CATEGORIES = ("timing_difference", "missing_in_books", "missing_in_bank", "dupli
 ZERO = Decimal("0.00")
 Source = Callable[[str], Lineage]  # a voucher source's lineage entry for a locator
 Identity = tuple[date, Decimal, str, str]  # date, signed amount, party ledger, narration
+Statement = tuple[str, Sequence[Row]]  # its document id, and its rows as it lists them
 
 
 @dataclass(frozen=True)
@@ -88,25 +102,34 @@ class Mismatch:
 
 
 class Unknown(Exception):
-    """The reconciliation cannot be prepared; ``missing`` names what is absent or unreadable, and
-    ``documents`` are the uploads that are the reason though ``missing`` does not name them."""
+    """The reconciliation cannot be prepared; ``missing`` names what is absent or unreadable,
+    ``documents`` are the uploads that are the reason though ``missing`` does not name them, and
+    ``findings`` say what is wrong if the bank statements do not form one run."""
 
-    def __init__(self, missing: list[str], reason: str, documents: tuple[str, ...] = ()) -> None:
+    def __init__(
+        self,
+        missing: list[str],
+        reason: str,
+        documents: tuple[str, ...] = (),
+        findings: tuple[Finding, ...] = (),
+    ) -> None:
         super().__init__(reason)
         self.missing = missing
         self.reason = reason
         self.documents = documents
+        self.findings = findings
 
 
 def reconcile(ctx: AgentContext, payload: ReconcileRequested) -> AgentResult:
     period = f"{payload.period_start.isoformat()}/{payload.period_end.isoformat()}"
     try:
-        lines, books, uncited = _inputs(ctx, payload)
+        run, books, uncited = _inputs(ctx, payload)
     except Unknown as gap:
+        found = {"statement_findings": _render_findings(gap.findings)} if gap.findings else {}
         return AgentResult(
             outcome=Outcome.UNKNOWN,
             summary=f"Bank reconciliation for {period} not prepared: {gap.reason}",
-            data={"kind": "bank", "period": period},
+            data={"kind": "bank", "period": period, **found},
             missing=gap.missing,
             documents_used=gap.documents,
         )
@@ -119,8 +142,24 @@ def reconcile(ctx: AgentContext, payload: ReconcileRequested) -> AgentResult:
             ),
             data={"kind": "bank", "period": period},
         )
-    data = {"kind": "bank", "period": period, "currency": CURRENCY, **reconcile_entries(lines, books)}
-    return AgentResult(outcome=Outcome.OK, summary=_summary(period, data), data=data, documents_used=uncited)
+    data = {
+        "kind": "bank",
+        "period": period,
+        "currency": CURRENCY,
+        **reconcile_entries(
+            [_bank_line(line) for line in run.lines],
+            books,
+            opening_settled=run.opening_settled,
+            closing_settled=run.closing_settled,
+        ),
+        "statement_findings": _render_findings(run.findings),
+    }
+    summary = with_findings(_summary(period, data), run.findings)
+    return AgentResult(outcome=Outcome.OK, summary=summary, data=data, documents_used=uncited)
+
+
+def _render_findings(findings: Sequence[Finding]) -> list[dict[str, Any]]:
+    return [render_finding(f, india_fix(f)) for f in findings]
 
 
 # -- Inputs ---------------------------------------------------------------------------------------
@@ -132,7 +171,7 @@ def _fact(profile: dict[str, Any], key: str) -> str | None:
 
 
 def _distinct(docs: Iterable[DocumentInfo]) -> list[DocumentInfo]:
-    """Documents in upload order, each set of identical bytes once (a re-upload is not new data)."""
+    """Documents in upload order, each set of identical bytes once."""
     seen: set[str] = set()
     out: list[DocumentInfo] = []
     for doc in docs:
@@ -151,7 +190,7 @@ def _content(ctx: AgentContext, doc: DocumentInfo) -> bytes:
 
 def _inputs(
     ctx: AgentContext, payload: ReconcileRequested
-) -> tuple[list[BankLine], list[BookEntry], tuple[str, ...]]:
+) -> tuple[StatementRun, list[BookEntry], tuple[str, ...]]:
     """The bank lines and book entries of the period, and the ledger exports the books rest on without a
     line to cite: all of them when none has a voucher in the period, else none (those that have one are
     cited, and one that only has vouchers of other periods was not used)."""
@@ -161,9 +200,9 @@ def _inputs(
     profile = client.profile or {}
     bank_ledger = _fact(profile, "tally_bank_ledger")
     company = _fact(profile, "tally_company")
-    docs = _distinct(ctx.data.documents(payload.client_id))
+    docs = ctx.data.documents(payload.client_id)
     statements = [d for d in docs if d.doc_type == "bank_statement"]
-    exports = [d for d in docs if d.doc_type == "ledger_export"]
+    exports = _distinct(d for d in docs if d.doc_type == "ledger_export")
 
     missing = []
     if bank_ledger is None:
@@ -175,53 +214,93 @@ def _inputs(
     if missing or bank_ledger is None:
         raise Unknown(missing, "required inputs are missing (see missing).")
 
-    lines = _bank_lines(ctx, statements, payload)
+    run = _bank_side(ctx, statements, payload)
     books = _book_entries(_voucher_sources(ctx, exports, company, bank_ledger), payload)
-    return lines, books, () if books else tuple(doc.id for doc in exports)
+    return run, books, () if books else tuple(doc.id for doc in exports)
 
 
 def _in_period(when: date, payload: ReconcileRequested) -> bool:
     return payload.period_start <= when <= payload.period_end
 
 
-def _bank_lines(
-    ctx: AgentContext, statements: list[DocumentInfo], payload: ReconcileRequested
-) -> list[BankLine]:
-    """In-period lines of every statement, in date order (file order within a date), checked to run
-    on from one closing balance to the next."""
-    keyed: list[tuple[tuple[date, int, int], BankLine]] = []
+def _bank_side(ctx: AgentContext, docs: list[DocumentInfo], payload: ReconcileRequested) -> StatementRun:
+    """The lines of the period on all bank statements, each once. A file uploaded again (same bytes) is read
+    once, and its lines are cited on each upload."""
+    read: dict[str, list[Row]] = {}
     unreadable: list[str] = []
-    for index, doc in enumerate(statements):
+    for doc in _distinct(docs):
         try:
-            parsed = parse_statement(_content(ctx, doc))
+            read[doc.sha256] = parse_statement(_content(ctx, doc))
         except UnreadableStatement:
             unreadable.append(f"document:{doc.id}")
-            continue
-        for row in parsed:
-            if _in_period(row.date, payload):
-                ref = document_ref(doc.id, line_locator(row.line))
-                keyed.append(
-                    ((row.date, index, row.line), BankLine(ref, row.date, row.amount, row.closing_balance))
-                )
     if unreadable:
         raise Unknown(
             unreadable,
             "a bank statement is not readable in the India statement layout. A partner or manager can "
             "withdraw it if it is the wrong file.",
         )
-    if not keyed:
-        raise Unknown(["document.bank_statement"], "no bank statement line falls in the period.")
-    lines = [line for _, line in sorted(keyed, key=lambda pair: pair[0])]
-    for before, after in pairwise(lines):
-        if before.closing_balance + after.amount != after.closing_balance:
-            raise Unknown(
-                ["document.bank_statement"],
-                "the statements' balances do not run on from line to line, so a statement for part of "
-                "the period is missing, two statements overlap or one is of another account. Upload what "
-                "is missing; a partner or manager can withdraw a statement that does not belong.",
-                tuple(dict.fromkeys(line.lineage["document_id"] for line in lines)),
-            )
-    return lines
+    run = bank_run([(doc.id, read[doc.sha256]) for doc in docs], payload.period_start, payload.period_end)
+    if not run.usable:
+        raise Unknown(
+            ["document.bank_statement"],
+            f"{why_unusable(run.findings)} Upload what is missing; a partner or manager can withdraw a "
+            "statement that does not belong.",
+            tuple(dict.fromkeys(line.document_id for f in run.findings for line in f.lines)),
+            run.findings,
+        )
+    return run
+
+
+def bank_run(statements: Sequence[Statement], start: date, end: date) -> StatementRun:
+    """The run that the statements' lines form in the period, and what is to be said about it. Rows that move
+    nothing are taken out first, or a month's own opening row would hide that its lines are those of the
+    year's statement. Where such a row does not run on with the one before or after it in its file, lines are
+    missing from that file: a break like any other, which leaves the run usable only beside the period."""
+    lines: list[list[StatementLine]] = []
+    breaks: list[Finding] = []
+    for document_id, rows in statements:
+        lines.append([_line(document_id, row) for row in rows if not row.balance_only])
+        for before, after in _breaks_beside_balance_rows(rows):
+            pair = (_line(document_id, before), _line(document_id, after))
+            breaks.append(Finding(BREAK, pair, (before.closing_balance, _opening(after))))
+    run = build_run(lines, start, end)
+    breaks = [f for f in breaks if f.lines[0].date <= end and f.lines[1].date >= start]
+    inside = [f for f in breaks if f.lines[0].date >= start and f.lines[1].date <= end]
+    if inside:  # when unknown, only what makes it so
+        return replace(run, findings=(*inside, *(() if run.usable else run.findings)), usable=False)
+    return replace(run, findings=(*breaks, *run.findings)) if run.usable else run
+
+
+def _line(document_id: str, row: Row) -> StatementLine:
+    return StatementLine(document_id, row.line, row.date, row.amount, row.closing_balance)
+
+
+def _opening(row: Row) -> Decimal:
+    """The balance before this row."""
+    return row.closing_balance - row.amount
+
+
+def _breaks_beside_balance_rows(rows: Sequence[Row]) -> list[tuple[Row, Row]]:
+    """Where a balance row of a file does not run on with the row before or after it, in the bank's order."""
+    listed = list(rows)
+    moving = [i for i, row in enumerate(listed) if not row.balance_only]
+    top, bottom = (moving[0], moving[-1] + 1) if moving else (0, 0)
+    # Oldest first; newest first; or newest first, but with the opening row at the top and the closing one at
+    # the bottom. The dates show which. Where they do not (all one day, or in no order), it is the way in which
+    # the lines run on best, and then the balance rows.
+    ways = [listed, listed[::-1], listed[:top] + listed[top:bottom][::-1] + listed[bottom:]]
+    by_date = [sorted(way, key=lambda row: row.date) for way in ways]
+    shown = [way for way, dated in zip(ways, by_date, strict=True) if way == dated] or by_date[:2]
+    apart = [[(a, b) for a, b in pairwise(way) if a.closing_balance != _opening(b)] for way in shown]
+    beside = [[(a, b) for a, b in pairs if a.balance_only or b.balance_only] for pairs in apart]
+    best = min(range(len(shown)), key=lambda n: (len(apart[n]) - len(beside[n]), len(beside[n])))
+    return beside[best]
+
+
+def _bank_line(line: StatementLine) -> BankLine:
+    if line.balance is None:
+        raise ValueError("every row of the India layout states a closing balance")
+    return BankLine(statement_ref(line), line.date, line.amount, line.balance)
 
 
 def _voucher_sources(
@@ -333,9 +412,21 @@ def match(
     return pairs, sorted(mismatches, key=lambda m: m.date)
 
 
-def reconcile_entries(lines: list[BankLine], books: list[BookEntry]) -> dict[str, Any]:
-    """The result data: matched pairs, the mismatch list and the totals. ``lines`` must be non-empty."""
+def reconcile_entries(
+    lines: list[BankLine],
+    books: list[BookEntry],
+    *,
+    opening_settled: bool = True,
+    closing_settled: bool = True,
+) -> dict[str, Any]:
+    """The result data: matched pairs, the mismatch list and the totals. ``lines`` must be non-empty, in the
+    bank's order; where nothing settles which is the first or last, that balance is null."""
     pairs, mismatches = match(lines, books)
+    totals = _totals(lines, books, mismatches)
+    if not opening_settled:
+        totals["opening_balance_per_bank"] = None
+    if not closing_settled:
+        totals["closing_balance_per_bank"] = None
     return {
         "bank_line_count": len(lines),
         "book_entry_count": len(books),
@@ -350,7 +441,7 @@ def reconcile_entries(lines: list[BankLine], books: list[BookEntry]) -> dict[str
         ],
         "matched_count": len(pairs),
         "mismatches": [_render(m) for m in mismatches],
-        "totals": _totals(lines, books, mismatches),
+        "totals": totals,
     }
 
 
@@ -367,7 +458,9 @@ def _render(m: Mismatch) -> dict[str, Any]:
     }
 
 
-def _totals(lines: list[BankLine], books: list[BookEntry], mismatches: list[Mismatch]) -> dict[str, str]:
+def _totals(
+    lines: list[BankLine], books: list[BookEntry], mismatches: list[Mismatch]
+) -> dict[str, str | None]:
     by_category = {c: sum((m.amount for m in mismatches if m.category == c), ZERO) for c in CATEGORIES}
     bank_net = sum((line.amount for line in lines), ZERO)
     books_net = sum((book.amount for book in books), ZERO)

@@ -14,8 +14,9 @@ from app.reconcile.shared import money as money
 from app.reconcile.shared import read_amount
 
 # Optional sign, digits, optional point and at most two decimals. No grouping commas, exponents,
-# currency symbols or NaN/Infinity: those make the cell unreadable, never guessed.
-_AMOUNT = re.compile(r"^-?\d+(\.\d{1,2})?$")
+# currency symbols or NaN/Infinity: those make the cell unreadable, never guessed. Nor more than 20 digits
+# before the point: no account holds that much, and sums of longer ones would be rounded (Decimal keeps 28).
+_AMOUNT = re.compile(r"^-?\d{1,20}(\.\d{1,2})?$")
 
 
 class UnreadableAmount(ValueError):

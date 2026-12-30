@@ -42,7 +42,7 @@ from app.models import Return, ReturnComputations, ReturnExportRecord, Task, Tas
 from app.schemas import Outcome
 
 REVISIONS: dict[str, int] = {
-    "bank": 1,
+    "bank": 2,
     "gstr2b_itc": 1,
     "ledger_vs_feed": 5,
     "GSTR-3B": 1,
