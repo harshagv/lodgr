@@ -71,3 +71,11 @@ notes: |
 
   TEAM 2 (2026-12-25, main 6d14422): cases a and d tried again after 27d021e (ISS-0081), unchanged: 409, "it used a document
   that has since been withdrawn (...); redraft it", with no figure unknown and nothing missing.
+
+  TEAM 1 (2026-12-30, ISS-0066 ruled): that ruling settles none of the three cases, and its tests hold neither side of
+  case c: while any figure is unknown an edit carries on the whole list of its draft, "all of it: ISS-0065"
+  (tests/m3_support.py item 6). It changes one thing here: what a draft lacks is then recorded each time a version
+  becomes the current one, and that is the place to record as well which documents are only a reason, and for which
+  figures. init_db adds no column to a table that exists, so this issue needs a table of its own, or that one is given a shape
+  that can hold more. The three tests are still to be written, by Team 1, after ISS-0066 is merged: they rest on the user's
+  decision 7, not on the ruling of ISS-0066.

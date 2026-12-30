@@ -3,8 +3,17 @@ title: 'After a redraft that gives the same version again a return keeps the fir
 kind: bug
 milestone: M3
 failing_tests:
-- tests/scenarios/test_document_withdrawal.py::test_redraft_with_the_same_figures_says_what_is_missing_now
-- tests/scenarios/test_document_withdrawal.py::test_edit_after_a_redraft_does_not_bring_the_flag_back
+- tests/scenarios/test_missing_after_a_redraft.py::test_a_redraft_says_what_is_missing_now[no-register-then-two]
+- tests/scenarios/test_missing_after_a_redraft.py::test_a_redraft_says_what_is_missing_now[two-registers-then-none]
+- tests/scenarios/test_missing_after_a_redraft.py::test_a_redraft_says_what_is_missing_now[two-registers-then-two-others]
+- tests/scenarios/test_missing_after_a_redraft.py::test_a_redraft_says_what_is_missing_now[an-earlier-version-again]
+- tests/scenarios/test_missing_after_a_redraft.py::test_a_redraft_says_what_is_missing_now[the-other-half-of-the-match]
+- tests/scenarios/test_missing_after_a_redraft.py::test_a_redraft_of_a_bas_says_what_is_missing_now[nothing]
+- tests/scenarios/test_missing_after_a_redraft.py::test_a_redraft_of_a_bas_says_what_is_missing_now[a-complete-draft]
+- tests/scenarios/test_missing_after_a_redraft.py::test_figures_entered_after_the_redraft_lift_the_flag
+- tests/scenarios/test_missing_after_a_redraft.py::test_an_edit_after_the_redraft_does_not_bring_the_flag_back
+- tests/scenarios/test_missing_after_a_redraft.py::test_the_same_entry_after_another_draft_lacks_what_that_draft_lacks
+- tests/scenarios/test_missing_after_a_redraft.py::test_an_edited_bas_lacks_what_its_last_draft_lacked
 expected: |
   missing of a return says what its current draft lacks (tests/m3_support.py item 6: "unknown (no amount: a
   source is missing; missing says which)"; CLAUDE.md non-negotiable 5), as the draft task does. Once a redraft
@@ -46,8 +55,7 @@ notes: |
   wrong, and the flag is never too short. Unchanged by ISS-0064, but more pressing: a finished return now stops
   in case 1. In case 2 it goes on once every figure is entered.
 
-  ROUTE: Team 1 first (the failing_tests ids are NOT YET WRITTEN; rename freely, then update this list), then
-  a fixer. Before ISS-0065.
+  ROUTE: a fixer. Before ISS-0065.
   FOR THE FIXER: ReturnVersion rows are immutable (triggers), so what a draft lacks has to be recorded each
   time a version becomes current, as record_version does for the documents. init_db only creates missing
   tables, not columns. Returns drafted before need a fallback to the row's own missing. The version and its
@@ -56,3 +64,31 @@ notes: |
   TEAM 2 (2026-12-25, main 6d14422): points 1 and 2 tried again after 27d021e (ISS-0081), unchanged. FOR THE FIXER: that
   commit has the pattern this needs, a row each time a version becomes the current one (return_computations, written by
   store_version, app/computations.py), beside the version and not in its hash.
+
+  TEAM 1 (2026-12-30, main 6597eb0): both points reproduced, and the first for a BAS too: the return says
+  profile.xero_organisation when what is missing is connector.xero.
+  RULED (tests/m3_support.py item 6, "missing"): missing is what the return lacks now, however its version became the
+  current one. After a draft, first or again, exactly what that draft's task says, also when the version comes again.
+  After an edit or a clear, the list of the last draft while any figure is unknown, else empty. A withdrawal or an
+  upload changes it only through a redraft. Version, hash and approvals do not change with it.
+  Not ruled here: that an edit leaves in the list what only entered figures lacked. That is case c of ISS-0065, and no
+  test here holds the one or the other.
+  TESTS: 12 cases in tests/scenarios/test_missing_after_a_redraft.py. 11 fail on 6597eb0, each first where the return
+  names something else than its draft's task; test_a_return_drafted_before_the_record_says_what_it_said passes and
+  has to go on passing.
+
+  FOR THE FIXER, by a trial build that passes all of them (not committed; the whole acceptance suite on SQLite and
+  PostgreSQL with only the two failures of ISS-0038, and all unit tests on both). NO UNIT CASE HAS TO CHANGE.
+  - A table of its own, append-only like return_computations: return, version, missing; a row in store_version() each
+    time a version becomes the current one, for a draft and for an edit. An edit can give an earlier version again too.
+  - One function that reads it for the current version, newest row first, with the row of return_versions where there is
+    none. Ask it by version, so that a redraft stored a moment later does not mix the two. It has THREE readers:
+    return_view(); edit(), for what it carries on; and after_edit(), which edit() calls. If only the first is
+    changed, the return looks right until it is edited.
+  - drafted_missing(), for a clear after every figure was entered: the newest record of this return that is not
+    empty. A redraft is refused while a figure is set by hand, so that is the last draft. The search through
+    return_versions stays only for returns from before.
+  - REVISIONS stays: no figure changes, and no red flag.
+  - Not testable through the API: that the new table refuses UPDATE and DELETE on both databases (unit/, as for
+    return_computations).
+  SIDE BY SIDE with ISS-0091: yes, no file in common.

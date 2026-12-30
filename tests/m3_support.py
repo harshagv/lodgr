@@ -179,6 +179,11 @@ Interfaces (defined by Team 1 for M3; Team 3 builds them)
    ``rule.<rule_id>``; BAS: ``profile.bas_g1_includes_gst``, ``profile.xero_organisation``,
    ``connector.xero``; an unmapped Xero line -> ``mapping.xero:<Type>/<TaxType>`` and G1, 1A and 1B
    unknown. The return's ``outcome`` is ``unknown`` whenever a figure is.
+   ``missing`` is what the return lacks **now** (ISS-0066): after a draft, the first or another, what that draft's task
+   says, also when it gives a version the return had before; after an edit or a clear, the list of the last draft while
+   any figure is unknown (all of it: ISS-0065), else empty. A withdrawal or an upload changes it only through a
+   redraft. It stands beside the version, which does not change with it. A return made current before this was kept
+   may say what its version lacked the first time, until it is drafted again.
 
 7. Workflow: prepare -> dry run -> review -> approve -> execute (all with a bearer token; roles that
    may prepare = partner, manager, preparer, article; ``viewer`` may only read; ``client`` users

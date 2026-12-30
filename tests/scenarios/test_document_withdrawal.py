@@ -115,17 +115,11 @@ Interface (Team 1, 2026-12-23)
      ``document.withdrawn``, or is refused.
    - A return with ``sources_recorded`` false is refused for the withdrawn documents it names, no others.
 
-**Not tested: today's flag stays where the third decision lifts the refusal** (brought back in ISS-0062). The
-decision says hand entry lifts it "as the flag does today". Today the flag goes only if the version's
-``missing`` names the document, and only once no figure at all is unknown. So it stays, and a redraft is
-the only way on, although the document gave no figure:
-
-- when one of the registers that disagree was uploaded twice: ``missing`` names one of the two uploads;
-- when the return was first drafted before there was any register, and drafted again once two disagreed:
-  the version is the same, and so is its first ``missing``, which names neither.
-
-And when figures are unknown for another reason as well, the answer names the document until those are
-entered too. In all three the return is refused too long, never too little.
+**Not tested: today's flag stays where the third decision lifts the refusal** (ISS-0065). A draft says what it
+lacks, not which figure lacks it, and names one upload of each register. So the flag stays, and a redraft is the
+only way on, although the document gave no figure, when one of the registers that disagree was uploaded twice,
+or when what was missing is a CA's ruling on the document. And when figures are unknown for another reason as
+well, the answer names the document until those are entered too. The return is refused too long, never too little.
 """
 
 from __future__ import annotations

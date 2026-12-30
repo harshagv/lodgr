@@ -9,8 +9,8 @@ the ORM models from ``app.models``, exactly as the demo seed does. Everything a 
 including client profiles, goes through the API. A second, narrower exception:
 ``Harness.store_profile_row`` writes a ``client_profiles`` row directly, only to model a profile
 already stored that the PUT would now refuse (ISS-0043); no API can create such a row. A third:
-``upgraded_from_before_iss_0081`` drops the tables an older installation does not have; no API can make a
-result look as if older code had made it.
+``upgraded_from_before_iss_0081`` and ``..._0066`` drop the tables an older installation does not have; no API can
+make a result look as if older code had made it.
 
 Tests never read ``sim/data``; each one starts the simulator against a dataset under
 ``tests/golden/<dataset-id>/sim``.
@@ -124,15 +124,19 @@ TABLES_BEFORE_ISS_0081 = frozenset(
 )
 
 
-def upgraded_from_before_iss_0081(h: Harness) -> None:
-    """Make the database what an installation of main 94551f5 has once this code has started on it: every table
-    added since is dropped, with what it holds, and created again, empty, as a start does (``app.db.init_db``).
+# The tables of main 6597eb0, the last code that kept what a return lacks only with the first of equal versions (ISS-0066).
+TABLES_BEFORE_ISS_0066 = TABLES_BEFORE_ISS_0081 | {"return_computations", "task_computations"}
+
+
+def _without_tables_added_since(h: Harness, tables: frozenset[str]) -> int:
+    """Make the database what an installation with only ``tables`` has once this code has started on it: every table
+    added since is dropped, with what it holds, and created again, empty, as a start does (``app.db.init_db``). How
+    many there are.
 
     Why the database is touched: every result a test can make is made by the code under test, so none can lack
     the record. Dropping what is new needs no knowledge of how the record is kept, only that it is in a table
     of its own, which it has to be: ``init_db`` creates missing tables, not missing columns."""
-    newer = [t for name, t in Base.metadata.tables.items() if name not in TABLES_BEFORE_ISS_0081]
-    assert newer, "the record of the computation that made a result needs a table of its own (ISS-0081)"
+    newer = [t for name, t in Base.metadata.tables.items() if name not in tables]
     engine = make_engine(h.settings.database_url)
     try:
         with engine.begin() as conn:
@@ -142,6 +146,18 @@ def upgraded_from_before_iss_0081(h: Harness) -> None:
         init_db(engine)
     finally:
         engine.dispose()
+    return len(newer)
+
+
+def upgraded_from_before_iss_0081(h: Harness) -> None:
+    """Results made until now have no record of the computation that made them."""
+    dropped = _without_tables_added_since(h, TABLES_BEFORE_ISS_0081)
+    assert dropped, "the record of the computation that made a result needs a table of its own (ISS-0081)"
+
+
+def upgraded_from_before_iss_0066(h: Harness) -> None:
+    """Returns drafted until now have no record of what they lack but the one of main 6597eb0."""
+    _without_tables_added_since(h, TABLES_BEFORE_ISS_0066)
 
 
 @contextmanager
