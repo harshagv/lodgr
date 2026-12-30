@@ -5,6 +5,7 @@ milestone: M3
 failing_tests:
 - tests/canaries/test_audit_anchor.py::test_a_return_export_carries_the_hash_of_its_own_audit_event
 - tests/canaries/test_audit_anchor.py::test_a_log_that_lost_its_newest_events_does_not_verify_against_an_anchor
+- tests/canaries/test_audit_anchor.py::test_an_anchor_of_another_firm_is_one_that_nobody_has
 expected: |
   CLAUDE.md "Audit trail": "hash-chained, append-only log ... Exportable for peer review and quality-control reviews." app/audit.py: "Removing the newest
   rows is only detectable against an exported anchor (the last hash); exports include it for peer-review files." So a firm can get an anchor, keep it, and
@@ -48,10 +49,18 @@ notes: |
   - A start does not look at a trigger of another name. It leaves it alone, and does not notice when it is gone or switched off. So it needs a comparison of its
     own beside that one, in _guard() for new and for existing tables, and cases in unit/test_startup.py.
 
-  ROUTE: Team 1 first (what an export shows), then a fixer. The failing_tests ids are NOT YET WRITTEN (rename freely, then update this list).
-  PROPOSED, not tried:
+  ROUTE: a fixer; Team 1's rule is in the last note.
+  PROPOSED, not tried when this was written:
   - The export record of a return shows the hash of its own audit event (return.exported). It covers every event before it, and it belongs to the firm
     itself. The last hash of the whole chain would not do: it is one chain across firms, and verify leaves its head out on purpose (app/api.py :1151).
   - GET /api/audit/verify takes such a hash and says whether the chain still has it. One of another firm: the same answer as one that is not there.
   - An export of the firm's own events for a peer review is a build of its own and not part of this. Until it is there, the docstring should not say
     that exports include the anchor.
+
+  TEAM 1 (2026-12-31): the rule is in the docstring of tests/canaries/test_audit_anchor.py, much as proposed.
+  - The export record of a return has audit_hash, the hash of its own event. Exports from before have it too, as the event is in the log.
+  - GET /api/audit/verify?anchor=<64 hex digits> adds anchor_found; ok is then true only if the chain is sound and the hash is in it. Without anchor the answer
+    is what it was. The hash of another firm's event is answered like one that nobody has. Anything that is no hash is 422.
+  - WHAT IT DOES NOT SHOW: events after the newest anchor that the firm kept can be gone unnoticed, and an anchor has to be kept outside Lodgr. README must not promise more.
+  app/audit.py's docstring is right once this is built. ISS-0097 part A now empties the scratch database with TRUNCATE, so a trigger against it would have to
+  leave that a way.

@@ -3,7 +3,13 @@ title: Refused approval and export attempts leave no audit record (the refusal r
 kind: feature
 milestone: M3
 failing_tests:
-- unit/test_returns_workflow.py::test_refused_approval_and_export_are_audited
+- tests/scenarios/test_refused_sign_offs.py::test_every_refused_approval_is_recorded
+- tests/scenarios/test_refused_sign_offs.py::test_every_refused_export_is_recorded
+- tests/scenarios/test_refused_sign_offs.py::test_a_refusal_until_a_redraft_is_recorded[withdrawn-document-in_review]
+- tests/scenarios/test_refused_sign_offs.py::test_a_refusal_until_a_redraft_is_recorded[withdrawn-document-approved]
+- tests/scenarios/test_refused_sign_offs.py::test_a_refusal_until_a_redraft_is_recorded[older-computation-in_review]
+- tests/scenarios/test_refused_sign_offs.py::test_a_refusal_until_a_redraft_is_recorded[older-computation-approved]
+- tests/scenarios/test_refused_sign_offs.py::test_a_refused_try_at_another_firms_return_is_in_the_log_of_who_tried
 expected: |
   Policy to be decided by a human. CLAUDE.md "Audit trail": "every agent action ... and human
   decision". If refused sign-off attempts count, then a refused approve (four-eyes, role, stale
@@ -34,8 +40,7 @@ notes: |
   no refused action takes effect today, so nothing is bypassed; this is about evidence for peer
   and quality-control review.
 
-  ROUTE: human decision first, then a fixer. The failing_tests id is NOT YET WRITTEN: the fixer adds
-  it in unit/ (rename freely and update this list). Keep the refusal's HTTP answer unchanged and
+  ROUTE: a fixer. The failing_tests are acceptance cases since 2026-12-31, see the last note. Keep the refusal's HTTP answer unchanged and
   never write the refused approval or export row.
 
   Reported by the M3 fixers and reviewers (relayed by the orchestrator, 2026-12-04); checked against main a945e4a by Team 2.
@@ -113,3 +118,13 @@ notes: |
   _session is still right.
 
   TEAM 2 (2026-12-31, main ebe822e): the reference to _session in actual updated (moved by fa6615e). Nothing else changed: Team 1 first, for the three tests named above.
+
+  TEAM 1 (2026-12-31): the rule is in tests/m3_support.py item 9, as the user decided on 2026-12-11. It can be seen through the API, so the cases are acceptance cases.
+  - Each 403, 404 or 409 to approve or exports is one event, return.approval_refused or return.export_refused, with the user, the return, the version asked for and the
+    reason as answered, masked. No event for 401, 422, 408, 413, 429 or 503, or for a refused request-review.
+  - A 404 is recorded in the firm of who asked, never in that of the return. If the id is not 32 hex digits the subject is "unknown", as such an id can be any text.
+  - The three cases that said "nothing is audited" (test_flagged_return_goes_no_further, test_withdrawal_at_the_same_moment_leaves_one_outcome,
+    test_a_return_made_by_older_logic_goes_no_further) now allow exactly these events or none, so they pass before and after the fix. That the events must be there is
+    in the new file. A guard there passes today: nothing else that is refused is recorded.
+  FOR THE FIXER: write it at _session's exit, after the rollback. No acceptance case can make the event fail to be written; that the answer then stays as it was
+  and the log says so needs a unit test.

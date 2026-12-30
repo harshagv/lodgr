@@ -3,7 +3,13 @@ title: 'The GSTR-3B draft has no place for a note: that Table 4(A)(5) rests on r
 kind: feature
 milestone: M3
 failing_tests:
-- tests/scenarios/in/test_gstr3b_draft_in.py::test_draft_says_what_its_itc_match_noted
+- tests/scenarios/in/test_draft_notes_in.py::test_draft_says_what_its_match_noted
+- tests/scenarios/in/test_draft_notes_in.py::test_notes_are_no_part_of_what_is_signed_and_stay_until_a_redraft
+- tests/scenarios/in/test_draft_notes_in.py::test_notes_are_those_of_the_last_draft
+- tests/scenarios/in/test_draft_notes_in.py::test_a_note_is_never_why_a_figure_is_unknown[awaiting-a-ruling]
+- tests/scenarios/in/test_draft_notes_in.py::test_a_note_is_never_why_a_figure_is_unknown[registers-disagree]
+- tests/scenarios/in/test_draft_notes_in.py::test_a_draft_from_before_notes_were_kept_says_so
+- tests/scenarios/in/test_draft_notes_in.py::test_a_bas_has_no_notes
 expected: |
   Who reviews or approves a GSTR-3B sees on the return what the match behind 4(A)(5) noted. The user on numbers in upper and lower case, 2026-12-31: "Yes one document, but add a
   note in the findings report <or other relevant place/section>" (ISS-0069). The findings report has it.
@@ -35,5 +41,17 @@ notes: |
   Also to be said: what an edit, a reopening and a return drafted before this show. RECOMMENDED: the notes of the last draft, and an empty list where none was recorded.
   LATER USES: "counted once" for sales registers (ISS-0105). Not a use: a credit note that is not matched (ISS-0104), as that changes the figure.
 
-  ROUTE: Team 1 (the failing_tests id is NOT YET WRITTEN, rename freely, then update this list), then a fixer, not side by side with ISS-0038, ISS-0104 or ISS-0105. The sentence of
+  ROUTE: a fixer (Team 1's rule is in the last note), not side by side with ISS-0038, ISS-0104 or ISS-0105. The sentence of
   README quoted above goes then.
+
+  TEAM 1 (2026-12-31): a, beside content. The rule is in tests/m3_support.py item 6, "notes".
+  - Every answer that is a whole return has notes: [{code, message, fields, lineage}]. Not in a version, dry run, approval or export, and nobody acknowledges it.
+  - Each draft sets them, also one that gives the version the return had; an edit, a reopening, an upload or a withdrawal changes nothing.
+  - WHERE THE RECOMMENDATION WAS NOT TAKEN: a return drafted before notes were kept has null, not an empty list. An empty list would say that there was nothing to note,
+    and nobody knows that.
+  - Where the match is unknown but made, its notes are there; where registers disagree there is no match and so none. A BAS has an empty list.
+  Three existing cases compare a return before and after an upgrade; they leave notes out of the comparison now, with the same results.
+  FOR THE FIXER: the orchestrator validates an agent's result again and drops fields that are not dumped, so notes have to be taken over there as documents_used
+  are. They need a table of their own, append-only as return_missing is. No REVISIONS goes up, as no figure changes.
+  Two unit tests in unit/test_gstr3b.py compare whole drafts, one of them with a note: test_a_repeated_purchase_register_changes_nothing_in_the_draft and
+  test_a_credit_note_in_small_letters_still_reduces_table_4a5. The figures stay equal, the notes do not. The sentence of README quoted above goes.

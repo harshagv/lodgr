@@ -3,8 +3,7 @@ title: 'On PostgreSQL, text with a NUL character is answered 500: most text fiel
 kind: bug
 milestone: M3
 failing_tests:
-- tests/canaries/test_malformed_text.py::test_text_the_database_cannot_store_is_422
-- tests/canaries/test_malformed_text.py::test_id_the_database_cannot_compare_is_unknown
+- tests/canaries/test_malformed_text.py::test_text_the_database_cannot_store_is_refused_in_words
 expected: |
   Text that cannot be stored is 422, as for the reason of a withdrawal (app/schemas.py WithdrawalRequest), and
   an id that cannot exist is an unknown one (404). The same on SQLite and PostgreSQL.
@@ -36,11 +35,14 @@ attempts: []
 notes: |
   Found by Team 2 (2026-12-23). Not a duplicate: ISS-0062's fix covers its own route only. Why it is not part
   of ISS-0067: see there. SEVERITY low: only the sender is affected, and nobody types a NUL by accident.
-  ROUTE: Team 1 first (the failing_tests ids are NOT YET WRITTEN; rename freely, then update this list; the
-  file can be shared with ISS-0067). The NUL cases fail on PostgreSQL only (make acceptance-postgres). Then a
-  fixer: one check in the shared types rather than one per field.
+  ROUTE: a fixer, together with ISS-0067; see the last note. FOR THE FIXER: one check in the shared types rather than one per field.
 
   TEAM 2 (2026-12-25, main 8430f58): since 54a7269 (ISS-0072) a NUL cannot end the worker. A task whose error holds
   one cannot be recorded as failed: it runs three times, each ended by its ten-minute lease (fixer-53). No way for a
   client to cause that is known. If the check here is in the shared types, the worker's own texts (app/queue.py
   complete and fail) still pass it by.
+
+  TEAM 1 (2026-12-31): the rule is in the docstring of tests/canaries/test_malformed_text.py. 422 for a NUL in any text or key of any body and in the filename and kind of an
+  upload; an id with a NUL in an address is answered 404, word for word as an unknown one. The same on both databases, so the case fails on SQLite too: there the text is
+  stored today. TWO MORE FIELDS than in the issue: a figure's note and a client's profile take a NUL today, as they are stored escaped; they are refused like the rest, so
+  that there is one rule. Ids and bodies are one case, as the case about ids alone would fail on PostgreSQL only and the two runs have to agree.

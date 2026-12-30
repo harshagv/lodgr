@@ -34,10 +34,12 @@ notes: |
   such as the name of a tax rate, is another field that Lodgr does not read. Not checked with Xero, and Lodgr has only been run against the
   simulator. But the code takes any text there, and once stored it cannot be taken out. IT BECOMES medium if a connector passes on text that a person typed.
 
-  ROUTE: Team 1 (one canary; the failing_tests id is NOT YET WRITTEN, rename freely, then update this list), then a fixer. Not urgent: before Lodgr
+  ROUTE: a fixer; the canary is written. Not urgent: before Lodgr
   reads a real Xero organisation.
   FOR THE FIXER: mask_text for each entry at the start of store_version(), as complete() does. Then the return, the edits after it and both tables have it.
   DOES IT HARM THE RULE that missing names what a user has to map? No:
   - An ordinary code stays as it is (tried with 27, RECEIVE/TAX001 among them).
   - Where a number is masked the rest still says which field and which kind of transaction, and it is what the task says today.
   - missing also names documents by id, and app/withdrawals.py reads them from it. None of 2,075,323 random ids is changed by the masker.
+
+  TEAM 1 (2026-12-31): the canary has the four codes of Xero that the issue names, on the return, after an edit, and in the database.

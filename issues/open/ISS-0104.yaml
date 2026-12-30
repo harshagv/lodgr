@@ -3,9 +3,14 @@ title: 'GSTR-2B ITC match: a supplier''s credit note that is not in the books, o
 kind: bug
 milestone: M2
 failing_tests:
-- tests/scenarios/in/test_itc_match_in.py::test_credit_note_that_only_gstr2b_has_never_raises_eligible_itc
-- tests/scenarios/in/test_itc_match_in.py::test_credit_note_booked_with_other_values_never_raises_eligible_itc
-- tests/scenarios/in/test_gstr3b_draft_in.py::test_table_4_a_5_with_a_credit_note_that_is_not_matched
+- tests/scenarios/in/test_unmatched_credit_note_in.py::test_month_with_an_unmatched_credit_note_has_no_eligible_itc[not-booked]
+- tests/scenarios/in/test_unmatched_credit_note_in.py::test_month_with_an_unmatched_credit_note_has_no_eligible_itc[other-amounts]
+- tests/scenarios/in/test_unmatched_credit_note_in.py::test_month_with_an_unmatched_credit_note_has_no_eligible_itc[other-supplier]
+- tests/scenarios/in/test_unmatched_credit_note_in.py::test_month_with_an_unmatched_credit_note_has_no_eligible_itc[booked-in-october]
+- tests/scenarios/in/test_unmatched_credit_note_in.py::test_month_with_an_unmatched_credit_note_has_no_eligible_itc[reported-late]
+- tests/scenarios/in/test_unmatched_credit_note_in.py::test_every_unmatched_credit_note_is_named
+- tests/scenarios/in/test_unmatched_credit_note_in.py::test_figure_comes_back_when_the_credit_note_is_booked_as_reported
+- tests/scenarios/test_results_of_older_logic.py::test_a_ruled_change_of_a_figure_raises_the_number
 expected: |
   Lodgr never gives more input tax credit than the documents support. What holds a document back must not raise the figure: for an invoice "held until both
   agree" means less credit, for a credit note it means more.
@@ -31,7 +36,7 @@ related:
 - ISS-0106
 severity: high
 needs_human: true
-claimed_by: team1
+claimed_by: null
 attempts: []
 notes: |
   Found by Team 1, reproduced by the orchestrator and by Team 2 (2026-12-31); the rows with other values, the other GSTIN and the later month are Team 2's. Not a
@@ -53,7 +58,27 @@ notes: |
     2. If the books have it with other values, which values count? RECOMMENDED: those of GSTR-2B.
     3. And if the credit of the invoice it belongs to was not taken, or is itself on hold? A document of cdnr does not name its invoice in the layout that Lodgr reads,
        so Lodgr cannot tell. RECOMMENDED: the same rule; it errs towards less credit.
-  ROUTE: the user, then Team 1 (contract, golden cases; the failing_tests ids are NOT YET WRITTEN, rename freely, then update this list), then a fixer. claimed_by is
-  team1 so that no fixer takes it before. The final rule waits for the CA; a or b does not.
+  ROUTE: a fixer. The user has decided and Team 1's rule is in the last note. The final rule waits for the CA.
   FOR THE FIXER THEN: REVISIONS["gstr2b_itc"] in app/computations.py goes up, and returns drafted before are flagged as older. The advice for a credit note needs words of
   its own. app/returns/gstr3b.py is shared with ISS-0038, ISS-0105 and ISS-0106: not side by side.
+
+  TEAM 1 (2026-12-31): THE USER HAS DECIDED, for the time until a CA has ruled. Asked what Table 4(A)(5) should show when GSTR-2B has a credit note that is not
+  matched: "No figure, with reason". That is a. needs_human stays true for the three questions to the CA, which are not answered by it.
+  THE RULE is in the docstring of tests/scenarios/in/test_itc_match_in.py, "Credit notes that are not matched", and in tests/m3_support.py item 6; the figures are in
+  the golden README of in-reco-2026q2, section 2a. In short:
+  - A credit note of GSTR-2B with itcavl "Y" and tax on it that is in mismatches, whatever its category: the match and 4(A)(5) of the draft are unknown, and missing
+    of both has match.gstr2b_credit_note:<supplier GSTIN>/<number> for each. The match by itself is unknown too, as with documents awaiting a ruling, so that its
+    eligible ITC is not read as final; matched, mismatches and totals stay as they are, and the summary does not give the amount.
+  - Two ways on, in the advice and in the summary: book the note as the supplier reported it and upload the register again, or enter 4(A)(5) by hand, with the
+    acknowledgement there is. A note dated outside the period can only be entered by hand, as only register rows dated in the period are compared.
+  - Unchanged: a matched credit note, an invoice or debit note that is not matched, a credit note that only the books have or with itcavl "N" (ISS-0020), and one
+    without tax. No figure becomes another one.
+  NO GOLDEN CASE of the suite had an unmatched credit note of GSTR-2B, so none changes.
+  FOR THE FIXER:
+  - REVISIONS["gstr2b_itc"] goes from 2 to 3, and 3 is what test_results_of_older_logic.py expects. If another issue raises it first, Team 1 changes that line.
+  - These unit tests hold today's rule or number and change with it: unit/test_reconcile_gstr2b_itc.py
+    test_the_same_run_with_every_number_in_capitals_has_the_same_figures_and_no_note and test_nothing_but_what_is_shown_reads_a_number_as_written;
+    unit/test_computations.py test_every_computation_has_a_number_from_1_up, test_what_made_a_return_follows_it_through_edits_redrafts_and_exports,
+    test_an_attempt_that_fails_leaves_no_record_and_the_one_that_succeeds_leaves_one and test_of_two_workers_that_complete_one_task_the_last_decides[newer].
+  - README needs the new code in missing. Not side by side with ISS-0038, ISS-0105 or ISS-0106.
+  Four more cases are guards and pass today.

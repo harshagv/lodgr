@@ -4,6 +4,7 @@ kind: feature
 milestone: M3
 failing_tests:
 - tests/scenarios/test_waiting_tasks.py::test_a_firm_sees_that_its_tasks_are_not_being_worked_on
+- tests/scenarios/test_waiting_tasks.py::test_what_a_firm_sees_of_the_queue_is_its_own
 expected: |
   Whoever waits for a result can see that nobody is working on it, and for how long.
 actual: |
@@ -31,8 +32,7 @@ notes: |
   first digest or alert that is sent without being asked for: a silent worker then looks like a day with nothing
   due. It has to be there before that is built; until then it can wait behind every other issue.
 
-  ROUTE: Team 1 first (the failing_tests id is NOT YET WRITTEN; rename freely, then update this list), then a
-  fixer. FOR TEAM 1, proposed:
+  ROUTE: a fixer; Team 1's rule is in the last note. What was proposed to Team 1:
   - For staff: how long the oldest task of the firm that is due has waited, and whether one of its tasks is
     running. The queue's own times are enough; no sign of life from the worker, no new table.
   - Only the firm's own tasks (tenancy). A task that waits for a retry (run_after) is not waiting for a worker.
@@ -50,3 +50,8 @@ notes: |
 
   TEAM 2 (2026-12-31, main 0a0949a): a start beside other processes ends no worker any more (ISS-0075), so that way is gone from "actual". A new one is there:
   a worker that is up but takes nothing (ISS-0098). To Docker it looks well, and only its log says otherwise; how long the oldest task has waited shows it.
+
+  TEAM 1 (2026-12-31): one endpoint, no list. The rule is in the docstring of tests/scenarios/test_waiting_tasks.py. GET /api/queue for the firm's staff gives
+  {"waiting", "oldest_waiting_since", "running"} of the firm's own tasks; a client user is 403. A task that is to be tried again later does not wait; one whose
+  lease has expired does (no case has that). It says since when, never that the worker is down. /healthz stays as it is.
+  THE SECOND USE is not covered: a match made by an older computation is still found only by its id. A list of tasks would be an issue of its own.

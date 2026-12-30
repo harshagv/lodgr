@@ -62,8 +62,8 @@ notes: |
   the number of reconcile.requested tasks that are run is the same; and a few builds broken on purpose (one line of _group(), a missing mask, an approval without
   its check) fail the same cases with the old harness and with the new one. The last two were not done for the trial.
 
-  ROUTE: Team 1 for A, in one go; B and C do not wait for it and can be built beside it. The failing_tests ids are NOT YET WRITTEN and are for A (rename
-  freely, then update this list). Times are to be measured again when nobody else uses the machine: the same 28 cases took 61 s and then 32 s here.
+  ROUTE: Team 1 for A, in one go; B and C do not wait for it and can be built beside it. The failing_tests ids are for A and pass since it is done (see
+  the last note). Times are to be measured again when nobody else uses the machine: the same 28 cases took 61 s and then 32 s here.
 
   TEAM 2 (2026-12-31, main 0a0949a), after ISS-0065, ISS-0075 and ISS-0076:
   - The suite is the same 1,135 cases, so the figures above still stand for it. empty_database() measured again: 108 ms (median of 15). A start that has nothing
@@ -75,3 +75,13 @@ notes: |
 
   TEAM 2 (2026-12-31, main ebe822e): 1,178 cases, 43 more (ISS-0033, ISS-0057, ISS-0069); the 34 of tests/scenarios/in/test_bank_reco_in.py take 5 s. Measured with both
   databases at the same time and the unit suites beside them: SQLite 211 s, PostgreSQL 345 s, with 93 s of the 211 in the 189 cases of test_ledger_vs_feed_au.py. So the shares above still hold. The unit suite, 3,202 cases, is not part of this.
+
+  TEAM 1 (2026-12-31): PART A IS DONE, in tests/acceptance_support.py and tests/conftest.py; its two cases pass. B (the orchestrator) and C (a fixer) are open.
+  - stop() tells a simulator to stop and does not wait; all are waited for at the end of the session.
+  - empty_database() empties the tables with TRUNCATE ... RESTART IDENTITY as long as the whole shape is the one this process created: tables, columns, constraints,
+    indexes, triggers with on or off, functions. Otherwise it drops and creates them as before. 34 ms in place of 88 (median of 15).
+  NOTHING IS LOST: 1,218 cases with the old harness and the new one, the same ids and outcomes on SQLite and on PostgreSQL, the known failures included; the same
+  11,756 tasks run by kind, 1,079 reconcile.requested among them, on both. Three builds broken on purpose fail the same cases with both harnesses on SQLite: the
+  statements' _group() with the most gaps in place of the fewest (26 more cases fail), a task's summary not masked (3), an approval without the four-eyes check (7).
+  On PostgreSQL all three in one build: the same cases too (36 more).
+  TIME, on a laptop that others were using too: SQLite 236 -> 215 s, PostgreSQL 398 -> 307 s. To be measured again when nobody else uses it.

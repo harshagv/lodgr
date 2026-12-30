@@ -5,6 +5,7 @@ milestone: M3
 failing_tests:
 - tests/canaries/test_malformed_text.py::test_text_that_is_not_valid_unicode_is_422
 - tests/canaries/test_malformed_text.py::test_number_that_json_does_not_have_is_422
+- tests/canaries/test_malformed_text.py::test_a_body_nested_thousands_deep_is_422
 expected: |
   An invalid body is 422, whatever is wrong with it (tests/m3_support.py; reasons and notes: 422).
 actual: |
@@ -40,7 +41,11 @@ notes: |
   TWO ISSUES, NOT ONE, with ISS-0070: here the text is refused and the answer fails; there
   it is accepted and the database fails. Different code, and that one shows on PostgreSQL only.
 
-  ROUTE: Team 1 first (the failing_tests ids are NOT YET WRITTEN; rename freely, then update this list), then
-  a fixer. FOR THE FIXER: leaving input out of the errors is not enough. The name of an unknown key is
+  ROUTE: a fixer, together with ISS-0070; see the last note. FOR THE FIXER: leaving input out of the errors is not enough. The name of an unknown key is
   in loc, and can hold a surrogate too. TestClient raises server errors unless told not to
   (raise_server_exceptions=False).
+
+  TEAM 1 (2026-12-31): the rule is in the docstring of tests/canaries/test_malformed_text.py, for this issue and ISS-0070. 422 for half of an emoji, NaN, Infinity and 1e999,
+  and a value nested 5,000 deep, in any text or key of any body, and nothing of it is stored, audited or queued. The 1e999 case was not in the issue: JSON allows it, and it
+  becomes Infinity. ONE CORRECTION: with the installed pydantic (2.14) loc cannot hold a surrogate, it is replaced there already; the key is safe to answer.
+  A guard passes today: the same bodies with ordinary text are accepted.
