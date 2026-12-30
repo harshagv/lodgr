@@ -74,3 +74,11 @@ notes: |
   76ca325, ISS-0054); the behaviour described is unchanged.
 
   TEAM 2 (2026-12-25, main 807fc9d): line references in actual updated (app/api.py moved); the role check is as described.
+
+  TEAM 2 (2026-12-31, 9978b8d): nothing to decide any more, and nothing merged since changes it; line references are right. Tried through the API with the golden
+  firm: partner, manager, preparer, article and viewer each get all seven fields of all eight users, four membership numbers among them; the client gets 403.
+  TWO DETAILS FOR TEAM 1 that the decision does not spell out:
+  - Left out or null? RECOMMENDED: left out, so that a null keeps its one meaning, "has none".
+  - tenant_id is not among "id, name and role only". RECOMMENDED: leave it out there too; it is the caller's own firm, and /api/me has it.
+  Every existing test that reads the list does so as a partner, so none has to change.
+  Sign-off records in a return keep the approver's number for every reader; the decision is about the user list only.

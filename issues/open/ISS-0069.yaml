@@ -37,3 +37,20 @@ notes: |
   ROUTE: Team 1. The failing_tests ids are NOT YET WRITTEN and may pass at once where the ruling is today's
   behaviour (rename, merge or drop freely, then update this list). If 3 becomes a build, give it an issue of
   its own.
+
+  TEAM 2 (2026-12-31, 9978b8d): all three tried again through the API, all as described; no code of theirs has changed since. Nothing that was merged settles
+  one of them.
+  QUESTIONS FOR TEAM 1, each to be answered yes or no:
+  1. Are two numbers that differ in upper or lower case only two documents, as today? RECOMMENDED: yes, with a sentence in the contract. The match compares
+     numbers with GSTR-2B the same way (the lower-case copy alone: ok, eligible ITC 0.00, all 82,822.21 on hold), so this rule and that one change
+     together or not at all. Cost: with a
+     copy written so throughout, the register ITC and the ITC on hold are too high by the whole copy in an ok run (1,65,644.42 and
+     1,03,044.42); each of its rows shows as missing in GSTR-2B, and eligible ITC is right.
+  2. Does a file that is uploaded once more count as the later one, as today? RECOMMENDED: yes; whoever uploads it again may mean that it is right.
+     BUT THE RUN NAMES THE WRONG UPLOAD. A, then B (A and one more booking), then A again: missing names the first A and B. If B is right and the
+     first A is withdrawn, the run is still unknown and now names the last A; only without that one is it ok (90,022.21). If A is right, withdrawing B is
+     enough (82,822.21). So with a yes: should it name the last upload of a file, not the first? RECOMMENDED: yes, a small fix.
+  3. Do the rules for purchase registers hold for sales registers too: separate ones add up, a copy counts once, one that disagrees is unknown?
+     RECOMMENDED: yes, as an issue of its own with golden cases first. Cost: Table 3.1 is a tax figure, and today no such firm gets a wrong one, only
+     none; a rule that merges too much would understate the liability. The key would be document type, number and financial year of the client's own
+     documents. Until then unknown is the safe answer.

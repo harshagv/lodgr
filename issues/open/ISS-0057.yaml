@@ -70,5 +70,36 @@ notes: |
   blank balances and the edges of the period too.
 
   TEAM 2 (2026-12-30, main ae9e155): ISS-0061 is resolved too: a line that two statements state alike is also in doubt when lines of others of
-  that day fit between the two. app/reconcile/bank.py has not changed. ISS-0091 (resolved) and ISS-0093 (open) do not touch India: they are about statements
+  that day fit between the two. app/reconcile/bank.py has not changed. ISS-0091 and ISS-0093 (both resolved) do not touch India: they are about statements
   without any balance, which India's layout does not have.
+
+  TEAM 2 (2026-12-31, 9978b8d): every point of "actual" tried again through the API, all as described. app/reconcile/bank.py has not changed. No longer true
+  above: ISS-0093 is resolved.
+  WHAT statement_run.py MAKES OF THE SAME LINES (each India file read by bank_statement_in.py and given to build_run() as it is):
+                                                            India today                     with statement_run
+    golden                                                  ok 84,733.95                    the same, no finding
+    July+August with August+September                       unknown                         ok 84,733.95, repeated_lines
+    the quarter and its CRLF copy                           unknown                         ok 84,733.95, repeated_lines
+    July newest first                                       unknown                         ok 84,733.95, no finding
+    -500.00 and +500.00 of one day, and the CRLF copy       ok, each counted twice          ok, each once, repeated_lines; both balances null,
+                                                                                            line_order_not_settled
+    newest first, both ways, after a line of 30 June        ok, 1,000.00 -> 1,000.00        ok, 1,500.00 -> 1,500.00 (right)
+    29 June closing at 4,00,000.00                          ok, nothing said                ok, the same figures, balances_do_not_run_on
+    July not uploaded, a line of June there                 ok, nothing said                ok, the same figures, balances_do_not_run_on
+    August not uploaded                                     unknown, no finding             unknown, balances_do_not_run_on with both dates
+  So the Australian rules answer each point, and Team 1 can rule by reference to them.
+
+  QUESTIONS FOR TEAM 1, each to be answered yes or no; RECOMMENDED: yes to all six.
+  1. Do the rules for overlaps, copies and newest-first files of the Australian contract hold for India word for word? Cost: its "Not detectable" list comes
+     with them.
+  2. A repeat that nets to nil: each line counted once, and the balances null where nothing settles the order? Cost: an ok run may have no opening
+     or closing balance, which India's contract does not provide for today.
+  3. A break at the edge of the period: ok, with the finding? Cost: a July that was not uploaded stays an ok run, now with a hint.
+  4. Does a blank Closing Balance stay unreadable (unknown, document:<id>)? Then balance_not_stated and placed_by_fit (ISS-0093) cannot occur in India and
+     need no row, nor do the rules of ISS-0059 and ISS-0091 for blanks. If no: all seven findings apply, placed_by_fit too.
+  5. The same data.statement_findings with the same names and keys? The five that can occur: balances_do_not_run_on, repeat_not_settled, no_line_in_period,
+     repeated_lines, line_order_not_settled.
+  6. Does unknown keep missing: ["document.bank_statement"], as in both countries today?
+  FOR THE FIXER THEN: REVISIONS["bank"] in app/computations.py goes from 1 to 2, since runs get figures they did not have. Every India bank reconciliation
+  stored before is flagged as older from then on; no return rests on one. README has the table of findings under Australia only. The time that many long files of
+  one day take (ISS-0090) comes with the module.
