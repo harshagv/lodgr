@@ -41,7 +41,7 @@ related:
 - ISS-0079
 severity: low
 needs_human: false
-claimed_by: null
+claimed_by: fixer-70
 attempts: []
 notes: |
   Team 2, 2026-12-26; the second input was named by fixer-61 in ISS-0058. Not a duplicate: ISS-0074 is about locks. Written anew on 2026-12-30 with
