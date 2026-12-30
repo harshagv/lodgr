@@ -49,3 +49,8 @@ notes: |
   TEAM 2 (2026-12-25, main 8430f58): the line reference to db is updated (54a7269, ISS-0072, gave all four services
   restart: unless-stopped; command goes beside it). The rest is as it was. ISS-0075 was found with the DETAIL of a
   deadlock report, which terse drops: fix it first, or look for its deadlocks with the default setting.
+
+  TEAM 2 (2026-12-31, main 0a0949a): ISS-0075 is fixed, so nothing has to come before this any more. No deadlock was seen in some 10,900 requests beside two
+  workers (ISS-0100), and the next one would still be in Lodgr's own log. WHILE SOMEBODY LOOKS at a real make up for this, look at two things more that no test
+  shows: that make up over a running installation ends the old worker before the new one starts (ISS-0076), and that both start at once on an empty database
+  without a restart (ISS-0075).

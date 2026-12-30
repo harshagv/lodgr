@@ -37,9 +37,16 @@ notes: |
   (site/src/components/Firms.astro); that holds for changes, not for a missing end.
 
   TRUNCATE ALONE IS NO ISSUE, and no trigger against it is proposed. The guard is described as what it is ("database triggers reject UPDATE and DELETE",
-  app/models.py), all fourteen tables behave alike, and the role that may TRUNCATE is the owner of the tables: it may switch the triggers off as well
-  (tried). Such a trigger stops a slip, not a person; an anchor shows both. If somebody wants it all the same: FOR EACH STATEMENT, after ISS-0075, which
-  rewrites these statements. ISS-0097 proposes to empty the scratch database of the tests with TRUNCATE; the two would have to be agreed on.
+  app/models.py), all fifteen tables behave alike, and the role that may TRUNCATE is the owner of the tables: it may switch the triggers off as well
+  (tried). Such a trigger stops a slip, not a person; an anchor shows both. If somebody wants it all the same: see the next paragraph.
+  ISS-0097 proposes to empty the scratch database of the tests with TRUNCATE; the two would have to be agreed on.
+  FOR WHOEVER BUILDS SUCH A TRIGGER, since 0a0949a (ISS-0075), tried on PostgreSQL 17 with audit_events:
+  - It has to be a trigger of its own, BEFORE TRUNCATE ... FOR EACH STATEMENT, with a name of its own. The function that is there can be used: TRUNCATE is then
+    refused with "audit_events is append-only".
+  - Do not widen <table>_append_only instead. A start compares it with what it should be (app/db.py _PG_GUARDED_TABLES: that name, for each row, UPDATE and
+    DELETE) and puts the old one back: one trigger for all three was replaced by the next start, and TRUNCATE went through again.
+  - A start does not look at a trigger of another name. It leaves it alone, and does not notice when it is gone or switched off. So it needs a comparison of its
+    own beside that one, in _guard() for new and for existing tables, and cases in unit/test_startup.py.
 
   ROUTE: Team 1 first (what an export shows), then a fixer. The failing_tests ids are NOT YET WRITTEN (rename freely, then update this list).
   PROPOSED, not tried:

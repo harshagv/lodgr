@@ -64,3 +64,11 @@ notes: |
 
   ROUTE: Team 1 for A, in one go; B and C do not wait for it and can be built beside it. The failing_tests ids are NOT YET WRITTEN and are for A (rename
   freely, then update this list). Times are to be measured again when nobody else uses the machine: the same 28 cases took 61 s and then 32 s here.
+
+  TEAM 2 (2026-12-31, main 0a0949a), after ISS-0065, ISS-0075 and ISS-0076:
+  - The suite is the same 1,135 cases, so the figures above still stand for it. empty_database() measured again: 108 ms (median of 15). A start that has nothing
+    to do takes 3 ms.
+  - The three fixes added to the UNIT suite, which this issue is not about. unit/test_startup.py, which starts processes: 21 cases and 3 s on SQLite, 33 cases and
+    24 s with -m postgres, on a busy machine (load 22). The whole PostgreSQL unit job, 205 cases, took 62 s earlier, when
+    the machine was less busy (load 11 to 16). The waiting in it is what it tests.
+  - For A.2: a start now puts a changed guard right by itself, but no changed column, constraint or index. The comparison of the whole shape is still needed.

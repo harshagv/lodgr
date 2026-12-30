@@ -18,7 +18,7 @@ actual: |
   NOT THERE: the return's content and so its version, lineage and exports; the list of returns; dry run, answer to a refused review, tasks, audit log.
 suspected_root_cause: |
   app/queue.py complete() masks missing for the task (:131, ISS-0007) and app/audit.py masks what is audited. app/returns/service.py store_version()
-  (:277) writes the draft's missing as it is. app/returns/bas.py unmapped() (:142) puts Xero's own text into it. GSTR-3B has no such text: the
+  (:285) writes the draft's missing as it is. app/returns/bas.py unmapped() (:142) puts Xero's own text into it. GSTR-3B has no such text: the
   columns of a sales register it names may hold a few fixed values only.
 related:
 - ISS-0007

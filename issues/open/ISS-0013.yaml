@@ -28,7 +28,7 @@ actual: |
 suspected_root_cause: |
   No defect: the tax treatment is not ruled. Where the ruling will go: app/reconcile/gstr2b_documents.py SECTIONS (:70)
   says what is set aside and why, app/reconcile/gstr2b_itc.py totals() (:334) and match_period() (:562) make the
-  figures, app/returns/gstr3b.py EligibleItc (:214) gives 4(A)(5); 4(A)(1), (3), (4) and 3.1(d) are not prepared yet.
+  figures, app/returns/gstr3b.py EligibleItc (:217) gives 4(A)(5); 4(A)(1), (3), (4) and 3.1(d) are not prepared yet.
 related:
 - ISS-0011
 - ISS-0014

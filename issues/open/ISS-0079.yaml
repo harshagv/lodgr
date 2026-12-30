@@ -12,15 +12,15 @@ actual: |
   the server's log has no line about it. There is no list of tasks, so a firm sees it only for a task whose id it
   has. Outside the product: the worker's log, docker compose ps.
   WHEN: with make up hardly, since Docker starts the worker again (ISS-0072), unless it is stopped by hand or keeps
-  restarting. make dev stops everything when the worker ends. Without Docker: a worker that lost the clash of
-  ISS-0075, was never started, or ended.
+  restarting. make dev stops everything when the worker ends. Without Docker: a worker that was
+  never started, or ended. With any of them: a worker that runs and can take no task, as with a host name that is too long (ISS-0098).
   A MISSED DEADLINE cannot follow today. Lodgr sends nothing and starts nothing by itself: a calendar or a digest
   exists only when somebody asks for it, and that person sees "queued" instead of dates.
 suspected_root_cause: |
   Not built. app/api.py healthz (:744) looks at nothing, and _task_view (:513) shows the row as it is.
 related:
 - ISS-0072
-- ISS-0075
+- ISS-0098
 severity: low
 needs_human: false
 claimed_by: null
@@ -47,3 +47,6 @@ notes: |
   goes further. Still low. FOR TEAM 1: if this becomes a list for staff, with kind, client, period, status, age,
   older_computation and withdrawn_documents, it serves both; if it becomes one number (the oldest task that waits), say
   what a firm does about old matches.
+
+  TEAM 2 (2026-12-31, main 0a0949a): a start beside other processes ends no worker any more (ISS-0075), so that way is gone from "actual". A new one is there:
+  a worker that is up but takes nothing (ISS-0098). To Docker it looks well, and only its log says otherwise; how long the oldest task has waited shows it.
