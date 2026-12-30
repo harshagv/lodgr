@@ -1,0 +1,55 @@
+id: ISS-0108
+title: 'India bank reconciliation: a one-day statement is read against its own opening and closing balance rows, so a payment or a whole missing month can go unnamed in an ok run, and balances the file states are given as null'
+kind: bug
+milestone: M2
+failing_tests:
+- tests/scenarios/in/test_bank_reco_in.py::test_balance_rows_settle_the_order_of_their_own_day
+- tests/scenarios/in/test_bank_reco_in.py::test_one_day_statement_is_not_read_against_its_opening_balance
+expected: |
+  DECIDED BY THE USER, 2026-12-31 (relayed by the orchestrator): "Yes, let the opening balance row settle it". Where a one-day statement could be read both ways, its own balance
+  rows say which way it runs.
+actual: |
+  On ebe822e through the API. A figure in brackets is the balance after the line.
+  1. ONE FILE. 2 July: opening balance 1,000.00; +500.00 (1,500.00); -500.00 (1,000.00); closing balance 1,000.00. Ok, but opening and closing balance are null, with
+     line_order_not_settled. The same with only one of the two rows, and newest first.
+  2. A PAYMENT IS LOST. 2 July, file 1: -200.00 (1,500.00), -500.00 (1,000.00), +500.00 (1,500.00). File 2: opening balance 1,000.00, +500.00 (1,500.00), -500.00
+     (1,000.00), closing balance 1,000.00. The bank has four lines, net -700.00, and so do the books. Ok: three bank lines, net -200.00, closing 1,500.00, repeated_lines for file 2,
+     and the second -500.00 of the books is missing_in_bank (duplicate, if the two vouchers read alike).
+  3. A MISSING MONTH IS NOT NAMED. 30 June: opening balance 1,000.00, +500.00, -500.00, closing balance 1,000.00. July not uploaded, net +500.00. August from 1,500.00. June to August:
+     ok, no finding, opening 1,500.00; July's +500.00 of the books is missing_in_bank.
+  HOW OFTEN: made-up accounts of 3 to 6 days, a file for each day with both rows, one day in the middle not uploaded; ok with nothing said of it:
+     one amount, in and out       269 of 5,177          two amounts       56 of 6,191          five amounts       6 of 6,437
+  With every day there, all 19,829 had the right lines. fixer-73 found 18 in 148,542 accounts of another kind.
+suspected_root_cause: |
+  By the contract as it stands (docstring of tests/scenarios/in/test_bank_reco_in.py: a balance row "is not asked to settle the order of a day"). app/reconcile/bank.py bank_run()
+  takes the rows out, and app/reconcile/statement_run.py _read() (:267) finds that the lines run on both ways and keeps the file as undirected. Nothing can tell it more.
+related:
+- ISS-0057
+- ISS-0107
+- ISS-0109
+severity: medium
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  Named by fixer-73 in ISS-0057, confirmed by the orchestrator; 1 and the counts are Team 2's (2026-12-31). Not a duplicate: ISS-0102 is about files cut within a day, where no uploaded
+  file says otherwise. Here one does.
+  SEVERITY medium: 1 is met by anyone who uploads a one-day statement with a payment and its reversal, and is a figure withheld that the file states. 2 and 3 are wrong mismatches in an
+  ok run, but rare. Bank figures, not tax figures.
+  NOT TO BE ASKED AGAIN: the decision covers the change of these bank figures. It goes back to the user only if Team 1 finds that more than this has to change.
+
+  ROUTE: Team 1 first (contract and golden cases; the failing_tests ids are NOT YET WRITTEN, rename freely, then update this list), then a fixer. In the contract the sentence
+  "It is not asked to settle the order of a day" changes, and the entry under "Not detectable", which India has from Australia ("because a day can be read in the other direction").
+  FOR TEAM 1 TO WORD:
+  - The closing row says the same from the other end.
+  - The rows fit neither way: lines are missing from that file, a break, as today.
+  - The rows fit both ways: nothing is settled, as today.
+  - A balance row never settles the order of ANOTHER file.
+  - The date of the row. "Opening balance" may bear the day before the lines, "closing balance" the day after. RECOMMENDED: it settles them all the same, as the lines are of one day.
+  - A row with the same amount as withdrawal and as deposit is a line of 0.00 today, a mismatch missing_in_books of 0.00 (fixer-73's choice, as the contract speaks of "both
+    amounts blank or 0.00" only). RECOMMENDED: leave it so.
+  FOR THE FIXER, tried on a throwaway copy (not committed): bank_run() holds the rows against both ways of reading a file of one day, puts the file oldest first if only one fits, and
+  tells build_run() which files are so known. 1 to 3 come out right (1,000.00 and 1,000.00; four lines, net -700.00; unknown, or a break beside August alone), none of the 17,805 with a
+  missing day is ok without a word, and unit/test_statement_run.py, unit/test_reconcile_bank.py, unit/test_reconcile_ledger_vs_feed.py and tests/scenarios/in/test_bank_reco_in.py pass. The
+  trial did not handle a row of another date. A known file and an unknown one with the same lines: see ISS-0109, the trial had that fix too. REVISIONS["bank"] goes up.
+  Not side by side with ISS-0109, ISS-0110 or ISS-0111 (statement_run.py).

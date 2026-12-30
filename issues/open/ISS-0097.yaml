@@ -6,7 +6,7 @@ failing_tests:
 - tests/test_harness.py::test_a_database_whose_shape_a_test_changed_is_made_anew
 - tests/test_harness.py::test_a_test_does_not_wait_for_its_simulator_to_stop
 expected: |
-  The same 1,135 cases with the same orders and the same outcomes on both databases, in a good deal less time.
+  The same cases (1,135 when this was measured, 1,178 on ebe822e) with the same orders and the same outcomes on both databases, in a good deal less time.
 actual: |
   Measured on 9978b8d on a laptop that others were using too. The suite: SQLite 290 s, PostgreSQL 443 to 485 s. GitHub's gate job took 15 minutes on the last push;
   it runs the unit tests, then the suite on the new commit, then the suite on the old one, one after the other (scripts/gate.py).
@@ -72,3 +72,6 @@ notes: |
     24 s with -m postgres, on a busy machine (load 22). The whole PostgreSQL unit job, 205 cases, took 62 s earlier, when
     the machine was less busy (load 11 to 16). The waiting in it is what it tests.
   - For A.2: a start now puts a changed guard right by itself, but no changed column, constraint or index. The comparison of the whole shape is still needed.
+
+  TEAM 2 (2026-12-31, main ebe822e): 1,178 cases, 43 more (ISS-0033, ISS-0057, ISS-0069); the 34 of tests/scenarios/in/test_bank_reco_in.py take 5 s. Measured with both
+  databases at the same time and the unit suites beside them: SQLite 211 s, PostgreSQL 345 s, with 93 s of the 211 in the 189 cases of test_ledger_vs_feed_au.py. So the shares above still hold. The unit suite, 3,202 cases, is not part of this.

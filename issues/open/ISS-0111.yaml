@@ -1,0 +1,41 @@
+id: ISS-0111
+title: 'Bank statements, both countries: with thousands of files a run takes a minute and gigabytes of memory, as every two files are kept; nothing limits the statements of a run, and a client user can upload them'
+kind: bug
+milestone: M2
+failing_tests:
+- unit/test_statement_run.py::test_thousands_of_small_statements_stay_cheap
+expected: |
+  A run takes little more memory than its files, and no number of files keeps the only worker busy for minutes or ends it for want of memory.
+actual: |
+  On ebe822e, files of one line each, every balance stated. The module alone, processor time and the most memory used:
+                                             1,000                 3,000                6,000
+    different amounts, all of one day        0.8 s, 0.2 GB         8.4 s, 1.1 GB        36 s, 4.1 GB
+    the same over 28 days                    not run               8.1 s, 1.1 GB        not run
+    the same amount each time, one day       1.8 s, 0.2 GB         17 s, 1.1 GB         not run
+  So it is the number of files, not that they are of one day. Through the task API, different amounts: 1,000 files 1.4 s for the match, 3,000 files 8.8 s and 1.1 GB. The uploads and
+  their classification took longer (8 s and 23 s).
+  MAX_STEPS (ISS-0090) does not hold here: hardly a step is taken.
+  WHO CAN DO IT: a client user may upload any number of files; somebody of the firm has to start the match.
+suspected_root_cause: |
+  app/reconcile/statement_run.py _assemble() (:661): a relation is kept for every two statements, also for those that have nothing in common, and _unsettled(), _arrange() and _Beside go through all
+  of them.
+related:
+- ISS-0074
+- ISS-0079
+- ISS-0090
+severity: low
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  Left by fixer-70 in ISS-0090; measured again by Team 2 (2026-12-31), who added the 28 days. Not a duplicate: ISS-0090 was about the search between long files.
+  SEVERITY low: a file for each day of three years is some 1,100 files and one second. It takes a script, and the uploads are in the audit log under their user. Nothing wrong is given out.
+
+  ROUTE: fixer. READY, Team 1 need write nothing. The failing_tests id is NOT YET WRITTEN: the fixer adds it in unit/ (rename freely, then update this list); count what is kept, not the time.
+  FOR THE FIXER, tried on a throwaway copy (not committed): keep a relation only if it is not APART, or if a line without a balance on one could be a line of the other. 3,000 files: 1.6 s and 0.09 GB
+  (the same amount 9.7 s); 6,000: 5.3 s and 0.10 GB. On 75,000 random accounts every line, balance and finding is the same, and the unit tests of the module and all 189 cases of
+  tests/scenarios/au/test_ledger_vs_feed_au.py pass. No figure changes, so REVISIONS stays.
+  A LIMIT ON THE STATEMENTS OF A RUN is not proposed: the time still grows with the square of the files, but ten thousand would take some 15 s by these figures (worked out, not tried).
+  TWO MORE LIMITS THAT ISS-0090 LEFT, no change proposed: 120 files with 1.8 million lines of one day took 30 s and 5.9 GB for reading, joining and naming them (fixer-70); and files of an earlier month that
+  use up MAX_STEPS make this month unknown too, with the lines of that month named, which the advice or a withdrawal clears.
+  Not side by side with ISS-0108, ISS-0109 or ISS-0110 (statement_run.py).

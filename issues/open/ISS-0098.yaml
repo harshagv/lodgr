@@ -17,7 +17,7 @@ actual: |
      POST /api/users and PATCH /api/users/{id} answer 500 on PostgreSQL, 201 and 200 on SQLite. Nothing is stored of a refused one. bootstrap-partner ends
      with a traceback for it.
 suspected_root_cause: |
-  1: app/orchestrator.py Orchestrator.__init__ (:252) takes the host name as it is. 2: app/identity.py MembershipNumber (:121): StringConstraints
+  1: app/orchestrator.py Orchestrator.__init__ (:252) takes the host name as it is. 2: app/identity.py MembershipNumber (:123): StringConstraints
   compares max_length before to_upper. app/models.py MembershipHolder says that upper case can lengthen a character, and its column has room for it;
   users, user_memberships and return_approvals do not.
 related:

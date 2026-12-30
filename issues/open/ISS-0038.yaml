@@ -36,10 +36,12 @@ suspected_root_cause: |
   unit/test_rules_computes.py GSTR3B_ENTRIES updated. The POS check is new code (no tax-head
   check exists; `_pos` is discarded at app/returns/sales_register.py:71) plus a red flag code.
 related:
-- ISS-0025
 - ISS-0013
+- ISS-0025
 - ISS-0040
 - ISS-0045
+- ISS-0104
+- ISS-0105
 severity: high
 needs_human: true
 claimed_by: null
@@ -134,3 +136,6 @@ notes: |
   TEAM 1 (2026-12-25): the table FLAG_CODES in tests/scenarios/test_results_of_older_logic.py has the line for this flag:
   GSTR-3B at 2. test_a_new_red_flag_raises_the_number fails if the flag is built and the number is still 1. If GSTR-3B has
   been raised for something else by then, ask Team 1 to raise the line first.
+
+  TEAM 2 (2026-12-31, main ebe822e): both tests still fail, on both databases, and are the only two of the suite that do. The line references in actual are right. NOT SIDE BY SIDE with
+  ISS-0104, ISS-0105 or ISS-0106 (app/returns/gstr3b.py). ISS-0105 raises REVISIONS["GSTR-3B"] as well, so whichever comes second asks Team 1 for the line in FLAG_CODES first.

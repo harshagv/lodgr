@@ -13,7 +13,8 @@ actual: |
   WHAT HAPPENS WITH A LONG RUN, tried on PostgreSQL with the lease cut to 1.5 s and an agent that takes 3 s, all else as it is:
     one worker     done, 1 attempt: only a worker that is free ends a lease, so a single one never ends its own
     two workers    failed, 3 attempts, "lease expired (worker ...)": each result came after its lease had ended and was not stored (ISS-0076)
-  The lease is ten minutes (app/orchestrator.py LEASE), and no run is known to take that long but a made-up one (ISS-0090).
+  The lease is ten minutes (app/orchestrator.py LEASE), and no run is known to take that long but a made-up one (ISS-0090), which
+  a limit ends since 277c0d5.
 suspected_root_cause: |
   Not built. app/queue.py claim() sets locked_at once and nothing renews it; requeue_stale() (:200) goes by it alone.
 related:
@@ -21,6 +22,7 @@ related:
 - ISS-0076
 - ISS-0079
 - ISS-0090
+- ISS-0111
 severity: low
 needs_human: false
 claimed_by: null
@@ -33,7 +35,7 @@ notes: |
   workers a way to run Lodgr: "one worker per agent" as CLAUDE.md has it, a second worker service in docker-compose.yml, or a README that says how.
   USER DECISION (2026-12-31): README does not get a sentence that Lodgr is meant to run with one worker; whether several are supported is left open for now. Team 2 and
   the orchestrator had recommended the sentence. So nobody adds it with another change of README, and the build below waits until a second worker is wanted.
-  COST of one worker: tasks wait for each other, also behind a long one (ISS-0090).
+  COST of one worker: tasks wait for each other, also behind a long one (ISS-0111).
 
   ROUTE: fixer, once somebody wants a second worker. The failing_tests id is NOT YET WRITTEN: the fixer adds it in unit/ (rename freely, then update this list).
   FOR THE FIXER, not tried:

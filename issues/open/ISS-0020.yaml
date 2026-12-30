@@ -19,11 +19,13 @@ actual: |
   register_itc - eligible_itc per head, so an unmatched register credit note with all invoices
   matched makes itc_on_hold negative.
 suspected_root_cause: |
-  Unruled tax treatment, not a code defect yet: app/reconcile/gstr2b_itc.py totals() (:334)
-  and itc_total() (:319). The golden in-reco-2026q2 has no case that exercises either choice.
+  Unruled tax treatment, not a code defect yet: app/reconcile/gstr2b_itc.py totals() (:415)
+  and itc_total() (:400). The golden in-reco-2026q2 has no case that exercises either choice.
 related:
 - ISS-0011
 - ISS-0013
+- ISS-0069
+- ISS-0104
 severity: high
 claimed_by: team1
 attempts: []
@@ -42,3 +44,10 @@ notes: |
 
   TEAM 2 (2026-12-25, main 807fc9d): line references updated (moved by 12611d5, ISS-0013). By reading, totals() still counts
   as described. Its GSTR-2B documents now also hold debit notes, and none that ISS-0013 sets aside.
+
+  TEAM 2 (2026-12-31, main ebe822e): line references updated (moved by ISS-0069). Both treatments are as described, tried through the API with golden in-reco-2026q2: a matched credit note
+  with itcavl "N" is not taken off (eligible ITC 64,400.00, with "Y" 62,600.00). THE OTHER SIDE, a credit note that GSTR-2B has and the books do not, is ISS-0104.
+  ONE MORE QUESTION FOR THE SAME CA, from ISS-0069, built by the user's decision of 2026-12-31 and not confirmed by a CA:
+    Are two document numbers that differ only in upper and lower case one document, for the purchase register and for GSTR-2B? RECOMMENDED: yes. GSTR-1 ignores case, by GSTN's
+    advisory of 4 April 2025 (https://www.gst.gov.in/newsandupdates/read/592, read by Team 1). COST if a CA says no: ISS-0069 has to be undone, and README says until
+    then that it is not confirmed. With a yes that sentence of README goes.

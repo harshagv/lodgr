@@ -1,0 +1,59 @@
+id: ISS-0104
+title: 'GSTR-2B ITC match: a supplier''s credit note that is not in the books, or not booked exactly as in GSTR-2B, does not reduce eligible ITC, and Table 4(A)(5) of the GSTR-3B draft is too high with nothing said on the return'
+kind: bug
+milestone: M2
+failing_tests:
+- tests/scenarios/in/test_itc_match_in.py::test_credit_note_that_only_gstr2b_has_never_raises_eligible_itc
+- tests/scenarios/in/test_itc_match_in.py::test_credit_note_booked_with_other_values_never_raises_eligible_itc
+- tests/scenarios/in/test_gstr3b_draft_in.py::test_table_4_a_5_with_a_credit_note_that_is_not_matched
+expected: |
+  Lodgr never gives more input tax credit than the documents support. What holds a document back must not raise the figure: for an invoice "held until both
+  agree" means less credit, for a credit note it means more.
+actual: |
+  On ebe822e through the API, golden in-reco-2026q2, September 2026. GSTR-2B has the credit note SS/CN/0032 (ITC 1,800.00, itcavl "Y"). Every run is ok:
+                                                          eligible ITC    4(A)(5) CGST and SGST    the credit note is listed as
+    booked as in GSTR-2B (golden)                            62,600.00         8,100.00 each       matched
+    not in the purchase register                             64,400.00         9,000.00 each       missing_in_register
+    booked with a date in October                            64,400.00         not tried           missing_in_register
+    booked with half the amounts (900.00)                    64,400.00         9,000.00 each       amount_mismatch
+    booked under another supplier's GSTIN                    64,400.00         not tried           gstin_mismatch
+  So 1,800.00 too much each time if the note counts; where half is booked not even the half that both sides have is taken off.
+  THE RETURN SAYS NOTHING: the draft is ok, 4(A)(5) has no flag, and neither the return nor its task mentions a credit note. Only the match, run by itself, lists it.
+  THE ADVICE IS WRONG FOR IT: "no ITC is taken on it until the register and GSTR-2B agree", "Its ITC is held until both agree".
+suspected_root_cause: |
+  app/reconcile/gstr2b_itc.py eligible_pairs() (:395): only pairs of the category "matched" count, for credit notes as for invoices; totals() (:415) and EligibleItc
+  in app/returns/gstr3b.py (:217) take their sum. The texts: SUGGESTED_FIX (:84). By the contract as it stands: "eligible_itc = matched invoices minus matched
+  credit notes" (docstring of tests/scenarios/in/test_itc_match_in.py). So Team 1 first.
+related:
+- ISS-0011
+- ISS-0013
+- ISS-0020
+- ISS-0106
+severity: high
+needs_human: true
+claimed_by: team1
+attempts: []
+notes: |
+  Found by Team 1, reproduced by the orchestrator and by Team 2 (2026-12-31); the rows with other values, the other GSTIN and the later month are Team 2's. Not a
+  duplicate: ISS-0020 is about the other side, a credit note in the BOOKS that GSTR-2B does not have, and about itcavl "N".
+  SEVERITY high, by agents/team2.md: a tax figure too high in an ok run, on a return that a partner signs. It is not rare: a supplier's credit note that the client has
+  not booked yet is one of the things this match is made to find.
+
+  SOURCE, named by Team 1, not read again by Team 2: GSTN, FAQs on Form GSTR-2B, https://tutorial.gst.gov.in/userguide/returns/FAQ_gstr2b.htm : credit notes received
+  are reversed under Table 4(A)(5), which is taken net of them. It says nothing of notes that the recipient has not booked.
+
+  THIS CHANGES A TAX FIGURE, so the user first, then a practising CA.
+  QUESTION FOR THE USER, for the time until a CA has ruled: what does Lodgr give when GSTR-2B has a credit note that is not matched?
+    a. No figure: 4(A)(5) is unknown, and missing says why, as for reverse charge and amendments since ISS-0013. RECOMMENDED. COST: the month has no 4(A)(5) until the note
+       is booked as the supplier reported it and the register is uploaded again, or the figure is entered by hand and the approver acknowledges it.
+    b. The figure as today, with a red flag on 4(A)(5) that names the notes. COST: an approver who acknowledges it without looking signs too much credit.
+    c. Take off what GSTR-2B says, booked or not. COST: a figure that no CA has ruled, too low where the credit of the invoice was never taken.
+  QUESTIONS FOR A PRACTISING CA, with those of ISS-0013, ISS-0020 and ISS-0038:
+    1. Does a credit note in GSTR-2B reduce 4(A)(5) of that month even if the books do not have it? RECOMMENDED: yes, as GSTN's own net basis does. Then c is the final rule.
+    2. If the books have it with other values, which values count? RECOMMENDED: those of GSTR-2B.
+    3. And if the credit of the invoice it belongs to was not taken, or is itself on hold? A document of cdnr does not name its invoice in the layout that Lodgr reads,
+       so Lodgr cannot tell. RECOMMENDED: the same rule; it errs towards less credit.
+  ROUTE: the user, then Team 1 (contract, golden cases; the failing_tests ids are NOT YET WRITTEN, rename freely, then update this list), then a fixer. claimed_by is
+  team1 so that no fixer takes it before. The final rule waits for the CA; a or b does not.
+  FOR THE FIXER THEN: REVISIONS["gstr2b_itc"] in app/computations.py goes up, and returns drafted before are flagged as older. The advice for a credit note needs words of
+  its own. app/returns/gstr3b.py is shared with ISS-0038, ISS-0105 and ISS-0106: not side by side.

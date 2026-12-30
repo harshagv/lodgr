@@ -87,3 +87,17 @@ notes: |
   settled all 96,661 cases (51,169 repeat_not_settled, 45,338 balance_not_stated, 154 line_order_not_settled), every line right.
   NOT ALWAYS where a file begins or ends in the middle of a day on which the account comes back to a balance it had (a payment and its reversal): of 64,512
   repeats 7 stayed unknown and one run was ok with a pair counted twice. That is the matching and older than this fix; it goes to Team 2 as a candidate.
+resolved_on: 2026-12-31
+resolved_by_commit: 4c85a5e1a1b8bb75e4b02d4c2a1b69baafe11544
+resolution: |
+  Fixed in 4c85a5e (fixer-71): README and the advice of three findings.
+
+  TEAM 2 (2026-12-31): full runs on ebe822e: acceptance 1,176 passed / 2 failed on SQLite and on PostgreSQL, the same two tests, both of ISS-0038; unit 3,202
+  passed, PostgreSQL unit 205 passed. The id of failing_tests passes.
+  WHAT IT MEANS: who follows the advice uploads a statement of the whole period with a day on each side, which settles it, and reads that a shorter one mostly does.
+
+  WHERE THE REST WENT:
+  - "THE CONTRACT STILL SAYS leads out" (LEFT above): done by Team 1 in 1aad174. The Australian contract says "mostly does" of a shorter statement. The two docstrings that speak of
+    such a statement describe cases in which it does lead out.
+  - A FILE CUT IN THE MIDDLE OF A DAY (the orchestrator's remark above): ISS-0102.
+  - WITHDRAWING THE FILES WITHOUT BALANCES does not always lead out: ISS-0103.

@@ -12,7 +12,7 @@ expected: |
   refusal, while the refused action itself still changes nothing.
 actual: |
   app/returns/workflow.py approve() and export() raise Forbidden / Conflict before their
-  audit.append; app/api.py _session (line 204) runs each request in `factory.begin()`, so the
+  audit.append; app/api.py _session (line 205) runs each request in `factory.begin()`, so the
   exception rolls back everything, and a refused four-eyes attempt (e.g. a preparer trying to sign
   their own return) is visible only in the HTTP response.
 suspected_root_cause: |
@@ -111,3 +111,5 @@ notes: |
   Team 1 adapts it with the two tests named above. Both refusals now come from workflow.py _require_no_redraft_due (:203),
   which request_review, approve and export call; it calls _require_no_withdrawn_document (:189) first. The reference to
   _session is still right.
+
+  TEAM 2 (2026-12-31, main ebe822e): the reference to _session in actual updated (moved by fa6615e). Nothing else changed: Team 1 first, for the three tests named above.

@@ -12,7 +12,7 @@ actual: |
   both 200 for all 40. In the log: IntegrityError, duplicate key value violates unique constraint "client_profiles_pkey".
   Nothing is stored or audited of the refused one, and the other one is complete. Sent again it is 200.
 suspected_root_cause: |
-  app/api.py put_client_profile (:1017) looks for the row and adds one when there is none, with nothing between two requests that both find none.
+  app/api.py put_client_profile (:1023) looks for the row and adds one when there is none, with nothing between two requests that both find none.
 related:
 - ISS-0003
 - ISS-0049

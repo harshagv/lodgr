@@ -141,3 +141,16 @@ notes: |
   - What the limit does not cover: reading, joining and naming the lines (120 files with 1.8 million lines of one day 30 s and 5.9 GB), and that every
     two files are looked at once and kept. THOUSANDS OF TINY FILES of one day: 3,000 of one line 9 s and 1.2 GB (before 22 s and 1.6 GB), 6,000 of
     one line 50 to 73 s and 4.4 GB. That needs its own answer; the text for an issue is in the report. Memory is otherwise about as before.
+resolved_on: 2026-12-31
+resolved_by_commit: 277c0d53ab2d1def35f6ed600a5afe000be6ce5b
+resolution: |
+  Fixed in 277c0d5 (fixer-70). Team 1 had nothing to write.
+
+  TEAM 2 (2026-12-31): full runs on ebe822e: acceptance 1,176 passed / 2 failed on SQLite and on PostgreSQL, the same two tests, both of ISS-0038; unit 3,202
+  passed, PostgreSQL unit 205 passed. All ids of failing_tests pass (24 cases with their parameters).
+  CHECKED through the API with a made-up input of my own: 30 files of up to 1,000 equal lines of one day, one balance each: unknown, repeat_not_settled, 0.2 s for the match.
+  WHAT IT MEANS: files that cannot be told apart no longer keep the only worker from the tasks of every other client; the run says unknown and names the lines.
+
+  WHERE THE REST WENT:
+  - THOUSANDS OF TINY FILES, and the two limits that stay (reading and joining 1.8 million lines; an earlier month that uses up the limit): ISS-0111.
+  - A COPY IN ANOTHER ORDER THAT HIDES THE DIRECTION, named in the report of this fix and older than it: ISS-0109.

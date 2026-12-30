@@ -17,7 +17,7 @@ actual: |
   A MISSED DEADLINE cannot follow today. Lodgr sends nothing and starts nothing by itself: a calendar or a digest
   exists only when somebody asks for it, and that person sees "queued" instead of dates.
 suspected_root_cause: |
-  Not built. app/api.py healthz (:744) looks at nothing, and _task_view (:513) shows the row as it is.
+  Not built. app/api.py healthz (:746) looks at nothing, and _task_view (:514) shows the row as it is.
 related:
 - ISS-0072
 - ISS-0098

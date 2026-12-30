@@ -51,7 +51,7 @@ notes: |
   ROUTE: Team 1 first (what an export shows), then a fixer. The failing_tests ids are NOT YET WRITTEN (rename freely, then update this list).
   PROPOSED, not tried:
   - The export record of a return shows the hash of its own audit event (return.exported). It covers every event before it, and it belongs to the firm
-    itself. The last hash of the whole chain would not do: it is one chain across firms, and verify leaves its head out on purpose (app/api.py :1145).
+    itself. The last hash of the whole chain would not do: it is one chain across firms, and verify leaves its head out on purpose (app/api.py :1151).
   - GET /api/audit/verify takes such a hash and says whether the chain still has it. One of another firm: the same answer as one that is not there.
   - An export of the firm's own events for a peer review is a build of its own and not part of this. Until it is there, the docstring should not say
     that exports include the anchor.

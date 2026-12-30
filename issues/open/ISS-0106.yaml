@@ -1,0 +1,39 @@
+id: ISS-0106
+title: 'The GSTR-3B draft has no place for a note: that Table 4(A)(5) rests on registers counted once, or on document numbers written differently, is said by the ITC match only, not on the return that is signed'
+kind: feature
+milestone: M3
+failing_tests:
+- tests/scenarios/in/test_gstr3b_draft_in.py::test_draft_says_what_its_itc_match_noted
+expected: |
+  Who reviews or approves a GSTR-3B sees on the return what the match behind 4(A)(5) noted. The user on numbers in upper and lower case, 2026-12-31: "Yes one document, but add a
+  note in the findings report <or other relevant place/section>" (ISS-0069). The findings report has it.
+actual: |
+  On ebe822e through the API, golden in-gstr3b-2026-09, the purchase register with the credit note as ss/cn/0032, uploaded twice (the second with CRLF line endings):
+    the match by itself    ok, register_findings: repeated_documents and number_written_differently, both named in the summary
+    the GSTR-3B draft      ok, 4(A)(5) right (46,400.00 / 8,100.00 / 8,100.00), no flag. Neither the return nor its task has one word of either finding.
+  README says so: "The GSTR-3B draft does not show this finding: run the match as well before you approve Table 4(A)(5)."
+suspected_root_cause: |
+  Not built. EligibleItc in app/returns/gstr3b.py (:217) takes the pairs and drops the findings (PeriodMatch has them). ReturnContent and Figure in app/returns/content.py
+  forbid further keys, and a flag is a red flag that the approver has to acknowledge, too strong for this.
+related:
+- ISS-0063
+- ISS-0069
+- ISS-0104
+- ISS-0105
+severity: low
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  By Team 1 and by fixer-74 (ISS-0069), two texts of one issue; reproduced by Team 2 (2026-12-31). Not a duplicate. No figure changes.
+  SEVERITY low: the figure is right and the note is one run away.
+
+  FOR TEAM 1: where does a note stand, and is it part of what a version hashes?
+    a. Beside content, as missing is: notes: [{code, message, fields, lineage}], set by each draft. No new version, no acknowledgement, not in the export. RECOMMENDED. COST: the
+       approval does not prove that the approver saw the note, and it needs a table of its own, as missing has (an older installation gets new tables, not new columns).
+    b. Inside content, hashed and exported. COST: a number that is only spelled differently takes away an approval although no figure changed.
+  Also to be said: what an edit, a reopening and a return drafted before this show. RECOMMENDED: the notes of the last draft, and an empty list where none was recorded.
+  LATER USES: "counted once" for sales registers (ISS-0105). Not a use: a credit note that is not matched (ISS-0104), as that changes the figure.
+
+  ROUTE: Team 1 (the failing_tests id is NOT YET WRITTEN, rename freely, then update this list), then a fixer, not side by side with ISS-0038, ISS-0104 or ISS-0105. The sentence of
+  README quoted above goes then.

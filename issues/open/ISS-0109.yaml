@@ -1,0 +1,44 @@
+id: ISS-0109
+title: 'ledger_vs_feed: with the same statement uploaded once by date and once sorted otherwise, a balance, a break or the whole outcome depends on which was uploaded first'
+kind: bug
+milestone: M2
+failing_tests:
+- unit/test_statement_run.py::test_a_copy_in_another_order_does_not_hide_the_direction_of_a_statement
+expected: |
+  "Nothing depends on the upload order except which copy of a shared line is kept: the first uploaded" (docstring of app/reconcile/statement_run.py; the contract in
+  tests/scenarios/au/test_ledger_vs_feed_au.py says the same).
+actual: |
+  On ebe822e through the API. A figure in brackets is the balance after the line; without brackets it is blank.
+  1. ORDINARY FILES. The bank shows the balance at the end of each day: 6 July -31.20 (968.80); 7 July +99.95, -99.95, -31.20 (937.60). A second file has the same lines with the
+     receipts first, as a spreadsheet sorts them: 7 July +99.95; 6 July -31.20 (968.80); 7 July -99.95, -31.20 (937.60).
+       by date first, then sorted     ok, 1,000.00 -> 937.60
+       sorted first, then by date     ok, 1,000.00 -> null, line_order_not_settled
+  2. A MISSING STATEMENT IS HIDDEN. A: 1 July +10.00 (110.00), 2 July +5.00, 1 July -10.00 (100.00). B, the same by date: +10.00 (110.00), -10.00 (100.00), 2 July +5.00.
+     C: 30 June +3.00 (110.00).
+       June and July, A before B      ok, no break
+       June and July, B before A      unknown, balances_do_not_run_on between 110.00 and 100.00
+       July alone                     A first: opening 110.00. B first: opening 100.00, and the break beside the period
+     B lists its lines by date, so its direction is known and the second answer is the right one.
+  HOW OFTEN: made-up accounts of 4 to 9 lines, a statement and a sorted copy of it: 390 of 100,000 differ by the order, all of them ok either way. None where every balance is
+  stated, so not in India.
+suspected_root_cause: |
+  app/reconcile/statement_run.py _blocks() (:291): statements whose lines come out the same share one block, and it keeps the direction of the first. The sorted copy shows none
+  (its dates go neither up nor down and its balances run on both ways), so the direction that the other one shows is lost.
+related:
+- ISS-0056
+- ISS-0058
+- ISS-0108
+severity: low
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  2 by fixer-70 (ISS-0090), older than that fix; reproduced, and 1 and the count found, by Team 2 (2026-12-31). Not a duplicate.
+  SEVERITY low: it takes a statement uploaded twice, once re-sorted, with blank balances. Mostly a balance is null that could be given; the hidden break needs a third file that
+  meets the wrong reading.
+
+  ROUTE: fixer. READY, Team 1 need write nothing: the contract already says it. The failing_tests id is NOT YET WRITTEN: the fixer adds it in unit/ (rename freely, then update this list).
+  FOR THE FIXER, tried on a throwaway copy (not committed): "same.directed = same.directed or directed" where a statement joins a block that is there. Of 80,000 of these accounts none
+  depends on the order then, and the unit tests of the module and all 189 cases of tests/scenarios/au/test_ledger_vs_feed_au.py pass. REVISIONS["ledger_vs_feed"] goes up, as a run can have a
+  balance or a break that it did not have; "bank" does not.
+  Not side by side with ISS-0108, ISS-0110 or ISS-0111 (statement_run.py).

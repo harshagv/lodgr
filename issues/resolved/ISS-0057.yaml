@@ -173,3 +173,20 @@ notes: |
   - Several files of one day that do not run on: build_run() names the break of one order only, which can be the wrong place, or a break beside the period that is not
     there. No figure is wrong. Both countries. Text for an issue is in my report.
   - A statement outside the period that settles an order or the edge is not recorded as used, so withdrawing it does not flag the result. As in Australia.
+resolved_on: 2026-12-31
+resolved_by_commit: 154701ae0e630868dd72cbcdb5832144741ae72f
+resolution: |
+  Fixed in 154701a (fixer-73); the rulings and the tests are Team 1's.
+
+  TEAM 2 (2026-12-31): full runs on ebe822e: acceptance 1,176 passed / 2 failed on SQLite and on PostgreSQL, the same two tests, both of ISS-0038; unit 3,202
+  passed, PostgreSQL unit 205 passed. All 22 ids of failing_tests pass on both databases.
+  WHAT IT MEANS: an Indian firm may upload overlapping, re-exported and newest-first statements as an Australian one may; each line counts once, and a gap, a repeat in
+  doubt and a month without lines are named with what to do.
+
+  WHERE THE REST WENT (LEFT above; each tried again through the API and reproduced):
+  - A ONE-DAY FILE READ AGAINST ITS OWN BALANCE ROWS: ISS-0108. The user has decided it since (2026-12-31): the balance row settles the order. It is met more often than the 18 of
+    148,542: a single one-day statement with a payment and its reversal gives null for balances that it states.
+  - THE BREAK NAMED IN THE WRONG PLACE where a day has several files: ISS-0110, both countries.
+  - A STATEMENT OF ANOTHER MONTH THAT SETTLED A BALANCE is not recorded as used: ISS-0112, both countries.
+  - THE CHOICE (a row with the same amount out and in is a line of 0.00) is for Team 1 to confirm, in ISS-0108. Tried: missing_in_books of 0.00, the totals are right.
+  - AUSTRALIA has no rule for balance rows and cannot read a blank one: ISS-0107.

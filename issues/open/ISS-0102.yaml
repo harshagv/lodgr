@@ -1,5 +1,5 @@
 id: ISS-0102
-title: 'ledger_vs_feed: with three files that begin or end in the middle of a day, a charge and its refund can be counted twice in an ok run; contract and README speak only of lines counted once'
+title: 'Bank statements, both countries: with three files that begin or end in the middle of a day, a charge and its refund can be counted twice in an ok run; contract and README speak only of lines counted once'
 kind: bug
 milestone: M2
 failing_tests:
@@ -8,7 +8,7 @@ expected: |
   Who reads "Not detectable, so not promised" (tests/scenarios/au/test_ledger_vs_feed_au.py) or README knows that lines which net to nil can come out too many as
   well as too few, and which files avoid both.
 actual: |
-  On 0a0949a, through the API, every file with every balance, the same in every upload order. A figure in brackets is the balance after the line.
+  On 0a0949a, and the same on ebe822e and in India (missing_in_books there), through the API, every file with every balance, the same in every upload order. A figure in brackets is the balance after the line.
   1. 29 June -50.00 (4,158.18); 30 June +50.00 (4,208.18), -50.00 (4,158.18), +50.00 (4,208.18), -50.00 (4,158.18); 3 July -50.00 (4,108.18), +50.00
      (4,158.18), -50.00 (4,108.18); 5 July -5.00 (4,103.18); 6 July -5.00 (4,098.18). Files: a, lines 1 to 3; b, lines 4 to 7; c, line 2 to the end. 3 to 5 July:
      ok, no finding, and the -50.00 and +50.00 of 3 July stand in missing_in_feed once more than the bank has them. All totals are right. c alone is right.
@@ -23,10 +23,12 @@ suspected_root_cause: |
   total depends on it". That holds for the two. With a third one it does not: in 1, a and b are joined over a pair that the bank has twice, and what comes of it
   no longer lies on c, though b lies whole in c.
 related:
+- ISS-0057
 - ISS-0061
 - ISS-0090
 - ISS-0091
 - ISS-0093
+- ISS-0103
 severity: low
 needs_human: false
 claimed_by: null
@@ -42,10 +44,14 @@ notes: |
   4 of 7 runs with too many or other lines became unknown and 3 stayed; 140 right results became unknown and 26 unknown ones right. The known kind stayed but
   for 2 of some 1,400. And it is far slower where many lines repeat: unit/test_statement_run.py::test_many_repeated_lines_do_not_go_quadratic fails (the other 517
   cases of the module and of the acceptance file pass).
-  Without the exception there would be none, at the cost of one right result in five (ISS-0061). The build for ISS-0090, as far as it is, gives the same as today for 1.
+  Without the exception there would be none, at the cost of one right result in five (ISS-0061). ISS-0090 (277c0d5) changed neither 1 nor 2.
 
-  ROUTE: Team 1 (one sentence in the contract), then a fixer (README, not side by side with another change of that table). The failing_tests id is NOT YET WRITTEN
+  ROUTE: Team 1 (one sentence in the contract), then a fixer (README, not side by side with another change of that section: ISS-0103, ISS-0107). The failing_tests id is NOT YET WRITTEN
   (rename freely, then update this list).
   - Contract, "Not detectable": such lines can leave too few lines, and with a third statement too many.
   - README, before the table: upload statements that hold whole days; where one begins or ends within a day on which the balance came back to where it was, an ok
     run can have a line too few or too many.
+
+  TEAM 2 (2026-12-31, main ebe822e): since ISS-0057 India has these rules too, and its contract takes "Not detectable" from the Australian one, so the one sentence there serves both. The
+  Australian contract says since 1aad174 that a file cut in the middle of such a day "very rarely" stands in the way of the advice; that lines can be too many it still does not say. The section
+  of README is one for both countries now. Team 1 can write the sentence with ISS-0108, which changes the same entry.

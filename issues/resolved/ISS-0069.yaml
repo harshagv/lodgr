@@ -114,3 +114,19 @@ notes: |
 
   WHAT IS LEFT: a CA has to confirm question 1. The GSTR-3B draft does not show the note (an issue of its own). Question 3 (an issue of its own): the
   sales register reader does not read document numbers at all, so nothing there compares them.
+resolved_on: 2026-12-31
+resolved_by_commit: ebe822eda867ca77bdd7bc36e281409c5533a226
+resolution: |
+  Questions 1 and 2 fixed in ebe822e (fixer-74); question 1 is the user's decision, question 2 Team 1's ruling, the tests are Team 1's. Question 3 is an issue of its own now.
+
+  TEAM 2 (2026-12-31): full runs on ebe822e: acceptance 1,176 passed / 2 failed on SQLite and on PostgreSQL, the same two tests, both of ISS-0038; unit 3,202
+  passed, PostgreSQL unit 205 passed. All 9 ids of failing_tests pass on both databases.
+  WHAT IT MEANS: a purchase register that writes ss/cn/0032 where GSTR-2B has SS/CN/0032 is matched, with a note in the match. Before, a credit note written so was not taken off
+  and Table 4(A)(5) was too high. Where two uploads of a register raise a question, the one that has to go is named.
+
+  WHERE THE REST WENT:
+  - QUESTION 3, sales registers: ISS-0105. Closed here and not kept open, as Team 1 ruled that it becomes an issue of its own, and it needs the user first (a tax figure).
+  - A PRACTISING CA HAS TO CONFIRM QUESTION 1: in ISS-0020, with the other questions for the same CA. README says that it is not confirmed.
+  - THE NOTE IS NOT ON THE GSTR-3B DRAFT: ISS-0106.
+  - THE FOUR CHOICES above, for Team 1 to confirm, and what has no acceptance case: in ISS-0105, under "LEFT OVER".
+  - A CREDIT NOTE THAT IS NOT MATCHED FOR ANOTHER REASON than upper and lower case still raises 4(A)(5): ISS-0104.

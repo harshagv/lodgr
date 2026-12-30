@@ -107,3 +107,14 @@ notes: |
   contract says; besides that only what the caller had sent, in a 422. No user was named together with their firm or client.
   PostgreSQL: the acceptance suite gives there what it gives on SQLite (1,143 pass, the same 25 known failures); the unit tests marked postgres pass.
   LEFT: nothing of this issue. docs/ and site/ say nothing about the user list.
+resolved_on: 2026-12-31
+resolved_by_commit: fa6615e68953f0a765e1b387fd8cd7c73fbcb711
+resolution: |
+  Fixed in fa6615e (fixer-72); the decision is the user's (in CLAUDE.md since 50baa0c), the contract and the tests are Team 1's.
+
+  TEAM 2 (2026-12-31): full runs on ebe822e: acceptance 1,176 passed / 2 failed on SQLite and on PostgreSQL, the same two tests, both of ISS-0038; unit 3,202
+  passed, PostgreSQL unit 205 passed. Both ids of failing_tests pass on both databases.
+  CHECKED through the API: a partner gets each user with the membership; a viewer gets user_id, name and role only, the membership fields are left out, not null; a client
+  user is answered 403.
+  WHAT IT MEANS: membership numbers of the firm's people are seen by partners and managers only, and a client no longer sees who works at the firm.
+  LEFT: nothing.

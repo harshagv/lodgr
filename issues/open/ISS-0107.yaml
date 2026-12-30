@@ -1,0 +1,40 @@
+id: ISS-0107
+title: 'Australia: an opening or closing balance row makes a bank statement unreadable, and one with 0.00 counts as a line, so a month that has nothing else is ok'
+kind: bug
+milestone: M2
+failing_tests:
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_opening_and_closing_balance_rows_are_no_lines
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_month_with_only_an_opening_balance_row_is_named
+expected: |
+  As in India since 154701a (ISS-0057): a dated row that moves nothing is no line, is left out when statements are compared, and its balance has to run on with the rows beside it.
+actual: |
+  On ebe822e through the API, golden au-reco-2026q1. Lines: 2 July -50.00 (950.00), 3 July +20.00 (970.00).
+    before them "01/07/2026,OPENING BALANCE,,,1000.00"         unknown, document:<id>: "could not be read in the Australia layout". The same for a closing row at the end
+    the same row with 0.00 as Credit                           ok, balances right, and a mismatch missing_in_feed of 0.00
+    July as above; for August only an opening row of 0.00      ok for August with all totals, 970.00 -> 970.00. Without that file: unknown, no_line_in_period
+    a statement of 30 June to 3 July, and July's own with      unknown, two breaks named between lines of the two files, though nothing is missing: the row hides that
+    an opening row of 0.00                                     they are the same lines
+  India gives for the same: read; no mismatch; unknown, no_line_in_period; ok, repeated_lines.
+suspected_root_cause: |
+  app/reconcile/ledger_vs_feed_sources.py parse_statement() (:128) raises when both amounts are blank, and a row of 0.00 becomes a StatementLine like any other. India's
+  reader marks such rows (balance_only), and app/reconcile/bank.py bank_run() takes them out and checks them (_breaks_beside_balance_rows).
+related:
+- ISS-0056
+- ISS-0057
+- ISS-0108
+severity: medium
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  The first point by Team 1, by reading; tried by Team 2 (2026-12-31), who found the other three. Not a duplicate: ISS-0057 was India only.
+  SEVERITY medium, by agents/team2.md, as ISS-0057 was: a wrong workflow. The way on for an unreadable file is to edit the bank's file, which nobody should have to do; and a month
+  without a statement line is given out as reconciled. Bank figures, not tax figures. How often Australian exports have such rows is not known.
+
+  FOR TEAM 1, one question: do India's rules for balance rows hold for Australia word for word? RECOMMENDED: yes. COST: a month that is ok today with only such a row becomes
+  unknown, as the user accepted for India.
+  AND THE USER'S DECISION OF 2026-12-31 THAT THE OPENING ROW SETTLES THE DIRECTION (ISS-0108) was asked for India. RECOMMENDED: the same for Australia, in the same change; the
+  orchestrator tells the user so. Then a blank Balance on such a row says nothing, as on any other line there.
+
+  ROUTE: Team 1 (the failing_tests ids are NOT YET WRITTEN, rename freely, then update this list), then a fixer, after ISS-0108, as both need the code of bank_run() in a place that
+  both countries use. REVISIONS["ledger_vs_feed"] goes up. README has the rule under India only.

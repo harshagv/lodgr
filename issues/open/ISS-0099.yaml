@@ -18,7 +18,7 @@ actual: |
   Nothing is lost by a kill: what a start has begun is rolled back (ISS-0075).
 suspected_root_cause: |
   app/__main__.py _serve() (:68) gives uvicorn the name of create_app. uvicorn takes over both signals first, only notes them, and then calls create_app, which
-  runs init_db (app/api.py :142) in the same thread. Nobody looks at the note until that is through. The worker calls init_db before it sets its handlers.
+  runs init_db (app/api.py :143) in the same thread. Nobody looks at the note until that is through. The worker calls init_db before it sets its handlers.
 related:
 - ISS-0072
 - ISS-0075

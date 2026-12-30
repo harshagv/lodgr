@@ -1,0 +1,56 @@
+id: ISS-0105
+title: 'Two sales registers for one month leave Table 3.1 of the GSTR-3B draft unknown, also when one is the other saved again, or each has a part of the month or a branch'
+kind: feature
+milestone: M3
+failing_tests:
+- tests/scenarios/in/test_gstr3b_draft_in.py::test_separate_sales_registers_add_up
+- tests/scenarios/in/test_gstr3b_draft_in.py::test_sales_register_repeated_on_a_later_one_counts_once
+- tests/scenarios/in/test_gstr3b_draft_in.py::test_sales_registers_that_disagree_are_unknown
+expected: |
+  Several sales registers of one month are put together by rule, as purchase registers are (ISS-0063): separate ones add up, a copy counts once, and one that
+  disagrees leaves Table 3.1 unknown with both named.
+actual: |
+  On ebe822e through the API, golden in-gstr3b-2026-09, each with the golden purchase register and GSTR-2B. All 20 figures of Table 3.1 are unknown and both files are
+  named in missing; 4(A)(5) is right (46,400.00 / 8,100.00 / 8,100.00 / 0.00):
+  - the register, and the same with CRLF line endings
+  - lines 2 to 5 in one file and lines 6 to 11 in another
+  - lines 2 to 5, and later the whole register
+  WAYS ON TODAY: a partner or manager withdraws one, which helps in the first and the last case; with a register for each branch or half-month the firm has to join the files
+  outside Lodgr. No wrong figure comes of it.
+suspected_root_cause: |
+  Not built, as ruled so far. app/returns/gstr3b.py Sources.sales_lines (:147): more than one register with lines in the period is a Gap.
+  app/returns/sales_register.py does not read the document number or the customer's GSTIN, so nothing could compare them today.
+related:
+- ISS-0038
+- ISS-0063
+- ISS-0069
+severity: medium
+needs_human: false
+claimed_by: team1
+attempts: []
+notes: |
+  Question 3 of ISS-0069, moved here when that was resolved (2026-12-31): Team 1 had ruled that adding them up becomes an issue of its own, with golden cases first.
+  SEVERITY medium, by agents/team2.md: a workflow with no way forward inside Lodgr for a firm with a register per branch. Unknown is the safe answer until then.
+
+  THIS CHANGES A TAX FIGURE: Table 3.1 gets figures it does not have today, and a rule that merges too much would understate the tax a firm owes. So the user first.
+  QUESTION FOR THE USER: shall the rules for purchase registers hold for sales registers too? RECOMMENDED: yes, with golden cases first. COST: work for Team 1 and a fixer, and
+  the risk just named; without it such a firm joins its files by hand each month.
+
+  FOR TEAM 1 TO RULE:
+  1. The key. RECOMMENDED: document type, number and financial year. They are the client's own numbers, not a supplier's, so no GSTIN is needed.
+  2. Rows without a customer GSTIN: monthly totals of cash sales, which two branches may number alike (NHS/B2C/09-2026 in the golden file). RECOMMENDED: where two registers share
+     only such rows, unknown.
+  3. Credit and debit notes. Their row is unknown today whatever the registers do (ISS-0038). RECOMMENDED: the same key with the type, so that nothing changes here once they count.
+  4. Numbers in upper and lower case. RECOMMENDED: one document, with a note, as the user decided for purchases on 2026-12-31 (ISS-0069).
+  5. Whether an older register uploaded once more counts as the later one, as for purchases (ISS-0069). RECOMMENDED: yes.
+  6. Where a note ("counted once") goes: the draft has no place for one (ISS-0106).
+  THE GUARD UNTIL THEN: tests/scenarios/in/test_gstr3b_draft_in.py::test_sales_register_saved_again_or_in_parts holds that both cases are unknown. Team 1 replaces it with the
+  ruling, declared in the commit (Removed-test).
+
+  LEFT OVER FROM ISS-0069 FOR TEAM 1, no defect: fixer-74 made choices where the contract of the purchase registers leaves room, listed in its note there under CHOICES; Team 2 sees
+  nothing against any. Without an acceptance case are: a document set aside for a ruling when GSTR-2B has the small letters; the hint "see not_matched" when only the case
+  differs; and that a row written as in GSTR-2B is matched before one written otherwise.
+
+  ROUTE: the user, then Team 1 (the failing_tests ids are NOT YET WRITTEN, rename freely, then update this list), then a fixer, not side by side with ISS-0038, ISS-0104 or
+  ISS-0106 (app/returns/gstr3b.py). REVISIONS["GSTR-3B"] goes up. The table FLAG_CODES in tests/scenarios/test_results_of_older_logic.py expects 2 for ISS-0038, so whichever
+  of the two comes second needs Team 1 to raise that line first.

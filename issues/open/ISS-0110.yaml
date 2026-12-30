@@ -1,0 +1,38 @@
+id: ISS-0110
+title: 'Bank statements, both countries: when a day has several files and one is missing, the breaks named can be the wrong ones, and one can be named beside a period where nothing is missing'
+kind: bug
+milestone: M2
+failing_tests:
+- unit/test_statement_run.py::test_of_the_orders_of_a_day_the_one_with_the_fewest_breaks_is_named
+expected: |
+  Of the orders in which the files of a day can stand, the breaks of one with the fewest are named, counting the days beside it. Who reads "from ... to ..." then looks in the right place.
+actual: |
+  On ebe822e through the API, the same in India and Australia. A figure in brackets is the balance after the line.
+  1. One file per line: 10 July +100.00 (1,100.00); 11 July -10.00 (1,090.00); 11 July -20.00 (1,070.00), not uploaded; 11 July -30.00 (1,040.00).
+       10 to 11 July      unknown, two breaks: 1,100.00 to 1,070.00 and 1,040.00 to 1,100.00. The only real one is 1,090.00 to 1,070.00
+       10 July alone      ok with the right figures, but with a break after 10 July, where nothing is missing
+  2. Files for 6 July (closing 1,060.00), 7 July -10.00 (1,050.00), 7 July -30.00 (1,000.00) and 8 July +5.00 (1,005.00); one of 7 July with -20.00 is missing. Three breaks, none of them the
+     real one, 1,050.00 to 1,030.00.
+  HOW OFTEN: made-up accounts of five days with one to three files a day, one file missing. All 30,000 are unknown, as they should be. The real break is
+       the only one named where the day has none or one other file       14,994 of 14,994
+       not named at all where the day has two others                      2,938 of 15,006
+suspected_root_cause: |
+  app/reconcile/statement_run.py _orders() (:872): if the files of a day do not run on, only one order is tried, beginning at the lowest opening balance that no other file leads to
+  (_chain(), :814). _narrow() has then nothing to choose from.
+related:
+- ISS-0056
+- ISS-0057
+- ISS-0093
+- ISS-0103
+severity: low
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  Named by fixer-73 (ISS-0057), older than that fix; 2 and the counts by Team 2 (2026-12-31). Not a duplicate: ISS-0103 corrects what README promises about the place of a gap; this is about naming a
+  better one. The contract does not promise the right place ("Not detectable": "that the gap named is the one where the statement is missing").
+  SEVERITY low: no figure is wrong and the outcome is right. It takes three files of one day.
+
+  ROUTE: fixer, after ISS-0108 and ISS-0109. Team 1 need write nothing. The failing_tests id is NOT YET WRITTEN: the fixer adds it in unit/ (rename freely, then update this list).
+  FOR THE FIXER, not tried: with one gap there are as many orders to try as ways to cut the walk; keep MAX_ORDERS and the rule that nothing depends on the upload order. If the breaks of an ok run
+  change, REVISIONS goes up for "ledger_vs_feed" and "bank".

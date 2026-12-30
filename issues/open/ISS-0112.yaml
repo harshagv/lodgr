@@ -1,0 +1,33 @@
+id: ISS-0112
+title: 'Bank reconciliation, both countries: an opening or closing balance that a statement of another month settled is not flagged when that statement is withdrawn, though the result says that all it used is on record'
+kind: bug
+milestone: M2
+failing_tests:
+- tests/scenarios/test_document_withdrawal.py::test_statement_that_only_settled_a_balance_flags_the_result
+expected: |
+  "Past results that used it are flagged" (the user's decision in ISS-0062), and sources_recorded true means "everything the result used is on record, so [] means none of it is withdrawn"
+  (tests/scenarios/test_document_withdrawal.py item 5).
+actual: |
+  On ebe822e through the API, the same in India and Australia. July's statement: 2 July +500.00 (1,500.00), -500.00 (1,000.00). June's: 30 June +10.00 (1,500.00). July 2026:
+    with June's statement                      ok, 1,500.00 -> 1,500.00, no finding
+    June's withdrawn, the same result again    unchanged, withdrawn_documents [], sources_recorded true
+    July run again                             ok, null -> null, line_order_not_settled
+  So the balances rest on June's statement alone, and nothing says so.
+suspected_root_cause: |
+  app/reconcile/statement_run.py: StatementRun does not say which lines outside the period settled an order (_narrow()), so neither app/reconcile/bank.py nor app/reconcile/ledger_vs_feed.py can put
+  them into documents_used. The contract leaves it open: "A document that only has lines of other periods was not used."
+related:
+- ISS-0057
+- ISS-0062
+severity: low
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  Left by fixer-73 in ISS-0057 for both countries; tried by Team 2 (2026-12-31). Not a duplicate.
+  SEVERITY low: only the opening and the closing balance can rest on such a statement, and only on a day that comes back to a balance it had. Every total of the period stands without it. A break
+  beside the period names both its lines, so there the statement is on record.
+
+  FOR TEAM 1, one question: is a statement used when only its balance settled the order of a day in the period? RECOMMENDED: yes, and the sentence quoted above gets this exception. COST: none for
+  other results; a flag that is always there would tell nobody anything, so a statement that merely runs on is still not used.
+  ROUTE: Team 1 (the failing_tests id is NOT YET WRITTEN, rename freely, then update this list), then a fixer, after ISS-0108: fewer days are left open then.
