@@ -1,0 +1,43 @@
+id: ISS-0101
+title: 'Nothing says whether more than one worker is supported; with two, a run that takes longer than its lease each time is given away, thrown away and in the end "failed"'
+kind: feature
+milestone: M3
+failing_tests:
+- unit/test_worker_outage.py::test_a_worker_keeps_the_task_in_its_hands_however_long_it_takes
+expected: |
+  Before more than one worker is a supported way to run Lodgr: a worker that is at work keeps its task, and only one that has died loses it. Until then the README
+  says that Lodgr runs with one worker.
+actual: |
+  On 0a0949a. WHAT THE REPOSITORY SAYS: docker-compose.yml has one worker service, make dev starts one, README names "one worker" for make dev and, under "Upgrading",
+  "every worker you started yourself". CLAUDE.md "Architecture" says "an orchestrator plus one worker per agent", and app/queue.py that PostgreSQL "lets many workers
+  claim different tasks at once". Nowhere does it say that several are supported, or that they are not. Nothing stops anybody from starting a second one.
+  WHAT HAPPENS WITH A LONG RUN, tried on PostgreSQL with the lease cut to 1.5 s and an agent that takes 3 s, all else as it is:
+    one worker     done, 1 attempt: only a worker that is free ends a lease, so a single one never ends its own
+    two workers    failed, 3 attempts, "lease expired (worker ...)": each result came after its lease had ended and was not stored (ISS-0076)
+  The lease is ten minutes (app/orchestrator.py LEASE), and no run is known to take that long but a made-up one (ISS-0090).
+suspected_root_cause: |
+  Not built. app/queue.py claim() sets locked_at once and nothing renews it; requeue_stale() (:200) goes by it alone.
+related:
+- ISS-0072
+- ISS-0076
+- ISS-0079
+- ISS-0090
+severity: low
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  Team 2, 2026-12-31, from what fixer-69 left in ISS-0076. Not a duplicate: ISS-0076 made sure that only the holder of a task stores its result; this is about who
+  holds it. SEVERITY low: it takes a second worker and a run of more than ten minutes, three times. Nothing wrong is stored, and the task says "failed".
+
+  NOT NOW, BUT BEFORE A SECOND WORKER. Nothing needs the build today (fixer-69, the orchestrator and Team 2 agree). It has to come before whatever makes several
+  workers a way to run Lodgr: "one worker per agent" as CLAUDE.md has it, a second worker service in docker-compose.yml, or a README that says how.
+  WORTH DOING NOW, by whoever changes README next: one sentence that Lodgr is meant to run with one worker. Whether several are to be supported one day is for a human
+  to say; recommended: not before a firm has too much work for one. COST of one worker: tasks wait for each other, also behind a long one (ISS-0090).
+
+  ROUTE: fixer, once somebody wants a second worker. The failing_tests id is NOT YET WRITTEN: the fixer adds it in unit/ (rename freely, then update this list).
+  FOR THE FIXER, not tried:
+  - Renew locked_at for the task in hand, from a thread of its own (the agent runs in the worker's), well before the lease ends, only while queue.held() says it is
+    still this attempt's, and in a transaction that touches nothing else: the task's row comes before every other lock (docstring of held()).
+  - A run that never ends would then hold its task for ever. Today a second worker ends that; keep a limit, or say who ends it.
+  - A worker that stands still (SIGSTOP, a machine asleep) renews nothing and loses its task, as today. That is right.
