@@ -5,15 +5,19 @@ from __future__ import annotations
 
 import json
 import logging
+from io import BytesIO
 from pathlib import Path
 from typing import Annotated, Any
 
+import httpx
 import pytest
 from fastapi import Body, FastAPI
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
+from starlette.datastructures import FormData, UploadFile
+from starlette.formparsers import MultiPartParser
 
 from app import storable
 from app.api import create_app
@@ -155,26 +159,74 @@ def test_what_was_refused_is_neither_answered_nor_logged(
     assert _count(factory, AuditEvent) == before
 
 
-@pytest.mark.parametrize(
-    ("part", "charset", "field"),
-    [
-        (b'filename="a\x00b.csv"\r\nContent-Type: text/csv', "utf-8", "filename"),
-        (b'filename="a.csv"\r\nContent-Type: text/\x00csv', "utf-8", "content_type"),
-        (b'filename="+2D0-.csv"\r\nContent-Type: text/csv', "utf-7", "filename"),  # half of an emoji in UTF-7
-        (b'filename="a.csv"\r\nContent-Type: text/csv', "undefined", "charset"),
-    ],
-)
-def test_an_upload_with_a_name_that_cannot_be_is_refused(
-    settings: Settings, factory: sessionmaker[Session], part: bytes, charset: str, field: str
-) -> None:
+def _send(
+    settings: Settings, name: bytes, kind: bytes = b"text/csv", charset: str = "utf-8"
+) -> httpx.Response:
     client = TestClient(create_app(settings), raise_server_exceptions=False)
-    body = b'--X\r\nContent-Disposition: form-data; name="file"; ' + part + b"\r\n\r\na,b\r\n--X--\r\n"
-    kind = {"Content-Type": f"multipart/form-data; boundary=X; charset={charset}"}
-    r = client.post("/api/clients/a-client/documents", content=body, headers=A | kind)
+    part = b'Content-Disposition: form-data; name="file"; filename="' + name + b'"\r\nContent-Type: ' + kind
+    headers = A | {"Content-Type": f"multipart/form-data; boundary=X; charset={charset}"}
+    body = b"--X\r\n" + part + b"\r\n\r\na,b\r\n--X--\r\n"
+    return client.post("/api/clients/a-client/documents", content=body, headers=headers)
+
+
+def _refused(r: httpx.Response, field: str, settings: Settings, factory: sessionmaker[Session]) -> bool:
+    """Refused in words that say what is wrong, and nothing kept: no record and no file."""
     assert r.status_code == 422
     assert field in json.dumps(r.json()["detail"])
-    assert _count(factory, Document) == 0
-    assert list(Path(settings.documents_dir).rglob("*.*")) == []
+    return _count(factory, Document) == 0 and list(Path(settings.documents_dir).rglob("*.*")) == []
+
+
+@pytest.mark.parametrize(
+    ("name", "kind", "field"),
+    [(b"a\x00b.csv", b"text/csv", "filename"), (b"a.csv", b"text/\x00csv", "content_type")],
+)
+def test_an_upload_with_a_name_that_cannot_be_is_refused(
+    settings: Settings, factory: sessionmaker[Session], name: bytes, kind: bytes, field: str
+) -> None:
+    assert _refused(_send(settings, name, kind), field, settings, factory)
+
+
+@pytest.mark.parametrize(
+    ("read", "field"),
+    [(f"a{HALF}.csv", "filename"), (UnicodeError("undefined encoding"), "charset")],
+    ids=["half-of-a-character", "no-name-at-all"],
+)
+def test_a_name_that_was_read_wrongly_is_refused(
+    settings: Settings,
+    factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    read: str | UnicodeError,
+    field: str,
+) -> None:
+    """Whatever the library makes of a name: which version of Starlette is installed is not pinned."""
+
+    async def parse(_parser: MultiPartParser) -> FormData:
+        if isinstance(read, UnicodeError):
+            raise read
+        return FormData([("file", UploadFile(BytesIO(b"a,b"), filename=read))])
+
+    monkeypatch.setattr(MultiPartParser, "parse", parse)
+    assert _refused(_send(settings, b"a.csv"), field, settings, factory)
+
+
+@pytest.mark.parametrize(
+    ("name", "charset", "field"),
+    [
+        ("+2D0-.csv", "utf-7", "filename"),  # half of an emoji in UTF-7
+        ("a.csv", "undefined", "charset"),
+    ],
+)
+def test_a_charset_in_the_request_makes_no_name_that_cannot_be(
+    settings: Settings, factory: sessionmaker[Session], name: str, charset: str, field: str
+) -> None:
+    """Starlette up to 1.10 reads the name in the charset that the request names, and Lodgr refuses what comes of it.
+    From 1.11 on it reads every name as UTF-8, and these two are ordinary names."""
+    r = _send(settings, name.encode(), charset=charset)
+    if r.status_code == 201:
+        with factory() as session:
+            assert session.scalars(select(Document.filename)).all() == [name]
+    else:
+        assert _refused(r, field, settings, factory)
 
 
 def test_an_id_with_a_nul_is_one_that_nothing_has(api: TestClient) -> None:
