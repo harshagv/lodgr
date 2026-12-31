@@ -1096,6 +1096,8 @@ def test_nothing_but_what_is_shown_reads_a_number_as_written() -> None:
         "gstr2b_itc.view",
         "gstr2b_itc.written_differently",
         "purchase_registers._same_values",
+        "sales_registers._recased",
+        "sales_registers.register_findings",
     }
 
 

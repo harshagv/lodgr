@@ -6,9 +6,10 @@ Layout: tests/golden/in-gstr3b-2026-09/README.md and tests/m3_support.py item 5 
 ``Zero Rated`` | ``Nil Rated`` | ``Exempted`` | ``Non-GST``). The file is an untrusted upload, read
 up to ``MAX_DOCUMENT_BYTES`` and validated field by field like the purchase register
 (app.reconcile.gstr2b_documents): anything off-shape raises ``UnreadableDocument`` naming a line,
-never quoting it. Only the Document Type, Document Date, Supply Type and the five money columns are
-read; customer names and GSTINs, document numbers, place of supply and ``Total`` are free text or
-derived and never feed a figure, so text a client wrote cannot change one.
+never quoting it. A figure is made of the Document Type, Document Date, Supply Type and the five money
+columns. The customer's GSTIN, the document number and the place of supply are free text: they are taken as
+they are, never make a file unreadable, and only tell which lines two registers have in common
+(app.returns.sales_registers, ISS-0105). The customer's name and ``Total`` are not read.
 """
 
 from __future__ import annotations
@@ -20,12 +21,16 @@ from datetime import date
 
 from app.document_formats import SALES_REGISTER_HEADER
 from app.reconcile.gstr2b_documents import (
+    GSTIN,
     Amounts,
+    Numbered,
     UnreadableDocument,
     check_size,
+    in_capitals,
     parse_dmy,
     register_money,
 )
+from app.reconcile.shared import Lineage, document_ref
 
 # The values the register's enumerated columns may hold; any other value makes the file unreadable.
 DOCUMENT_TYPES = frozenset({"Invoice", "Credit Note", "Debit Note"})
@@ -33,8 +38,8 @@ SUPPLY_TYPES = frozenset({"Taxable", "Zero Rated", "Nil Rated", "Exempted", "Non
 
 
 @dataclass(frozen=True)
-class SalesLine:
-    """One register line: its enumerated columns, date and amounts, and where it is."""
+class SalesLine(Numbered):
+    """One register line: its enumerated columns, date and amounts, what tells it from others, and where it is."""
 
     document_type: str
     supply_type: str
@@ -42,6 +47,16 @@ class SalesLine:
     amounts: Amounts
     document_id: str
     locator: str  # ``line:<n>``, the 1-based file line (header = line 1)
+    number: str  # trimmed; empty when there is none
+    customer: str  # the Customer GSTIN column, trimmed and in capitals: a GSTIN, "URP", nothing, any text
+    place_of_supply: str  # trimmed
+
+    @property
+    def registered_customer(self) -> bool:
+        return GSTIN.match(self.customer) is not None
+
+    def lineage(self) -> Lineage:
+        return document_ref(self.document_id, self.locator)
 
 
 def _member(value: str, allowed: frozenset[str], column: str, where: str) -> str:
@@ -68,7 +83,7 @@ def read_sales_register(raw: bytes, document_id: str) -> list[SalesLine]:
             where = f"line {line}"
             if len(row) != len(SALES_REGISTER_HEADER):
                 raise UnreadableDocument(f"{where}: wrong number of columns")
-            _gstin, _name, kind, _number, when, _pos, supply, taxable, igst, cgst, sgst, cess, _total = row
+            gstin, _name, kind, number, when, place, supply, taxable, igst, cgst, sgst, cess, _total = row
             lines.append(
                 SalesLine(
                     document_type=_member(kind, DOCUMENT_TYPES, "Document Type", where),
@@ -77,6 +92,9 @@ def read_sales_register(raw: bytes, document_id: str) -> list[SalesLine]:
                     amounts=Amounts(*(register_money(v, where) for v in (taxable, igst, cgst, sgst, cess))),
                     document_id=document_id,
                     locator=f"line:{line}",
+                    number=number.strip(),
+                    customer=in_capitals(gstin.strip()),
+                    place_of_supply=place.strip(),
                 )
             )
     except (UnicodeDecodeError, csv.Error):

@@ -99,6 +99,14 @@ class Amounts:
         return self.igst + self.cgst + self.sgst + self.cess
 
 
+def in_capitals(text: str) -> str:
+    """``text`` without regard to upper and lower case. A letter that is not the one small form of a capital stays
+    as it is: "ß" is not "SS"."""
+    if text.isascii():
+        return text.upper()
+    return "".join(capital if (capital := c.upper()).lower() == c else c for c in text)
+
+
 class Numbered:
     """A document with a number (ISS-0069). ``number`` is what the file has, and only for showing; whatever asks
     whether two numbers are the same one asks for :attr:`compared_number`."""
@@ -107,11 +115,8 @@ class Numbered:
 
     @property
     def compared_number(self) -> str:
-        """The number without regard to upper and lower case: in capitals. A letter that is not the one small
-        form of a capital stays as it is: "ß" is not "SS"."""
-        if self.number.isascii():
-            return self.number.upper()
-        return "".join(capital if (capital := c.upper()).lower() == c else c for c in self.number)
+        """The number without regard to upper and lower case."""
+        return in_capitals(self.number)
 
 
 @dataclass(frozen=True)

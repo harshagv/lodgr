@@ -344,12 +344,55 @@ high if it was a credit note's. Lodgr flags them (see "Results of an older compu
 With more than two registers, every two of them must fit. An `unknown` run names the registers concerned
 in `missing` and gives no ITC figure: a person has to say which is right. A partner or manager then
 withdraws the wrong one (see "Withdrawing a document"), and the match or the draft is run again. The same
-goes for two different GSTR-2B files for one month, and for two different sales registers with rows in the
-period.
+goes for two different GSTR-2B files for one month. Sales registers have rules of their own, further down.
 
 A register file that is uploaded once more counts as a later one again. If it is only for this that it lacks
 documents of another register, `missing` names its last upload: withdraw that one if the other register is
 right, or the other register if this one is.
+
+**Several sales registers for a month (India).** Table 3.1 of the GSTR-3B draft reads every sales register the client
+uploaded and puts together those with lines dated in the period: one for each branch or half-month, an export that was
+saved again, or parts of the month beside the whole. A document is one type and number, whatever the upper and lower case.
+Two registers say the same of it if it has the same lines on both, with the same date, customer GSTIN, place of supply,
+supply type and amounts. Every two registers must fit in one of the first three ways:
+
+| Two registers | Table 3.1 | `data.register_findings` |
+|---|---|---|
+| have no document in common, and nothing shows that a sale is on both under two numbers | every line counts | none |
+| have the same documents, say the same of them, and these prove that it is one register | each document counts once | `repeated_documents` |
+| the same, but one lacks some documents, and these are on further registers that have nothing in common with it (the month, and all its parts) | each document counts once | `repeated_documents` |
+| do not say the same of a document | `unknown` | `document_differs` |
+| are one register by what they have in common, but one lacks documents, and the other parts of the month are not there | `unknown` | `not_on_every_register` |
+| can have the same sales, or different ones that only look alike | `unknown` | `perhaps_one_sale` |
+
+- **What proves that two files are one register.** A numbered document in common that names a customer's GSTIN; or
+  documents in common whose lines, added up by day, come to six or more different totals. Two shops can both have a bill
+  1 or a line "CASH" for the same amount, so a few bills to consumers prove nothing.
+- **When the numbers differ, but the sales may be the same:** numbers that differ only in leading zeros or spaces (0041
+  and 41); the same line for the same registered customer; half or more of the lines of the shorter register on the other
+  one, but for the number; or the same total of all lines without a customer GSTIN. Then nothing is added up.
+- **The same file uploaded twice** counts once, but if it has only a few bills to consumers, Lodgr cannot tell a second
+  upload from a second shop, and the table is empty.
+- **Within one register nothing is merged:** all its lines count, also two that are alike.
+- **The order of the uploads decides nothing.** A shorter file can be an old export, or a new one after a cancellation.
+
+**When Table 3.1 is empty for this**, `missing` of the draft names the registers that do not fit (`document:<id>`), and only
+those. The summary of the draft's task (`GET /api/tasks/{task_id}`) says how many they are, and `data.register_findings` which
+lines are the reason and what to do:
+
+- One register is a copy, out of date or wrong: a partner or manager withdraws it (see "Withdrawing a document").
+- One is a part of the month and the others are missing: upload the other parts, or withdraw the part or the whole.
+- They are different sales that only look alike: upload one register with the lines of all of them, and withdraw those it
+  replaces.
+
+Then draft the return again.
+
+**What the files do not show.** The draft's summary says how many registers were put together: compare that with what the
+client sent. A register that is missing altogether is not noticed. Two shops whose bills to consumers are alike in every line,
+with six different day totals or more, count as one. A sale counts twice if an old export has other numbers and other amounts
+than the new one, or if two registers have the same cash sales under two names and with two totals. A practising CA still has
+to confirm these rules. GSTR-3B drafts from before this was added (December 2026) are flagged (see "Results of an older
+computation"): two different registers left their Table 3.1 empty.
 
 **GSTR-2B documents Lodgr does not decide (India).** The `gstr2b_itc` match covers B2B invoices, credit notes
 and debit notes. Four kinds of document are set aside until a practising CA has ruled how Lodgr should treat
@@ -379,8 +422,8 @@ them:
 **Notes on a return.** `notes` of a return (`GET /api/returns/{return_id}`) says what whoever reviews or approves it should
 know of how its figures were made, though nothing is wrong. Today a GSTR-3B draft notes for Table 4(A)(5) that a
 purchase register was repeated and its documents were counted once, and that document numbers were matched only because
-upper and lower case is ignored. Each note has a `code`, a `message` with what to do if it is not right, the `fields` it is
-about and the lines it rests on (`lineage`).
+upper and lower case is ignored; and the same two for Table 3.1 and the sales registers. Each note has a `code`, a
+`message` with what to do if it is not right, the `fields` it is about and the lines it rests on (`lineage`).
 
 - **A note is not a red flag.** Nobody has to acknowledge it. It is in no version, dry run, approval or export, so the
   approval does not show that the approver saw it.

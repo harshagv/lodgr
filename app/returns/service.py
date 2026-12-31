@@ -177,7 +177,8 @@ def pending_draft(task: Task, result: AgentResult) -> DraftReturn | None:
             sorted(
                 {
                     *(result.documents_used or ()),
-                    *withdrawals.named_documents(result.data, result.missing),
+                    # Not of all its data: a register_findings can cite a copy that no figure rests on (ISS-0105).
+                    *withdrawals.named_documents(raw, result.missing),
                 }
             )
         ),

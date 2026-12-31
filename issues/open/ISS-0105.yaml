@@ -88,3 +88,45 @@ notes: |
 
   ROUTE: a fixer, once ISS-0104 and ISS-0106 are fixed on main: test_return_notes_what_was_counted_once needs the notes of a return. Not side by side with ISS-0038
   (app/returns/gstr3b.py).
+
+  FIXER-78 (2026-12-31, branch fix/ISS-0105-sales-registers): items 1 to 12 of the contract, built as they stand.
+  - app/returns/sales_registers.py is new: it compares every two registers and makes the findings, the notes and the words of the summary.
+  - app/returns/sales_register.py reads number, GSTIN and place of supply as free text; no file becomes unreadable by them.
+  - app/returns/gstr3b.py Sources.sales takes the place of sales_lines. The findings go to the draft's task (register_findings), which the orchestrator keeps beside the
+    recorded draft, and the two of a given table are notes of the return for the twenty fields of Table 3.1.
+  - app/returns/service.py, one line: an upload that only a finding cites is not among those the return rests on. Without it, withdrawing the copy would flag the return.
+  - REVISIONS["GSTR-3B"] is 2, so every GSTR-3B from before is flagged as older. README: "Several sales registers for a month (India)" is new, with what to do when the
+    table is empty.
+
+  NOT DECIDED BY THE CONTRACT, for Team 1 and the user: two registers that EACH lack documents of the other, all of them on further registers. Example, the golden register
+  as four files: Hosur Road, Peenya, the first half of the month for both, the second half for both. Item 5 has "a part and the whole" only, and neither is the whole. Built as
+  no figure: missing names all four, not_on_every_register has the lines. Added up, 3.1(a) would be 312,345.60 / 20,000.00 / 15,511.10 / 15,511.10 / 0.00, which is right here.
+  The way on: withdraw the two halves, or the two branches. In 12,000 random firms it decided 7, and the sum was right in all of them.
+
+  CHOICES, where the contract leaves room:
+  - What proves one register is taken from the documents that both say the same of, also when they differ on others. So document_differs and not_on_every_register can both be told.
+  - Half of the lines (6c) counts each line once: one of four equal bills on the other register is one line, not four.
+  - number_written_differently is told only of a document that is on several registers and has not the same lines under the same writing on each.
+  - Day totals and the total of 6d add up what the lines say, whatever their type. Without effect until ISS-0038 takes credit notes off.
+  - If a row is unknown for a reason of its own (a credit note, today), the findings and notes of the registers are given all the same.
+
+  UNIT TESTS CHANGED, because the ruling makes them wrong: the number of the GSTR-3B computation in test_computations.py (2 places) and test_computations_postgres.py (1);
+  and the list of functions that show a number as written, in test_reconcile_gstr2b_itc.py, has two more. New: test_sales_registers.py, and a section in test_gstr3b.py.
+
+  CHECKED (scripts not committed):
+  - 35,357 random firms (sales known, cut into files, saved again, damaged, renumbered) in 117,950 upload orders, always with the same figures, registers and findings in every
+    order: 8,289 right, 26,935 empty (most are damaged on purpose), 119 too high, 14 too low. Each of the 119 has an old copy with other numbers and other contents, or the same
+    cash under two totals; each of the 14 is two shops alike in every line on six days or more. Both stand under NOT COVERED or in what the user approved.
+  - 8,000 of them by Team 1's trial build too: 14 differ, all of them the case that is not decided, above.
+  - One register, 3,000 random drafts by the code before and by this one: not one differs, but for the number of the computation.
+  - Time, on a busy computer: a draft with ten registers of 20,000 lines each 4.7 to 7.5 s, one of them 0.5 s; thirty of 40 lines 0.05 s to compute; sixty files of 2,000
+    lines of other months add a second, for reading them, as before.
+  - 46 wrong builds: the unit tests catch all, the acceptance cases 42.
+  SUITES: unit 3,457 passed. unit on PostgreSQL 219, one of them (test_startup.py, a process that hangs) only when run again alone: it failed once while the computer was
+  busy. Acceptance on SQLite and PostgreSQL: 1,256 passed, 9 failed on both, those of ISS-0038 (2), ISS-0067 (3), ISS-0070 (1) and ISS-0096 (3).
+
+  WHAT IS LEFT:
+  - The case above that is not decided.
+  - A document_differs for every document, as the contract says: two registers of 20,000 lines that write the place of supply in two ways ("29" and "29-Karnataka") give 20,000
+    findings, a task of 16 MB. Nothing breaks.
+  - An upload of the same file has to be withdrawn as often as it was uploaded; README says so under "Withdrawing a document".

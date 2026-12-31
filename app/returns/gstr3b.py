@@ -17,21 +17,26 @@ Every column is the exact ``Decimal`` sum of what the sources record: no rate, t
 is applied, so ``amount`` = ``computed_amount`` = ``exact_amount``. A source that is absent or
 unreadable makes its rows unknown (never 0.00) with ``missing`` naming it. No model is involved.
 
+**Several sales registers** (ISS-0105). They are put together by app.returns.sales_registers, or, where they do not fit,
+Table 3.1 is unknown and ``missing`` names those that do not. One register is summed as it is.
+
 **Notes** (ISS-0106). What a source found that changes no figure, but that whoever signs should know, comes with the
-row's result (``Noted``), known or not, and :func:`compute` makes one note of it for all the rows that have it.
+row's result (``Noted``), known or not, and :func:`compute` makes one note of it for all the rows that have it. What
+the draft's task says of a source (``Told``) comes the same way.
 """
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from functools import cached_property
+from typing import Any
 
 from app.reconcile.gstr2b_documents import TAX_HEADS, UnreadableDocument
 from app.reconcile.gstr2b_itc import (
     MatchUnknown,
     PeriodMatch,
-    classified_documents,
     credit_note_summary,
     document_bytes,
     eligible_pairs,
@@ -43,6 +48,14 @@ from app.returns.computation import DraftRequest, FormDraft
 from app.returns.content import DocumentLine, Figure, Note, RuleRef
 from app.returns.rules import missing_rule
 from app.returns.sales_register import SalesLine, read_sales_register
+from app.returns.sales_registers import (
+    NOTES,
+    CombinedRegisters,
+    combine,
+    prove_one_register,
+)
+from app.returns.sales_registers import register_findings as sales_register_findings
+from app.returns.sales_registers import remark as sales_registers_remark
 from app.rules_engine import Rule, schema
 from app.withdrawals import named_documents
 
@@ -157,6 +170,14 @@ class Noted:
     lineage: tuple[DocumentLine, ...]
 
 
+@dataclass(frozen=True, eq=False)
+class Told:
+    """What the draft's task says of a source: ``FormDraft.register_findings`` and a part of ``FormDraft.remark``."""
+
+    findings: tuple[dict[str, Any], ...]
+    remark: str
+
+
 @dataclass(frozen=True)
 class Gap:
     """Why a row cannot be computed: the ``missing`` entries, and the uploads that are the reason, if any are."""
@@ -164,6 +185,7 @@ class Gap:
     missing: tuple[str, ...]
     documents: tuple[str, ...] = ()
     notes: tuple[Noted, ...] = ()
+    told: Told | None = None
 
 
 @dataclass(frozen=True)
@@ -175,6 +197,16 @@ class Total:
     lineage: tuple[DocumentLine, ...]
     documents: tuple[str, ...]
     notes: tuple[Noted, ...] = ()
+    told: Told | None = None
+
+
+@dataclass(frozen=True)
+class Sales:
+    """The sales register lines of the period that count, and what there is to say of the registers they are from."""
+
+    lines: Sequence[SalesLine]
+    notes: tuple[Noted, ...] = ()
+    told: Told | None = None
 
 
 def match_notes(found: PeriodMatch) -> tuple[Noted, ...]:
@@ -193,6 +225,19 @@ def match_notes(found: PeriodMatch) -> tuple[Noted, ...]:
     )
 
 
+def sales_notes(found: CombinedRegisters, findings: Iterable[dict[str, Any]]) -> tuple[Noted, ...]:
+    """The ``findings`` of sales registers that fit, for whoever signs the return."""
+    about = {"repeated_documents": found.counted_once, "number_written_differently": len(found.recased)}
+    return tuple(
+        Noted(
+            code=finding["finding"],
+            message=NOTES[finding["finding"]].format(about[finding["finding"]]),
+            lineage=tuple(DocumentLine(**line) for line in finding["lineage"]),
+        )
+        for finding in findings
+    )
+
+
 class Sources:
     """The client's period data, each source read at most once and only when a row needs it."""
 
@@ -200,25 +245,36 @@ class Sources:
         self._request = request
 
     @cached_property
-    def sales_lines(self) -> list[SalesLine] | Gap:
-        """The lines dated in the period of the one sales register that has any. When two different
-        registers do, the rows are unknown until a partner or manager withdraws the wrong one."""
+    def sales(self) -> Sales | Gap:
+        """The lines dated in the period of the client's sales registers, each document once; a gap when a register is
+        unreadable, whatever its period, or when those with lines in the period do not fit together. A file uploaded
+        again is not read again, unless two shops could have the same one."""
         r = self._request
-        found: list[tuple[str, list[SalesLine]]] = []
-        for doc in classified_documents(r.data, r.client.id, "sales_register"):
+        registers: list[list[SalesLine]] = []
+        settled: set[str] = set()  # files that count once at most, however often they were uploaded
+        for doc in r.data.documents(r.client.id):
+            if doc.doc_type != "sales_register" or doc.sha256 in settled:
+                continue
             try:
                 lines = read_sales_register(document_bytes(r.data, doc), doc.id)
             except UnreadableDocument:
                 return Gap((f"document:{doc.id}",), (doc.id,))
             in_period = [line for line in lines if r.period_start <= line.date <= r.period_end]
             if in_period:
-                found.append((doc.id, in_period))
-        if not found:
+                registers.append(in_period)
+            if not in_period or prove_one_register(lines):
+                settled.add(doc.sha256)
+        if not registers:
             return Gap(("document.sales_register",))
-        if len(found) > 1:
-            differing = tuple(doc_id for doc_id, _ in found)
-            return Gap(tuple(f"document:{doc_id}" for doc_id in differing), differing)
-        return found[0][1]
+        if len(registers) == 1:
+            return Sales(registers[0])
+        found = combine(registers)
+        findings = sales_register_findings(found)
+        told = Told(findings, sales_registers_remark(found))
+        if found.concerned:
+            named = tuple(registers[i][0].document_id for i in found.concerned)
+            return Gap(tuple(f"document:{document_id}" for document_id in named), named, told=told)
+        return Sales(found.lines, sales_notes(found, findings), told)
 
     @cached_property
     def itc_match(self) -> PeriodMatch | Gap:
@@ -244,23 +300,23 @@ class SalesRegisterRows:
     supply_types: frozenset[str]
 
     def total(self, sources: Sources) -> Total | Gap:
-        lines = sources.sales_lines
-        if isinstance(lines, Gap):
-            return lines
-        register = tuple({line.document_id for line in lines})
-        selected = [line for line in lines if line.supply_type in self.supply_types]
+        sales = sources.sales
+        if isinstance(sales, Gap):
+            return sales
+        registers = tuple({line.document_id for line in sales.lines})
+        selected = [line for line in sales.lines if line.supply_type in self.supply_types]
         unmapped = sorted(
             {(line.document_type, line.supply_type) for line in selected}
             - {(kind, supply) for kind in self.document_types for supply in self.supply_types}
         )
         if unmapped:
             missing = tuple(f"mapping.sales_register:{kind}/{supply}" for kind, supply in unmapped)
-            return Gap(missing, register)
+            return Gap(missing, registers, sales.notes, sales.told)
         sums = {
             name: sum((getattr(line.amounts, name) for line in selected), Decimal("0.00")) for name in AMOUNTS
         }
         lineage = tuple(DocumentLine(document_id=x.document_id, locator=x.locator) for x in selected)
-        return Total(sums, lineage, register)
+        return Total(sums, lineage, registers, sales.notes, sales.told)
 
 
 @dataclass(frozen=True)
@@ -322,6 +378,7 @@ def compute(request: DraftRequest) -> FormDraft:
     missing: list[str] = []
     behind: dict[str, tuple[str, ...]] = {}
     noted: dict[Noted, list[str]] = {}
+    told: dict[Told, None] = {}  # each once, in the order of the rows
     for row in ROWS:
         lookup = request.rule(row.rule_id)
         rule, ref = lookup.rule, lookup.ref
@@ -345,15 +402,18 @@ def compute(request: DraftRequest) -> FormDraft:
         behind |= {figure.field: tuple(sorted(result.documents)) for figure in drafted}
         for note in result.notes:
             noted.setdefault(note, []).extend(figure.field for figure in drafted)
+        if result.told is not None:
+            told[result.told] = None
     return FormDraft(
         figures=tuple(figures),
         not_prepared=NOT_PREPARED,
         missing=tuple(dict.fromkeys(missing)),
         documents=tuple(sorted({document_id for ids in behind.values() for document_id in ids})),
         documents_by_figure=behind,
-        remark=credit_note_summary(missing),
+        remark="".join(source.remark for source in told) + credit_note_summary(missing),
         notes=tuple(
             Note(code=note.code, message=note.message, fields=tuple(fields), lineage=note.lineage)
             for note, fields in noted.items()
         ),
+        register_findings=tuple(finding for source in told for finding in source.findings),
     )

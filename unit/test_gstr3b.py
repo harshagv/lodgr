@@ -559,6 +559,140 @@ def test_one_note_of_several_rows_names_the_figures_of_each(
         assert result.notes[1].fields == ITC
 
 
+# -- ISS-0105: several sales registers -------------------------------------------------------------
+
+TABLE_3_1 = ("3.1(a)", "3.1(b)", "3.1(c)", "3.1(e)")
+FIELDS_3_1 = tuple(
+    f"{row}.{column}"
+    for row in TABLE_3_1
+    for column in ("taxable_value", "integrated_tax", "central_tax", "state_ut_tax", "cess")
+)
+
+
+def bills(*numbers: str, day: int = 5, gstin: str = A, supply: str = "Taxable") -> list[str]:
+    """One line of 100.00 and 9.00 + 9.00 for each number."""
+    return [
+        f"{gstin},ZZZ Buyer,Invoice,{number},{day:02d}-09-2026,29,{supply},100.00,0.00,9.00,9.00,0.00,118.00"
+        for number in numbers
+    ]
+
+
+def register(doc_id: str, *rows: str) -> tuple[DocumentInfo, bytes | None]:
+    return stored(doc_id, "sales_register", sales(*rows))
+
+
+def test_registers_that_fit_are_added_up_and_each_figure_cites_the_lines_it_counts(
+    settings: Settings,
+) -> None:
+    """The branch in Mysuru, all of the month saved again with its first number in small letters, and the other branch."""
+    first, second = bills("M1", "M2"), bills("H1", supply="Nil Rated")
+    small = [row.replace("M1", "m1") for row in first]
+    docs = [register("m", *first), register("all", *second, *small), register("h", *second), *ALL[1:]]
+    result, figs = draft(settings, docs)
+    assert result.missing == () and unknown_rows(figs) == set()
+    assert amounts(figs, "3.1(a)") == ["200.00", "0.00", "18.00", "18.00", "0.00"]
+    assert locators(figs["3.1(a).cess"]) == ["m@line:2", "m@line:3"]
+    assert locators(figs["3.1(c).taxable_value"]) == ["all@line:2"]
+    assert result.documents == ("all", "g", "m", "p")  # nothing is counted from h
+    assert result.documents_by_figure is not None
+    assert {result.documents_by_figure[name] for name in FIELDS_3_1} == {("all", "m")}
+    repeated, written = result.notes
+    assert (repeated.code, written.code) == ("repeated_documents", "number_written_differently")
+    assert repeated.fields == written.fields == FIELDS_3_1
+    assert locators(repeated) == ["all@line:3", "all@line:4", "h@line:2"]
+    assert locators(written) == ["m@line:2", "all@line:3"]
+    assert repeated.message.startswith("3 document(s) ") and written.message.startswith("1 document(s) ")
+    assert [f["finding"] for f in result.register_findings] == [
+        "repeated_documents",
+        "number_written_differently",
+    ]
+    assert " 3 sales registers." in result.remark and result.remark.count("sales registers") == 1
+
+
+def test_the_notes_of_table_3_1_stand_beside_those_of_the_match(settings: Settings) -> None:
+    again = [
+        stored("s2", "sales_register", SALES.replace(b"\n", b"\r\n")),
+        stored("p2", "purchase_register", PURCHASES.replace(b"\n", b"\r\n")),
+    ]
+    # Two S1 lines of one register are one document, on either: never merged, and said the same.
+    result, figs = draft(settings, [*ALL, *again])
+    plain, same = draft(settings, ALL)
+    assert figs == same and result.documents == plain.documents
+    assert [(n.code, n.fields) for n in result.notes] == [
+        ("repeated_documents", FIELDS_3_1),
+        ("repeated_documents", ITC),
+    ]
+    assert result.notes[0].message.startswith("1 document(s) ")
+    assert locators(result.notes[0]) == [f"s2@line:{n}" for n in range(2, 7)]
+    assert (plain.notes, plain.register_findings, plain.remark) == ((), (), "")
+
+
+def test_registers_that_do_not_fit_leave_table_3_1_unknown_and_have_no_note(settings: Settings) -> None:
+    """The branch h fits with both, so it is not named; a row whose rule is missing says nothing of the registers."""
+    docs = [
+        register("m", *bills("M1", "M2")),
+        register("h", *bills("H1", day=9)),
+        register("old", *bills("M1")),
+    ]
+    result, figs = draft(settings, [*docs, *ALL[1:]])
+    assert result.missing == ("document:m", "document:old")
+    assert unknown_rows(figs) == set(TABLE_3_1) and result.notes == ()
+    assert result.documents == ("g", "m", "old", "p")
+    (finding,) = result.register_findings
+    assert (finding["finding"], finding["lineage"]) == (
+        "not_on_every_register",
+        [{"document_id": "m", "locator": "line:3"}],
+    )
+    assert " 2 sales registers " in result.remark
+    none, _ = draft(settings, docs, date(2017, 7, 1), date(2017, 7, 31))
+    assert (none.register_findings, none.remark) == ((), "")
+
+
+def test_a_row_without_a_mapping_keeps_what_there_is_to_say_of_the_registers(settings: Settings) -> None:
+    credit = stored("s", "sales_register", CREDIT_NOTE)
+    again = stored("s2", "sales_register", CREDIT_NOTE.replace(b"\n", b"\r\n"))
+    result, figs = draft(settings, [credit, again, *ALL[1:]])
+    assert result.missing == ("mapping.sales_register:Credit Note/Zero Rated",)
+    assert unknown_rows(figs) == {"3.1(b)"}
+    assert [(n.code, n.fields) for n in result.notes] == [("repeated_documents", FIELDS_3_1)]
+    assert len(result.register_findings) == 1
+
+
+def test_the_same_file_twice_is_one_register_unless_two_shops_could_have_it(settings: Settings) -> None:
+    """The whole file decides, whatever its dates: a line of August names a registered customer."""
+    shop = bills("1", "2", gstin="")
+    august = bills("9")[0].replace("-09-2026", "-08-2026")
+    for rows, one in ((shop, False), ([*shop, august], True), (bills("1"), True)):
+        docs = [register("s", *rows), register("s2", *rows), *ALL[1:]]
+        result, _ = draft(settings, docs)
+        assert result.missing == (() if one else ("document:s", "document:s2")), rows
+        assert result.notes == () and result.documents == (("g", "p", "s") if one else ("g", "p", "s", "s2"))
+        assert [f["finding"] for f in result.register_findings] == ([] if one else ["perhaps_one_sale"])
+
+
+def test_a_file_is_read_once_if_it_can_count_only_once(settings: Settings) -> None:
+    reads: list[str] = []
+
+    class Counting(Stub):
+        def document_content(self, client_id: str, document_id: str) -> bytes | None:
+            reads.append(document_id)
+            return super().document_content(client_id, document_id)
+
+    other_month = stored("aug", "sales_register", SALES.replace(b"-09-2026", b"-08-2026"))
+    copies = [stored(f"{doc.id}-again", "sales_register", raw) for doc, raw in (ALL[0], other_month)]
+    request = DraftRequest(
+        data=Counting([ALL[0], other_month, *copies, *copies]),  # type: ignore[arg-type]
+        settings=settings,
+        client=ClientFacts("c1", "in", None),
+        form="GSTR-3B",
+        period_start=date(2026, 9, 1),
+        period_end=date(2026, 9, 30),
+        pack=PACK,
+    )
+    gstr3b.compute(request)
+    assert reads == ["s", "aug"]
+
+
 # -- ISS-0062: what a draft used -------------------------------------------------------------------
 
 

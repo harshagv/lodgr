@@ -15,6 +15,7 @@ app.returns.bas).
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any
 
 from app.returns import bas, gstr3b
 from app.returns.computation import Compute, DraftRequest, FormDraft
@@ -38,6 +39,7 @@ class Draft:
     documents_by_figure: dict[str, tuple[str, ...]] | None  # the same of ``FormDraft``
     remark: str  # ``FormDraft.remark``
     notes: tuple[Note, ...]  # ``FormDraft.notes``; not part of the content
+    register_findings: tuple[dict[str, Any], ...]  # ``FormDraft.register_findings``; not part of the content
 
 
 class IncompleteDraft(ValueError):
@@ -70,4 +72,5 @@ def draft(request: DraftRequest, compute: Compute) -> Draft:
         documents_by_figure=result.documents_by_figure,
         remark=result.remark,
         notes=result.notes,
+        register_findings=result.register_findings,
     )

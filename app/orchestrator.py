@@ -125,7 +125,8 @@ def _apply_classification(
 
 # return.draft: Returns Prep's ``return.draft_requested`` result carries the draft's content
 # (``data.content``) for the client, form and period the task names; app.returns.service records it
-# (as the requesting preparer) and its result replaces the agent's.
+# (as the requesting preparer) and its result replaces the agent's. Only what the agent found in the registers
+# (``data.register_findings``, ISS-0105) is kept from that: the return does not show it.
 
 
 def _read_draft(task: Task, result: AgentResult) -> DraftReturn | None:
@@ -146,8 +147,11 @@ def _check_draft(session: Session, task: Task, write: ProposedWrite) -> None:
 def _apply_draft(
     session: Session, task: Task, write: ProposedWrite, result: AgentResult, actor: str
 ) -> AgentResult:
-    del result, actor  # the recorded draft is the task's result; its actor is the preparer
-    return returns.record_draft(session, task, _as(task, write, DraftReturn))
+    del actor  # the preparer is the actor of a recorded draft
+    recorded = returns.record_draft(session, task, _as(task, write, DraftReturn))
+    if recorded.outcome is not Outcome.REFUSED and "register_findings" in result.data:
+        recorded.data["register_findings"] = result.data["register_findings"]
+    return recorded
 
 
 WRITE_KINDS: dict[str, WriteKind] = {

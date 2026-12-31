@@ -11,6 +11,8 @@ Summaries never quote document contents, names or identifiers.
 
 from __future__ import annotations
 
+from typing import Any
+
 from app.agents.base import Access, Agent, AgentContext, AgentInfo
 from app.connectors import ConnectorNotVerified
 from app.returns import drafting
@@ -88,10 +90,13 @@ class ReturnsPrepAgent(Agent):
             f"{len(draft.content.figures)} figures ({unknown} unknown); "
             f"{len(draft.content.not_prepared)} rows not prepared in this pass.{draft.remark}"
         )
+        data: dict[str, Any] = {"content": draft.content.as_json()}
+        if draft.register_findings:
+            data["register_findings"] = list(draft.register_findings)
         return AgentResult(
             outcome=draft.outcome,
             summary=summary,
-            data={"content": draft.content.as_json()},
+            data=data,
             missing=list(draft.missing),
             documents_used=draft.documents,
             documents_by_figure=draft.documents_by_figure,

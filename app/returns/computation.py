@@ -14,6 +14,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
+from typing import Any
 
 from app.config import Settings
 from app.returns.content import Figure, Note
@@ -49,7 +50,9 @@ class FormDraft:
     ``documents_by_figure`` says for every field which uploads its amount was computed with, or are why it is
     unknown. None is not said: then a withdrawn one can flag the return for longer (app.withdrawals.after_edit).
     ``remark`` is what the task's summary says beside the number of figures, with a space before it. ``notes``
-    are for whoever signs, whether the figures are known or not; what a figure lacks belongs into ``missing``."""
+    are for whoever signs, whether the figures are known or not; what a figure lacks belongs into ``missing``.
+    ``register_findings`` is what the draft's task says of the registers its own tables are made from, as a match does of
+    purchase registers: ``{finding, lineage, suggested_fix, ...}`` each. No figure rests on a line only cited there."""
 
     figures: tuple[Figure, ...]
     not_prepared: tuple[str, ...]
@@ -58,6 +61,7 @@ class FormDraft:
     documents_by_figure: dict[str, tuple[str, ...]] | None = None
     remark: str = ""
     notes: tuple[Note, ...] = ()
+    register_findings: tuple[dict[str, Any], ...] = ()
 
 
 Compute = Callable[[DraftRequest], FormDraft]
