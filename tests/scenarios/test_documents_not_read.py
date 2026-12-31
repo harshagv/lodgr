@@ -91,6 +91,7 @@ from tests.m3_support import (
     put_documents,
     request_draft,
     return_id_of,
+    says_of_files,
     seed_firm,
     submit_as,
     take_step,
@@ -123,17 +124,7 @@ def _codes(ret: dict[str, Any], field: str) -> list[str]:
 
 def _assert_flag(ret: dict[str, Any], field: str, files: list[str]) -> None:
     """The flag is on ``field`` and on no other figure, once, and cites exactly ``files`` (rules 2 and 3)."""
-    found = {f: [x for x in fig["flags"] if x["code"] == CODE] for f, fig in figures(ret).items()}
-    carrying = {f: flags for f, flags in found.items() if flags}
-    if not files:
-        assert carrying == {}, "no file of the client is unknown to Lodgr now"
-        return
-    assert list(carrying) == [field], f"the flag stands on {field} and nowhere else"
-    (flag,) = carrying[field]
-    assert sorted(flag["lineage"], key=lambda ref: str(ref["document_id"])) == [
-        {"document_id": document_id, "locator": "file"} for document_id in sorted(files)
-    ]
-    assert str(len(files)) in flag["message"] and len(flag["message"]) <= 400
+    says_of_files(ret, CODE, {field: files} if files else {})
 
 
 class Drafts:

@@ -5,10 +5,12 @@ tests/scenarios/test_document_withdrawal.py, items 5 and 6. Sources: CLAUDE.md n
 is missing or unreadable, say so"), "Sign-off gates" (an approval names the exact version) and "Redrafting over hand
 edits"; the user's decision of 2026-12-23 in ISS-0062 (item 7: figures a withdrawn document had only made unknown
 may be entered by hand).
-Golden: in-gstr3b-2026-09, au-bas-2026q1.
+Golden: in-gstr3b-2026-09, in-reco-2026q2, au-bas-2026q1.
 
 A version is the hash of the figures, and unknown figures look the same whatever is missing. So these
-drafts give a version the return had before, while what they lack is something else.
+drafts give a version the return had before, while what they lack is something else. The exception are files that could
+not be read or that do not fit together: these are red flags too (tests/scenarios/test_documents_not_read.py,
+tests/scenarios/in/test_documents_that_do_not_fit_in.py), and a flag names its files, so the version is another one.
 """
 
 from __future__ import annotations
@@ -19,6 +21,7 @@ from typing import Any
 import pytest
 
 from tests.acceptance_support import Harness, golden, load_json, upgraded_from_before_iss_0066
+from tests.m2_support import document_bytes
 from tests.m3_support import (
     AU_DATASET,
     GSTR2B,
@@ -44,18 +47,21 @@ from tests.m3_support import (
 
 SEPTEMBER, QUARTER = ("2026-09-01", "2026-09-30"), ("2026-07-01", "2026-09-30")
 _REGISTER = in_document(SALES_REGISTER)
-# Sales registers of September that disagree with one another, by the amount of one invoice.
 FILES = {
+    # Sales registers of September that disagree with one another, by the amount of one invoice.
     "right.csv": _REGISTER,
     "wrong.csv": _REGISTER.replace(b"240000.00", b"204000.00"),
-    "third.csv": _REGISTER.replace(b"240000.00", b"240001.00"),
-    "fourth.csv": _REGISTER.replace(b"240000.00", b"240002.00"),
     PURCHASE_REGISTER: in_document(PURCHASE_REGISTER),
     GSTR2B: in_document(GSTR2B),
+    # GSTR-2Bs of September that each have a document whose treatment awaits a CA's ruling.
+    "isd.json": document_bytes("in-reco-2026q2", "gstr2b_092026_isd.json"),
+    "reverse-charge.json": document_bytes("in-reco-2026q2", "gstr2b_092026_reverse_charge.json"),
 }
 TABLE_4 = [PURCHASE_REGISTER, GSTR2B]
 NO_REGISTER = ["document.sales_register"]
 TWO = ["right.csv", "wrong.csv"]
+BOOKS = ["right.csv", PURCHASE_REGISTER]  # all but a GSTR-2B
+NO_GSTR2B, ISD, REVERSE_CHARGE = ["document.gstr2b"], ["ruling.gstr2b_isd"], ["ruling.gstr2b_reverse_charge"]
 NO_ORGANISATION, NO_ANSWER = ["profile.xero_organisation"], ["connector.xero"]
 
 
@@ -64,11 +70,11 @@ NO_ORGANISATION, NO_ANSWER = ["profile.xero_organisation"], ["connector.xero"]
 # Each step: the files uploaded and those withdrawn before a draft, and what that draft lacks.
 Step = tuple[list[str], list[str], list[str]]
 IN_CASES: dict[str, list[Step]] = {
-    "no-register-then-two": [(TABLE_4, [], NO_REGISTER), (TWO, [], TWO)],
-    "two-registers-then-none": [([*TABLE_4, *TWO], [], TWO), ([], TWO, NO_REGISTER)],
-    "two-registers-then-two-others": [
-        ([*TABLE_4, *TWO], [], TWO),
-        (["third.csv", "fourth.csv"], TWO, ["third.csv", "fourth.csv"]),
+    "no-gstr2b-then-a-ruling": [(BOOKS, [], NO_GSTR2B), (["isd.json"], [], ISD)],
+    "a-ruling-then-no-gstr2b": [([*BOOKS, "isd.json"], [], ISD), ([], ["isd.json"], NO_GSTR2B)],
+    "one-ruling-then-another": [
+        ([*BOOKS, "isd.json"], [], ISD),
+        (["reverse-charge.json"], ["isd.json"], REVERSE_CHARGE),
     ],
     "an-earlier-version-again": [
         (TABLE_4, [], NO_REGISTER),
@@ -136,31 +142,31 @@ def test_a_redraft_of_a_bas_says_what_is_missing_now(
 
 
 def test_figures_entered_after_the_redraft_lift_the_flag(harness: Harness) -> None:
-    """Golden: in-gstr3b-2026-09. Sources: decision 7 in ISS-0062; ISS-0066, point 1. Drafted with no sales register, then
-    with two that disagree, of which the wrong one is withdrawn: the draft stays as it is, flagged, and still lacks
-    both. With every unknown figure entered at once nothing is missing and nothing flagged, and with all or one of them
+    """Golden: in-gstr3b-2026-09. Sources: decision 7 in ISS-0062; ISS-0066, point 1. Drafted with no GSTR-2B, then with one
+    that has a document awaiting a ruling and that is withdrawn: the draft stays as it is, flagged, and still lacks the
+    ruling. With every unknown figure entered at once nothing is missing and nothing flagged, and with all or one of them
     cleared both are back. While one is unknown review is refused for the document. With that one entered too, the
     return goes through to export."""
-    september = September(harness, FILES, TABLE_4)
-    first = september.draft(NO_REGISTER)
-    september.upload(TWO)
-    drafted = september.draft(TWO)
+    september, gone = September(harness, FILES, BOOKS), ["isd.json"]
+    first = september.draft(NO_GSTR2B)
+    september.upload(gone)
+    drafted = september.draft(ISD)
     assert drafted["version"] == first["version"]
-    september.withdraw(["wrong.csv"])
+    september.withdraw(gone)
     ret = september.now()
-    september.says(ret, TWO, ["wrong.csv"])
+    september.says(ret, ISD, gone)
     assert ret | {"withdrawn_documents": []} == drafted, "a withdrawal changes nothing but the flag"
 
     *some, last = unknown_fields(ret)
-    assert len(some) == 19  # Table 3.1: four rows of five columns
+    assert len(some) == 3  # Table 4(A)(5): one row of four columns
     september.says(september.enter([*some, last]), [], [])
-    september.says(september.clear([*some, last]), TWO, ["wrong.csv"])
-    september.says(september.enter(some), TWO, ["wrong.csv"])
+    september.says(september.clear([*some, last]), ISD, gone)
+    september.says(september.enter(some), ISD, gone)
     run_id = bring_to(harness, september.firm, september.return_id, "draft")
     refused = take_step(harness, september.firm.partner2, september.now(), run_id)
-    assert refused.status_code == 409 and september.ids["wrong.csv"] in refused.text
+    assert refused.status_code == 409 and september.ids["isd.json"] in refused.text
     september.says(september.enter([last]), [], [])
-    september.says(september.clear([last]), TWO, ["wrong.csv"])
+    september.says(september.clear([last]), ISD, gone)
     september.says(september.enter([last]), [], [])
     _, approval = finish(harness, september.firm, september.return_id)
     assert approval["acknowledged_flags"] == sorted([*some, last])
@@ -168,46 +174,46 @@ def test_figures_entered_after_the_redraft_lift_the_flag(harness: Harness) -> No
 
 def test_an_edit_after_the_redraft_does_not_bring_the_flag_back(harness: Harness) -> None:
     """Golden: in-gstr3b-2026-09. Sources: CLAUDE.md "Redrafting over hand edits"; tests/m3_support.py item 7 (clearing);
-    ISS-0066, point 2. Two registers disagreed, both are withdrawn and the draft is made again: it lacks a register and
-    used neither. That stays so whatever is entered and cleared, also from a state with nothing unknown, and when a
+    ISS-0066, point 2. A GSTR-2B awaited a ruling, it is withdrawn and the draft is made again: it lacks a GSTR-2B and
+    used none. That stays so whatever is entered and cleared, also from a state with nothing unknown, and when a
     redraft is refused because of a figure entered by hand. Cleared, it is the drafted version again; and with the
-    right register uploaded the next redraft lacks nothing."""
-    september = September(harness, FILES, [*TABLE_4, *TWO])
-    first = september.draft(TWO)
-    september.withdraw(TWO)
-    assert september.draft(NO_REGISTER)["version"] == first["version"]
+    right GSTR-2B uploaded the next redraft lacks nothing."""
+    september = September(harness, FILES, [*BOOKS, "isd.json"])
+    first = september.draft(ISD)
+    september.withdraw(["isd.json"])
+    assert september.draft(NO_GSTR2B)["version"] == first["version"]
     one, *others = unknown_fields(first)
 
-    september.says(september.enter([one]), NO_REGISTER, [])
-    september.upload(["right.csv"])
+    september.says(september.enter([one]), NO_GSTR2B, [])
+    september.upload([GSTR2B])
     task = request_draft(harness, september.firm.preparer, september.firm, "GSTR-3B", *SEPTEMBER)
     assert task["outcome"] == "refused"
-    september.says(september.now(), NO_REGISTER, [])
+    september.says(september.now(), NO_GSTR2B, [])
     september.says(september.enter(others), [], [])
-    september.says(september.clear([one]), NO_REGISTER, [])
+    september.says(september.clear([one]), NO_GSTR2B, [])
     cleared = september.clear(others)
-    september.says(cleared, NO_REGISTER, [])
+    september.says(cleared, NO_GSTR2B, [])
     assert (cleared["version"], cleared["content"]) == (first["version"], first["content"])
     assert unknown_fields(september.draft([])) == []
 
 
 def test_the_same_entry_after_another_draft_lacks_what_that_draft_lacks(harness: Harness) -> None:
     """Golden: in-gstr3b-2026-09. Sources: tests/m3_support.py item 6 (a version is the hash of its content); ISS-0066. A
-    figure is entered into a draft that lacks a sales register and cleared again; two registers arrive and the
+    figure is entered into a draft that lacks a GSTR-2B and cleared again; one arrives that awaits a ruling, and the
     return is drafted again. The same entry then gives the same version as the first time, but what it lacks
-    are the two registers, and it is flagged once one of them is withdrawn."""
-    september = September(harness, FILES, TABLE_4)
-    one = unknown_fields(september.draft(NO_REGISTER))[0]
+    is the ruling, and it is flagged once that GSTR-2B is withdrawn."""
+    september = September(harness, FILES, BOOKS)
+    one = unknown_fields(september.draft(NO_GSTR2B))[0]
     entered = september.enter([one])
-    september.says(entered, NO_REGISTER, [])
+    september.says(entered, NO_GSTR2B, [])
     september.clear([one])
-    september.upload(TWO)
-    september.draft(TWO)
+    september.upload(["isd.json"])
+    september.draft(ISD)
     again = september.enter([one])
     assert (again["version"], again["content"]) == (entered["version"], entered["content"])
-    september.says(again, TWO, [])
-    september.withdraw(["wrong.csv"])
-    september.says(september.now(), TWO, ["wrong.csv"])
+    september.says(again, ISD, [])
+    september.withdraw(["isd.json"])
+    september.says(september.now(), ISD, ["isd.json"])
 
 
 def test_an_edited_bas_lacks_what_its_last_draft_lacked(harness: Harness) -> None:

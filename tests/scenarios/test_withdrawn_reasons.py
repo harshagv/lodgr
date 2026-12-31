@@ -51,6 +51,7 @@ _SALES, _BOOKS = in_document(SALES_REGISTER), in_document(PURCHASE_REGISTER)
 _LINES = _SALES.splitlines(keepends=True)
 assert b"-10-2026," in _LINES[-1]
 _CREDIT_NOTE = _LINES[1].replace(b",Invoice,", b",Credit Note,")
+_RCM_2B = document_bytes("in-reco-2026q2", "gstr2b_092026_reverse_charge.json")
 FILES = {
     "sales.csv": _SALES,
     "wrong-sales.csv": _SALES.replace(b"240000.00", b"204000.00"),
@@ -58,14 +59,14 @@ FILES = {
     # Purchase registers that disagree with the right one and with each other, by the amount of one invoice.
     "wrong-books.csv": _BOOKS.replace(b"250000.00,45000.00", b"25000.00,4500.00"),
     "wrong-books-again.csv": _BOOKS.replace(b"250000.00,45000.00", b"25000.00,4500.00"),
-    "third-books.csv": _BOOKS.replace(b"250000.00,45000.00", b"260000.00,46800.00"),
     "fourth-books.csv": _BOOKS.replace(b"250000.00,45000.00", b"270000.00,48600.00"),
     "fourth-books-again.csv": _BOOKS.replace(b"250000.00,45000.00", b"270000.00,48600.00"),
     "2b.json": in_document(GSTR2B),
     "older-2b.json": older_gstr2b(),
     "nil-2b.json": nil_gstr2b(),
     "rcm-books.csv": document_bytes("in-reco-2026q2", "purchase_register_2026-09_reverse_charge.csv"),
-    "rcm-2b.json": document_bytes("in-reco-2026q2", "gstr2b_092026_reverse_charge.json"),
+    "rcm-2b.json": _RCM_2B,
+    "rcm-2b-again.json": json.dumps(json.loads(_RCM_2B)).encode(),
     "only-a-credit-note.csv": _LINES[0] + _CREDIT_NOTE,
 }
 SALES, ITC = "3.1", "4(A)(5)"  # the tables, by how their fields begin
@@ -295,25 +296,24 @@ def test_a_document_that_gave_one_figure_and_left_another_unknown_stays(harness:
 
 
 def test_a_redraft_in_between_has_reasons_of_its_own(harness: Harness) -> None:
-    """Golden: in-gstr3b-2026-09. Sources: decision 7; item 6 (the last draft decides). Two purchase registers disagree and
-    figures are entered and cleared. All uploads are withdrawn, two others disagree, and the redraft gives the very same
-    version. From then on only those two can flag it: the one withdrawn is named until all four figures are entered,
-    and again once one is cleared."""
-    september = September(harness, FILES, ["sales.csv", "books.csv", *TWICE, "2b.json"])
-    first = september.draft(TWO_BOOKS)
+    """Golden: in-gstr3b-2026-09. Sources: decision 7; item 6 (the last draft decides). A GSTR-2B awaits a ruling and
+    figures are entered and cleared. It is withdrawn, the same statement comes again, saved anew, and the redraft gives the
+    very same version. From then on only the new one can flag it: withdrawn, it is named until all four figures are
+    entered, and again once one is cleared."""
+    september = September(harness, FILES, ["sales.csv", "rcm-books.csv", "rcm-2b.json"])
+    first = september.draft([RULING])
     unknown = unknown_fields(first)
     september.enter(unknown)
     september.clear(unknown)
-    september.withdraw(["books.csv", *TWICE])
-    september.upload(["third-books.csv", "fourth-books.csv"])
-    two = ["third-books.csv", "fourth-books.csv"]
-    assert september.draft(two)["version"] == first["version"]
-    gone = ["fourth-books.csv"]
+    september.withdraw(["rcm-2b.json"])
+    gone = ["rcm-2b-again.json"]
+    september.upload(gone)
+    assert september.draft([RULING])["version"] == first["version"]
     september.withdraw(gone)
-    september.says(september.now(), two, gone)
-    september.says(september.enter(unknown[:3]), two, gone)
+    september.says(september.now(), [RULING], gone)
+    september.says(september.enter(unknown[:3]), [RULING], gone)
     september.says(september.enter(unknown[3:]), [], [])
-    september.says(september.clear(unknown[1:2]), two, gone)
+    september.says(september.clear(unknown[1:2]), [RULING], gone)
 
 
 def test_a_reason_that_became_a_source_stays(harness: Harness) -> None:

@@ -56,8 +56,9 @@ Interface (Team 1, 2026-12-23)
    those it names in its lineage, findings, ``data.document_id`` or ``missing``, and a GSTR-2B or a
    ledger export it took as the period's record although that has no line of the period to cite. A
    document that only has lines of other periods was not used, with one exception, "A statement that settled a
-   balance" below. Nor was a file Lodgr did not recognise, though the red flag ``document_not_read`` of a return
-   cites it (tests/scenarios/test_documents_not_read.py rule 6). For a return this is its current
+   balance" below. Nor was a file that only a red flag of a return cites, ``document_not_read`` or
+   ``documents_do_not_fit`` (tests/scenarios/test_documents_not_read.py rule 6,
+   tests/scenarios/in/test_documents_that_do_not_fit_in.py rule 6). For a return this is its current
    version, for an export record the version exported; what a version still uses once figures were entered by hand is
    in item 6, "Figure by figure".
    It is worked out when it is read, so no order of withdrawal and run can miss one. Outcome, summary,

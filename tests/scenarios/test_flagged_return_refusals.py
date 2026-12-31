@@ -428,11 +428,11 @@ def _enter(h: Harness, firm: Firm, return_id: str, amounts: dict[str, str]) -> d
 @pytest.mark.parametrize(
     ("other", "table", "also"),
     [
-        (WRONG_SALES, "3.1", {}),
-        (older_gstr2b(), "4(A)(5)", {}),
+        (WRONG_SALES, "3.1", {"3.1(a).taxable_value": "documents_do_not_fit"}),
+        (older_gstr2b(), "4(A)(5)", {"4(A)(5).integrated_tax": "documents_do_not_fit"}),
         (UNREADABLE_SALES, "3.1", {"3.1(a).taxable_value": "document_not_read"}),
     ],
-    ids=["one-of-two-registers", "one-of-two-gstr2bs", "register-that-is-not-read"],
+    ids=["registers-that-do-not-fit", "gstr2bs-that-do-not-fit", "register-that-is-not-read"],
 )
 def test_figures_the_document_only_made_unknown_can_be_entered_by_hand(
     harness: Harness, other: bytes, table: str, also: dict[str, str]

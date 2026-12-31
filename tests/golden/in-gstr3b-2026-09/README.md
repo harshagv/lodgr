@@ -324,6 +324,17 @@ other invoice only, MT-7000 (100.00, IGST 18.00).
 | 14 | September | as before in each case | the same note for an invoice booked in October; for one with another date in GSTR-2B; for a number in small letters; for a debit note. Two invoices, SS/26-27/0451 and MT-7781 (IGST 45,000.00) of 29 August, are each named, together 18,000.00 + 45,000.00 = **63,000.00** |
 | 15 | September | as before | no note, but advice in the match: booked in August at 90,000.00, that the amounts differ; not booked at all, that booking it in August does not bring the credit into September |
 
+**The red flag for files that contradict each other** (rules and cases: `tests/scenarios/in/test_documents_that_do_not_fit_in.py`). Where
+registers do not fit together, or two different GSTR-2Bs are there for one month, the table has no figure. The first figure of
+that table then has the flag `documents_do_not_fit`, which names the files and is still there when the amounts are entered by hand.
+
+| | Uploaded | Draft | Why |
+|---|---|---|---|
+| 16 | the golden sales register, and the same with 2,04,000.00 (CGST = SGST 18,360.00) for 2,40,000.00 on NHS/26-27/0301; the golden purchase register in two parts, lines 2-4 and 5-8, and the first part twice more, with 25,000.00 (IGST 4,500.00) and with 2,60,000.00 (IGST 46,800.00) for 2,50,000.00 on MT-7781; the golden GSTR-2B | **no figure** in either table, as before. A flag on 3.1(a) taxable value names the two sales registers, one on 4(A)(5) IGST the three first parts of the purchases | the second part fits with each of the first ones, so it is not named |
+| 17 | then all 24 amounts are entered by hand | nothing is missing any more, but **both flags are still there**, and they are in what the approver acknowledges and in the exported file. The amounts cleared, the wrong files withdrawn, drafted again: `expected/gstr3b_draft.json`, no flag | before this rule each amount only said that it was entered by hand: 24 flags, and none of them that the registers contradict each other |
+| 18 | the two sales registers of 16, a letter, and the first part of the purchases with `25OOOO.OO` (letters for zeros) | 3.1(a) taxable value has two flags: two sales registers do not fit, and two files could not be read. 4(A)(5) has no figure and no flag | the register that cannot be read contradicts nothing, and it is named in the flag for such files |
+| 19 | the golden GSTR-2B, and the one from before SS/26-27/0451 was filed | 4(A)(5) has **no figure**, as before, and the flag on its IGST names the two. The older one withdrawn: 62,600.00 in all; the other one withdrawn: 62,600.00 - 18,000.00 = 44,600.00 | the portal makes one GSTR-2B for a month, so one of the two is not it |
+
 ## Judgements a CA must confirm
 
 1. 4(A)(5) claims only ITC on which the books and GSTR-2B agree exactly; the portal would

@@ -449,9 +449,11 @@ FLAG_CODES: dict[str, dict[str, int]] = {
     "untraced": {"GSTR-3B": 1, "BAS": 1},
     "gst_coding_mismatch": {"BAS": 1},
     "gst_coding_unchecked": {"BAS": 1},
-    # The user's decision of 2026-12-31 on files Lodgr cannot read, not built yet; 2 is ISS-0105.
+    # Files that Lodgr cannot read, and files that contradict each other (2026-12-31): not built yet, to be built together, so
+    # one number for both; 2 is ISS-0105.
     "document_not_read": {"GSTR-3B": 3, "BAS": 2},
-    "tax_head_place_of_supply_mismatch": {"GSTR-3B": 4},  # ISS-0038, not built yet; 3 is the line above
+    "documents_do_not_fit": {"GSTR-3B": 3},
+    "tax_head_place_of_supply_mismatch": {"GSTR-3B": 4},  # ISS-0038, not built yet; 3 is the two above
 }
 
 

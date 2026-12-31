@@ -173,7 +173,8 @@ register followed by the old one gave the credit of a document that had been tak
   return says nothing of it. For a month in two sets of registers the way is b: all of one set, as the other has every
   purchase on it.
 - A GSTR-3B draft follows the match: 4(A)(5) is what it was with one register when the documents count
-  once, and ``unknown`` with the same ``missing`` when the match is.
+  once, and ``unknown`` with the same ``missing`` when the match is. Where files do not fit together, purchase registers or
+  GSTR-2Bs, its first figure has a red flag: tests/scenarios/in/test_documents_that_do_not_fit_in.py.
 - **The rules for sales registers** (ISS-0105, tests/scenarios/in/test_sales_registers_in.py), one by one. Those of its items 1,
   5, 7, 9 and 10 hold here as they are written there. The others, and why they differ:
 

@@ -182,7 +182,9 @@ Interfaces (defined by Team 1 for M3; Team 3 builds them)
      s.7(1)/s.8(1); on each tax column holding the line's tax, the line in ``lineage``; ISS-0038),
      ``document_not_read`` (uploads of the client that Lodgr did not recognise or could not read, so nothing in them is in
      the return; on the first figure only, known or not, the files in ``lineage``; the user's decision of 2026-12-31,
-     rules in tests/scenarios/test_documents_not_read.py).
+     rules in tests/scenarios/test_documents_not_read.py), ``documents_do_not_fit`` (GSTR-3B: files of the client contradict
+     each other, so a table has no figure; on the first figure of that table, also once its amounts are entered by hand,
+     the files in ``lineage``; rules in tests/scenarios/in/test_documents_that_do_not_fit_in.py).
      Never a silent number:
      every non-null ``amount`` is either equal to ``computed_amount`` or flagged.
    ``not_prepared``: the rows/labels this pass does not draft (GSTR-3B 3.1(d), 3.1.1, 3.2, 4(A)(1)-
@@ -1020,6 +1022,23 @@ def says_how_to_withdraw(text: str) -> None:
     assert lacking == [], f"{text!r} does not say that {'; or that '.join(lacking)}"
     joined = [x for x in sentences if re.search(r"\bupload\w* one register\b", x)]
     assert all(re.search(r"\b(each|every)\b.*\bonce\b", x) for x in joined), joined
+
+
+def says_of_files(ret: dict[str, Any], code: str, at: dict[str, list[str]]) -> list[str]:
+    """The messages of the red flag ``code``, which is about whole files. It stands on the figures in ``at`` and on no other, once on each,
+    cites exactly the documents given there and says how many they are."""
+    found = {field: [x for x in f["flags"] if x["code"] == code] for field, f in figures(ret).items()}
+    carrying = [field for field, flags in found.items() if flags]
+    assert carrying == list(at), f"{code} stands on {carrying}, not on {list(at)}"
+    messages = []
+    for field, documents in at.items():
+        (flag,) = found[field]
+        cited = sorted(flag["lineage"], key=lambda ref: str(ref["document_id"]))
+        assert cited == [{"document_id": document_id, "locator": "file"} for document_id in sorted(documents)]
+        message = flag["message"]
+        assert re.search(rf"\b{len(documents)}\b", message) and len(message) <= 400, message
+        messages.append(message)
+    return messages
 
 
 def unknown_fields(ret: dict[str, Any]) -> list[str]:

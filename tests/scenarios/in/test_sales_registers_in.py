@@ -225,7 +225,8 @@ NOT COVERED, because no file shows it:
 - two shops whose bills to consumers have the same numbers and are alike in every line on six days or more: counted once.
 
 (A register with its columns in another order is read: tests/scenarios/in/test_register_columns_in.py. One that Lodgr does not
-recognise is a red flag on the return: tests/scenarios/test_documents_not_read.py. Both were decided on 2026-12-31.)
+recognise is a red flag on the return: tests/scenarios/test_documents_not_read.py. Both were decided on 2026-12-31. Registers that
+do not fit are a red flag as well: tests/scenarios/in/test_documents_that_do_not_fit_in.py.)
 """
 
 from __future__ import annotations
