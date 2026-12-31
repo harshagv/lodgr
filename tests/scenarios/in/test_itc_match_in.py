@@ -148,12 +148,13 @@ register followed by the old one gave the credit of a document that had been tak
 - ``data.register_findings`` says what was found, as ``{finding, lineage, suggested_fix, ...}``
   (``suggested_fix`` non-empty; the list is empty or absent when there is nothing to say; a run that is
   unknown because registers do not fit gives only the findings that caused it; one that is unknown only
-  because documents await a ruling has the two findings of an ok run, like its matches and totals):
+  because documents await a ruling has the findings of an ok run, like its matches and totals):
 
   | finding | outcome | when; lineage |
   |---|---|---|
   | ``repeated_documents`` | ok | rows counted once. One finding; lineage: the copies set aside |
   | ``number_written_differently`` | ok | documents that were recognised only because upper and lower case is ignored: a register row and the GSTR-2B document it is paired with (``matched``, ``amount_mismatch`` or ``gstin_mismatch``) or set aside with (``not_matched``), or the copies of a document on several registers. One finding for the run; lineage: the rows and the GSTR-2B documents of these documents, also those that are written alike. Extra key ``documents``, below |
+  | ``booked_in_another_month`` | ok | invoices and debit notes of GSTR-2B that the registers have too, but dated outside the period, so that their credit is not in the figure. One finding; lineage: the rows and the GSTR-2B documents. Extra key ``documents``. Also with one register: tests/scenarios/in/test_late_invoice_in.py has the rules |
   | ``document_differs`` | unknown | one finding for each document two registers give different values. Lineage: its rows on them. Extra keys: ``gstin``, ``document_type``, ``document_number`` |
   | ``not_on_every_register`` | unknown | documents that one register lacks, of two that have others in common and do not fit for it. One finding; lineage: their rows, on whichever of the registers they are. Its ``suggested_fix`` says what to do in each of three cases: withdraw the register that is out of date or not complete; upload the other parts where one part is beside the whole; and where the same month is there in two sets of registers, withdraw all of one set. For the last it has the words "one set" |
 - **What ``number_written_differently`` says**, so that nobody has to open a file to see it. ``documents`` has one

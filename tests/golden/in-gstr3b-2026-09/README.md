@@ -309,6 +309,21 @@ sales registers: "if two registers differ, the figure stays empty until the wron
 |---|---|---|---|
 | 11 | the golden purchase register ("old"), and the same without YD/26/3344, IGST 1,400.00 ("corrected"), in either order; with the golden sales register and GSTR-2B | 4(A)(5) has **no figure**, both registers named; Table 3.1 as ever. The old one withdrawn: IGST 46,400.00 - 1,400.00 = **45,000.00**. The corrected one withdrawn: **46,400.00** | the files do not say whether YD/26/3344 was taken out or booked later. Before this rule, the old one uploaded last gave 46,400.00 and nothing was missing |
 
+**An invoice reported a month late** (rules and cases: `tests/scenarios/in/test_late_invoice_in.py`). The user decided on 2026-12-31: "asking
+a CA before changing any figure. Until then: the September return names the invoice and the missing credit; the August advice
+is corrected." The amounts are what Lodgr gives today, not a ruling.
+
+SS/26-27/0451 of ZZZ Steel Traders (taxable 1,00,000.00, CGST 9,000.00, SGST 9,000.00) is dated 28 August here, in the books and in
+GSTR-2B, in place of 5 September. The supplier reported it in September, so it is in September's GSTR-2B. August's GSTR-2B has one
+other invoice only, MT-7000 (100.00, IGST 18.00).
+
+| | Month | Draft | What it says now |
+|---|---|---|---|
+| 12 | September | 4(A)(5) IGST 46,400.00; CGST = SGST 8,100.00 - 9,000.00 = **-900.00**, which is the credit note SS/CN/0032 alone. As before | a note, no red flag: SS/26-27/0451, booked in 2026-08, credit 9,000.00 + 9,000.00 = **18,000.00**, is not in the figure |
+| 13 | August | 4(A)(5) **0.00**, and the invoice on hold with 18,000.00. As before | the advice: if the supplier reports it in a later month, Lodgr takes the credit by itself in neither. Before: "it stays out of eligible ITC until it appears in GSTR-2B and agrees with the register", but then it was in September's GSTR-2B and stayed out all the same |
+| 14 | September | as before in each case | the same note for an invoice booked in October; for one with another date in GSTR-2B; for a number in small letters; for a debit note. Two invoices, SS/26-27/0451 and MT-7781 (IGST 45,000.00) of 29 August, are each named, together 18,000.00 + 45,000.00 = **63,000.00** |
+| 15 | September | as before | no note, but advice in the match: booked in August at 90,000.00, that the amounts differ; not booked at all, that booking it in August does not bring the credit into September |
+
 ## Judgements a CA must confirm
 
 1. 4(A)(5) claims only ITC on which the books and GSTR-2B agree exactly; the portal would
@@ -317,3 +332,5 @@ sales registers: "if two registers differ, the figure stays empty until the wron
 3. The SEZ supply under LUT goes in 3.1(b) with taxable value only.
 4. Several sales registers: one number on two of them with different contents is taken for a mistake in one of them,
    because the shops of one GSTIN must not give a number twice in a financial year.
+5. **Open, not ruled here:** in which month 4(A)(5) takes the credit of an invoice that is in the books of August and in
+   September's GSTR-2B (examples 12 to 15). Until a practising CA has answered, neither draft has it and September's names it.

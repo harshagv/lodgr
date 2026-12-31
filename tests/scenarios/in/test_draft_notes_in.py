@@ -5,7 +5,8 @@ report <or other relevant place/section>" (ISS-0069). The findings report has th
 return sees the return. CLAUDE.md "Human-in-the-loop and safety" (a qualified accountant reviews and signs) and
 non-negotiable 5. The rule is ``notes`` in tests/m3_support.py, item 6. No figure, version or flag changes.
 The drafts here have one sales register, so all their notes are about Table 4(A)(5); those about Table 3.1 have their case
-in tests/scenarios/in/test_sales_registers_in.py (ISS-0105).
+in tests/scenarios/in/test_sales_registers_in.py (ISS-0105), and the note on an invoice that is booked in another month in
+tests/scenarios/in/test_late_invoice_in.py.
 Golden: in-gstr3b-2026-09, in-reco-2026q2 (README sections 3c, 4a, 4d and 4l), au-bas-2026q1.
 """
 

@@ -211,12 +211,16 @@ Interfaces (defined by Team 1 for M3; Team 3 builds them)
    ``{"code", "message", "fields", "lineage"}``.
    - It stands beside ``content``, as ``missing`` does, in every answer that is a whole return. So it is in no version, dry
      run, approval or export, and it is not a flag: nobody has to acknowledge it.
-   - A GSTR-3B has the two findings of an ITC match that is made (tests/scenarios/in/test_itc_match_in.py,
-     ``register_findings``): ``repeated_documents`` and ``number_written_differently``. ``code`` is the finding, ``fields`` are the
+   - A GSTR-3B has the three findings of an ITC match that is made (tests/scenarios/in/test_itc_match_in.py,
+     ``register_findings``): ``repeated_documents``, ``number_written_differently`` and ``booked_in_another_month``. ``code`` is the finding, ``fields`` are the
      four of 4(A)(5), ``lineage`` is the finding's. ``message`` says what was noted and what to do if it is wrong; for a
      number written differently also how many documents and that upper and lower case was ignored. How each number is
      written is in the match, not here. A BAS has no notes yet: an empty list.
-   - It has the same two of its sales registers when several were put together (ISS-0105;
+   - ``booked_in_another_month`` (the user's decision of 2026-12-31; rules and cases in
+     tests/scenarios/in/test_late_invoice_in.py) names invoices of the period's GSTR-2B whose credit is not in the figure because
+     the books have them in another month. It alone has one more key, ``documents``: for each its supplier, number, month and
+     credit. The number is masked as ``missing`` is (ISS-0094).
+   - It has the first two of these of its sales registers when several were put together (ISS-0105;
      tests/scenarios/in/test_sales_registers_in.py item 12): ``fields`` are then the twenty of Table 3.1, and how each number is
      written is in the draft's task. They stand beside those of the match, so one code can be there twice, once for each table.
    - A note never says why a figure is unknown: that is ``missing``. Where 4(A)(5) is unknown but the match is made (documents
