@@ -5,6 +5,9 @@ signature (tests/m2_support.py item 4). Nothing here reads the filename, the con
 free text inside the document (narrations, cell values, trade names), and nothing calls a model,
 so text a client or supplier wrote can never change the result.
 
+A purchase or sales register is known by its columns, in any order (:func:`cells_in_order`), every other format only as
+its layout stands.
+
 Documents are untrusted input. They are read only up to ``MAX_CLASSIFY_BYTES``; XML is parsed only
 with defusedxml with DTDs forbidden (so no external entities and no entity expansion); a parse
 error of any kind means "not this format". :func:`classify` returns a format only when exactly one
@@ -16,9 +19,10 @@ from __future__ import annotations
 import csv
 import io
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from functools import cached_property
+from operator import itemgetter
 from typing import Any
 from xml.etree.ElementTree import Element, ParseError
 
@@ -52,7 +56,7 @@ PURCHASE_REGISTER_HEADER = (
     "Total",
 )
 # The books' sales register (tests/golden/in-gstr3b-2026-09/README.md): Customer columns and a Supply
-# Type column, so it can never equal the purchase register's header (and vice versa).
+# Type column, so in no order is one header that of both registers.
 SALES_REGISTER_HEADER = (
     "Customer GSTIN",
     "Customer Name",
@@ -68,6 +72,25 @@ SALES_REGISTER_HEADER = (
     "Cess",
     "Total",
 )
+
+
+def cells_in_order(
+    header: Sequence[str], layout: tuple[str, ...]
+) -> Callable[[Sequence[str]], tuple[str, ...]] | None:
+    """What puts the cells of a line into the order of the register ``layout``, in a file with this ``header`` (ISS-0113).
+    None if the header is not that register's: it has to have exactly the columns of the layout, each once, in any order.
+    A column more could change what a line means ("Cancelled"), so it is not passed over.
+
+    Intake recognises a register with this and its reader takes the cells with it, so the two never differ about a header.
+    Spaces around a name and upper and lower case do not matter. ``lower`` is no more than that: to ``upper`` and
+    ``casefold`` "Ceß" is "Cess" too."""
+    if len(header) != len(layout):
+        return None
+    names = [cell.strip().lower() for cell in header]
+    wanted = [name.lower() for name in layout]
+    if set(names) != set(wanted):  # as many as the layout has, so none is there twice
+        return None
+    return itemgetter(*(names.index(name) for name in wanted))
 
 
 class Content:
@@ -114,13 +137,13 @@ def is_bank_csv(content: Content) -> bool:
 
 
 def is_purchase_register_csv(content: Content) -> bool:
-    """Lodgr's purchase register CSV: the 12-column register header."""
-    return content.csv_header == PURCHASE_REGISTER_HEADER
+    """Lodgr's purchase register CSV: the 12 columns of the register, in any order."""
+    return cells_in_order(content.csv_header or (), PURCHASE_REGISTER_HEADER) is not None
 
 
 def is_sales_register_csv(content: Content) -> bool:
-    """Lodgr's sales register CSV: the 13-column register header."""
-    return content.csv_header == SALES_REGISTER_HEADER
+    """Lodgr's sales register CSV: the 13 columns of the register, in any order."""
+    return cells_in_order(content.csv_header or (), SALES_REGISTER_HEADER) is not None
 
 
 def is_tally_xml(content: Content) -> bool:

@@ -318,6 +318,33 @@ The same statement saved without these rows is still a repeat and counted once.
 An `unknown` run reports `document.bank_statement` as missing and gives no figures. A single statement
 of the wrong account cannot be detected; once you notice it, withdraw it and run again.
 
+**What a purchase or sales register has to look like (India).** Each is a CSV file (UTF-8) that begins with the names of
+its columns:
+
+| Register | Columns |
+|---|---|
+| purchases | `Supplier GSTIN,Supplier Name,Document Type,Document Number,Document Date,Place of Supply,Taxable Value,IGST,CGST,SGST,Cess,Total` |
+| sales | `Customer GSTIN,Customer Name,Document Type,Document Number,Document Date,Place of Supply,Supply Type,Taxable Value,IGST,CGST,SGST,Cess,Total` |
+
+- **The columns may stand in any order.** Lodgr goes by their names. Upper and lower case in a name and spaces around it do
+  not matter. A name that differs in anything else is another column ("Taxable Amount").
+- **All of them have to be there, each once, and no other.** With a column more, one missing or one twice the file is not
+  read as a register. A column more can change what a line means ("Cancelled", "Reverse Charge", "Amount in USD"), so Lodgr
+  does not pass it over. Take it out, also an empty one at the end, and upload the file again. If it marks lines that do not
+  count, take those lines out first: without the column Lodgr counts every line as it stands.
+- **Every line has a cell for each column,** so a name with a comma in it stands in quotation marks. With a cell more or less
+  in one line the file is not read as a register either.
+- **What the columns hold.** Dates are DD-MM-YYYY. Amounts are plain numbers, also on a credit note: no minus sign, no commas,
+  at most two decimals, and 0 where there is none. The document type is `Invoice`, `Credit Note` or `Debit Note`, the supply
+  type `Taxable`, `Zero Rated`, `Nil Rated`, `Exempted` or `Non-GST`. Every purchase needs a supplier GSTIN of 15 characters
+  and a document number. If one line has anything else there, the whole file cannot be read: the figures that need it stay
+  empty, and `missing` names the file. What is in the other columns, `Total` among them, is not checked.
+- **How to see that a file was not recognised.** In the list of the client's documents
+  (`GET /api/clients/{client_id}/documents`) its `doc_type` is `unknown`. Nothing in it counts, and a return that has another
+  register for the month does not say so. So look at the list after an upload.
+- **Registers uploaded before this was added (January 2027)** were recognised only with their columns written and ordered as
+  above. One that was not stays `unknown`: upload the same file again, and then draft the return again.
+
 **Several purchase registers for a month (India).** The `gstr2b_itc` match, and Table 4(A)(5) of the
 GSTR-3B draft with it, reads every purchase register the client uploaded and compares their rows dated in
 the period. A document is one supplier GSTIN, type, number and financial year. Numbers that differ only in

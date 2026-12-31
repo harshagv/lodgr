@@ -1,8 +1,8 @@
 """Reader for the books' sales register CSV (Intake format ``sales_register_csv``), the source of
 GSTR-3B Table 3.1 (ISS-0025).
 
-Layout: tests/golden/in-gstr3b-2026-09/README.md and tests/m3_support.py item 5 (header
-``app.document_formats.SALES_REGISTER_HEADER``; dates DD-MM-YYYY; Supply Type ``Taxable`` |
+Layout: tests/golden/in-gstr3b-2026-09/README.md and tests/m3_support.py item 5 (the columns
+``app.document_formats.SALES_REGISTER_HEADER`` in any order; dates DD-MM-YYYY; Supply Type ``Taxable`` |
 ``Zero Rated`` | ``Nil Rated`` | ``Exempted`` | ``Non-GST``). The file is an untrusted upload, read
 up to ``MAX_DOCUMENT_BYTES`` and validated field by field like the purchase register
 (app.reconcile.gstr2b_documents): anything off-shape raises ``UnreadableDocument`` naming a line,
@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from datetime import date
 from functools import cached_property
 
-from app.document_formats import SALES_REGISTER_HEADER
+from app.document_formats import SALES_REGISTER_HEADER, cells_in_order
 from app.identifiers import gstin_is_valid
 from app.reconcile.gstr2b_documents import (
     Amounts,
@@ -82,8 +82,8 @@ def read_sales_register(raw: bytes, document_id: str) -> list[SalesLine]:
     check_size(raw)
     try:
         reader = csv.reader(io.StringIO(raw.decode("utf-8-sig"), newline=""), strict=True)
-        header = next(reader, None)
-        if header is None or tuple(cell.strip() for cell in header) != SALES_REGISTER_HEADER:
+        in_order = cells_in_order(next(reader, ()), SALES_REGISTER_HEADER)
+        if in_order is None:
             raise UnreadableDocument("line 1: not the sales register header")
         lines: list[SalesLine] = []
         end = reader.line_num
@@ -94,7 +94,8 @@ def read_sales_register(raw: bytes, document_id: str) -> list[SalesLine]:
             where = f"line {line}"
             if len(row) != len(SALES_REGISTER_HEADER):
                 raise UnreadableDocument(f"{where}: wrong number of columns")
-            gstin, _name, kind, number, when, place, supply, taxable, igst, cgst, sgst, cess, _total = row
+            cells = in_order(row)
+            gstin, _name, kind, number, when, place, supply, taxable, igst, cgst, sgst, cess, _total = cells
             lines.append(
                 SalesLine(
                     document_type=_member(kind, DOCUMENT_TYPES, "Document Type", where),

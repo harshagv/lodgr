@@ -11,7 +11,8 @@ the match. Money is ``Decimal`` from the exact text of the document, never a flo
 Layouts: tests/golden/in-reco-2026q2/README.md and tests/m2_support.py item 4. The GSTR-2B field
 names there are not yet verified against an official GSTN schema (ISS-0011 notes), so only the sections
 the tests define are read (``SECTIONS``); a statement with any other non-empty section or note type is
-unreadable here rather than partly counted.
+unreadable here rather than partly counted. The columns of the purchase register may stand in any order
+(``app.document_formats.cells_in_order``).
 
 **Matched or set aside** (ISS-0013). B2B invoices, credit notes and debit notes (``b2b``, ``cdnr``) are
 read in full for the match. Reverse-charge documents (``rev`` "Y" there), amendments, ISD credits and
@@ -34,7 +35,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Any, Literal
 
-from app.document_formats import PURCHASE_REGISTER_HEADER
+from app.document_formats import PURCHASE_REGISTER_HEADER, cells_in_order
 from app.documents import MAX_DOCUMENT_BYTES
 from app.reconcile.shared import CENT, Lineage, document_ref, line_locator, read_amount, to_cents
 
@@ -207,8 +208,8 @@ def read_purchase_register(raw: bytes, document_id: str) -> list[TaxDocument]:
     check_size(raw)
     try:
         reader = csv.reader(io.StringIO(raw.decode("utf-8-sig"), newline=""), strict=True)
-        header = next(reader, None)
-        if header is None or tuple(cell.strip() for cell in header) != PURCHASE_REGISTER_HEADER:
+        in_order = cells_in_order(next(reader, ()), PURCHASE_REGISTER_HEADER)
+        if in_order is None:
             raise UnreadableDocument("line 1: not the purchase register header")
         rows: list[TaxDocument] = []
         end = reader.line_num
@@ -219,7 +220,8 @@ def read_purchase_register(raw: bytes, document_id: str) -> list[TaxDocument]:
             where = f"line {line}"
             if len(row) != len(PURCHASE_REGISTER_HEADER):
                 raise UnreadableDocument(f"{where}: wrong number of columns")
-            gstin, _name, kind, number, when, _pos, taxable, igst, cgst, sgst, cess, _total = row
+            cells = in_order(row)
+            gstin, _name, kind, number, when, _pos, taxable, igst, cgst, sgst, cess, _total = cells
             if kind.strip() not in REGISTER_TYPES:
                 raise UnreadableDocument(f"{where}: Document Type is not Invoice, Credit Note or Debit Note")
             money = [register_money(v, where) for v in (taxable, igst, cgst, sgst, cess)]
