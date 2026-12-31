@@ -354,6 +354,8 @@ def test_nothing_is_no_total() -> None:
     books = into(2, little, "b", 3)
     assert signs(little, books) == numbers(little, books)
     assert signs(little, [replace(x, amounts=NOTHING[0].amounts) for x in books]) == []  # though within 5.00
+    returned = [replace(x, document_type="Credit Note") for x in later(TILL, 1)]
+    assert signs(little, TILL, returned) == []  # two that come to nothing together
     # A register that adds nothing does not make four lines of three.
     till = [sale("f", "5000.00", 2), *TILL[:2]]
     assert signs(till, NOTHING, [*into(2, till, "b", 3), OWN]) == []
@@ -434,6 +436,13 @@ def test_two_branches_with_the_same_total_have_other_customers() -> None:
     assert not same(("300.00", D), ("194.99", B), ("105.01", A))
     # Only one side names customers.
     assert same(("300.00", ""), ("200.00", "URP"), ("100.00", ""))
+    # One whom the other side does not name is not the same, however little it is.
+    little, other = [sale("d", "3.00", 1, D), fees[1]], [sale("x", "3.00", 2, A), sale("y", "200.00", 3, C)]
+    assert signs(little, other) == []
+    # Each register is asked by itself.
+    other = [sale(f"x{n}", f"{n}00.00", 4 - n, D) for n in (1, 2, 3)]
+    alike = [sale(f"o{n}", f"{n}00.00", day, who) for n, day, who in ((1, 3, A), (2, 1, B), (3, 2, C))]
+    assert signs(fees, other, alike) == numbers(fees, alike)
 
 
 def test_a_customer_has_what_all_lines_come_to() -> None:
@@ -446,6 +455,40 @@ def test_a_customer_has_what_all_lines_come_to() -> None:
     ]
     assert signs(fees, lines) == numbers(fees, lines)
     assert signs(fees, lines[:2], lines[2:]) == numbers(fees, lines[:2], lines[2:])  # of several registers
+
+
+def test_the_customers_of_several_registers_together() -> None:
+    fees = [sale("a", "100.00", 1, A), sale("b", "200.00", 2, B), bill("c", "50.00", 3)]
+    # B, who bought as much, is on one of the two.
+    one, other = [sale("x", "90.00", 2, A), sale("y", "60.00", 3, A)], [sale("z", "200.00", 3, B)]
+    assert signs(fees, one, other) == numbers(fees, one, other)
+    assert signs(fees, one, [replace(x, customer=C) for x in other]) == []
+    # The two name one of three customers: theirs is the side that names fewer.
+    fees[2] = replace(fees[2], customer=C)
+    one, other = [sale("x", "100.00", 2, A), bill("y", "50.00", 2)], [bill("z", "200.00", 3)]
+    assert signs(fees, one, other) == numbers(fees, one, other)
+
+
+@pytest.mark.parametrize(
+    ("more", "taxable", "exempt"),
+    [("5.00", True, True), ("5.01", True, False), ("10.00", True, False), ("10.01", False, False)],
+)
+def test_how_far_a_customer_may_be_off_is_asked_for_each_supply_type(
+    more: str, taxable: bool, exempt: bool
+) -> None:
+    """0.25 for each line that is added up: 10.00 of forty bills, and 5.00, the least, of four."""
+
+    def register(tag: str, *sizes: int) -> tuple[list[SalesLine], list[SalesLine]]:
+        many = [bill(f"{tag}{n}", f"{sizes[n % 2]}.00", 1 + n % 28) for n in range(40)]
+        return many, [
+            bill(f"{tag}e{n}", f"{sizes[n % 2]}0.00", 1 + n, supply_type="Exempted") for n in range(4)
+        ]
+
+    till, books = register("t", 100, 100), register("b", 90, 110)
+    customers = [sale("x", str(700 + Decimal(more)), 2, A), sale("y", "50.00", 3, C)]
+    found = signs([*till[0], *till[1], sale("a", "700.00", 1)], [*books[0], *books[1], *customers])
+    named = [[*(one if taxable else []), *(other if exempt else [])] for one, other in (till, books)]
+    assert found == (numbers(*named) if taxable else [])
 
 
 @pytest.mark.parametrize(
@@ -542,6 +585,11 @@ def test_a_line_that_is_a_total_can_be_less_than_nothing() -> None:
     nothing = [replace(x, amounts=NOTHING[0].amounts) for x in line]
     assert signs([sale("a"), *little], [*booked(little), *BESIDE]) == numbers(TILL, line)
     assert signs([sale("a"), *little], [*nothing, *BESIDE]) == []
+    # Nor are two registers that come to nothing together.
+    assert signs(TILL, later(returned, 1), [*booked(little, 5), *BESIDE]) == []
+    # A tax without a taxable value is not nothing.
+    tax = [replace(x, amounts=amounts("0", "0", "9.00", "9.00", "0")) for x in TILL]
+    assert signs([sale("a"), *tax], [*booked(tax), *BESIDE]) == numbers(TILL, line)
 
 
 def test_a_line_for_each_of_several_tills_or_for_some_together() -> None:
@@ -561,6 +609,20 @@ def test_a_line_for_each_of_several_tills_or_for_some_together() -> None:
         assert signs(one, other, [*line, *BESIDE]) == (numbers(one, other, line) if same else []), day
     # Of these, and not of any other.
     assert signs(TILL, [bill("z", "33.00", 6)], [*booked(TILL, 6), *BESIDE]) == []
+
+
+def test_several_lines_that_are_near_to_several_tills() -> None:
+    each = [*booked(TILL, tag="=t"), *booked(SECOND, tag="=u")]
+    little = [replace(NOTHING[0], amounts=amounts("1.00", "0", "0", "0", "0"))]
+    # Both lines are within 5.00 of the till, and of the till with a little more: that says nothing more of either.
+    near = [each[0], *off("3.00", booked(TILL, tag="near"))]
+    assert signs(TILL, little, [*near, *BESIDE]) == numbers(TILL, near)
+    # Nor of any line if each has its own till.
+    assert signs(TILL, SECOND, little, [*each, *BESIDE]) == numbers(TILL, SECOND, each)
+    # A line can be the total of two tills in two ways: then all three are named.
+    other = later((replace(x, number=f"o{x.number}") for x in TILL), 10)  # as much, without a day in common
+    line = booked([*TILL, *SECOND], 30)
+    assert signs(TILL, SECOND, other, [*line, *BESIDE]) == numbers(TILL, SECOND, other, line)
 
 
 def test_several_tills_with_one_total_have_no_document_in_common_and_each_adds_something() -> None:

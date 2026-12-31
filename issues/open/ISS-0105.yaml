@@ -221,3 +221,34 @@ notes: |
   WHAT IS LEFT:
   - With ten registers or more: a copy that was left out can be withdrawn without a flag, and if that leaves nine, every set of the others is looked at (d7), so that a new draft can find a
     sign that the first one did not.
+
+  FIXER-78, FIFTH COMMIT (2027-01-01): speed only, after the review of the fourth. Nothing comes out differently.
+  - The review found that registers can be made to be slow: nine of them with 40,000 lines in all took 27 to 29 s to put together, and more lines took longer still, while the one
+    worker does nothing else. Two more kinds were as slow or slower: customers who are on every register, with sales and returns that cancel out, and lines of 0.25 or less on
+    every register.
+  - The cause was one: what is the same for each of the 255 sets of others was worked out again for every set. Now it is worked out once: the five amounts of a line, and how far
+    the customers are off for a set, whatever the supply type. Lines that a smaller set already explains are dropped from the larger ones all at once, not one by one.
+  - Only app/returns/sales_signs.py is changed. UNIT TESTS: six cases more, and more in three of the old ones, for what can go wrong in the new form. They pass on the fourth
+    commit too.
+
+  CHECKED (scripts not committed):
+  - Beside the fourth commit: 60,000 random firms, and 216,000 made to reach what was changed (lines near to several sets, customers at the limit of the rounding, amounts of
+    nothing), these finding by finding. The usual random firms hardly ever reach it. No difference.
+  - Beside the build that the review wrote from the wording alone: 94,855 random firms, each in two upload orders. No difference.
+  - 161 wrong builds, 60 of them of what was changed: the unit tests see all.
+
+  TIME (processor, to put together; before is the fourth commit):
+  - Nine registers, the time grows with the lines. The slowest, customers on all of them with sales and returns that cancel out: 36,000 lines 2.7 s, before 23 s; 360,000 lines 43
+    s. Lines of 0.25 or less on all of them: 36,000 lines 1.1 s, before 46 s; 360,000 lines 10 s. The three of the review: 1.5, 0.6 and 0.5 s, before 27, 29 and 15 s.
+  - MANY REGISTERS ARE STILL SLOW, and need no large files: the time grows with the cube of their number. The slowest that was found, two bills of 0.01 a day in four supply types
+    for a quarter: 20 registers (14,720 lines) 2.4 s, before 3.7; 40 registers 18 s, before 26; 60 registers (44,160 lines) 63 s, before 84. With one bill of 0.01 in each supply
+    type: 60 registers 2 s, 120 registers 16 s, 180 registers (720 lines) 53 s, as before.
+  - Ordinary firms take as long as before. The 0.33 s that the note on the fourth commit has as the slowest was that of an ordinary firm.
+  SUITES: unit 3,580 passed. Of the acceptance files on sales registers, notes, GSTR-3B drafts and withdrawal 95 passed, and only the two of ISS-0038 fail. PostgreSQL and the
+  whole gate were not run.
+
+  WHAT IS LEFT, besides the ten registers and a copy above:
+  - Whether the number of registers and lines gets a limit is for the owner to say. It is the number of registers that matters most.
+  - Many registers can be made faster: the total of a set is added up again for every date. A trial that keeps it takes 7.8 s for the 60 registers instead of 63 s and said the
+    same of the 168,000 firms above that it was given. But it is a larger change, ordinary firms with sixty or more small registers take up to 0.2 s longer, and the 180 registers
+    still take 36 s.

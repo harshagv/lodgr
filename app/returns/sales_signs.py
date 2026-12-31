@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from functools import cached_property
-from itertools import combinations
+from itertools import combinations, repeat
 from math import inf
 from operator import attrgetter
 from typing import Literal
@@ -133,6 +133,7 @@ class _Register:
         self.apart = apart  # the registers that have no document in common with this one
         self._period = period
         self._known = known
+        self._customers_off: dict[int, float] = {}
 
     # What a to c compare.
 
@@ -218,6 +219,20 @@ class _Register:
             if line.registered_customer:
                 found[line.customer] += taxable
         return found
+
+    def customers_are_off_by(self, registers: int, others: Iterable[_Register]) -> float:
+        """The least rounding with which half or more of the customers on the side that names fewer, if it names any,
+        bought as much on the other side (d8). That side is ``others``, as bits ``registers``. Two branches with the same
+        few prices can come to the same total, but hardly with the same customers."""
+        if registers not in self._customers_off:  # which is asked for each supply type
+            ours, theirs = self.by_customer, [other.by_customer for other in others]
+            names = set[str]().union(*theirs)
+            both = ours.keys() & names
+            values = map(sum, zip(*(map(x.get, both, repeat(0)) for x in theirs), strict=True))
+            off = [0, *sorted(abs(ours[gstin] - x) for gstin, x in zip(both, values, strict=True))]
+            half = (min(len(ours), len(names)) + 1) // 2
+            self._customers_off[registers] = off[half] if half < len(off) else inf
+        return self._customers_off[registers]
 
     @cached_property
     def without_gstin(self) -> dict[str, dict[date, _Lines]]:
@@ -306,6 +321,11 @@ def _sets(others: Mapping[int, _Sum | None]) -> list[tuple[int, int, int]]:
     return sets[1:]
 
 
+def _are_apart(registers: int, held: Sequence[_Register]) -> bool:
+    """Whether no document is on two of ``registers``."""
+    return all(registers & ~held[i].apart == 1 << i for i in _each(registers))
+
+
 class _Smallest:
     """The sets that were found so far, the smaller ones first. One that has another in it says nothing more (d5)."""
 
@@ -318,9 +338,7 @@ class _Smallest:
 
     def can_have(self, registers: int) -> bool:
         """Whether no other set is in this one, and no document on two of its registers."""
-        return not any(registers & x == x for x in self._found) and all(
-            registers & ~self._held[i].apart == 1 << i for i in _each(registers)
-        )
+        return not any(registers & x == x for x in self._found) and _are_apart(registers, self._held)
 
 
 def _by_size(found: tuple[int, int, int]) -> int:
@@ -345,16 +363,16 @@ def _same_totals(i: int, held: Sequence[_Register]) -> Iterator[Found]:
             near = [x for x in _sets(others) if abs(x[1] - total.amounts[0]) <= _rounding(mine, x[2])]
             smallest = _Smallest(held)
             for registers, _, _ in sorted(near, key=_by_size):
-                several = list(_each(registers))
-                if smallest.can_have(registers) and _is_total_of(
-                    one, ours, [held[j] for j in several], theirs
-                ):
+                if smallest.can_have(registers) and _is_total_of(one, ours, registers, theirs, held):
                     smallest.add(registers)
-                    yield [], [(i, ours, None), *((j, theirs, None) for j in several)]
+                    yield [], [(i, ours, None), *((j, theirs, None) for j in _each(registers))]
 
 
-def _is_total_of(one: _Register, ours: Added, others: Sequence[_Register], theirs: Added) -> bool:
-    """Whether a total of one register is that of ``others`` together."""
+def _is_total_of(
+    one: _Register, ours: Added, registers: int, theirs: Added, held: Sequence[_Register]
+) -> bool:
+    """Whether a total of one register is that of others together."""
+    others = [held[j] for j in _each(registers)]
     total, totals = one.totals[ours], [other.totals[theirs] for other in others]
     mine, count = len(total.places), sum(len(x.places) for x in totals)
     rounding = _rounding(mine, count)
@@ -369,7 +387,7 @@ def _is_total_of(one: _Register, ours: Added, others: Sequence[_Register], their
         return mine < count and count >= A_TOTAL_OF
     if not supply and mine == count == 1:
         return False  # a line each: a to c say whether they are alike (d6)
-    return _same_customers(one, others, rounding)
+    return one.customers_are_off_by(registers, others) <= rounding
 
 
 def _largest(added: Added, registers: Iterable[_Register]) -> set[str]:
@@ -384,17 +402,6 @@ def _largest(added: Added, registers: Iterable[_Register]) -> set[str]:
     return {supply for supply, value in values.items() if abs(value) == largest}
 
 
-def _same_customers(one: _Register, others: Iterable[_Register], rounding: int) -> bool:
-    """Whether half or more of the customers on the side that names fewer, if it names any, bought as much on the other
-    side (d8). Two branches with the same few prices can come to the same total, but hardly with the same customers."""
-    ours, theirs = one.by_customer, Counter[str]()
-    for other in others:
-        for gstin, value in other.by_customer.items():
-            theirs[gstin] += value
-    same = sum(abs(ours[gstin] - theirs[gstin]) <= rounding for gstin in ours.keys() & theirs.keys())
-    return 2 * same >= min(len(ours), len(theirs))
-
-
 class _Lines:
     """Lines of one register without a customer's GSTIN, of one supply type and date: which of them is a total of others (e)."""
 
@@ -404,6 +411,11 @@ class _Lines:
 
     def __len__(self) -> int:
         return len(self._lines)
+
+    @cached_property
+    def _amounts(self) -> list[tuple[int, ...]]:
+        """The place of each and its five amounts."""
+        return [(place, *self._register.sum_of([place])) for _, place in self._lines]
 
     def reach(self, lines: int) -> tuple[int, int]:
         """The least and the most that the taxable value of so many lines, or fewer, can be for one of these to be the total."""
@@ -416,8 +428,19 @@ class _Lines:
         first, end = (
             bisect_left(self._lines, (x, -1)) for x in (total[0] - rounding, total[0] + rounding + 1)
         )
-        same = self._register.sum_of
-        return [place for _, place in self._lines[first:end] if _is_same(same([place]), total, rounding)]
+        if first == end or not any(total):
+            return []
+        # As in _is_same, but written out: a register can have very many lines that are near to every set.
+        _, (a, b), (c, d), (e, f), (g, h) = ((x - rounding, x + rounding) for x in total)
+        return [
+            place
+            for place, taxable, igst, cgst, sgst, cess in self._amounts[first:end]
+            if a <= igst <= b
+            and c <= cgst <= d
+            and e <= sgst <= f
+            and g <= cess <= h
+            and (taxable or igst or cgst or sgst or cess)
+        ]
 
 
 def _totals_of_all(i: int, held: Sequence[_Register]) -> Iterator[Found]:
@@ -433,17 +456,21 @@ def _totals_of_all(i: int, held: Sequence[_Register]) -> Iterator[Found]:
                     continue
                 not_later = {j: x for j, x in others.items() if x.latest <= day}
                 least, most = lines.reach(sum(len(x.places) for x in not_later.values()))
-                smallest: dict[int, _Smallest] = defaultdict(lambda: _Smallest(held))  # for each line
+                # The sets that were found so far, and the lines that each of them was found for (d5).
+                found: list[tuple[int, list[int]]] = []
                 for registers, value, count in sorted(_sets(not_later), key=_by_size):
                     if count < A_TOTAL_OF or not least <= value <= most:
                         continue
                     several = {j: not_later[j] for j in _each(registers)}
                     if not _ends_a_month(day) and all(x.latest < day for x in several.values()):
                         continue
-                    for place in lines.that_come_to(several.values()):
-                        if smallest[place].can_have(registers):
-                            smallest[place].add(registers)
-                            yield [(i, place)], [(j, theirs, None) for j in several]
+                    same = set(lines.that_come_to(several.values()))
+                    for smaller, places in found:
+                        if registers & smaller == smaller:
+                            same.difference_update(places)
+                    if same and _are_apart(registers, held):
+                        found.append((registers, list(same)))
+                        yield [(i, place) for place in same], [(j, theirs, None) for j in several]
 
 
 def _totals_of_days(i: int, held: Sequence[_Register]) -> Iterator[Found]:
@@ -472,13 +499,12 @@ def _totals_of_days(i: int, held: Sequence[_Register]) -> Iterator[Found]:
                     continue
                 totals: list[Place] = []
                 parts: dict[Part, _Sum] = {}
+                these = [(j, others[j]) for j in _each(registers)]
                 for day in near[registers]:
-                    several: dict[Part, _Sum] = {
-                        (j, theirs, day): x for j in _each(registers) if (x := others[j].get(day))
-                    }
+                    several = {j: x for j, days in these if (x := days.get(day))}
                     if same := dates[day].that_come_to(several.values()):
                         totals += [(i, place) for place in same]
-                        parts |= several
+                        parts |= {(j, theirs, day): x for j, x in several.items()}
                 add_something = {j for (j, _, _), x in parts.items() if any(x.amounts)}
                 if len({day for _, _, day in parts}) >= DATES and add_something == set(_each(registers)):
                     smallest.add(registers)
