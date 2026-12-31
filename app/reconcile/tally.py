@@ -1,12 +1,14 @@
 """Tally XML vouchers, from an uploaded export or the ``tally`` connector.
 
-Format: ``ENVELOPE/.../TALLYMESSAGE/VOUCHER`` with ``DATE`` (YYYYMMDD), ``PARTYLEDGERNAME``,
+Format: an ``ENVELOPE`` with ``VOUCHER`` elements at any depth, each with ``DATE`` (YYYYMMDD), ``PARTYLEDGERNAME``,
 ``NARRATION`` and ledger lines (``ALLLEDGERENTRIES.LIST`` or ``LEDGERENTRIES.LIST``) holding
 ``LEDGERNAME`` and ``AMOUNT``. Tally writes a debit as a negative ``AMOUNT``
-(https://help.tallysolutions.com/sample-xml/), so money into a bank ledger is ``-AMOUNT``.
+(https://help.tallysolutions.com/sample-xml/), so money into a bank ledger is ``-AMOUNT``. Which envelope is an export
+is decided where Intake decides it (``app.document_formats.is_tally_xml``).
 
-The XML is untrusted: it is parsed only with defusedxml with DTDs forbidden (no entities), and
-narrations and party names are compared as opaque strings, never interpreted.
+The XML is untrusted: it is parsed only by :mod:`app.xml_files`, with DTDs forbidden (no entities), and
+narrations and party names are compared as opaque strings, never interpreted. A word that Tally reserves begins with
+U+FFFD there ("\ufffd Primary"), so it is never the same as a name that the firm made up ("Primary"; ISS-0118).
 """
 
 from __future__ import annotations
@@ -90,4 +92,4 @@ def fetch_export(settings: Settings, company: str) -> bytes:
     export = body.get("export_xml")
     if not isinstance(export, str) or not export:
         raise TallyUnavailable("no export_xml in the response")
-    return export.encode("utf-8")
+    return export.encode("utf-8", "surrogatepass")  # half of a character is for the reader to refuse

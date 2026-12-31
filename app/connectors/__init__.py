@@ -4,6 +4,14 @@ No connector has been verified against a live account yet, so in production ever
 In demo and test mode a connector talks only to the local simulator (``sim/``), and every response
 it returns is marked ``simulated``. Only a human sets ``verified_live=True``, after testing against
 a live account.
+
+**Tally** (ISS-0118). Its help says what it answers to a program (https://help.tallysolutions.com/xml-integration/): an
+``ENVELOPE`` whose ``HEADER`` has ``VERSION`` and ``STATUS`` (1 if the request was carried out), and no ``TALLYREQUEST`` as in a
+request or in a file that a person exports. ``app.reconcile.tally`` reads such an answer by the rules for an uploaded
+export. One that failed, or that has no voucher, is never taken for books without an entry: the run is ``unknown``. No
+answer of a real Tally has been seen yet. So it is not known in which encoding it comes, whether the words that Tally
+reserves stand in it as they do in an exported file, or what it says when the company is not open. Nor is there a client
+for it yet: Tally wants an XML request, while the simulator takes a GET and wraps the answer in JSON.
 """
 
 from __future__ import annotations

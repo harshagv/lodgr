@@ -20,6 +20,7 @@ import pytest
 
 from app.agents.base import AgentContext
 from app.config import Settings
+from app.connectors import Connector
 from app.reconcile import bank
 from app.reconcile.bank import BankLine, BookEntry, bank_run, match, reconcile_entries
 from app.reconcile.bank_money import UnreadableAmount, money, parse_amount
@@ -138,6 +139,21 @@ def test_bank_vouchers_sign_position_and_ledger_filter() -> None:
 def test_ledgerentries_list_is_read_too() -> None:
     raw = export(voucher("20260703", "-10.00").replace("ALLLEDGERENTRIES.LIST", "LEDGERENTRIES.LIST"))
     assert [v.amount for v in bank_vouchers(raw, LEDGER)] == [Decimal("10.00")]
+
+
+def test_a_name_that_tally_reserves_is_not_the_same_name_made_up_by_the_firm() -> None:
+    """ISS-0118. The character that Tally writes before it stays in the name, however it was written."""
+    raw = export(
+        voucher("20260703", "-1.00", ledger=f"&#4; {LEDGER}"),
+        voucher("20260703", "-2.00", party="&#4; P", narration="&#x04; N"),
+        voucher("20260703", "-3.00", party="\x04 P"),
+        voucher("20260703", "-4.00"),
+    )
+    assert [(v.position, v.party, v.narration) for v in bank_vouchers(raw, LEDGER)] == [
+        (2, "\ufffd P", "\ufffd N"),
+        (3, "\ufffd P", "N"),
+        (4, "P", "N"),
+    ]
 
 
 @pytest.mark.parametrize(
@@ -315,8 +331,31 @@ def test_all_missing_inputs_are_named(unit_settings: Settings) -> None:
             },
             ["profile.tally_bank_ledger"],
         ),
+        # Stored as an export, but none by the rules of ISS-0118.
+        (
+            {
+                "s": ("bank_statement", JULY),
+                "t": ("ledger_export", BOOKS.replace(b"</HEADER>", b"<STATUS>0</STATUS></HEADER>")),
+            },
+            ["document:t"],
+        ),
+        (
+            {
+                "s": ("bank_statement", JULY),
+                "t": ("ledger_export", b'<?xml version="1.0" encoding="x-tally"?>' + BOOKS),
+            },
+            ["document:t"],
+        ),
     ],
-    ids=["unreadable-statement", "unreadable-export", "no-line-in-period", "balances-break", "ledger-unused"],
+    ids=[
+        "unreadable-statement",
+        "unreadable-export",
+        "no-line-in-period",
+        "balances-break",
+        "ledger-unused",
+        "export-of-a-failed-request",
+        "export-in-an-unknown-encoding",
+    ],
 )
 def test_unreadable_or_unusable_inputs_are_unknown(
     unit_settings: Settings, docs: dict[str, tuple[str, bytes]], missing: list[str]
@@ -339,6 +378,27 @@ def test_connector_books_carry_connector_lineage(
     result = run(unit_settings, profile, {"s": ("bank_statement", JULY)})
     assert result.outcome is Outcome.OK, result.summary
     assert result.data["matched"][0]["lineage"][0] == {"connector": "tally", "locator": "voucher:1"}
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "missing"),
+    [
+        ("<NARRATION>N", "<NARRATION>&#4; N", []),
+        # A name of Tally's own is not the bank's ledger.
+        (f"<LEDGERNAME>{LEDGER}", f"<LEDGERNAME>&#4; {LEDGER}", ["profile.tally_bank_ledger"]),
+        # JSON can hold half of a character: a file that cannot be read, not a task that fails.
+        ("<NARRATION>N", "<NARRATION>\ud83d", ["connector.tally"]),
+    ],
+)
+def test_what_the_tally_connector_brings_is_read_like_an_upload(
+    unit_settings: Settings, monkeypatch: pytest.MonkeyPatch, old: str, new: str, missing: list[str]
+) -> None:
+    """ISS-0118."""
+    answer = {"export_xml": BOOKS.decode().replace(old, new)}
+    monkeypatch.setattr(Connector, "get_json", lambda self, path: answer)
+    profile = {"tally_bank_ledger": LEDGER, "tally_company": "co"}
+    result = run(unit_settings, profile, {"s": ("bank_statement", JULY)})
+    assert (result.outcome, result.missing) == (Outcome.UNKNOWN if missing else Outcome.OK, missing)
 
 
 def test_production_refuses_the_unverified_tally_connector(tmp_path: Path) -> None:

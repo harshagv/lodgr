@@ -40,6 +40,14 @@ TALLY = (
     b"<BODY><DATA><TALLYMESSAGE><VOUCHER><NARRATION>x</NARRATION></VOUCHER></TALLYMESSAGE></DATA></BODY>"
     b"</ENVELOPE>"
 )
+
+
+def _tally(header: str, narration: str = "x") -> bytes:
+    """``TALLY`` with this in its header and this as the narration of its voucher."""
+    whole = TALLY.decode().replace("<TALLYREQUEST>Import</TALLYREQUEST>", header)
+    return whole.replace("<NARRATION>x", f"<NARRATION>{narration}").encode()
+
+
 GSTR2B = json.dumps({"data": {"rtnprd": "092026", "docdata": {"b2b": []}}}).encode()
 XERO = json.dumps({"BankTransactions": [{"BankTransactionID": "b1"}]}).encode()
 
@@ -55,6 +63,25 @@ CASES = {
         "tally_xml",
         "ledger_export",
     ),
+    # An envelope with a voucher is an export whatever its header says, unless Tally says there that the request failed (ISS-0118).
+    "tally_without_request": (_tally("<REQUEST>Import</REQUEST>"), "tally_xml", "ledger_export"),
+    "tally_answer": (_tally("<VERSION>1</VERSION><STATUS> 1 </STATUS>"), "tally_xml", "ledger_export"),
+    "tally_without_header": (
+        TALLY.replace(b"<HEADER><TALLYREQUEST>Import</TALLYREQUEST></HEADER>", b""),
+        "tally_xml",
+        "ledger_export",
+    ),
+    "tally_header_not_under_root": (
+        TALLY.replace(b"<HEADER>", b"<BODY><HEADER>").replace(b"</HEADER>", b"</HEADER></BODY>"),
+        "tally_xml",
+        "ledger_export",
+    ),
+    "tally_status_of_something_else": (
+        TALLY.replace(b"<VOUCHER>", b"<VOUCHER><STATUS>0</STATUS>"),
+        "tally_xml",
+        "ledger_export",
+    ),
+    "tally_reserved_word": (_tally("", "&#4; Primary"), "tally_xml", "ledger_export"),
     "gstr2b": (GSTR2B, "gstr2b_json", "gstr2b"),
     "xero": (XERO, "xero_bank_transactions_json", "ledger_export"),
     "xero_empty": (b'{"BankTransactions": []}', "xero_bank_transactions_json", "ledger_export"),
@@ -112,11 +139,13 @@ UNKNOWN = {
     ).encode(),
     "xml_not_tally": b'<?xml version="1.0"?><invoice><number>INV-1</number></invoice>',
     "tally_without_voucher": TALLY.replace(b"VOUCHER", b"LEDGER"),
-    "tally_without_request": TALLY.replace(b"TALLYREQUEST", b"REQUEST"),
-    "tally_header_not_under_root": TALLY.replace(b"<HEADER>", b"<BODY><HEADER>").replace(
-        b"</HEADER>", b"</HEADER></BODY>"
-    ),
+    "tally_request_failed": _tally("<TALLYREQUEST>Import</TALLYREQUEST><STATUS>0</STATUS>"),
+    "tally_status_minus_one": _tally("<VERSION>1</VERSION><STATUS>-1</STATUS>"),
+    "tally_status_empty": _tally("<STATUS/>"),
+    "tally_one_status_of_two": _tally("<STATUS>1</STATUS><STATUS>0</STATUS>"),
+    "tally_request_failed_behind_a_reserved_word": _tally("<STATUS>0</STATUS>", "&#4; Primary"),
     "truncated_xml": TALLY[:-12],
+    "tally_in_an_encoding_nobody_knows": TALLY.replace(b"UTF-8", b"x-tally"),
     "xml_with_dtd": b'<?xml version="1.0"?><!DOCTYPE ENVELOPE [<!ENTITY x "y">]>' + TALLY[39:],
     "xml_external_entity": (
         b'<?xml version="1.0"?><!DOCTYPE ENVELOPE [<!ENTITY x SYSTEM "file:///etc/passwd">]>'

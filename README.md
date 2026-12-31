@@ -274,6 +274,24 @@ account with one ledger in Tally. It reads these facts from the client's profile
 - `tally_company`: the company to ask the Tally connector for. Only needed if no Tally export (XML) is
   uploaded; if one is, the connector is not asked.
 
+The Tally export is the XML file with the vouchers of the period, as it comes out of Tally:
+
+- **Do not change it.** Before each word that it reserves (`Primary`, `Not Applicable`) Tally writes a character that XML
+  does not allow. Lodgr reads the file all the same, and by that character it tells a name of Tally's own from the same
+  name made up by the firm. So leave it in. Nothing else is repaired: a file that is cut off, or that is no XML any more
+  after somebody edited it, is not read. Export it again.
+- **It holds at least one voucher.** Without one (a list of ledgers, or a time without entries) it is not recognised. Nor
+  is one in which Tally says that the request failed (its header has a `STATUS` other than 1), as it may be only a part.
+- **How to see that a file was not recognised.** In the list of the client's documents
+  (`GET /api/clients/{client_id}/documents`) its `doc_type` is `unknown`. Nothing in it counts, and a run that has another
+  export does not say so. So look at the list after an upload. A run without any export asks the Tally connector, or is
+  `unknown` and reports `document.ledger_export` if there is no `tally_company`.
+- **Exports uploaded before this was added (January 2027)** were not recognised with such a character in them. They stay
+  `unknown`: upload the same file again, and then ask for the reconciliation again. The old upload does no harm and need
+  not be withdrawn. One that was read then although its `STATUS` is not 1 makes a run `unknown` now, which names it: a
+  partner or manager withdraws it, and a complete one is uploaded. Lodgr flags every `bank` run from before (see "Results
+  of an older computation").
+
 The bank statements are CSV files with the columns `Date,Narration,Chq./Ref.No.,Value Dt,Withdrawal
 Amt.,Deposit Amt.,Closing Balance` (dates DD/MM/YYYY, amounts without commas). A statement does not say which
 account it is for, so upload only those of this one. Every row needs its date and its closing balance: a file

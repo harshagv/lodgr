@@ -9,7 +9,7 @@ A purchase or sales register is known by its columns, in any order (:func:`cells
 its layout stands.
 
 Documents are untrusted input. They are read only up to ``MAX_CLASSIFY_BYTES``; XML is parsed only
-with defusedxml with DTDs forbidden (so no external entities and no entity expansion); a parse
+by :mod:`app.xml_files`, with DTDs forbidden (so no external entities and no entity expansion); a parse
 error of any kind means "not this format". :func:`classify` returns a format only when exactly one
 detector matches: no match, or more than one, is unknown, never a guess.
 """
@@ -24,13 +24,11 @@ from dataclasses import dataclass
 from functools import cached_property
 from operator import itemgetter
 from typing import Any
-from xml.etree.ElementTree import Element, ParseError
-
-from defusedxml import DefusedXmlException  # type: ignore[import-untyped]
-from defusedxml.ElementTree import fromstring as defused_fromstring  # type: ignore[import-untyped]
+from xml.etree.ElementTree import Element
 
 from app.documents import MAX_DOCUMENT_BYTES
 from app.task_types import DocType
+from app.xml_files import read_xml
 
 # Largest document Intake parses; anything bigger is unknown. Uploads are capped at the same size.
 MAX_CLASSIFY_BYTES = MAX_DOCUMENT_BYTES
@@ -124,11 +122,7 @@ class Content:
     @cached_property
     def xml(self) -> Element | None:
         """The XML document's root element, parsed with DTDs (and so all entities) forbidden."""
-        try:
-            root: Element = defused_fromstring(self.raw, forbid_dtd=True)
-        except (ParseError, DefusedXmlException, ValueError, RecursionError):
-            return None
-        return root
+        return read_xml(self.raw)
 
 
 def is_bank_csv(content: Content) -> bool:
@@ -147,12 +141,15 @@ def is_sales_register_csv(content: Content) -> bool:
 
 
 def is_tally_xml(content: Content) -> bool:
-    """Tally XML: root ``ENVELOPE`` with ``HEADER/TALLYREQUEST`` and at least one ``VOUCHER``."""
+    """Tally XML: root ``ENVELOPE`` with at least one ``VOUCHER``, whatever its header says (ISS-0118).
+
+    But a ``HEADER/STATUS`` other than 1 is Tally's word that the request failed. Then it is no export even with vouchers
+    in it, as they may be only a part of what was asked for."""
     root = content.xml
     return (
         root is not None
         and root.tag == "ENVELOPE"
-        and root.find("HEADER/TALLYREQUEST") is not None
+        and all((status.text or "").strip() == "1" for status in root.findall("HEADER/STATUS"))
         and next(root.iter("VOUCHER"), None) is not None
     )
 
