@@ -145,3 +145,15 @@ notes: |
     figures, lines, notes and findings. Unit 3,485 passed; of the acceptance files on sales registers, notes, GSTR-3B drafts and withdrawal, only the two of ISS-0038 fail.
   - The case "not decided" above was decided by the user on 2026-12-31: the table stays empty (item 5 of the contract), as built.
   - LEFT: not_on_every_register does not name the documents in common; the contract says which lines it cites. The advice on purchase registers has the same fault and is not touched.
+
+  FIXER-78, THIRD COMMIT (2027-01-01): what a return rests on, and what a finding shows of a number (S1, S4, S5 and S6 of the last review). No figure changes.
+  - WITHDRAWALS (item 11, S1): two parts and the whole month fit only because each part has what the other lacks. Uploaded as part, month, other part, no line of the last one is
+    counted, so its withdrawal did not flag the return, and an approved one could go out although a new draft has no figure. Now every register is on record that has, alone or as the first
+    of several, what a part lacks of the whole (_behind). A copy that was left out still flags nothing.
+  - NUMBERS IN FINDINGS (item 12, S4): at most 64 characters, with U+FFFD for control characters and line ends. Numbers are compared as before. A line that a stray quotation mark swallowed
+    can still show up to 8 characters of the next one, if its amounts are small; refusing such files is an issue of its own.
+  - UNIT TESTS CHANGED: test_gstr3b.py (1) held that the third register is not on record, test_sales_registers.py (1) that a NUL stays in the finding. New: every sequence of up to five registers
+    of three branches, whose table is the same without all that is not on record; the withdrawal through the API; the cases of S5; the keys of the task's data and 120 findings (S6).
+  - CHECKED: 4,488 tables of made-up firms with up to eight registers, every mix of registers withdrawn that the return is not flagged for (36,954): the new draft always says the same; before,
+    10,605 of 45,818 did not. Through the API in all six upload orders: flagged, and the export is refused. 23 wrong builds: all seen but one, which keeps the findings of a refused draft.
+    Unit 3,497 passed; of the acceptance files on sales registers, notes, GSTR-3B drafts and withdrawal, only the two of ISS-0038 fail. PostgreSQL and the whole gate were not run.

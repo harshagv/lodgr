@@ -205,6 +205,7 @@ class Sales:
     """The sales register lines of the period that count, and what there is to say of the registers they are from."""
 
     lines: Sequence[SalesLine]
+    documents: tuple[str, ...]  # the registers behind them
     notes: tuple[Noted, ...] = ()
     told: Told | None = None
 
@@ -275,7 +276,8 @@ class Sources:
         if found.concerned:
             named = tuple(registers[i][0].document_id for i in found.concerned)
             return Gap(tuple(f"document:{document_id}" for document_id in named), named, told=told)
-        return Sales(found.lines, sales_notes(found, findings), told)
+        behind = tuple(registers[i][0].document_id for i in found.behind)
+        return Sales(found.lines, behind, sales_notes(found, findings), told)
 
     @cached_property
     def itc_match(self) -> PeriodMatch | Gap:
@@ -304,7 +306,6 @@ class SalesRegisterRows:
         sales = sources.sales
         if isinstance(sales, Gap):
             return sales
-        registers = tuple({line.document_id for line in sales.lines})
         selected = [line for line in sales.lines if line.supply_type in self.supply_types]
         unmapped = sorted(
             {(line.document_type, line.supply_type) for line in selected}
@@ -312,12 +313,12 @@ class SalesRegisterRows:
         )
         if unmapped:
             missing = tuple(f"mapping.sales_register:{kind}/{supply}" for kind, supply in unmapped)
-            return Gap(missing, registers, sales.notes, sales.told)
+            return Gap(missing, sales.documents, sales.notes, sales.told)
         sums = {
             name: sum((getattr(line.amounts, name) for line in selected), Decimal("0.00")) for name in AMOUNTS
         }
         lineage = tuple(DocumentLine(document_id=x.document_id, locator=x.locator) for x in selected)
-        return Total(sums, lineage, registers, sales.notes, sales.told)
+        return Total(sums, lineage, sales.documents, sales.notes, sales.told)
 
 
 @dataclass(frozen=True)

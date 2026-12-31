@@ -376,6 +376,8 @@ supply type and amounts. Every two registers must fit in one of the first three 
   upload from a second shop, and the table is empty.
 - **Within one register nothing is merged:** all its lines count, also two that are alike.
 - **The order of the uploads decides nothing.** A shorter file can be an old export, or a new one after a cancellation.
+- **If a register is withdrawn after the draft,** the return is flagged when it rests on that register: a line of it was
+  counted, or it has the sales that another part of the month lacks. A copy that was left out flags nothing.
 
 **When Table 3.1 is empty for this**, `missing` of the draft names the registers that do not fit (`document:<id>`), and only
 those. The summary of the draft's task (`GET /api/tasks/{task_id}`) says how many they are, and `data.register_findings` which

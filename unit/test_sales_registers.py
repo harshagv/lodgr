@@ -143,13 +143,24 @@ SIX = [bill("", f"{100 * day}.00", day) for day in range(1, 7)]
         ([sale("a", customer="URP")], False),
         ([sale("a", customer=A[:-1])], False),
         ([sale("a", customer=f"{A}1")], False),
+        ([sale("a", customer="CASH CUSTOMER 1")], False),  # as long as a GSTIN
         (SIX, True),
         (SIX[:5], False),
         ([*SIX[:5], bill("x", "500.00", 20)], False),  # six days, but the total of the last is there already
         ([*SIX[:5], bill("x", "300.00", 20), bill("y", "300.00", 20)], True),  # 600.00
         ([*SIX[:5], bill("x", "600.00", 5)], False),  # a bill more on a day that is there
         ([*SIX[1:], bill("x", "0.00", 20)], True),
-        ([bill(f"{n}", f"{n}.00") for n in range(1, 50)], False),  # one day, however long
+        ([bill(f"{n}", f"{n}.00") for n in range(1, 401)], False),  # one day, however long
+        # one taxable total on each of six days, though every day has another tax
+        (
+            [
+                replace(
+                    x, amounts=replace(x.amounts, taxable_value=Decimal("50.00"), cess=Decimal(x.date.day))
+                )
+                for x in SIX
+            ],
+            False,
+        ),
         ([], False),
     ],
 )
@@ -269,6 +280,7 @@ FAR = [bill(f"far{n}", f"{n}1.11", 20 + n) for n in range(1, 8)]  # so that no o
         ("100", "1", False),
         ("1-10", "1-1", False),
         ("10", "010", True),
+        ("HSR/01/007", "HSR/1/7", True),  # every group of digits
         ("A1", "A-1", False),
         ("ß1", "SS1", False),
     ],
@@ -435,6 +447,40 @@ def test_any_set_of_registers_is_judged_pair_by_pair() -> None:
     assert fitted > 1_000
 
 
+def test_without_the_registers_that_are_not_behind_it_the_table_is_the_same() -> None:
+    """Every sequence of up to five registers of three branches: each alone, two together, or all. What a draft says must not
+    change when registers go that it is not flagged for, so all of these go at once here; and a copy is never behind it."""
+    fitted = not_counted = 0
+    for n in range(1, 6):
+        for registers in product(["a", "b", "c", "a b", "b c", "a c", "a b c"], repeat=n):
+            found = together(*registers)
+            if found.concerned:
+                continue
+            behind = [registers[i] for i in found.behind]
+            again = together(*behind)
+            assert [x.number for x in again.lines] == [x.number for x in found.lines], registers
+            assert again.behind == tuple(range(len(behind))) and len(set(behind)) == len(behind), registers
+            fitted += 1
+            not_counted += len(behind) > len({x.document_id for x in found.lines})
+    assert fitted > 500 and not_counted > 100
+
+
+def test_the_part_that_makes_another_one_fit_is_behind_the_figures() -> None:
+    """Two branches and the month of both. Without the one branch, the other is not known to be only a part of the month; so
+    each branch counts as used, also when both of its documents were counted from the month."""
+    for registers in permutations(["a", "b", "a b"]):
+        month = registers.index("a b")
+        used = (0, 1) if month == 2 else (0, 1, 2)  # of a month that comes last nothing is counted
+        assert together(*registers).behind == together(*registers, "a b", *registers).behind == used, (
+            registers
+        )
+    assert together("a", "a b", "a b").concerned == (0, 1, 2)
+    # Of c, which only the third and the fourth have beside the month, one is enough.
+    assert together("a b", "a b c", "c", "c").behind == (0, 1, 2)
+    # "c d" says nothing that "c" and "d" do not, and these are needed for each other.
+    assert together("a", "a c d", "c", "c d", "d").behind == (0, 1, 2, 4)
+
+
 def test_the_order_of_the_uploads_decides_only_which_copy_counts() -> None:
     signs = [[*FAR, bill("0041", "5.00", 1)], [bill("41", "8.00", 2)]]
     for registers in (["a b", "a", "b"], ["a b", "a", "c"], ["a", "a2", "n", "n"], ["a b", "b c", "c", "a"]):
@@ -524,6 +570,33 @@ def test_a_document_that_differs_is_named_as_the_first_upload_writes_it() -> Non
     assert finding["document_number"] == "Cn/1"
 
 
+def test_every_document_that_differs_has_a_finding() -> None:
+    one = [sale(f"{n}", "10.00") for n in range(120)]
+    findings = register_findings(of(one, [replace(x, supply_type="Exempted") for x in one]))
+    assert [f["document_number"] for f in findings] == [x.number for x in one]
+
+
+@pytest.mark.parametrize(
+    ("number", "shown"),
+    [
+        ("Cn/1", "Cn/1"),
+        ("A\x00\r\n\t\x1f\x7f\x85\x9f\u2028\u2029b", "A" + "\ufffd" * 10 + "b"),
+        ("क्\u200dष/७ <b>\xa0", "क्\u200dष/७ <b>\xa0"),  # a joiner is part of a word
+        ("é" * 64, "é" * 64),
+        ("9" * 131_000, "9" * 64),
+    ],
+)
+def test_a_finding_shows_a_number_without_control_characters_and_at_most_64_of_it(
+    number: str, shown: str
+) -> None:
+    (differs,) = register_findings(of([sale(number)], [sale(number, "7.00")]))
+    assert differs["document_number"] == shown
+    (_, written) = register_findings(of([sale(f"a{number}"), sale("b")], [sale(f"A{number}"), sale("b")]))
+    assert written["documents"][0]["register"] == [f"{x}{shown}"[:64] for x in "aA"]
+    # It is only shown like that: what tells two numbers apart is all of them.
+    assert of([sale(f"{number}1")], [sale(f"{number}2", "7.00")]).concerned == ()
+
+
 def test_the_advice_names_the_way_out_and_a_note_fits_the_return() -> None:
     for name, fix in FIX.items():
         assert "withdraw" in fix, name
@@ -558,6 +631,8 @@ def test_the_task_keeps_the_findings_and_the_return_rests_on_what_was_counted(
         {"document_id": again, "locator": "line:2"},
         {"document_id": again, "locator": "line:3"},
     ]
+    # Nothing else of the draft: a client user may read the task, but not the return.
+    assert data.keys() == {"return_id", "version", "state", "created", "new_version", "register_findings"}
     assert " 2 sales registers." in task["result"]["summary"]
     assert "register_findings" not in str(ret["content"])
     assert [note["code"] for note in ret["notes"]] == ["repeated_documents", "number_written_differently"]
@@ -574,7 +649,26 @@ def test_the_task_keeps_the_findings_and_the_return_rests_on_what_was_counted(
     assert _flag(firm.ret()) == ([first], True)
 
 
-def test_a_number_that_no_database_text_can_hold_is_kept_as_json_can(
+def test_a_part_of_the_month_is_missed_when_it_goes(
+    firm: Firm,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """In the order that the advice leads to: one part and the month, and then the other part, of which no line is counted.
+    When it is withdrawn, a new draft has no figure, so the return goes no further. A copy of it does not matter."""
+    monkeypatch.setitem(drafting.COMPUTATIONS, ("in", "GSTR-3B"), gstr3b.compute)
+    one, other = row(number="S1"), row(number="S2").replace("05-09-2026", "06-09-2026")
+    files = [HEADER + one, HEADER + one + other, HEADER + other, HEADER + other.replace("S2", "s2")]
+    first, month, last, copy = (firm.upload(file.encode()) for file in files)
+    assert firm.draft()["result"]["data"]["register_findings"][0]["finding"] == "repeated_documents"
+    for gone, flagged in ((copy, []), (last, [last])):
+        assert firm.withdraw(gone).status_code == 200
+        assert _flag(firm.ret()) == (flagged, True)
+    firm.draft()
+    named = [x.removeprefix("document:") for x in firm.ret()["missing"] if x.startswith("document:")]
+    assert named == [first, month]
+
+
+def test_a_number_that_no_database_text_can_hold_does_not_get_into_the_task(
     firm: Firm,  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -583,4 +677,4 @@ def test_a_number_that_no_database_text_can_hold_is_kept_as_json_can(
         firm.upload((HEADER + row(number=number) + row(number="S2")).encode())
     data = firm.draft()["result"]["data"]
     (written,) = [f for f in data["register_findings"] if f["finding"] == "number_written_differently"]
-    assert written["documents"][0]["register"] == ["A\x00b\n\u2028<b>", "a\x00b\n\u2028<b>"]
+    assert written["documents"][0]["register"] == ["A\ufffdb\ufffd\ufffd<b>", "a\ufffdb\ufffd\ufffd<b>"]

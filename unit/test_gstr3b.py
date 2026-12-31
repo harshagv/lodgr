@@ -593,9 +593,10 @@ def test_registers_that_fit_are_added_up_and_each_figure_cites_the_lines_it_coun
     assert amounts(figs, "3.1(a)") == ["200.00", "0.00", "18.00", "18.00", "0.00"]
     assert locators(figs["3.1(a).cess"]) == ["m@line:2", "m@line:3"]
     assert locators(figs["3.1(c).taxable_value"]) == ["all@line:2"]
-    assert result.documents == ("all", "g", "m", "p")  # nothing is counted from h
+    # No line of h is counted, but only with it is m known to be a part of the month: "all" has H1 too.
+    assert result.documents == ("all", "g", "h", "m", "p")
     assert result.documents_by_figure is not None
-    assert {result.documents_by_figure[name] for name in FIELDS_3_1} == {("all", "m")}
+    assert {result.documents_by_figure[name] for name in FIELDS_3_1} == {("all", "h", "m")}
     repeated, written = result.notes
     assert (repeated.code, written.code) == ("repeated_documents", "number_written_differently")
     assert repeated.fields == written.fields == FIELDS_3_1

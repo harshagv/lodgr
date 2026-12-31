@@ -29,10 +29,10 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from functools import cached_property
-from itertools import combinations
+from itertools import combinations, permutations
 from typing import Any, Literal
 
-from app.reconcile.gstr2b_documents import REGISTER_TYPES
+from app.reconcile.gstr2b_documents import MAX_DOCUMENT_NUMBER, REGISTER_TYPES
 from app.returns.sales_register import SalesLine
 
 Document = tuple[str, str]  # its type, and its number as numbers are compared, "" for none (2)
@@ -41,6 +41,7 @@ DAY_TOTALS = 6  # a month has no more than five of any weekday, so what comes on
 _SPACES = re.compile(r"\s+")
 _FIRST_ZEROS = re.compile(r"(?<![0-9])0+(?=[0-9])")  # of a group of digits, but for its last digit
 _AMOUNTS = ("taxable_value", "igst", "cgst", "sgst", "cess")
+_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")  # control characters, and all that ends a line
 
 
 def _document(line: SalesLine) -> Document:
@@ -181,6 +182,7 @@ class CombinedRegisters:
 
     registers: int  # how many there are
     lines: Lines = ()  # each document once, from the first register that has it
+    behind: tuple[int, ...] = ()  # the registers that these rest on, by their place (11)
     repeated: Lines = ()  # the lines of those documents on later registers, not counted
     recased: tuple[
         Lines, ...
@@ -244,9 +246,29 @@ def combine(registers: Sequence[Sequence[SalesLine]]) -> CombinedRegisters:
     return CombinedRegisters(
         registers=len(held),
         lines=tuple(lines),
+        behind=_behind(held, holders),
         repeated=tuple(repeated),
         recased=tuple(lines_of(document) for document in several if _recased(document, held)),
     )
+
+
+def _behind(held: Sequence[_Register], holders: Mapping[Document, int]) -> tuple[int, ...]:
+    """The registers that what is counted rests on, of registers that fit (11): those of which a line is counted, and those
+    that make a part and the whole fit, as they have what the part lacks. Where several do, one is enough, so a copy is not
+    among them."""
+    behind = 0  # as bits
+    for bits in holders.values():
+        behind |= bits & -bits  # the first register that has the document
+    needed: set[int] = set()  # for each document that a part lacks, the registers of which one is needed
+    for (i, part), (_, whole) in permutations(enumerate(held), 2):
+        if not whole.apart >> i & 1:
+            lacking = whole.documents.keys() - part.documents.keys()
+            needed |= {holders[document] & part.apart for document in lacking}
+    # Those without a choice come first: what they bring can be enough for others.
+    for bits in sorted(needed, key=lambda bits: (bits.bit_count(), bits)):
+        if not bits & behind:
+            behind |= bits & -bits
+    return tuple(i for i in range(len(held)) if behind >> i & 1)
 
 
 def _recased(document: Document, held: Iterable[_Register]) -> bool:
@@ -332,6 +354,12 @@ NOTES: dict[Finding, str] = {
 }
 
 
+def _shown(number: str) -> str:
+    """A number as a finding has it: any text can stand in that column, also lines of the file between two stray quotation
+    marks. No longer than a document number is, and with U+FFFD for what a text in the database or on a screen cannot be."""
+    return _CONTROL.sub("\ufffd", number[:MAX_DOCUMENT_NUMBER])
+
+
 def _finding(name: Finding, lines: Iterable[SalesLine], **extra: Any) -> dict[str, Any]:
     return {
         "finding": name,
@@ -350,14 +378,14 @@ def register_findings(found: CombinedRegisters) -> tuple[dict[str, Any], ...]:
         written = [
             {
                 "document_type": REGISTER_TYPES[lines[0].document_type],
-                "register": list(dict.fromkeys(line.number for line in lines)),
+                "register": list(dict.fromkeys(_shown(line.number) for line in lines)),
             }
             for lines in found.recased
         ]
         cited = [line for lines in found.recased for line in lines]
         findings.append(_finding("number_written_differently", cited, documents=written))
     for lines in found.differing:
-        kind, number = REGISTER_TYPES[lines[0].document_type], lines[0].number
+        kind, number = REGISTER_TYPES[lines[0].document_type], _shown(lines[0].number)
         findings.append(_finding("document_differs", lines, document_type=kind, document_number=number))
     if found.lacking:
         findings.append(_finding("not_on_every_register", found.lacking))
