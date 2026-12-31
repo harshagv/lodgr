@@ -57,3 +57,22 @@ notes: |
   - Only a figure becomes no figure. If one figure turns into another, stop.
   - Time: sales registers grow slow with their number (ISS-0105). Measure sixty small ones here from the start.
   - Not side by side with ISS-0038, ISS-0114 or anything else in app/returns/gstr3b.py.
+
+  FIXER-82 (2027-01-01, branch fix/ISS-0115-purchase-registers-that-differ from 38d9831): built to the contract as it stands. The result is the same in every upload order.
+  - app/reconcile/register_fit.py is new: whether registers fit (no document in common, the same ones, a part and the whole), one rule for sales and for purchases, and the one text on withdrawing a
+    register (item 12 a to c). app/returns/sales_registers.py uses it and does what it did.
+  - app/reconcile/purchase_registers.py: every two registers of a period must fit. The upload order decides only which copy of a document is cited. The rule that a later register replaces one it has all of
+    is gone, and with it the question which upload was the later one.
+  - app/reconcile/gstr2b_itc.py: the finding not_on_every_register replaces not_on_later_register. missing names only the registers that do not fit, by their first upload. A match and a return also rest on a
+    register that only makes others fit, not on a copy. Every text on withdrawing a purchase register, MATCH_NOTES included, says a to c.
+  - REVISIONS["gstr2b_itc"] is 4, so stored matches and the GSTR-3B drafts made with them are flagged as older. The number of GSTR-3B itself stays 2.
+  - No figure becomes another one. In one case none becomes a figure, by the contract: the month uploaded before its parts now has the one it had when uploaded after them.
+  - README, "Several purchase registers for a month": what a firm does when they differ.
+  UNIT TESTS THAT THE RULING MADE WRONG: in test_purchase_registers.py, test_reconcile_gstr2b_itc.py and test_gstr3b.py those where a longer register replaced a shorter one, or an upload was the later one
+  because its file came once more (that question no longer arises, so its test went); in test_withdrawals.py the finding's name; in test_computations.py and test_computations_postgres.py those that had the
+  revision 3 written into them.
+  CHECKED (scripts not committed): 34,000 made-up firms with up to four registers in every upload order, 300,988 runs: one result for each firm, no figure where registers do not fit, never another figure than
+  before, and the right credit wherever all registers are right. 22 wrong builds, each caught by a test. The time of a match is as before: ten registers of 20,000 lines 5 s, sixty small ones 0.1 s, and a
+  thousand small ones, each with all of the one before, 4.5 s (3.9 s before).
+  LEFT, what the files cannot show (README says so): a purchase that was taken out of the books still gives its credit if it is alone on an old register, which then looks like the other part of the month
+  (108 of the 300,988 runs). It is the contract's rule, for sales as well.

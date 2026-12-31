@@ -1,8 +1,9 @@
-"""Several purchase registers combined into one set of rows (ISS-0063; app/reconcile/purchase_registers.py).
+"""Several purchase registers combined into one set of rows (ISS-0063, ISS-0115; app/reconcile/purchase_registers.py).
 
 The contract and its golden figures are in tests/scenarios/in/test_itc_match_in.py ("Several purchase
 registers"); these pin what it means for more than two registers. A register is written as a string of
-documents: ``"a b"`` has a and b, ``"b2"`` is b with other amounts, ``"a a"`` books a twice.
+documents: ``"a b"`` has a and b, ``"b2"`` is b with other amounts, ``"a a"`` books a twice. The rule that two
+registers fit is one for sales and purchases: test_register_fit.py.
 """
 
 from __future__ import annotations
@@ -11,7 +12,7 @@ from collections import Counter
 from collections.abc import Sequence
 from datetime import date
 from decimal import Decimal
-from itertools import chain, combinations, product
+from itertools import chain, combinations, permutations, product
 
 import pytest
 
@@ -52,10 +53,10 @@ def register(name: str, documents: str) -> list[TaxDocument]:
 
 
 def together(*uploads: str) -> CombinedRegisters:
-    """The uploads combined; one written exactly like an earlier one is the same file again."""
+    """The uploads combined; one written exactly like an earlier one is the same file again, so it is not another
+    register."""
     files = list(dict.fromkeys(uploads))
-    registers = [register(f"r{i}", documents) for i, documents in enumerate(files)]
-    return combine(registers, [files.index(upload) for upload in uploads])
+    return combine([register(f"r{i}", documents) for i, documents in enumerate(files)])
 
 
 def at(rows: tuple[TaxDocument, ...]) -> list[str]:
@@ -93,7 +94,7 @@ def test_the_financial_year_starts_on_1_april(day: date, year: int) -> None:
 def test_another_document(other: TaxDocument) -> None:
     this = row("SS/1")
     assert document_key(this) != document_key(other)
-    found = combine([[this], [other]], [0, 1])
+    found = combine([[this], [other]])
     assert (found.agreed, found.rows, found.repeated) == (True, (this, other), ())
 
 
@@ -101,7 +102,7 @@ def test_a_number_in_small_letters_is_the_same_document() -> None:
     """ISS-0069, as in the GSTR-2B match."""
     this, other = row("SS/1"), row("ss/1", "r1")
     assert document_key(this) == document_key(other)
-    found = combine([[this], [other]], [0, 1])
+    found = combine([[this], [other]])
     assert (found.agreed, found.rows, found.repeated) == (True, (this,), (other,))
     assert found.recased == {document_key(this)}
 
@@ -120,7 +121,7 @@ def test_a_number_in_small_letters_is_the_same_document() -> None:
     ],
 )
 def test_documents_that_are_one_only_because_case_is_ignored(registers: list[str], recased: str) -> None:
-    found = combine([register(f"r{i}", rows) for i, rows in enumerate(registers)], range(len(registers)))
+    found = combine([register(f"r{i}", rows) for i, rows in enumerate(registers)])
     assert found.agreed
     assert sorted(key[2] for key in found.recased) == list(recased)
 
@@ -139,7 +140,7 @@ def test_documents_that_are_one_only_because_case_is_ignored(registers: list[str
 )
 def test_the_same_document_with_another_value(other: TaxDocument) -> None:
     this = row("a")
-    found = combine([[this], [other]], [0, 1])
+    found = combine([[this], [other]])
     assert (found.agreed, found.differing, found.concerned) == (False, ((this, other),), (0, 1))
 
 
@@ -153,8 +154,8 @@ def test_the_same_document_with_another_value(other: TaxDocument) -> None:
         # saved again twice, in another order
         (["a b c", "c b a", "b a c"], ["a@r0:2", "b@r0:3", "c@r0:4"],
          ["c@r1:2", "b@r1:3", "a@r1:4", "b@r2:2", "a@r2:3", "c@r2:4"]),
-        # an extension, and an extension of that
-        (["a", "a b", "a b c"], ["a@r0:2", "b@r1:3", "c@r2:4"], ["a@r1:2", "a@r2:2", "b@r2:3"]),
+        # a branch, the month, and the other branch in two parts
+        (["a", "a b c", "c", "b"], ["a@r0:2", "b@r1:3", "c@r1:4"], ["a@r1:2", "c@r2:2", "b@r3:2"]),
         # two branches, one saved again
         (["a b", "c d", "b a"], ["a@r0:2", "b@r0:3", "c@r1:2", "d@r1:3"], ["b@r2:2", "a@r2:3"]),
         # the whole month after its halves, and saved again
@@ -165,7 +166,7 @@ def test_the_same_document_with_another_value(other: TaxDocument) -> None:
         # booked twice at two values, the other way round
         (["a a2", "a2 a"], ["a@r0:2", "a@r0:3"], ["a@r1:2", "a@r1:3"]),
         # a register with no row in the period says nothing
-        (["a", "", "a b"], ["a@r0:2", "b@r2:3"], ["a@r2:2"]),
+        (["b a", "", "a b"], ["b@r0:2", "a@r0:3"], ["a@r2:2", "b@r2:3"]),
         # the same file again is one register and is not set aside
         (["a b", "a b"], ["a@r0:2", "b@r0:3"], []),
         (["a", "b", "a"], ["a@r0:2", "b@r1:2"], []),
@@ -174,43 +175,48 @@ def test_the_same_document_with_another_value(other: TaxDocument) -> None:
 )  # fmt: skip
 def test_registers_that_fit_together(uploads: list[str], kept: list[str], aside: list[str]) -> None:
     found = together(*uploads)
-    assert (found.agreed, found.differing, found.gone) == (True, (), ())
+    assert (found.agreed, found.differing, found.lacking) == (True, (), ())
     assert (at(found.rows), at(found.repeated)) == (kept, aside)
 
 
 def test_no_register_at_all() -> None:
-    found = combine([], [])
-    assert (found.agreed, found.rows, found.repeated) == (True, (), ())
+    found = combine([])
+    assert (found.agreed, found.rows, found.repeated, found.behind) == (True, (), (), ())
 
 
 # -- Registers that do not ------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
-    ("uploads", "concerned", "gone"),
+    ("uploads", "concerned", "lacking"),
     [
         (["a b", "a"], (0, 1), ["b@r0:3"]),
-        (["a b c", "b c d"], (0, 1), ["a@r0:2"]),
-        # one register overlaps two others
+        # ISS-0115: the fuller one uploaded later does not count by itself, nor the older one uploaded once more
+        (["a", "a b"], (0, 1), ["b@r1:3"]),
+        (["a", "a b", "a"], (0, 1), ["b@r1:3"]),
+        (["a", "a b", "a b c"], (0, 1, 2), ["b@r1:3", "b@r2:3", "c@r2:4"]),
+        (["a b c", "b c d"], (0, 1), ["a@r0:2", "d@r1:4"]),
+        # one register overlaps two others, which have what it lacks: b and c do not speak against it
         (["a b", "c d", "b c"], (0, 1, 2), ["a@r0:2", "d@r1:3"]),
         # the whole month, then one half of it; a separate branch is not concerned
         (["a b c", "z", "a b"], (0, 2), ["c@r0:4"]),
         # both copies of the earlier register are asked about
         (["a b", "b a", "a"], (0, 1, 2), ["b@r0:3", "b@r1:2"]),
         # b was taken out and is back: no register settles what another one meant
-        (["a b", "a", "b a"], (0, 1), ["b@r0:3"]),
-        # the halves fit the month, but the half exported again lacks what the month added to it
-        (["a", "c", "a b c", "a b"], (2, 3), ["c@r2:4"]),
-        # the older file uploaded again after the extension: as an older export uploaded last
-        (["a", "a b", "a"], (0, 1), ["b@r1:3"]),
+        (["a b", "a", "b a"], (0, 1, 2), ["b@r0:3", "b@r2:2"]),
+        # the half exported again with b fits with the month and its other half; the older export of it does not
+        (["a", "c", "a b c", "a b"], (0, 2, 3), ["b@r2:3", "b@r3:3"]),
+        # the month by branch and by half-month
+        (["a b", "c d", "a c", "b d"], (0, 1, 2, 3),
+         ["a@r0:2", "b@r0:3", "c@r1:2", "d@r1:3", "a@r2:2", "c@r2:3", "b@r3:2", "d@r3:3"]),
     ],
-)
-def test_a_document_gone_from_a_later_register(
-    uploads: list[str], concerned: tuple[int, ...], gone: list[str]
+)  # fmt: skip
+def test_a_document_that_only_one_of_two_registers_has(
+    uploads: list[str], concerned: tuple[int, ...], lacking: list[str]
 ) -> None:
     found = together(*uploads)
     assert not found.agreed
-    assert (found.concerned, at(found.gone), found.differing) == (concerned, gone, ())
+    assert (found.concerned, at(found.lacking), found.differing) == (concerned, lacking, ())
 
 
 @pytest.mark.parametrize(
@@ -231,33 +237,17 @@ def test_a_document_with_several_values(
 ) -> None:
     found = together(*uploads)
     assert not found.agreed
-    assert (found.concerned, [at(rows) for rows in found.differing], found.gone) == (concerned, differing, ())
-
-
-@pytest.mark.parametrize(
-    ("uploads", "concerned", "again"),
-    [
-        (["a", "a b", "a"], (0, 1), {0}),
-        (["a", "a b", "a", "a"], (0, 1), {0}),
-        (["a b", "a", "a b"], (0, 1), set()),  # the first upload of "a b" is the one in question
-        (["a b", "a", "a"], (0, 1), set()),  # "a" is the later one from its first upload on
-        (["a", "a2", "a"], (0, 1), set()),  # other values: the order says nothing
-        # later than "a z" from the start, than "a c" only as uploaded again
-        (["a z", "a", "a c", "a"], (0, 1, 2), {1}),
-        (["a", "b", "a b c", "b", "a"], (0, 1, 2), {0, 1}),
-    ],
-)
-def test_a_register_that_is_later_only_as_it_was_uploaded_again(
-    uploads: list[str], concerned: tuple[int, ...], again: set[int]
-) -> None:
-    found = together(*uploads)
-    assert (found.concerned, found.again) == (concerned, again)
+    assert (found.concerned, [at(rows) for rows in found.differing], found.lacking) == (
+        concerned,
+        differing,
+        (),
+    )
 
 
 def test_both_kinds_of_disagreement_are_reported() -> None:
     found = together("a b c", "a2 b")
     assert [at(rows) for rows in found.differing] == [["a@r0:2", "a@r1:2"]]
-    assert (at(found.gone), found.concerned) == (["c@r0:4"], (0, 1))
+    assert (at(found.lacking), found.concerned) == (["c@r0:4"], (0, 1))
 
 
 # -- Every set of registers, against the contract's rule for two applied to every two ---------------
@@ -271,29 +261,33 @@ def values(documents: str) -> dict[str, Counter[str]]:
     return found
 
 
-def by_pairs(uploads: Sequence[str]) -> tuple[set[str], set[str], set[int], set[int]]:
-    """The slow way: each upload against each later one of another file. Documents with several
-    values, documents gone from a later register, the files concerned, and those that lack documents of one
-    that was not uploaded before them at first."""
-    files = list(dict.fromkeys(uploads))
+def by_pairs(files: Sequence[str]) -> tuple[set[str], set[tuple[str, int]], set[int]]:
+    """The slow way, every two registers: the documents with several values; those that one register lacks and that speak
+    against it, each with the register it is on; and the registers concerned."""
+    held = [values(documents) for documents in files]
     differ: set[str] = set()
-    gone: set[str] = set()
+    lacking: set[tuple[str, int]] = set()
     concerned: set[int] = set()
-    again: set[int] = set()
-    for earlier, later in combinations(uploads, 2):
-        old, new = values(earlier), values(later)
-        shared = old.keys() & new.keys()
-        if earlier == later or not shared:
+    for i, j in combinations(range(len(held)), 2):
+        shared = held[i].keys() & held[j].keys()
+        if not shared:
             continue
-        changed = {name for name in shared if old[name] != new[name]}
-        lacking = old.keys() - new.keys()
+        changed = {name for name in shared if held[i][name] != held[j][name]}
+        missed = [(name, i, j) for name in held[i].keys() - shared]
+        missed += [(name, j, i) for name in held[j].keys() - shared]
+        # Not said again by a third register that has nothing in common with the one that lacks it.
+        unexplained = [
+            (name, on, lacks)
+            for name, on, lacks in missed
+            if not any(name in third and not third.keys() & held[lacks].keys() for third in held)
+        ]
+        if not unexplained and {on for _, on, _ in missed} == {i, j}:
+            unexplained = missed  # neither is the whole
         differ |= changed
-        gone |= lacking
-        if changed or lacking:
-            concerned |= {files.index(earlier), files.index(later)}
-        if lacking and uploads.index(later) < uploads.index(earlier):
-            again.add(files.index(later))
-    return differ, gone, concerned, again
+        lacking |= {(name, on) for name, on, _ in unexplained}
+        if changed or unexplained:
+            concerned |= {i, j}
+    return differ, lacking, concerned
 
 
 def test_any_set_of_registers_is_judged_pair_by_pair() -> None:
@@ -302,11 +296,10 @@ def test_any_set_of_registers_is_judged_pair_by_pair() -> None:
     agreed = 0
     for uploads in chain.from_iterable(product(files, repeat=n) for n in range(1, 5)):
         found = together(*uploads)
-        differ, gone, concerned, again = by_pairs(uploads)
+        differ, lacking, concerned = by_pairs(list(dict.fromkeys(uploads)))
         assert {rows[0].number for rows in found.differing} == differ, uploads
-        assert {r.number for r in found.gone} == gone, uploads
+        assert {(r.number, int(r.document_id[1:])) for r in found.lacking} == lacking, uploads
         assert set(found.concerned) == concerned, uploads
-        assert found.again == again, uploads
         if found.agreed:
             agreed += 1
             # each document from one register, as often as every register that has it books it
@@ -314,6 +307,35 @@ def test_any_set_of_registers_is_judged_pair_by_pair() -> None:
             assert Counter(r.number for r in found.rows) == booked, uploads
             assert len({(r.number, r.document_id) for r in found.rows}) == len(booked), uploads
     assert agreed > 1_000
+
+
+def test_the_order_of_the_uploads_decides_only_which_copy_counts() -> None:
+    for uploads in (
+        ["a b", "a", "b"],
+        ["a b", "a", "c"],
+        ["a", "a2", "a a", "b"],
+        ["a b", "c d", "a c", "b d"],
+    ):
+        told = set()
+        for order in permutations(range(len(uploads))):
+            found = combine([register(f"r{i}", uploads[i]) for i in order])
+            told.add(
+                (
+                    frozenset(order[i] for i in found.concerned),
+                    frozenset(at(found.lacking)),
+                    frozenset(frozenset(at(rows)) for rows in found.differing),
+                    frozenset(r.number for r in found.rows),
+                )
+            )
+        assert len(told) == 1, uploads
+
+
+def test_the_uploads_that_the_rows_rest_on() -> None:
+    """Also one of which no row is counted, if a part and the whole fit only because of it; never a copy. A register without
+    a row in the period is not among them, and is no reason for anything."""
+    assert together("a b", "", "a", "b").behind == ("r0", "r2", "r3")
+    assert together("a", "b", "a b", "b a").behind == ("r0", "r1")
+    assert together("a", "b a", "b").behind == ("r0", "r1", "r2")
 
 
 def test_the_work_grows_with_the_rows_not_with_pairs_of_registers(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -327,6 +349,6 @@ def test_the_work_grows_with_the_rows_not_with_pairs_of_registers(monkeypatch: p
 
     monkeypatch.setattr("app.reconcile.purchase_registers.document_key", counted)
     registers = [[row(f"{r % 300}/{n}", f"r{r}", n + 2) for n in range(20)] for r in range(600)]
-    found = combine(registers, range(600))
+    found = combine(registers)
     assert (found.agreed, len(found.rows), len(found.repeated)) == (True, 6_000, 6_000)
     assert calls <= 2 * 12_000

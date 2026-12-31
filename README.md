@@ -352,36 +352,64 @@ its columns:
   above. One that was not stays `unknown`: upload the same file again, and then draft the return again.
 
 **Several purchase registers for a month (India).** The `gstr2b_itc` match, and Table 4(A)(5) of the
-GSTR-3B draft with it, reads every purchase register the client uploaded and compares their rows dated in
-the period. A document is one supplier GSTIN, type, number and financial year. Numbers that differ only in
+GSTR-3B draft with it, reads every purchase register the client uploaded and puts together those with rows dated in
+the period: one for each branch or half-month, an export that was saved again, or parts of the month beside the whole.
+A document is one supplier GSTIN, type, number and financial year. Numbers that differ only in
 upper and lower case are one document, also when compared with GSTR-2B, because GSTR-1 ignores case too
 ([GSTN advisory of 4 April 2025](https://www.gst.gov.in/newsandupdates/read/592)); a practising CA still has to
 confirm this. They are shown as written, and the run says where it mattered. A number with other leading zeros
-or inner spaces is another document.
+or inner spaces is another document. Every two registers must fit in one of the first three ways:
 
-| The registers | Run | `data.register_findings` |
+| Two registers | The match and Table 4(A)(5) | `data.register_findings` |
 |---|---|---|
-| have no document in common (branches, half-months) | `ok`; every row counts | none |
-| repeat each other: the later one has everything the earlier one has, with the same dates and amounts | `ok`; each document counts once, plus what the later one adds | `repeated_documents` |
-| or GSTR-2B write a document's number differently, but only in upper and lower case | `ok`, or `unknown` only for a reason of the next two sections | `number_written_differently` |
+| have no document in common | every row counts | none |
+| have the same documents, with the same dates and amounts | each document counts once | `repeated_documents` |
+| the same, but one lacks some documents, and these are on further registers that have nothing in common with it (the month, and all its parts) | each document counts once | `repeated_documents` |
 | give a document different dates or amounts, or book it a different number of times | `unknown` | `document_differs` |
-| share documents, but the later one lacks some of the earlier one's | `unknown` | `not_on_later_register` |
+| have documents in common, but one lacks others, and the other parts of the month are not there | `unknown` | `not_on_every_register` |
 
-`number_written_differently` lists in `documents` how the registers and GSTR-2B write each such number, and
-the run's summary says how many there are. If two of these numbers really belong to different documents,
-correct the wrong one in the books, upload the register again and withdraw the old one. The GSTR-3B draft has
-this finding and `repeated_documents` in its `notes` (see "Notes on a return"). Results from before this
-was added (December 2026) took such a number for another document, so their Table 4(A)(5) can be too low, or too
-high if it was a credit note's. Lodgr flags them (see "Results of an older computation").
+- **The order of the uploads never changes the result,** only which copy of a document is cited: the first. A shorter file
+  can be an old export, or a new one after a purchase was taken out. So a fuller register that comes later in the month does
+  not replace the earlier one by itself: withdraw the earlier one.
+- **The same file uploaded twice** counts once and is not mentioned. If it is wrong, both uploads have to be withdrawn.
+- **Within one register nothing is merged:** if it books a document twice, one row is matched and the other stays on hold.
+- **If a register is withdrawn after the draft,** the return is flagged when it rests on that register: a row of it was
+  counted, or it has the purchases that another part of the month lacks. A copy that was left out flags nothing.
+- **What the files cannot show:** that a register is out of date, if no other has a document in common with it, or if all
+  that do have the same mistake. A purchase that was taken out of the books since then still gives its credit if GSTR-2B has
+  it. The same happens if that purchase is alone on an old register: the corrected one then looks like the other part of the
+  month. So withdraw a register as soon as another one replaces it.
 
-With more than two registers, every two of them must fit. An `unknown` run names the registers concerned
-in `missing` and gives no ITC figure: a person has to say which is right. A partner or manager then
-withdraws the wrong one (see "Withdrawing a document"), and the match or the draft is run again. The same
-goes for two different GSTR-2B files for one month. Sales registers have rules of their own, further down.
+**When there is no ITC figure for this**, `missing` of the run and of the draft names the registers that do not fit
+(`document:<id>`), and only those. The summary of the run says how many they are, and `data.register_findings` which rows
+are the reason and what to do:
 
-A register file that is uploaded once more counts as a later one again. If it is only for this that it lacks
-documents of another register, `missing` names its last upload: withdraw that one if the other register is
-right, or the other register if this one is.
+- **One is the whole month and the other a part of it:** withdraw the part if all its purchases are on the whole, or upload
+  the other parts. Never withdraw the whole while a part is missing.
+- **Documents were added or taken out since:** withdraw the older register.
+- **The same month is there in two sets of registers, say by branch and by half-month:** withdraw all of one set if all its
+  purchases are on the other.
+- **Documents in common are on one of them by mistake:** take them out of that one.
+- **Two parts of the month overlap:** take them out of one of the two, so that they stay on the other.
+- **The registers do not say the same of a document:** check the supplier's document: every register that is wrong or out of
+  date has to be corrected or withdrawn.
+
+A partner or manager can withdraw a register, with a reason. Once a register is withdrawn, none of its purchases count, in
+any month. So withdraw one only if every purchase on it that is right is also on a register that stays. If not, correct it
+and upload it again first, and then withdraw the old one. Then run the match or draft the return again. See also
+"Withdrawing a document".
+
+**What else the match says of the registers.** `number_written_differently` lists in `documents` how the registers and
+GSTR-2B write a number that differs only in upper and lower case, and the run's summary says how many there are. If two of
+these numbers really belong to different documents, correct the wrong one in the books, upload the register again and then
+withdraw the old one. The GSTR-3B draft has this finding and `repeated_documents` in its `notes` (see "Notes on a return").
+
+Two different GSTR-2B files for one month leave the ITC without a figure too: withdraw the one that is not it.
+
+Lodgr flags the results from before these rules were added (see "Results of an older computation"). Before January 2027
+only a later register that lacked documents left the ITC empty, so an old register uploaded after the corrected one brought
+back the credit of a document that had been taken out. Before December 2026 a number in other letters was another
+document, so Table 4(A)(5) can be too low, or too high if it was a credit note's.
 
 **Several sales registers for a month (India).** Table 3.1 of the GSTR-3B draft reads every sales register the client
 uploaded and puts together those with lines dated in the period: one for each branch under the client's GSTIN or for each
@@ -516,8 +544,8 @@ supplier reported it, and there is tax on it in GSTR-2B or in the register, Lodg
   The run lists the note in `mismatches`, with both sides' amounts and what to do. The totals there are those of the
   documents that match, so `eligible_itc` is not the period's.
 - **Way on 1: book it as reported.** Correct the books so that the register has the note with the supplier GSTIN, number,
-  date and amounts of GSTR-2B, upload the register again, and run or draft again. If the old register has the note
-  otherwise, a partner or manager withdraws it (see "Withdrawing a document").
+  date and amounts of GSTR-2B, and upload the register again. The old one does not fit with it, so a partner or manager
+  then withdraws the old one (see "Several purchase registers for a month"). Run or draft again.
 - **Way on 2: enter Table 4(A)(5) by hand.** It is flagged as untraced, and the approver has to acknowledge that. This is
   the only way for a note dated outside the period, because only register rows dated in the period are compared.
 - **Not affected:** a debit note or an invoice that does not match (its ITC is held), a credit note without tax on

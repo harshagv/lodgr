@@ -12,27 +12,25 @@ are named. The order of the uploads decides only which copy of a line is counted
 - **The same:** all documents in common and said the same, and enough of them to prove one register (4,
   :func:`prove_one_register`).
 - **A part and the whole:** the same, but one lacks documents of the other, and each of these is on a third register that
-  has nothing in common with the one that lacks it.
+  has nothing in common with the one that lacks it. Which registers that is true of is one rule for sales and for
+  purchases: app/reconcile/register_fit.py.
 
-Two registers that each lack documents of the other are not a part and the whole, even if third registers have all of
-these: the contract does not say that such registers fit, so there is no figure.
-
-A register is one bit of an int, so the registers that have a document are one int. Two registers are compared by what
-their lines say, a small int for all lines that say the same, so a comparison is a few operations on sets.
+Two registers are compared by what their lines say, a small int for all lines that say the same, so a comparison is a few
+operations on sets.
 """
 
 from __future__ import annotations
 
 import re
 from collections import defaultdict
-from collections.abc import Hashable, Iterable, Mapping, Sequence, Set
+from collections.abc import Hashable, Iterable, Sequence, Set
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
-from itertools import combinations, permutations
 from typing import Any, Literal
 
 from app.reconcile.gstr2b_documents import MAX_DOCUMENT_NUMBER, REGISTER_TYPES
+from app.reconcile.register_fit import Fit, withdrawing
 from app.returns.sales_register import SalesLine, without_first_zeros
 from app.returns.sales_signs import Period, Place, signs
 
@@ -79,7 +77,6 @@ class _Register:
             document: sorted(self.says[place] for place in places)
             for document, places in self.documents.items()
         }
-        self.apart = 0  # the registers that have no document in common with this one, as bits
 
     def places(self, documents: Iterable[Document]) -> list[int]:
         return [place for document in documents for place in self.documents[document]]
@@ -102,20 +99,17 @@ class _Misfit:
         return bool(self.differing) or any(self.lacking) or any(self.doubtful)
 
 
-def _compare(one: _Register, other: _Register, holders: Mapping[Document, int]) -> _Misfit:
-    """Whether two registers with a document in common fit, as the same or as a part and the whole (5). ``holders``: the
-    registers that have a document, as bits."""
+def _compare(
+    one: _Register, other: _Register, lacking: tuple[Iterable[Document], Iterable[Document]]
+) -> _Misfit:
+    """Whether two registers with a document in common fit, as the same or as a part and the whole (5). ``lacking``: the
+    documents of each for which they do not (:meth:`Fit.lacking`)."""
     common = one.documents.keys() & other.documents.keys()
     same = [document for document in common if one.said[document] == other.said[document]]
     differing = common.difference(same)
     if not prove_one_register(one.lines[place] for place in one.places(same)):
         return _Misfit(differing, doubtful=(one.places(same), other.places(same)))
-    only_one, only_other = one.documents.keys() - common, other.documents.keys() - common
-    unexplained_one = {document for document in only_one if not holders[document] & other.apart}
-    unexplained_other = {document for document in only_other if not holders[document] & one.apart}
-    if only_one and only_other and not (unexplained_one or unexplained_other):
-        unexplained_one, unexplained_other = only_one, only_other  # neither is the whole
-    return _Misfit(differing, lacking=(one.places(unexplained_one), other.places(unexplained_other)))
+    return _Misfit(differing, lacking=(one.places(lacking[0]), other.places(lacking[1])))
 
 
 Lines = tuple[SalesLine, ...]
@@ -148,23 +142,16 @@ def combine(registers: Sequence[Sequence[SalesLine]], period: Period) -> Combine
     """The lines of ``registers`` put together, given in upload order, each with at least one line, all dated in ``period``."""
     known: dict[Hashable, int] = {}
     held = [_Register(lines, known) for lines in registers]
-    holders: dict[Document, int] = defaultdict(int)
-    for i, register in enumerate(held):
-        for document in register.documents:
-            holders[document] |= 1 << i
-    pairs = list(combinations(enumerate(held), 2))
-    for (i, one), (j, other) in pairs:
-        if one.documents.keys().isdisjoint(other.documents):
-            one.apart |= 1 << j
-            other.apart |= 1 << i
+    fit = Fit([register.documents for register in held])
 
     concerned: set[int] = set()
     differing: set[Document] = set()
     lacking: set[Place] = set()
-    doubtful = signs(registers, [register.apart for register in held], period)
+    doubtful = signs(registers, fit.apart, period)
     concerned.update(i for i, _ in doubtful)
-    for (i, one), (j, other) in pairs:
-        if not one.apart >> j & 1 and (misfit := _compare(one, other, holders)):
+    for i, j in fit.pairs():
+        only_i, only_j = map(fit.documents, fit.lacking(i, j))
+        if misfit := _compare(held[i], held[j], (only_i, only_j)):
             concerned |= {i, j}
             differing |= misfit.differing
             for found, places in ((lacking, misfit.lacking), (doubtful, misfit.doubtful)):
@@ -178,7 +165,7 @@ def combine(registers: Sequence[Sequence[SalesLine]], period: Period) -> Combine
         return CombinedRegisters(
             registers=len(held),
             concerned=tuple(sorted(concerned)),
-            differing=tuple(lines_of(document) for document in holders if document in differing),
+            differing=tuple(lines_of(document) for document in fit.holders if document in differing),
             lacking=tuple(held[i].lines[place] for i, place in sorted(lacking)),
             doubtful=tuple(held[i].lines[place] for i, place in sorted(doubtful)),
         )
@@ -187,35 +174,16 @@ def combine(registers: Sequence[Sequence[SalesLine]], period: Period) -> Combine
     repeated: list[SalesLine] = []
     for i, register in enumerate(held):
         for line in register.lines:
-            earlier = holders[_document(line)] & ((1 << i) - 1)
+            earlier = fit.holders[_document(line)] & ((1 << i) - 1)
             (repeated if earlier else lines).append(line)
-    several = [document for document, bits in holders.items() if bits & (bits - 1)]
+    several = [document for document, holders in fit.holders.items() if holders.bit_count() > 1]
     return CombinedRegisters(
         registers=len(held),
         lines=tuple(lines),
-        behind=_behind(held, holders),
+        behind=fit.behind(),
         repeated=tuple(repeated),
         recased=tuple(lines_of(document) for document in several if _recased(document, held)),
     )
-
-
-def _behind(held: Sequence[_Register], holders: Mapping[Document, int]) -> tuple[int, ...]:
-    """The registers that what is counted rests on, of registers that fit (11): those of which a line is counted, and those
-    that make a part and the whole fit, as they have what the part lacks. Where several do, one is enough, so a copy is not
-    among them."""
-    behind = 0  # as bits
-    for bits in holders.values():
-        behind |= bits & -bits  # the first register that has the document
-    needed: set[int] = set()  # for each document that a part lacks, the registers of which one is needed
-    for (i, part), (_, whole) in permutations(enumerate(held), 2):
-        if not whole.apart >> i & 1:
-            lacking = whole.documents.keys() - part.documents.keys()
-            needed |= {holders[document] & part.apart for document in lacking}
-    # Those without a choice come first: what they bring can be enough for others.
-    for bits in sorted(needed, key=lambda bits: (bits.bit_count(), bits)):
-        if not bits & behind:
-            behind |= bits & -bits
-    return tuple(i for i in range(len(held)) if behind >> i & 1)
 
 
 def _recased(document: Document, held: Iterable[_Register]) -> bool:
@@ -238,13 +206,7 @@ Finding = Literal[
     "perhaps_one_sale",
 ]
 
-# How a register is withdrawn: word for word in every text below, in the summary and in README. A firm that withdraws a
-# register whose sales are on no other gets a tax that is too low, and nothing says so.
-WITHDRAWING = (
-    "A partner or manager can withdraw a register, with a reason. Once a register is withdrawn, none of its sales count, in "
-    "any month. So withdraw one only if every sale on it that is right is also on a register that stays. If not, correct it "
-    "and upload it again first, and then withdraw the old one."
-)
+WITHDRAWING = withdrawing("sale")
 _ONE_REGISTER = (
     "upload one register that has each sale of these registers once, and then withdraw those it replaces: all lines of one "
     "register are counted."

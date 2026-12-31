@@ -35,6 +35,7 @@ from typing import Any
 
 from app.reconcile.gstr2b_documents import TAX_HEADS, UnreadableDocument
 from app.reconcile.gstr2b_itc import (
+    WITHDRAWING,
     MatchUnknown,
     PeriodMatch,
     credit_note_summary,
@@ -148,15 +149,15 @@ NOT_PREPARED: tuple[str, ...] = (
 MATCH_NOTES = {
     "repeated_documents": (
         "A purchase register was repeated: {} row(s) of documents already on one uploaded earlier, with the same "
-        "values, were counted once. Nothing to do if the register was saved or exported again. If one of the "
-        "registers is wrong, a partner or manager can withdraw it, with a reason; then draft the return again."
+        "values, were counted once. Nothing to do if a register was saved or exported again, or parts of the month were "
+        "uploaded beside the whole. If a purchase on them is wrong, correct it in the books and upload the register "
+        f"again. {WITHDRAWING} Then draft the return again."
     ),
     "number_written_differently": (
         "{} document(s) were recognised only because upper and lower case is ignored in a document number, and each "
         "was counted as one document. Nothing to do if that is right; the GSTR-2B match shows how each number is "
         "written (register_findings). If the numbers really belong to two documents, correct the wrong one in the "
-        "books and upload the register again; a partner or manager can withdraw the old one, with a reason. Then "
-        "draft the return again."
+        f"books and upload the register again. {WITHDRAWING} Then draft the return again."
     ),
 }
 

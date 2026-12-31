@@ -9,9 +9,10 @@ tests/scenarios/in/test_itc_match_in.py, tests/canaries/test_document_tenancy.py
 tests/m2_support.py item 5; arithmetic: tests/golden/in-reco-2026q2/README.md). Documents are read only through the firm-scoped
 ``ctx.data``; nothing here calls a model, and no figure comes from anywhere but the two documents.
 
-Several purchase registers with rows in the period (ISS-0063; app/reconcile/purchase_registers.py):
-documents that a later register repeats are counted once, registers with none in common are added, and
-registers that disagree make the run unknown. ``data.register_findings`` says which rows and why.
+Several purchase registers with rows in the period (ISS-0063, ISS-0115; app/reconcile/purchase_registers.py):
+documents that several of them have are counted once, registers with none in common are added, and registers
+that do not fit make the run unknown, whatever the order of the uploads. ``data.register_findings`` says which
+rows and why.
 
 Document numbers are compared without regard to upper and lower case (ISS-0069; ``Numbered.compared_number``)
 and shown as written. :func:`written_differently` finds the documents recognised only because of that, and
@@ -80,12 +81,15 @@ from app.reconcile.gstr2b_documents import (
     read_purchase_register,
 )
 from app.reconcile.purchase_registers import CombinedRegisters, DocumentKey, combine, document_key
+from app.reconcile.register_fit import withdrawing
 from app.reconcile.shared import Lineage, money
 from app.schemas import AgentResult, Outcome
 from app.task_types import ReconcileRequested
 from app.tenant_data import ClientFacts, DocumentInfo, TenantReader
 
 Category = Literal["matched", "amount_mismatch", "gstin_mismatch", "missing_in_gstr2b", "missing_in_register"]
+
+WITHDRAWING = withdrawing("purchase")  # in every text below that speaks of withdrawing a register
 
 SUGGESTED_FIX: dict[Category, str] = {
     "amount_mismatch": (
@@ -117,8 +121,9 @@ _REDUCES_ITC = (
 )
 CREDIT_NOTE_FIX = _REDUCES_ITC + (
     "Check the supplier's document. If it is reported right, book it as reported (supplier GSTIN, number, date and "
-    "amounts), upload the register again and run the match again; a partner or manager withdraws the old register "
-    "if that one has the note otherwise. If not, or until then, enter Table 4(A)(5) of the GSTR-3B by hand."
+    "amounts) and upload the register again. The old one does not fit with the new one, so it has to be withdrawn. "
+    f"{WITHDRAWING} Then run the match again. If the note is not reported right, or until then, enter Table 4(A)(5) of the "
+    "GSTR-3B by hand."
 )
 LATE_CREDIT_NOTE_FIX = _REDUCES_ITC + (
     "Its date is outside the period, and only register rows dated in the period are compared, so booking it as "
@@ -142,34 +147,35 @@ RULINGS: dict[SetAsideReason, tuple[str, str]] = {
 CREDIT_NOTE = "match.gstr2b_credit_note:"
 
 RegisterFinding = Literal[
-    "repeated_documents", "number_written_differently", "document_differs", "not_on_later_register"
+    "repeated_documents", "number_written_differently", "document_differs", "not_on_every_register"
 ]
 
-_DECIDE = (
-    "Until that is settled no ITC figure is given for the period. A partner or manager can withdraw the "
-    "wrong register, with a reason (it is kept, but no longer read); then run the match again."
-)
+_UNTIL_THEN = "Then run the match again; until then there is no ITC figure for the period."
 REGISTER_FIX: dict[RegisterFinding, str] = {
     "repeated_documents": (
         "These rows repeat documents of a purchase register uploaded earlier, with the same values, and "
-        "were counted once. Nothing to do if the register was saved or exported again."
+        "were counted once. Nothing to do if a register was saved or exported again, or parts of the month were "
+        "uploaded beside the whole."
     ),
     "number_written_differently": (
         "The number of each of these documents is not written alike everywhere, but only upper and lower case "
         "differ. That is ignored, so it was counted as one document. Nothing to do if that is right. If the "
         "numbers really belong to two documents, correct the wrong one in the books and upload the register "
-        "again; a partner or manager can withdraw the old register, with a reason. Then run the match again."
+        f"again. {WITHDRAWING} Then run the match again."
     ),
     "document_differs": (
-        "The uploaded purchase registers give this document different dates or amounts, or book it a "
-        "different number of times. Check the supplier's document and confirm which register is right. "
-        + _DECIDE
+        "The purchase registers do not say the same of this document: its date or amounts differ, or it has more "
+        "rows on one of them. Check the supplier's document: every register that is wrong or out of date has to be "
+        f"corrected or withdrawn. {WITHDRAWING} {_UNTIL_THEN}"
     ),
-    "not_on_later_register": (
-        "These documents are not on a purchase register that was uploaded, or uploaded again, later and "
-        "repeats others of the same register. Confirm whether they were taken out on purpose or corrected "
-        "(supplier GSTIN, number, type or date), or whether the later file is an older or partial export. "
-        + _DECIDE
+    "not_on_every_register": (
+        "These documents are on only one of two purchase registers that have other documents in common. If one is the "
+        "whole month and the other a part of it, withdraw the part if all its purchases are on the whole, or upload the "
+        "other parts. Never withdraw the whole while a part is missing. If documents were added or taken out since, "
+        "withdraw the older register. If the same month is there in two sets of registers, say by branch and by "
+        "half-month, withdraw all of one set if all its purchases are on the other. If documents in common are on one of "
+        "them by mistake, take them out of that one. If two parts of the month overlap, take them out of one of the two, "
+        f"so that they stay on the other. {WITHDRAWING} {_UNTIL_THEN}"
     ),
 }
 
@@ -363,8 +369,9 @@ def credit_note_summary(missing: Iterable[str]) -> str:
         return ""
     return (
         f" {count} supplier's credit note(s) in GSTR-2B are not matched with the purchase register. They reduce "
-        "the ITC, so no eligible ITC is given for the period. Book them as reported and upload the register again, "
-        "or enter Table 4(A)(5) of the GSTR-3B by hand (the only way for one dated outside the period)."
+        "the ITC, so no eligible ITC is given for the period. Book them as reported, upload the register again and then "
+        "withdraw the old one, or enter Table 4(A)(5) of the GSTR-3B by hand (the only way for one dated outside the "
+        f"period). {WITHDRAWING}"
     )
 
 
@@ -555,9 +562,10 @@ def _readable(doc: DocumentInfo, label: str) -> Iterator[None]:
     try:
         yield
     except UnreadableDocument as exc:
+        wrong_file = "A partner or manager can withdraw it if it is the wrong file."
         raise MatchUnknown(
-            f"The {label} document {doc.id} could not be read ({exc}), so no ITC figure was prepared. "
-            "A person needs to look at it; a partner or manager can withdraw it if it is the wrong file.",
+            f"The {label} document {doc.id} could not be read ({exc}), so no ITC figure was prepared. A person needs "
+            f"to look at it. {WITHDRAWING if doc.doc_type == 'purchase_register' else wrong_file}",
             [f"document:{doc.id}"],
         ) from None
 
@@ -572,10 +580,9 @@ def _register_finding(
 def _registers_disagree(
     found: CombinedRegisters, documents: list[DocumentInfo], uploads: list[tuple[str, int]]
 ) -> MatchUnknown:
-    """Unknown, naming the registers a person must decide between and only the findings that say why.
-    ``uploads`` (document id, index into ``documents``) says which files were uploaded more than once:
-    each upload of a register concerned is a reason, as its last one decides what is later. A register is
-    named by its first upload, but by its last if only that makes it later than one it lacks documents of."""
+    """Unknown, naming the registers a person must decide between, by their first upload, and only the findings
+    that say why. ``uploads`` (document id, index into ``documents``) says which files were uploaded more than
+    once: each upload of a register concerned is a reason, as it takes the withdrawal of all to be rid of it."""
     findings = [
         _register_finding(
             "document_differs",
@@ -589,15 +596,14 @@ def _registers_disagree(
     reasons = []
     if found.differing:
         reasons.append(f"{len(found.differing)} document(s) have different values or numbers of entries")
-    if found.gone:
-        findings.append(_register_finding("not_on_later_register", found.gone))
-        reasons.append(f"{len(found.gone)} row(s) are of documents that a later register no longer has")
-    last = {i: document_id for document_id, i in uploads}
+    if found.lacking:
+        findings.append(_register_finding("not_on_every_register", found.lacking))
+        reasons.append(f"{len(found.lacking)} row(s) are of documents that another one of them lacks")
     return MatchUnknown(
         f"{len(found.concerned)} of the client's purchase registers for the period disagree: "
-        f"{'; '.join(reasons)}. A person must say which register is right, so no ITC figure was "
-        "prepared. See register_findings for the rows and the way out.",
-        [f"document:{last[i] if i in found.again else documents[i].id}" for i in found.concerned],
+        f"{'; '.join(reasons)}. A person must decide what is right, so no ITC figure was prepared. See "
+        f"register_findings for the rows and what to do. {WITHDRAWING}",
+        [f"document:{documents[i].id}" for i in found.concerned],
         {"register_findings": findings},
         tuple(document_id for document_id, i in uploads if i in found.concerned),
     )
@@ -620,7 +626,7 @@ def _register_rows(data: TenantReader, client_id: str, start: date, end: date) -
         with _readable(doc, "purchase register"):
             rows = read_purchase_register(document_bytes(data, doc), doc.id)
         registers.append([row for row in rows if start <= row.date <= end])
-    found = combine(registers, [i for _, i in uploads])
+    found = combine(registers)
     if not found.agreed:
         raise _registers_disagree(found, documents, uploads)
     return found
@@ -688,7 +694,7 @@ class PeriodMatch:
     not_own_gstr2b: int = 0  # statements of another (or no) GSTIN for the period, not used
     repeated: tuple[TaxDocument, ...] = ()  # register rows set aside: a later copy of a document
     written_differently: tuple[WrittenDifferently, ...] = ()  # recognised only because case is ignored
-    documents: tuple[str, ...] = ()  # the uploads it rests on: registers with a row used, GSTR-2Bs
+    documents: tuple[str, ...] = ()  # the uploads it rests on: registers, GSTR-2Bs
     not_matched: tuple[NotMatched, ...] = ()  # GSTR-2B documents set aside, with their register rows
 
     @property
@@ -760,7 +766,7 @@ def match_period(data: TenantReader, client: ClientFacts, start: date, end: date
         not_own_gstr2b=found.not_own,
         repeated=registers.repeated,
         written_differently=written_differently(registers, pairs, not_matched),
-        documents=tuple(sorted({*(row.document_id for row in registers.rows), *found.statements})),
+        documents=tuple(sorted({*registers.behind, *found.statements})),
         not_matched=not_matched,
     )
 

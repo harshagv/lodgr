@@ -754,9 +754,12 @@ def test_table_4_a_5_is_unknown_while_a_suppliers_credit_note_is_not_matched(set
     assert result.remark.startswith(f"{registers} 1 supplier's credit note(s) in GSTR-2B are not matched")
     assert "Book them as reported" in result.remark and "by hand" in result.remark
     assert result.documents == ("g", "p", "s")
-    again, figs = draft(
-        settings, [*docs, stored("p2", "purchase_register", PURCHASES)]
-    )  # booked, uploaded again
+    booked = [*docs, stored("p2", "purchase_register", PURCHASES)]  # and uploaded again
+    assert draft(settings, booked)[0].missing == (
+        "document:p",
+        "document:p2",
+    )  # ISS-0115: either could be right
+    again, figs = draft(settings, [doc for doc in booked if doc[0].id != "p"])  # the old one is withdrawn
     assert (again.missing, again.remark) == ((), registers)
     assert amounts(figs, "4(A)(5)") == ["0.00", "81.00", "81.00", "0.00"]
 

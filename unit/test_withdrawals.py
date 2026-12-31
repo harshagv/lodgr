@@ -648,7 +648,7 @@ def test_the_reason_is_stored_masked_and_a_client_user_never_sees_it_or_who(
 
 
 def test_every_finding_an_uploaded_file_can_leave_stuck_names_withdrawal_as_a_way_out() -> None:
-    stuck = [REGISTER_FIX["document_differs"], REGISTER_FIX["not_on_later_register"]]
+    stuck = [REGISTER_FIX["document_differs"], REGISTER_FIX["not_on_every_register"]]
     stuck += [STATEMENT_FIX["balances_do_not_run_on"], STATEMENT_FIX["repeat_not_settled"]]
     for fix in stuck:
         assert "partner or manager can withdraw" in fix
