@@ -29,7 +29,7 @@ related:
 - ISS-0029
 severity: low
 needs_human: false
-claimed_by: null
+claimed_by: fixer-79
 attempts: []
 notes: |
   Team 2, 2026-12-31. Found while checking a note of fixer-67, that TRUNCATE is not refused on PostgreSQL. Not a duplicate: no issue, open or resolved, is
