@@ -39,8 +39,9 @@ Rules (Team 1, 2026-12-31)
      is cleared again; it then stands beside ``differs_from_computation`` or ``untraced``.
 4. **Nothing else changes.** No amount, status, outcome, ``missing`` or note is another one because of the flag. It is in the
    version (a new flag is new content), the dry run and the export, as every flag is.
-5. **When.** A draft says what was so when it was made. A file uploaded later flags nothing until the return is drafted again;
-   one that Intake recognises later, or that is withdrawn, is out of the next draft.
+5. **When.** A draft says what was so when it was made. A file uploaded later flags nothing until the return is drafted again:
+   until then the return lists it (tests/scenarios/test_documents_after_the_draft.py). One that Intake recognises later, or that is
+   withdrawn, is out of the next draft.
 6. **A file that only this flag cites was not used** (tests/scenarios/test_document_withdrawal.py items 5 and 6): no figure rests
    on it and it is no reason for an unknown one. Withdrawing it does not stop a return in review or an approved one, and flags
    no past result. Otherwise clearing away one old letter would stop every return of the client that was approved
@@ -83,6 +84,7 @@ from tests.m3_support import (
     SALES_REGISTER,
     Firm,
     bring_to,
+    but_later,
     draft_payload,
     edit,
     expected,
@@ -198,7 +200,7 @@ def test_unknown_file_is_a_red_flag_the_approver_acknowledges(
     assert _amounts(before) == want
 
     letter = drafts.upload(LETTER_NAME, LETTER)
-    assert drafts.now() == before
+    assert but_later(drafts.now()) == but_later(before)
     flagged = drafts.draft([letter])
     assert _amounts(flagged) == want
     assert flagged_fields(flagged) == sorted({*flagged_fields(before), drafts.first})

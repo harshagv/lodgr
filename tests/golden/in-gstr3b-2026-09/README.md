@@ -348,6 +348,15 @@ figure changes because of it.
 | 23 | the amounts of 21 and 22 changed by hand; then cleared, the whole files uploaded, the two others withdrawn, drafted again | the flags stay, beside `differs_from_computation`; then `expected/gstr3b_draft.json`, no flag | what a draft found stays true of it |
 | 24 | registers with one Total or another changed | flagged: 70,801.01 for 70,800.00; `11800`, `11800.` or nothing in the last line, where all else has two decimals; `as agreed`; -70,800.00 on an invoice. Not flagged: 70,801.00 for 70,800.00; 1,60,000.00 on both lines of HSR/0102 (1,18,000.00 + 42,000.00), also when another supplier has an invoice with the same number; no Total at all; a file that a spreadsheet wrote (`218890.59`, `283200`) | one rupee is what rounding does, and the invoice's total is what many programs repeat. How a Total is written says something only in the last line, because a cut shows only there |
 
+**Files that came after the draft** (rules and cases: `tests/scenarios/test_documents_after_the_draft.py`). The user decided on 2027-01-01 that the
+return lists them. The list, `later_documents`, stands beside the version: it changes no figure, it is not a flag, and it stops nothing.
+
+| | Uploaded | Return | Why |
+|---|---|---|---|
+| 25 | Hosur Road's register, the golden purchase register and GSTR-2B; drafted; a day later Peenya's register | 3.1(a) stays **2,20,000.00 / 20,000.00 / 7,200.00 / 7,200.00** in review, approved and exported, as before, and now lists one sales register that came later. Reopened and drafted again: **3,12,345.60 / 20,000.00 / 15,511.10 / 15,511.10**, nothing listed | example 1 of "Several sales registers for one month": without Peenya 2 x 8,311.10 = 16,622.20 of tax is missing, and nothing said so |
+| 26 | after the golden draft: the same sales register again, Peenya's, purchases of September, the GSTR-2B from before SS/26-27/0451 was filed, a purchase register with letters for zeros, a letter; and registers of October and August only, August's GSTR-2B, a bank statement, a Tally export | the first six are listed, the last five are not. A register with one line of August and one of October is not listed either, but it is when it breaks off inside its last Total (`23600.0`) | a new draft would read or flag the first six. The others have nothing of September. What the one that breaks off has lost may have been of September, and a new draft flags it |
+| 27 | Peenya's register between the request of a draft and its run; the second part of the purchases (YD/26/3344, IGST 1,400.00) while the draft reads its first file | Peenya's sales are in the figure and not listed. IGST is 45,000.00 and the second part listed, or 46,400.00 and it is not | a file is in the draft or on the list, never in neither and never in both |
+
 ## Judgements a CA must confirm
 
 1. 4(A)(5) claims only ITC on which the books and GSTR-2B agree exactly; the portal would

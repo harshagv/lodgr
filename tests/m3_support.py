@@ -142,7 +142,7 @@ Interfaces (defined by Team 1 for M3; Team 3 builds them)
      {"return_id", "client_id", "form", "jurisdiction", "period": "<start>/<end>",
       "state": "draft" | "in_review" | "approved" | "exported",
       "version": "<64 hex>", "outcome": "ok" | "unknown", "missing": [...], "notes": [note, ...] | null,
-      "content": {...}, "prepared_by": [user_id, ...],
+      "later_documents": [entry, ...] | null, "content": {...}, "prepared_by": [user_id, ...],
       "dry_runs": [{"dry_run_id", "version", "export_sha256"}],
       "approvals": [approval record], "exports": [export record]}
 
@@ -236,6 +236,10 @@ Interfaces (defined by Team 1 for M3; Team 3 builds them)
      not of a figure they are about, no step of the workflow, no upload, withdrawal or refused redraft.
    - null: the last draft was made before notes were kept, and nobody knows whether there was something to say. An empty
      list says that there was nothing.
+   ``later_documents`` (the user's decision of 2027-01-01; rules and cases in tests/scenarios/test_documents_after_the_draft.py) is
+   the client's files that came after the last draft and that a new one would read or flag, each ``{"document_id", "doc_type",
+   "uploaded_at", "message"}``. It stands beside ``content`` as ``notes`` does, in every state, and stops nothing. null: the last
+   draft was made before this was kept.
 
 7. Workflow: prepare -> dry run -> review -> approve -> execute (all with a bearer token; roles that
    may prepare = partner, manager, preparer, article; ``viewer`` may only read; ``client`` users
@@ -940,9 +944,15 @@ def lacks(task: dict[str, Any], ret: dict[str, Any], missing: list[str]) -> None
     assert ret["version"] == sha256_hex(canonical_bytes(ret["content"]))
 
 
+def but_later(ret: dict[str, Any]) -> dict[str, Any]:
+    """The return without ``later_documents``: all that a file which comes after the draft leaves as it is."""
+    return {k: v for k, v in ret.items() if k != "later_documents"}
+
+
 def but_notes(ret: dict[str, Any]) -> dict[str, Any]:
-    """The return without ``notes``, to compare it across an upgrade: an older installation kept none (ISS-0106)."""
-    return {k: v for k, v in ret.items() if k != "notes"}
+    """The return without ``notes`` and ``later_documents``, to compare it across an upgrade: an older installation kept
+    neither (ISS-0106; tests/scenarios/test_documents_after_the_draft.py)."""
+    return {k: v for k, v in but_later(ret).items() if k != "notes"}
 
 
 class September:

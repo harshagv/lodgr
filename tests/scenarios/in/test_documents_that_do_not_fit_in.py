@@ -59,6 +59,7 @@ from tests.m3_support import (
     PURCHASE_REGISTER,
     SALES_REGISTER,
     September,
+    but_later,
     expected,
     figures,
     finish,
@@ -125,7 +126,7 @@ def test_registers_that_do_not_fit_are_a_red_flag_the_approver_acknowledges(harn
 
     sales, books = ["sales.csv", OTHER_SALES], ["books-1.csv", "books-1-b.csv", "books-1-c.csv"]
     september.upload([OTHER_SALES, *books[1:]])
-    assert september.now() == golden, "a draft says what was so when it was made"
+    assert but_later(september.now()) == but_later(golden), "a draft says what was so when it was made"
     drafted = september.draft([*sales, *books])
     at = {SALES: [september.ids[x] for x in sales], ITC: [september.ids[x] for x in books]}
     for message in says_of_files(drafted, CODE, at):

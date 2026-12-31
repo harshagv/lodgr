@@ -173,6 +173,9 @@ TABLES_BEFORE_ISS_0066 = TABLES_BEFORE_ISS_0081 | {"return_computations", "task_
 TABLES_BEFORE_ISS_0065 = TABLES_BEFORE_ISS_0066 | {"return_missing"}
 # The tables of main 3321aff, the last code that kept no note with a return (ISS-0106).
 TABLES_BEFORE_ISS_0106 = TABLES_BEFORE_ISS_0065 | {"return_figure_documents"}
+# The tables of main 8b0525d, the last code that did not list the files that came after a draft
+# (tests/scenarios/test_documents_after_the_draft.py).
+TABLES_BEFORE_LATER_DOCUMENTS = TABLES_BEFORE_ISS_0106 | {"return_notes"}
 
 
 def _without_tables_added_since(h: Harness, tables: frozenset[str]) -> int:
@@ -216,6 +219,12 @@ def upgraded_from_before_iss_0106(h: Harness) -> None:
     """Returns drafted until now have no record of what their draft noted."""
     dropped = _without_tables_added_since(h, TABLES_BEFORE_ISS_0106)
     assert dropped, "what a draft noted needs a table of its own (ISS-0106)"
+
+
+def upgraded_from_before_later_documents(h: Harness) -> None:
+    """Returns drafted until now have no record of the files their draft was told of."""
+    dropped = _without_tables_added_since(h, TABLES_BEFORE_LATER_DOCUMENTS)
+    assert dropped, "which files a draft was told of needs a table of its own (later_documents)"
 
 
 def without_tables_since_iss_0096(h: Harness) -> None:
