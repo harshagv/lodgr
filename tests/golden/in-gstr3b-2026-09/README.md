@@ -357,6 +357,15 @@ return lists them. The list, `later_documents`, stands beside the version: it ch
 | 26 | after the golden draft: the same sales register again, Peenya's, purchases of September, the GSTR-2B from before SS/26-27/0451 was filed, a purchase register with letters for zeros, a letter; and registers of October and August only, August's GSTR-2B, a bank statement, a Tally export | the first six are listed, the last five are not. A register with one line of August and one of October is not listed either, but it is when it breaks off inside its last Total (`23600.0`) | a new draft would read or flag the first six. The others have nothing of September. What the one that breaks off has lost may have been of September, and a new draft flags it |
 | 27 | Peenya's register between the request of a draft and its run; the second part of the purchases (YD/26/3344, IGST 1,400.00) while the draft reads its first file | Peenya's sales are in the figure and not listed. IGST is 45,000.00 and the second part listed, or 46,400.00 and it is not | a file is in the draft or on the list, never in neither and never in both |
 
+**The red flag for a table without a figure** (rules and cases: `tests/scenarios/test_drafted_without_figure.py`). The user decided on 2027-01-01
+that other empty tables that are filled in by hand have a flag as well. `drafted_without_figure` stands on the first figure of the
+table, says why Lodgr had none, and is still there when the amounts are entered.
+
+| | Uploaded | Draft | Why |
+|---|---|---|---|
+| 28 | the golden sales register and GSTR-2B, and the purchase register without the credit note SS/CN/0032 (line 6; CGST = SGST 900.00) | 4(A)(5) has **no figure**, as before; its IGST has the flag, for that credit note's line in the GSTR-2B. Entered by hand: 46,400.00 / 9,000.00 / 9,000.00 / 0.00, together 64,400.00, and **the flag is still there** in the approval and the export. Cleared, the golden register uploaded, the other one withdrawn, drafted again: **46,400.00 / 8,100.00 / 8,100.00 / 0.00**, together 62,600.00, no flag | what the invoices come to is 1,800.00 too much. Before this rule the approver saw four amounts entered by hand, and nothing of the credit note |
+| 29 | files that come and go | the flag says: no sales register; no purchase register; no GSTR-2B; two of these; a document that awaits a ruling, for its line; a credit note that the books have with other amounts (9,000.00 for 10,000.00), for both lines; no GSTIN on record; no rule in effect (March 2026). It is not on a table that is empty for files that do not fit together or cannot be read | these have flags of their own |
+
 ## Judgements a CA must confirm
 
 1. 4(A)(5) claims only ITC on which the books and GSTR-2B agree exactly; the portal would

@@ -58,8 +58,9 @@ Interface (Team 1, 2026-12-23)
    used a register that only makes others fit (sales: tests/scenarios/in/test_sales_registers_in.py item 11; purchases:
    tests/scenarios/in/test_itc_match_in.py, "Which registers a return used"). A document that only has lines of other periods was not used, with one exception, "A statement that
    settled a balance" below. Nor was a file that only a red flag of a return cites, ``document_not_read``,
-   ``documents_do_not_fit`` or ``total_is_not_the_sum`` (tests/scenarios/test_documents_not_read.py rule 6,
-   tests/scenarios/in/test_documents_that_do_not_fit_in.py rule 6, tests/scenarios/in/test_register_totals_in.py rule 6). For a return this is its current
+   ``documents_do_not_fit``, ``total_is_not_the_sum`` or ``drafted_without_figure`` (rule 6 of tests/scenarios/test_documents_not_read.py,
+   tests/scenarios/in/test_documents_that_do_not_fit_in.py, tests/scenarios/in/test_register_totals_in.py and
+   tests/scenarios/test_drafted_without_figure.py). For a return this is its current
    version, for an export record the version exported; what a version still uses once figures were entered by hand is
    in item 6, "Figure by figure".
    It is worked out when it is read, so no order of withdrawal and run can miss one. Outcome, summary,

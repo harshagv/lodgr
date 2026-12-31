@@ -23,6 +23,7 @@ from tests.m3_support import (
     SALES_REGISTER,
     approve,
     audit_rows,
+    but_why,
     dry_run,
     edit,
     expected,
@@ -129,7 +130,8 @@ def test_an_unknown_figure_blocks_review_until_entered_and_flagged(harness: Harn
     ret = ok(edit(harness, firm.preparer, return_id, ret["version"], entered), 200, "enter ITC")
     fig = figures(ret)["4(A)(5).integrated_tax"]
     assert (fig["status"], fig["amount"], fig["computed_amount"]) == ("preparer_entered", "46400.00", None)
-    assert [f["code"] for f in fig["flags"]] == ["untraced"]
+    # Beside it, once built, the flag that says why there was no figure (tests/scenarios/test_drafted_without_figure.py).
+    assert [f["code"] for f in fig["flags"] if f["code"] != "drafted_without_figure"] == ["untraced"]
     assert fig["lineage"] == [
         {"user_id": firm.preparer.user_id, "note": "from the GSTR-2B PDF the client emailed"}
     ]
@@ -223,7 +225,7 @@ def test_clearing_a_hand_set_figure_allows_a_redraft(harness: Harness) -> None:
     )
     assert cleared["version"] != ret["version"] and cleared["state"] == "draft"
     assert cleared["prepared_by"] == [firm.preparer.user_id, firm.article.user_id]
-    figs = figures(cleared)
+    figs = figures({"content": but_why(cleared["content"])})
     golden_31c = next(f for f in EXPECTED["figures"] if f["field"] == "3.1(c).taxable_value")
     assert (figs["3.1(c).taxable_value"]["status"], figs["3.1(c).taxable_value"]["amount"]) == (
         "computed",

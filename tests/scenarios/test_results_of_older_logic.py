@@ -449,12 +449,13 @@ FLAG_CODES: dict[str, dict[str, int]] = {
     "untraced": {"GSTR-3B": 1, "BAS": 1},
     "gst_coding_mismatch": {"BAS": 1},
     "gst_coding_unchecked": {"BAS": 1},
-    # Files that Lodgr cannot read, files that contradict each other (2026-12-31), and register lines whose Total is not the sum
-    # (2027-01-01): not built yet, 2 is ISS-0105. Built together, one number is enough for all of them; for one that is
-    # built later the number is raised once more, and its line here first.
+    # Files that Lodgr cannot read, files that contradict each other (2026-12-31), register lines whose Total is not the sum, and why a
+    # table had no figure (2027-01-01): not built yet, 2 is ISS-0105. Built together, one number is enough for all of
+    # them; for one that is built later the number is raised once more, and its line here first.
     "document_not_read": {"GSTR-3B": 3, "BAS": 2},
     "documents_do_not_fit": {"GSTR-3B": 3},
     "total_is_not_the_sum": {"GSTR-3B": 3},
+    "drafted_without_figure": {"GSTR-3B": 3, "BAS": 2},
     "tax_head_place_of_supply_mismatch": {"GSTR-3B": 4},  # ISS-0038, not built yet; 3 is those above
 }
 

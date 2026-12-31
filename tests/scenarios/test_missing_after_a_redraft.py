@@ -7,10 +7,12 @@ edits"; the user's decision of 2026-12-23 in ISS-0062 (item 7: figures a withdra
 may be entered by hand).
 Golden: in-gstr3b-2026-09, in-reco-2026q2, au-bas-2026q1.
 
-A version is the hash of the figures, and unknown figures look the same whatever is missing. So these
-drafts give a version the return had before, while what they lack is something else. The exception are files that could
-not be read or that do not fit together: these are red flags too (tests/scenarios/test_documents_not_read.py,
-tests/scenarios/in/test_documents_that_do_not_fit_in.py), and a flag names its files, so the version is another one.
+Unknown figures look the same whatever is missing. So these drafts have the figures the return had before, while what they
+lack is something else, and ``missing`` cannot be told from the figures. A red flag says why a table has no figure (decided on
+2027-01-01: tests/scenarios/test_drafted_without_figure.py); once that is built, only a draft that lacks the same gives the same version.
+So the cases compare what is left without that flag (``but_why``). Files that could not be read or that do not fit together have
+flags of their own, which name them (tests/scenarios/test_documents_not_read.py,
+tests/scenarios/in/test_documents_that_do_not_fit_in.py).
 """
 
 from __future__ import annotations
@@ -32,6 +34,7 @@ from tests.m3_support import (
     September,
     bring_to,
     but_notes,
+    but_why,
     edit,
     finish,
     get_return,
@@ -93,15 +96,18 @@ IN_CASES: dict[str, list[Step]] = {
 def test_a_redraft_says_what_is_missing_now(harness: Harness, case: str) -> None:
     """Golden: in-gstr3b-2026-09. Sources: CLAUDE.md non-negotiable 5; ISS-0066, point 1. September is drafted more than
     once while documents come and go. Each time the return lacks exactly what that draft's task says. The last
-    draft gives a version the return had before, and it is that version: the same figures, the same hash."""
+    draft has the figures of the first; where it also lacks the same, it is the same version."""
     steps = IN_CASES[case]
     september = September(harness, FILES, [])
-    versions = []
+    drafts = []
     for upload, gone, missing in steps:
         september.upload(upload)
         september.withdraw(gone)
-        versions.append(september.draft(missing)["version"])
-    assert versions[-1] == versions[0], "the case is about a version that comes again"
+        drafts.append(september.draft(missing))
+    first, last = drafts[0], drafts[-1]
+    assert but_why(last["content"]) == but_why(first["content"]), "the case is about figures that come again"
+    if last["missing"] == first["missing"]:
+        assert last["version"] == first["version"]
 
 
 class Quarter:
@@ -134,8 +140,9 @@ def test_a_redraft_of_a_bas_says_what_is_missing_now(
     quarter = Quarter(harness_factory(LODGR_SIM_URL=start_simulator(golden(AU_DATASET) / "sim")))
     first = quarter.draft(None, NO_ORGANISATION)
     if between == "a-complete-draft":
-        assert quarter.draft("karri-joinery", [])["version"] != first["version"]
-    assert quarter.draft("no-such-organisation", NO_ANSWER)["version"] == first["version"]
+        assert but_why(quarter.draft("karri-joinery", [])["content"]) != but_why(first["content"])
+    last = quarter.draft("no-such-organisation", NO_ANSWER)
+    assert but_why(last["content"]) == but_why(first["content"])
 
 
 # -- 2. edited after that --------------------------------------------------------------------------
@@ -151,7 +158,7 @@ def test_figures_entered_after_the_redraft_lift_the_flag(harness: Harness) -> No
     first = september.draft(NO_GSTR2B)
     september.upload(gone)
     drafted = september.draft(ISD)
-    assert drafted["version"] == first["version"]
+    assert but_why(drafted["content"]) == but_why(first["content"])
     september.withdraw(gone)
     ret = september.now()
     september.says(ret, ISD, gone)
@@ -181,8 +188,9 @@ def test_an_edit_after_the_redraft_does_not_bring_the_flag_back(harness: Harness
     september = September(harness, FILES, [*BOOKS, "isd.json"])
     first = september.draft(ISD)
     september.withdraw(["isd.json"])
-    assert september.draft(NO_GSTR2B)["version"] == first["version"]
-    one, *others = unknown_fields(first)
+    second = september.draft(NO_GSTR2B)
+    assert but_why(second["content"]) == but_why(first["content"])
+    one, *others = unknown_fields(second)
 
     september.says(september.enter([one]), NO_GSTR2B, [])
     september.upload([GSTR2B])
@@ -193,15 +201,15 @@ def test_an_edit_after_the_redraft_does_not_bring_the_flag_back(harness: Harness
     september.says(september.clear([one]), NO_GSTR2B, [])
     cleared = september.clear(others)
     september.says(cleared, NO_GSTR2B, [])
-    assert (cleared["version"], cleared["content"]) == (first["version"], first["content"])
+    assert (cleared["version"], cleared["content"]) == (second["version"], second["content"])
     assert unknown_fields(september.draft([])) == []
 
 
 def test_the_same_entry_after_another_draft_lacks_what_that_draft_lacks(harness: Harness) -> None:
-    """Golden: in-gstr3b-2026-09. Sources: tests/m3_support.py item 6 (a version is the hash of its content); ISS-0066. A
-    figure is entered into a draft that lacks a GSTR-2B and cleared again; one arrives that awaits a ruling, and the
-    return is drafted again. The same entry then gives the same version as the first time, but what it lacks
-    is the ruling, and it is flagged once that GSTR-2B is withdrawn."""
+    """Golden: in-gstr3b-2026-09. Sources: tests/m3_support.py item 6; ISS-0066. A figure is entered into a draft that lacks a GSTR-2B
+    and cleared again; one arrives that awaits a ruling, and the return is drafted again. The same entry then gives the
+    same figures as the first time, but what it lacks is the ruling, and it is flagged once that GSTR-2B is
+    withdrawn."""
     september = September(harness, FILES, BOOKS)
     one = unknown_fields(september.draft(NO_GSTR2B))[0]
     entered = september.enter([one])
@@ -210,7 +218,7 @@ def test_the_same_entry_after_another_draft_lacks_what_that_draft_lacks(harness:
     september.upload(["isd.json"])
     september.draft(ISD)
     again = september.enter([one])
-    assert (again["version"], again["content"]) == (entered["version"], entered["content"])
+    assert but_why(again["content"]) == but_why(entered["content"])
     september.says(again, ISD, [])
     september.withdraw(["isd.json"])
     september.says(september.now(), ISD, ["isd.json"])

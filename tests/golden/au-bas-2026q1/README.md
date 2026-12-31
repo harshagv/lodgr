@@ -116,6 +116,19 @@ the client of this data set. The BAS keeps every amount of `expected/bas_draft.j
 A BAS takes no figure from an uploaded file, so the flag never means that one of its three figures lacks something that
 was uploaded. It says that the client sent a file nobody has looked at.
 
+## Labels without a figure (added 2027-01-01)
+
+Decided by the user on 2027-01-01 for tables that are filled in by hand; Team 1 ruled that it holds for the labels of a BAS too. The
+rules and the case are in `tests/scenarios/test_drafted_without_figure.py`. Example 6: the client's Xero organisation is not on record, so G1, 1A
+and 1B have no figure. G1, the first of them, carries the red flag `drafted_without_figure`, which says so. The amounts of
+`expected/bas_draft.json` are entered by hand (21,450.00, 1,800.00, 532.00): the flag is still there, beside `untraced`, although the amounts
+are right, because Lodgr never saw where they come from. With the organisation on record and the amounts cleared the BAS is
+drafted again, and it is `expected/bas_draft.json`, with the flag on 1B that is there anyway.
+
+Example 7: the first purchase (1,320.00, GST 120.00) is a refund of 13,200.00 with GST 1,200.00 instead. 1B would be 532.05 - 120.00 -
+1,200.00 = -787.95, and no rule says how to report a total below zero, so 1B has no figure, as before, and now the flag. G1 and 1A
+have theirs and no flag.
+
 ## Judgements a CPA must confirm
 
 1. The bank fee (#4) coded INPUT on an input-taxed account: whether 2.00 is claimable is the

@@ -126,7 +126,10 @@ def _golden_amounts(jurisdiction: str) -> dict[str, str | None]:
 
 
 def _codes(ret: dict[str, Any], field: str) -> list[str]:
-    return sorted(flag["code"] for flag in figures(ret)[field]["flags"])
+    """The red flags of a figure, but for the one that says why it was unknown (tests/scenarios/test_drafted_without_figure.py)."""
+    return sorted(
+        code for code in (x["code"] for x in figures(ret)[field]["flags"]) if code != "drafted_without_figure"
+    )
 
 
 def _assert_flag(ret: dict[str, Any], field: str, files: list[str]) -> None:

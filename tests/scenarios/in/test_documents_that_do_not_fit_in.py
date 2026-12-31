@@ -22,8 +22,9 @@ Rules (Team 1, 2026-12-31)
    - Table 3.1: sales registers (tests/scenarios/in/test_sales_registers_in.py);
    - Table 4(A)(5): purchase registers (tests/scenarios/in/test_itc_match_in.py, "Several purchase registers"), or different GSTR-2Bs for one
      month. The portal makes one, so at least one of them is not it, and an approver has to know that as well.
-   - Not where a table is empty for another reason: a file that cannot be read (``document_not_read``), nothing uploaded, a credit note that
-     is not matched, a document that awaits a ruling. A BAS takes no figure from an upload, so it never has the flag.
+   - Not where a table is empty for another reason: a file that cannot be read (``document_not_read``), or nothing uploaded, a credit note
+     that is not matched, a document that awaits a ruling (``drafted_without_figure``, decided on 2027-01-01:
+     tests/scenarios/test_drafted_without_figure.py). A BAS takes no figure from an upload, so it never has this flag.
 2. **The flag.** ``{"code": "documents_do_not_fit", "message", "lineage"}``, one for each table. ``lineage`` has exactly the files that
    ``missing`` names for the table, each ``{"document_id", "locator": "file"}``. ``message`` says how many they are and what to do: of
    registers what tests/scenarios/in/test_sales_registers_in.py item 12 a to c says, since who approves can also withdraw; of GSTR-2Bs that those
@@ -42,8 +43,7 @@ Rules (Team 1, 2026-12-31)
    step, and the flag stays, because it says what the draft found. Cases: tests/scenarios/test_flagged_return_refusals.py,
    ``test_figures_the_document_only_made_unknown_can_be_entered_by_hand``.
 
-NOT COVERED: the other reasons in rule 1. Once the amounts are entered by hand they leave only ``untraced``, as before. A match on its own
-has no flags: its outcome is ``unknown``, and ``missing`` and ``register_findings`` say why.
+NOT COVERED: a match on its own has no flags. Its outcome is ``unknown``, and ``missing`` and ``register_findings`` say why.
 """
 
 from __future__ import annotations
@@ -156,8 +156,8 @@ def test_the_flag_is_about_files_that_contradict_each_other_and_no_others(harnes
     and a purchase register has letters for zeros. One figure has both flags, each for its own files, and Table 4(A)(5) has neither,
     though it is empty. Then the purchase registers are right, and an older GSTR-2B is beside September's: the table is empty
     because these two do not fit, and the flag says so. Peenya's sales register has come as well; it fits with both others and is not
-    named. With both GSTR-2Bs withdrawn 4(A)(5) is empty because there is none, and has no flag; nor has Table 3.1 once there is one
-    sales register."""
+    named. With both GSTR-2Bs withdrawn 4(A)(5) is empty because there is none, so its flag is another one
+    (tests/scenarios/test_drafted_without_figure.py); and Table 3.1 has none once there is one sales register."""
     sales, statements = ["sales.csv", OTHER_SALES], [GSTR2B, "older-2b.json"]
     unread = ["books-1-letters-for-zeros.csv", "letter.csv"]
     september = September(harness, FILES, [*sales, *unread, "books-2.csv", GSTR2B])
@@ -178,7 +178,8 @@ def test_the_flag_is_about_files_that_contradict_each_other_and_no_others(harnes
 
     september.withdraw([OTHER_SALES, "peenya.csv", *statements])
     ret = september.draft(["document.gstr2b"])
-    assert flagged_fields(ret) == []
+    says_of_files(ret, CODE, {})
+    assert SALES not in flagged_fields(ret)
     assert _amounts(ret) == {f: None if f.startswith("4(A)(5)") else a for f, a in GOLDEN.items()}
 
 

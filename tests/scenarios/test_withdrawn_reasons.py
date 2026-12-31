@@ -27,6 +27,7 @@ from tests.m3_support import (
     September,
     bring_to,
     but_notes,
+    but_why,
     edit,
     export_again,
     exported_files,
@@ -298,7 +299,7 @@ def test_a_document_that_gave_one_figure_and_left_another_unknown_stays(harness:
 def test_a_redraft_in_between_has_reasons_of_its_own(harness: Harness) -> None:
     """Golden: in-gstr3b-2026-09. Sources: decision 7; item 6 (the last draft decides). A GSTR-2B awaits a ruling and
     figures are entered and cleared. It is withdrawn, the same statement comes again, saved anew, and the redraft gives the
-    very same version. From then on only the new one can flag it: withdrawn, it is named until all four figures are
+    very same figures. From then on only the new one can flag it: withdrawn, it is named until all four figures are
     entered, and again once one is cleared."""
     september = September(harness, FILES, ["sales.csv", "rcm-books.csv", "rcm-2b.json"])
     first = september.draft([RULING])
@@ -308,7 +309,7 @@ def test_a_redraft_in_between_has_reasons_of_its_own(harness: Harness) -> None:
     september.withdraw(["rcm-2b.json"])
     gone = ["rcm-2b-again.json"]
     september.upload(gone)
-    assert september.draft([RULING])["version"] == first["version"]
+    assert but_why(september.draft([RULING])["content"]) == but_why(first["content"])
     september.withdraw(gone)
     september.says(september.now(), [RULING], gone)
     september.says(september.enter(unknown[:3]), [RULING], gone)

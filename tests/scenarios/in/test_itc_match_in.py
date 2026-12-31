@@ -83,7 +83,8 @@ asked what Table 4(A)(5) should show then: "No figure, with reason".
 - **The way on,** in the note's ``suggested_fix`` and in the summary: book it as the supplier reported it (GSTIN,
   number, date, amounts), upload the register again, have a partner or manager withdraw the one it replaces (the two
   differ, "Several purchase registers" below) and run again; or enter 4(A)(5) by hand, which is flagged ``untraced`` and has to be
-  acknowledged, as ever. The advice says that a credit note reduces the credit, and never what is right for an invoice
+  acknowledged, as ever; the flag ``drafted_without_figure`` still says why there was none
+  (tests/scenarios/test_drafted_without_figure.py). The advice says that a credit note reduces the credit, and never what is right for an invoice
   only, that its ITC is held or not taken until both agree. A note dated outside the period (reported late by the
   supplier) cannot be matched by booking it, as only register rows dated in the period are compared: its advice is to
   enter the figure by hand.

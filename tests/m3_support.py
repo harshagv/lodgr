@@ -188,7 +188,9 @@ Interfaces (defined by Team 1 for M3; Team 3 builds them)
      the files in ``lineage``; rules in tests/scenarios/in/test_documents_that_do_not_fit_in.py), ``total_is_not_the_sum``
      (GSTR-3B: lines of a register whose Total is not the sum of their amounts, as when a file was cut short; on the first
      figure of the register's table, known or not, the lines in ``lineage``; the user's decision of 2027-01-01, rules in
-     tests/scenarios/in/test_register_totals_in.py).
+     tests/scenarios/in/test_register_totals_in.py), ``drafted_without_figure`` (why a table or a BAS had no figure for any other reason;
+     on the first figure that has none, also once its amounts are entered by hand; the user's decision of 2027-01-01, rules in
+     tests/scenarios/test_drafted_without_figure.py).
      Never a silent number:
      every non-null ``amount`` is either equal to ``computed_amount`` or flagged.
    ``not_prepared``: the rows/labels this pass does not draft (GSTR-3B 3.1(d), 3.1.1, 3.2, 4(A)(1)-
@@ -942,6 +944,16 @@ def lacks(task: dict[str, Any], ret: dict[str, Any], missing: list[str]) -> None
     assert ret["missing"] == missing, "the return says something else is missing than its draft did"
     assert ret["outcome"] == task["outcome"] == ("unknown" if missing else "ok")
     assert ret["version"] == sha256_hex(canonical_bytes(ret["content"]))
+
+
+def but_why(content: dict[str, Any]) -> dict[str, Any]:
+    """``content`` without the red flag that says why a table had no figure: what two drafts still have in common that lack
+    different things (tests/scenarios/test_drafted_without_figure.py rule 5)."""
+    found = [
+        f | {"flags": [x for x in f["flags"] if x["code"] != "drafted_without_figure"]}
+        for f in content["figures"]
+    ]
+    return content | {"figures": found}
 
 
 def but_later(ret: dict[str, Any]) -> dict[str, Any]:
