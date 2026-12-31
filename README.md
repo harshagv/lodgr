@@ -70,6 +70,11 @@ unchanged. Startup and `make check-config` refuse a value that is not a whole nu
 reverse proxy in front must allow at least this limit and the upload's 25 MB + 64 KiB (for nginx,
 `client_max_body_size 26m`; its default, 1m, would refuse large documents before Lodgr sees them).
 
+**What a body cannot hold.** A NUL character, half of a character (an emoji cut in two), a number that JSON does
+not have (`NaN`, `Infinity`, `1e999`), or lists and objects nested more than 100 deep: on every route the answer is
+`422`, whatever the database, and nothing is done. It names the field and does not repeat what was refused. The
+errors of any invalid body have `type`, `loc` and `msg`; since December 2026 no longer `input` and `ctx`.
+
 **Logs.** PAN, Aadhaar, TFN and bank account numbers and API tokens are masked in all that the API server
 and the worker write: the line of each request, errors and warnings, also in lower case, with other spaces or
 dashes, or percent-encoded. An error is logged in its own words, and names in them are not masked, so treat

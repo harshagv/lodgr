@@ -236,13 +236,6 @@ class WithdrawalRequest(BaseModel):
 
     reason: Reason
 
-    @field_validator("reason")
-    @classmethod
-    def _storable(cls, reason: str) -> str:
-        if "\x00" in reason:
-            raise ValueError("reason must not contain a NUL character")
-        return reason
-
 
 class DocumentUploaded(BaseModel):
     """Response of ``POST /api/clients/{client_id}/documents``."""

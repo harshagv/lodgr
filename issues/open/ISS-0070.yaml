@@ -46,3 +46,26 @@ notes: |
   upload; an id with a NUL in an address is answered 404, word for word as an unknown one. The same on both databases, so the case fails on SQLite too: there the text is
   stored today. TWO MORE FIELDS than in the issue: a figure's note and a client's profile take a NUL today, as they are stored escaped; they are refused like the rest, so
   that there is one rule. Ids and bodies are one case, as the case about ids alone would fail on PostgreSQL only and the two runs have to agree.
+
+  FIXER-79 (2026-12-31, branch fix/ISS-0070-text-that-nothing-can-store, together with ISS-0067): built to the rule above, in one place, app/storable.py.
+  - BODIES: unfit() looks through a JSON body as it was sent, every text, key and number, before the schemas see it. It is the last dependency of every route with a
+    body, so the token is checked first. Every route gets it from its class (app.router.route_class): one that is added later has it by itself, which a unit test tries.
+  - ADDRESSES: the same class gives the route a character that no id has (U+FFFD) in place of a NUL, so the lookup finds nothing and answers in the route's own words.
+  - AN UPLOAD's filename and kind go through unfit() too. A filename that the charset named by the request cannot read is 422; it was 500.
+  - WithdrawalRequest's own check is gone, as this one covers it.
+  UNIT TESTS: unit/test_storable.py is new; none changed.
+
+  CHECKED (scripts not committed):
+  - 10,000 random requests, on SQLite and on PostgreSQL: text of some 30 scripts and ranges, emoji and control characters, as JSON escapes, UTF-8 and UTF-16, whole,
+    cut in two and with a NUL, in every text and key of every body, in filenames and in ids. Whole text is accepted, and a profile gives it back as it was sent; the
+    rest is 422 with the name of the field, and no row more in five tables.
+  - The server itself (uvicorn) with raw bytes: a NUL that is not percent-encoded, in the address or a header, is 400 before Lodgr sees it. The log has the line of the
+    request and nothing of the body.
+  - TIME AND MEMORY: the largest body (1 MiB) takes at most about 70 ms to look through, in a worker thread, and next to no memory. Bodies that are refused are
+    cheaper than before all the same, as the answer no longer repeats them: 1 MiB of numbers 66 ms instead of 736, 7 MB instead of 40.
+  - The code broken in 17 ways, for both issues: the unit tests catch all, the cases 8.
+
+  WHAT IS LEFT:
+  - A filename whose bytes are not UTF-8 is read as Latin-1 (Starlette does that), as before. So an emoji cut in the middle of its bytes there is stored as "ð" and
+    a control character, not refused: it cannot be told from a real Latin-1 name.
+  - The worker's own texts (app/queue.py complete and fail) are not looked at, as Team 2 notes above.

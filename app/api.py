@@ -41,6 +41,10 @@ tenant header, none) hold at most ``LODGR_API_MAX_UNIDENTIFIED_REQUESTS`` turns 
 request body over ``LODGR_API_MAX_BODY_BYTES`` (a declared ``Content-Length``, unread, or a chunked
 body once it passes it) is 413 with ``Connection: close``, nothing done; the document upload keeps
 its own cap (``_MAX_UPLOAD_BODY``, its own 413).
+
+What no text or number can be (ISS-0067, ISS-0070, app/storable.py): a body with a NUL character, half of a
+character, NaN or Infinity in it, or nested very deep, is 422 on every route, once it is known who asks. An id
+with a NUL is one that nothing has (404).
 """
 
 from __future__ import annotations
@@ -56,6 +60,7 @@ from typing import Annotated, Any
 
 import anyio.to_thread
 from fastapi import Depends, FastAPI, Header, HTTPException, Path, Query, Request, Response, status
+from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
 from pydantic import ValidationError
 from sqlalchemy import ColumnElement, case, func, select
@@ -66,7 +71,7 @@ from starlette.datastructures import UploadFile
 from starlette.formparsers import MultiPartException, MultiPartParser
 from starlette.responses import JSONResponse
 
-from app import __version__, admission, audit, identity, queue, withdrawals
+from app import __version__, admission, audit, identity, queue, storable, withdrawals
 from app.agents import AGENTS
 from app.config import Mode, Settings, check, load_settings
 from app.connectors import CONNECTORS
@@ -179,6 +184,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         unidentified=settings.api_max_unidentified_requests,
     )
     app.add_exception_handler(PoolTimeout, _database_busy)
+    app.add_exception_handler(RequestValidationError, storable.refused)
+    app.router.route_class = storable.Route  # every route below: no text or number that cannot be
     _routes(app)
     app.add_middleware(
         admission.AdmissionMiddleware,
@@ -652,10 +659,14 @@ async def _read_upload(request: Request, client_id: str) -> _Upload:
         form = await parser.parse()
     except MultiPartException as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, exc.message) from exc
+    except UnicodeError as exc:
+        raise _unprocessable("the name of the file cannot be read in the charset the request names") from exc
     try:
         upload, source = form.get("file"), form.get("source", "portal")
         if not isinstance(upload, UploadFile):
             raise _unprocessable("multipart part 'file' (the document) is required")
+        if found := storable.unfit({"filename": upload.filename, "content_type": upload.content_type}):
+            raise found.refusal()
         data = await upload.read()
         if len(data) > MAX_DOCUMENT_BYTES:
             raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, _TOO_LARGE)
