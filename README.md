@@ -71,11 +71,17 @@ reverse proxy in front must allow at least this limit and the upload's 25 MB + 6
 `client_max_body_size 26m`; its default, 1m, would refuse large documents before Lodgr sees them).
 
 **What a body cannot hold.** A NUL character, half of a character (an emoji cut in two), a number that JSON does
-not have (`NaN`, `Infinity`, `1e999`), or lists and objects nested more than 100 deep: on every route the answer is
-`422`, whatever the database, and nothing is done. It names the field and does not repeat what was refused.
+not have (`NaN`, `Infinity`, `1e999`), lists and objects nested more than 100 deep, or more than any route accepts:
+an object with more than 100 keys, a key whose name has more than 100 characters, more than 2,500 keys or 100,000
+items of lists in all. On every route the answer is `422`, whatever the database, and nothing is done. It names the
+first field where that is so and does not repeat what was refused; of a name that is too long it gives the beginning.
 Any other error in the form of a body has `type`, `loc` and `msg`; since December 2026 no longer `input` and `ctx`.
 What a route checks after that, such as the type of a task or the name of a figure, it answers in its own words,
 and those can name what was sent.
+
+**How many errors an answer names.** The first 100. If there are more, the last entry of the list has the type
+`more_errors` and says how many. Of a list in a client's profile only the first wrong item is looked for, and the
+last entry then says that there may be more.
 
 **Logs.** PAN, Aadhaar, TFN and bank account numbers and API tokens are masked in all that the API server
 and the worker write: the line of each request, errors and warnings, also in lower case, with other spaces or

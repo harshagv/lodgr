@@ -49,6 +49,9 @@ def _nested(depth: int) -> Any:
         [0, -1, 10**4000, 1.5, 1e308, True, False, None, {}, []],
         {"a": {"b": ["c", {"d": "e"}]}},
         _nested(storable.MAX_DEPTH),
+        {"n" * 97 + f"{i:03}": i for i in range(100)},  # as many keys, and as long, as an object may have
+        [[0] * 999] * 100,  # with the list around them, as many items as a body may have
+        [{"a": 1, "b": 2}] * 1250,  # and as many keys
     ],
 )
 def test_ordinary_values_are_fit(value: Any) -> None:
@@ -68,6 +71,11 @@ def test_ordinary_values_are_fit(value: Any) -> None:
         ({"a": [{HALF: 1}]}, "text_not_unicode", ("a", 0)),
         (_nested(storable.MAX_DEPTH + 1), "nested_too_deep", (0,)),
         ({"a": {"b": _nested(5000)}}, "nested_too_deep", ("a",)),
+        ({"a": {f"k{i}": i for i in range(101)}}, "too_many_keys", ("a",)),
+        ({"a": [{"n" * 101: 1}]}, "key_too_long", ("a", 0, "n" * 101)),
+        ({"a": [{"a": 1, "b": 2}] * 1250}, "too_many_keys", ("a", 1249)),
+        ([[0] * 999] * 101, "too_many_items", (99,)),
+        ([0] * 100_001, "too_many_items", ()),
     ],
 )
 def test_what_cannot_be_is_found_where_it_is(value: Any, kind: str, where: tuple[str | int, ...]) -> None:

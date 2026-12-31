@@ -97,7 +97,7 @@ class DraftReturn(ProposedWrite):
 class TaskCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    task_type: str
+    task_type: Annotated[str, StringConstraints(max_length=64)]  # the answer names one that is unknown
     payload: dict[str, Any]
 
 
@@ -155,7 +155,10 @@ class LodgedItem(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
     rule_id: Annotated[str, StringConstraints(min_length=1, max_length=128)]
-    period: Annotated[str, StringConstraints(pattern=r"^\d{4}-\d{2}-\d{2}/\d{4}-\d{2}-\d{2}$")]
+    # [0-9], as \d takes the digits of every script, and the error of such a date would repeat it.
+    period: Annotated[
+        str, StringConstraints(pattern=r"^[0-9]{4}-[0-9]{2}-[0-9]{2}/[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+    ]
 
     @field_validator("period")
     @classmethod
@@ -166,8 +169,12 @@ class LodgedItem(BaseModel):
         return period
 
 
+# ``fail_fast``: a list stops at its first wrong item. Each has up to nine errors, some for every kind of value that a
+# fact can be, so 100 lists of 1,000 made 600,000 (ISS-0117, app/storable.py).
 ProfileValue = (
-    Fact | Annotated[list[Fact], Field(max_length=1000)] | Annotated[list[LodgedItem], Field(max_length=1000)]
+    Fact
+    | Annotated[list[Fact], Field(max_length=1000, fail_fast=True)]
+    | Annotated[list[LodgedItem], Field(max_length=1000, fail_fast=True)]
 )
 
 

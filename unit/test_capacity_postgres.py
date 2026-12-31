@@ -469,3 +469,36 @@ def test_no_connection_within_the_pool_timeout_is_503_not_500(serve: Callable[..
     _assert_refused_at_once(answer, 503)
     assert answer.json()["detail"].startswith("the database is busy")
     assert s.request("x", "GET", "/api/me").status_code == 200
+
+
+def test_wrong_bodies_of_one_user_do_not_keep_the_event_loop_from_another_firm(
+    serve: Callable[..., Server],
+) -> None:
+    """ISS-0117. x sends eight wrong profiles at once, as many as one user may, and firm-b asks meanwhile. Every error
+    of a body is made on the server's one event loop, which firm-b's request needs as well: eight times 100,000 errors
+    kept it for seconds. What is measured is the loop's own processor time, which a busy machine does not change, and
+    it is compared with that of eight valid profiles as long as the wrong ones."""
+    s = serve(threads=12, pool=10, total=10, per_user=8)
+
+    @s.app.get("/_test/loop")
+    async def loop_time() -> float:
+        return time.thread_time()  # of the thread that runs the loop, as this route is async
+
+    def put(profile: dict[str, Any]) -> httpx.Response:
+        return s.request("x", "PUT", "/api/clients/a-client/profile", {"profile": profile})
+
+    def spent(item: Any, status: int) -> float:
+        profile = {f"k{i}": [item] * 1000 for i in range(25)}
+        before = httpx.get(f"{s.url}/_test/loop").json()
+        sent = [Racer("x", lambda: put(profile)) for _ in range(8)]
+        while any(racer.thread.is_alive() for racer in sent):
+            assert s.request("b", "GET", "/api/me").status_code == 200
+        assert [racer.done().value.status_code for racer in sent] == [status] * 8
+        return float(httpx.get(f"{s.url}/_test/loop").json() - before)
+
+    assert put({}).status_code == 200
+    valid = spent("seven", 200)
+    wrong = spent(1.5, 422)
+    assert wrong < 5 * valid, (
+        f"the wrong profiles kept the loop for {wrong:.2f}s, valid ones for {valid:.2f}s"
+    )

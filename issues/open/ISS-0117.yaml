@@ -3,8 +3,15 @@ title: 'The answer to an invalid request has no limit: one client user, whose re
 kind: bug
 milestone: M3
 failing_tests:
-- unit/test_storable.py::test_the_answer_to_an_invalid_request_has_a_limit
-- unit/test_storable.py::test_a_lodged_period_is_written_in_the_digits_0_to_9
+- unit/test_error_answers.py::test_no_body_makes_errors_without_end_on_any_route
+- unit/test_error_answers.py::test_a_body_that_holds_more_than_any_route_accepts_has_one_error
+- unit/test_error_answers.py::test_a_list_of_wrong_items_makes_the_errors_of_one
+- unit/test_error_answers.py::test_the_name_of_a_key_is_not_repeated_without_end
+- unit/test_error_answers.py::test_the_payload_and_the_type_of_a_task_are_limited_too
+- unit/test_error_answers.py::test_an_answer_names_the_first_100_errors_and_says_how_many_there_are
+- unit/test_error_answers.py::test_the_dates_of_a_period_have_the_digits_0_to_9
+- unit/test_error_answers.py::test_a_route_that_is_added_is_limited_too
+- unit/test_capacity_postgres.py::test_wrong_bodies_of_one_user_do_not_keep_the_event_loop_from_another_firm
 expected: |
   1. The time, the memory and the answer of an invalid request are in proportion to what is useful to say, whatever is sent, on every route with a body. Who made an ordinary mistake still reads
      where it is and why, and the answer says so when there are more errors than it names.
@@ -52,3 +59,39 @@ notes: |
   - The memory is taken before the answer is written: the errors are made by the check of the body. So the limit has to be where they arise, not only in refused().
   - The role before the body is right as well, as for withdrawing a document, and not enough alone: a partner's own mistake must not cost this either.
   - Look for a worse case than these three: a list in a list, a union in a union, a route added later.
+
+  FIXER-83 (2027-01-01, branch fix/ISS-0117-errors-of-an-invalid-request): the errors of a body are limited where they are made, not only in the answer.
+  - app/storable.py already looked through every JSON body before its form is checked (ISS-0067). There it now also refuses what holds more than any route accepts: more than 100 keys in one object, more
+    than 2,500 keys or 100,000 items of lists in all, or a key whose name has more than 100 characters. That is one error, with its place, and of a long name with its beginning. The largest body that a
+    route accepts, a client's profile, has 100 keys in one object, 2,101 in all, 100,000 items, and names of 64 characters.
+  - app/schemas.py: a list in a client's profile stops at its first wrong item (fail_fast, as tried by the reviewers). The lists of figures, flags and identifiers are short: every wrong item is named.
+  - storable.named() makes the answer: the first 100 errors, at most 100 characters of a name and 500 of a message. A last entry of the same form, type more_errors, says how many errors there are, or
+    that a list was left at its first wrong item.
+  - app/api.py: what the queue says of a task's payload goes through named() too. The type of a task has at most 64 characters, because the answer repeats one that it does not know.
+  - LodgedItem.period has [0-9].
+  TESTS, the list above, renamed. They count errors and bytes. The first one makes its bodies from the API's own description, so a route, a list or a type of task that is added is in the search. The last
+  one has another firm waiting; it compares processor times, so a busy machine does not matter (13 of 13 runs passed at a load of 10 to 25). Nobody should send the code before more than 20,000 letters in
+  one name: 1 MB would take over 20 GB of memory.
+
+  MEASURED on a real server with PostgreSQL, eight at once from one client user, before and now. The wait is that of another firm's GET /api/me, the memory that of the server at most.
+    a body of                                              one answer              the wait             memory
+    100 facts of 1,000 times {"a":1}, 800 KB      80 MB,  now 177 bytes    15.0 s, now 0.15 s    5.0 GB, now 273 MB
+    1 MiB of facts with a wrong name, no list     62 MB,  now 142 bytes    12.8 s, now 0.17 s    4.3 GB, now 245 MB    (a new find: fail_fast alone does nothing here)
+    1 MiB of unknown names: in a profile          12 MB,  now 148 bytes     2.6 s, now 0.12 s    857 MB, now 199 MB
+      in the figures of a return                  12 MB,  now 144 bytes     1.6 s, now 0.10 s    836 MB, now 143 MB
+      in a task                                    9 MB,  now 132 bytes     2.1 s, now 0.13 s    688 MB, now 194 MB
+    one name of 20,000 letters (28 KB)            121 MB, now 263 bytes                          597 MB (one request), now 108 MB (eight)
+    one name of 1 MiB                             now 263 bytes; not tried before                now 129 MB
+  The first one for 25 seconds on end: the other firm waits 13.6 s in the median and 15.4 s at most, now 0.14 and 0.22 s.
+  WHAT COSTS MOST NOW: 26 ms of processor time for a wrong body; a valid profile of the largest size takes 0.1 to 0.9 s. Eight at a time for 15 seconds on end: the other firm waits 0.4 s in the median and
+  0.9 s at most, with valid ones 0.14 and 0.5 s. A body makes about 3,100 errors at most (600,300 before). Its answer has some 13 KB, or 105 KB where every name is 100 control characters.
+  CHECKED: 4,000 random profiles are accepted, refused and stored as before, and the largest one is still accepted. 30 wrong builds, each caught by a test in unit/.
+  SUITES: unit 3,677 passed, and the 224 for PostgreSQL. Acceptance 1,285 passed and 40 failed as on main, on PostgreSQL the same.
+
+  WHAT IS LEFT:
+  - THE ROLE BEFORE THE BODY. Not done, as there is no one place for it: 11 of the 12 routes still answer 422 for a wrong body where the role would be 403. Nine ask for the role first thing in their
+    function, so a dependency each, like _withdrawer(), would do: PUT profile, POST /api/tasks, POST and PATCH /api/users, POST /api/users/{id}/tokens, and of a return PATCH, dry-run, request-review and
+    reopen. Approve and exports need a ruling first: a refusal is written into the audit log with the version that the body names (ISS-0042), and there is none when no body was read. ISS-0131 is
+    about the same two. It is no longer a matter of cost, as a wrong body costs no more than the largest valid one.
+  - Whoever has three wrong items in one list of a profile is told of them one at a time. The answer says so.
+  - How often a user may ask is not limited, only how much at once (ISS-0051).

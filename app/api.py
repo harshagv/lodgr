@@ -45,6 +45,9 @@ its own cap (``_MAX_UPLOAD_BODY``, its own 413).
 What no text or number can be (ISS-0067, ISS-0070, app/storable.py): a body with a NUL character, half of a
 character, NaN or Infinity in it, or nested very deep, is 422 on every route, once it is known who asks. An id
 with a NUL is one that nothing has (404).
+
+What an invalid body costs (ISS-0117, app/storable.py): the errors that one can make, and those that the answer
+names, are limited on every route, whatever is sent. The answer says when there are, or may be, more.
 """
 
 from __future__ import annotations
@@ -858,7 +861,8 @@ def _routes(app: FastAPI) -> None:
             ) from exc
         except queue.InvalidPayload as exc:
             raise HTTPException(
-                status.HTTP_422_UNPROCESSABLE_CONTENT, {"message": str(exc), "errors": exc.errors}
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                {"message": str(exc), "errors": storable.named(exc.errors)},
             ) from exc
         session.flush()
         session.refresh(task)
