@@ -155,7 +155,8 @@ def reconcile(ctx: AgentContext, payload: ReconcileRequested) -> AgentResult:
         "statement_findings": _render_findings(run.findings),
     }
     summary = with_findings(_summary(period, data), run.findings)
-    return AgentResult(outcome=Outcome.OK, summary=summary, data=data, documents_used=uncited)
+    used = (*uncited, *run.rests_on)
+    return AgentResult(outcome=Outcome.OK, summary=summary, data=data, documents_used=used)
 
 
 def _render_findings(findings: Sequence[Finding]) -> list[dict[str, Any]]:

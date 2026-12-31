@@ -419,5 +419,5 @@ def reconcile(ctx: AgentContext, payload: ReconcileRequested) -> AgentResult:
             **result,
             "statement_findings": _render(run.findings),
         },
-        documents_used=(),  # every statement line of the period is cited
+        documents_used=run.rests_on,  # besides these, every statement line of the period is cited
     )

@@ -40,3 +40,20 @@ notes: |
   - Where several would each do alone, at least one is on record. The result stands without the others.
   - Not used: one that merely runs on with the period, and one that only checks lines without a balance (balance_not_stated is then not there). No figure rests on these.
   FOR THE FIXER: a build that leaves out one outside statement after the other, and keeps those without which a balance is lost, passes. No figure changes.
+
+  FIXER-75 (2026-12-31, branch fix/ISS-0112-statement-that-settled, on top of ISS-0102).
+  BUILT. app/reconcile/settled_by.py asks the run itself: made again with only the statements that have a line in the period, does it still have the same lines and balances? Nearly always yes, and nothing
+  more is done. Else the nearest other statements are added until it does (1, 2, 4, ...), and each that it can do without is left out again. StatementRun.rests_on has their ids, and both agents put
+  them into documents_used. No figure changes, so REVISIONS stays.
+  TWO THINGS MORE than the ruling names, as the same sentence of the contract covers them:
+  - A statement without which the run would be unknown is on record too, not only one without which a balance would be null.
+  - The run can stand on the period's statements alone and still change when one more is withdrawn: 7 July, -500.00 (500.00), withdrawn from between 6 July (-75.00, +75.00) and 8 July (-500.00, +500.00)
+    leaves a gap, and 8 July then fits on either side of it. Such a statement is on record. Looked for only where a result rests on another statement already or a file of the period can be read in two orders,
+    and among the 32 nearest statements.
+  TIME. The work of all these runs is limited (MAX_WORK, counted in statements and lines, about five seconds), and together with the first run they take no more than MAX_STEPS (ISS-0090). When the
+  work is used up, more statements may be named than are needed, never fewer. A client with a statement for each day of three years (1,096 files), on a busy machine:
+    before 1.0 to 1.2 s; now 1.1 to 1.4 s, also where up to 30 days in and out lie between; 5.9 s at worst (300 days in and out in a row before the period).
+  CHECKED by leaving out one statement after the other, made-up accounts of both countries. Files of whole days, 36,000 accounts: no statement without which the result would change is missing from the
+  record, and the record does not depend on the upload order. In about 1 of 2,000 ok runs one is on record that is not needed besides the others. Files cut within a day, 28,000 accounts: in 1 of
+  17,644 ok runs a statement is missed (a gap that the search above does not look for).
+  WRONG BUILDS: ten, each caught by a unit test or by the two cases above.

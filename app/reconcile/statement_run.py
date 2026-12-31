@@ -107,13 +107,16 @@ class Finding:
 class StatementRun:
     """The period's lines, each once, in the bank's order. When not ``usable`` they are not the bank's
     record of the period and ``findings`` holds only why. ``opening_settled`` (``closing_settled``) is
-    False when the first (last) line depends on an order nothing settles."""
+    False when the first (last) line depends on an order nothing settles. ``rests_on`` has the documents without
+    a line in the period that it rests on all the same (app/reconcile/settled_by.py)."""
 
     lines: tuple[StatementLine, ...]
     findings: tuple[Finding, ...]
     usable: bool
     opening_settled: bool = True
     closing_settled: bool = True
+    rests_on: tuple[str, ...] = ()
+    steps_left: int = field(default=0, compare=False)  # of those it might take
 
 
 @dataclass(eq=False)
@@ -303,8 +306,8 @@ class _Steps:
     """What is left of MAX_STEPS. The pairs draw on it in an order that their lines give, never the upload
     order: the same statements always give the same result."""
 
-    def __init__(self) -> None:
-        self.left = MAX_STEPS
+    def __init__(self, left: int | None = None) -> None:
+        self.left = MAX_STEPS if left is None else left
         self.untried: tuple[_Block, _Block] | None = None  # the first two whose search was given up
 
     def take(self, steps: int) -> None:
@@ -667,13 +670,14 @@ def _same_lines(ways: list[_Way], steps: _Steps) -> bool:
 Relations = dict[tuple[_Block, _Block], _Relation]
 
 
-def _assemble(blocks: list[_Block]) -> tuple[list[_Block], Relations, tuple[_Block, _Block] | None]:
+def _assemble(
+    blocks: list[_Block], steps: _Steps
+) -> tuple[list[_Block], Relations, tuple[_Block, _Block] | None]:
     """Join every two blocks that share lines, until none do, and say how those left lie to each other.
     A shared line that both state joins at once; what only the balances around settle waits until
     then, so that the longest blocks decide. Undirected blocks come last, so that they meet those that
     can show their direction. A dispute between two blocks ends only when both are in one.
     Returned last: the first two whose search was given up, if any."""
-    steps = _Steps()
     blocks = sorted(blocks, key=lambda b: (not b.directed, b.dates[0], b.dates[-1], b.ids))
     todo = deque(blocks)
     placed: dict[int, _Block] = {}  # by when they were placed: nothing depends on the upload order
@@ -1162,18 +1166,24 @@ def _set_aside(blocks: list[_Block]) -> list[StatementLine]:
 
 
 def build_run(
-    statements: Sequence[Sequence[StatementLine]], start: date, end: date, ordered: Collection[int] = ()
+    statements: Sequence[Sequence[StatementLine]],
+    start: date,
+    end: date,
+    ordered: Collection[int] = (),
+    steps: int | None = None,
 ) -> StatementRun:
     """The run of the period ``start`` to ``end`` that ``statements`` (each a statement's lines as it
     lists them, in upload order) form, and what is to be said about it. Those whose positions are in
-    ``ordered`` are known to be oldest first, by more than their lines."""
-    blocks, relations, untried = _assemble(_blocks(statements, ordered))
+    ``ordered`` are known to be oldest first, by more than their lines. It may take MAX_STEPS, or what another
+    run left of them (``steps``)."""
+    taken = _Steps(steps)
+    blocks, relations, untried = _assemble(_blocks(statements, ordered), taken)
     lines, undecided, by_fit = _arrange(blocks, relations)
     low = bisect_left(lines, start, key=_date)
     high = bisect_right(lines, end, key=_date)
     period = lines[low:high]
     if not period:
-        return StatementRun((), (Finding(EMPTY),), usable=False)
+        return StatementRun((), (Finding(EMPTY),), usable=False, steps_left=taken.left)
 
     unsettled = _unsettled(blocks, relations, lines, start, end)
     # Two blocks in doubt are both in the run. If they lie within one day, that alone makes gaps there.
@@ -1207,4 +1217,11 @@ def build_run(
     else:
         others = [(UNSETTLED, in_doubt), (ORDER, doubt.lines)]
     findings = [*breaks, *(Finding(name, tuple(found)) for name, found in others if found)]
-    return StatementRun(tuple(period), tuple(findings), usable, not doubt.opening, not doubt.closing)
+    return StatementRun(
+        tuple(period),
+        tuple(findings),
+        usable,
+        opening_settled=not doubt.opening,
+        closing_settled=not doubt.closing,
+        steps_left=taken.left,
+    )

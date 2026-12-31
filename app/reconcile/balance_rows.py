@@ -25,6 +25,7 @@ from datetime import date
 from decimal import Decimal
 
 from app.reconcile.ledger_vs_feed_sources import StatementLine
+from app.reconcile.settled_by import settled_by
 from app.reconcile.statement_run import BREAK, Finding, StatementRun, build_run, line_orders
 
 Rows = list[StatementLine]
@@ -55,11 +56,28 @@ class _File:
 
 
 def run_of(statements: Sequence[Sequence[StatementLine]], start: date, end: date) -> StatementRun:
-    """The run that the statements' lines form in the period, and what is to be said about it. ``statements``
-    holds the rows of each file as it lists them, in upload order."""
+    """The run that the statements' lines form in the period, what is to be said about it, and which statements
+    without a line in the period it rests on. ``statements`` holds the rows of each file as it lists them, in upload order."""
+    run = _run(statements, start, end)
+    if not run.usable:
+        return run
+    left = run.steps_left
+
+    def again(some: Sequence[Sequence[StatementLine]]) -> StatementRun:
+        nonlocal left
+        made = _run(some, start, end, left)
+        left = made.steps_left
+        return made
+
+    return replace(run, rests_on=settled_by(run, statements, start, end, again))
+
+
+def _run(
+    statements: Sequence[Sequence[StatementLine]], start: date, end: date, steps: int | None = None
+) -> StatementRun:
     files = _shared([_read(rows) for rows in statements])
     ordered = {n for n, file in enumerate(files) if len(file.orders) == 1}
-    run = build_run([file.lines for file in files], start, end, ordered)
+    run = build_run([file.lines for file in files], start, end, ordered, steps)
     breaks = [f for file in files for f in file.breaks if f.lines[0].date <= end and f.lines[1].date >= start]
     inside = [f for f in breaks if f.lines[0].date >= start and f.lines[1].date <= end]
     if inside:  # when unknown, only what makes it so
