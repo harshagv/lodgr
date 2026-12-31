@@ -269,6 +269,37 @@ nil-rated and exempt supplies may be compared as one, because 3.1(c) has both in
 Sources: CGST Rules rule 46(b), 49(b) and 53(1A)(c): the number of an invoice, a bill of supply or a note is "unique for a
 financial year" (read 2026-12-31 on https://taxinformation.cbic.gov.in, addresses in the test file).
 
+### Registers that gave too little and said nothing (added 2027-01-01, not decided by the user yet, awaiting CA sign-off)
+
+Three ways in which Table 3.1 or 4(A)(5) came out too low with nothing on the return to acknowledge: a stray quotation mark (32 to
+34, rules in `tests/scenarios/in/test_register_quotes_in.py`), the client's own GSTIN where a customer's belongs (35 to 37, item 4a of
+`tests/scenarios/in/test_sales_registers_in.py`), and bills once a week in a longer time than a month (38 to 40, item 4b there). The
+tests build the files; tax is 9% + 9% but for 33 and 37. The register of 32, with ditto marks as somebody typed them:
+
+    Customer GSTIN,Customer Name,Document Type,Document Number,Document Date,Place of Supply,Supply Type,Taxable Value,...
+    29ZZZCT7007G1ZL,ZZZ Tungabhadra Builders,Invoice,HSR/0101,02-09-2026,29,Taxable,60000.00,...
+    29ZZZCT7007G1ZL,",Invoice,HSR/0102,04-09-2026,29,Taxable,400000.00,...
+    29ZZZCT7007G1ZL,",Invoice,HSR/0103,11-09-2026,29,Taxable,30000.00,...
+    29ZZZCK2020L1ZW,ZZZ Kabini Traders,Invoice,HSR/0104,18-09-2026,29,Taxable,20000.00,...
+
+| | Uploaded | Table 3.1(a) | Why |
+|---|---|---|---|
+| 32 | this register, by itself or beside Peenya's | **unknown**, naming the register, and its line 3 in the task's summary | from one mark to the next is one customer's name, and HSR/0102 is in it. Before: 60,000.00 + 30,000.00 + 20,000.00 = 1,10,000.00, CGST = SGST 9,900.00, in place of 5,10,000.00 and 45,900.00, so 2 x 36,000.00 = **72,000.00** of tax was missing |
+| 33 | the golden purchases sorted by supplier, with a ditto mark for the supplier on SS/26-27/0451 and on MT-7802; the golden GSTR-2B | 4(A)(5) is **unknown**, naming the register; 3.1 as ever | MT-7781 stands between the two. Before: IGST 1,400.00 and CGST = SGST -900.00 in place of 46,400.00 and 8,100.00, so 45,000.00 + 2 x 9,000.00 = **63,000.00** of credit was missing, and the match asked to book two invoices that are booked |
+| 34 | both registers as a spreadsheet writes them, a ditto mark as `""""`, and with an address over three lines for a name | 60,000.00 + 4,00,000.00 + 30,000.00 + 20,000.00 = **5,10,000.00**; CGST = SGST **45,900.00**; 4(A)(5) the golden figures | nothing is hidden. As before |
+| 35 | two shops with one line CASH/09 of 20,000.00 each and the client's own GSTIN beside it; Peenya's | **unknown**, naming the two | the client is not its own customer. Before: one invoice that is there twice, 92,345.60 + 20,000.00 = 1,12,345.60; if these are two shops, 2 x 1,800.00 = **3,600.00** of tax was missing |
+| 36 | two shops with three bills each to people and the client's own GSTIN beside them; both sold for 500.00 on the 5th | **both added**: 3,500.00 + 3,600.00 = **7,100.00**; CGST = SGST **639.00** | before, "one customer, one day, one amount", and so no figure |
+| 36 | a till's twelve bills with the client's own GSTIN, 6,900.00, and two to firms, 5,100.00; books with one line for the twelve and two other invoices, 76,900.00 | **unknown** | right is 76,900.00 + 5,100.00 = 82,000.00. Before: 88,900.00, the twelve bills counted twice |
+| 37 | an invoice of 40,000.00 to the client's own shop with another GSTIN, in Delhi (IGST 7,200.00) or in the same State (CGST = SGST 3,600.00), on two files; Peenya's | counts **once**: 92,345.60 + 40,000.00 = **1,32,345.60**; IGST **7,200.00** and CGST = SGST **8,311.10**, or none and 8,311.10 + 3,600.00 = **11,911.10** | each registration is a person of its own (CGST Act section 25(4)), so this is an invoice like any other. As before |
+| 38 | for July to September: two shops with a bill each Wednesday, the same in both, 10,000.00, 11,000.00 and so on to 23,000.00 | **unknown**, naming the two | fourteen different days, but no more than there are Wednesdays. Before: one register that is there twice, 14 x 16,500.00 = 2,31,000.00; if these are two shops, 2 x 20,790.00 = **41,580.00** of tax was missing. So too for April to June: thirteen Wednesdays, 13 x 16,000.00 = 2,08,000.00 |
+| 39 | the same with one bill more on a Thursday, 24,000.00 in July or 23,000.00 in April | counts **once**: **2,55,000.00** and **22,950.00**; **2,31,000.00** and **20,790.00** | fifteen days in 92, or fourteen in 91, are more than there are of any weekday |
+| 39 | for July to September: a file for July with six bills on six days, 10,000.00 to 15,000.00, uploaded twice, and one for August with 10,000.00 | July counts **once**: 75,000.00 + 10,000.00 = **85,000.00**; CGST = SGST **7,650.00** | six are enough for days that are all in one month |
+| 40 | for September alone: one file with the Wednesdays of 38, uploaded for each of the two shops | **unknown**, naming the two uploads | the file is a bill a week from July on. Before: one file, 19,000.00 + 20,000.00 + 21,000.00 + 22,000.00 + 23,000.00 = 1,05,000.00; if it is of two shops, 2 x 9,450.00 = **18,900.00** of tax was missing. With the Thursday of 39 in it, it counts once: **1,05,000.00** |
+
+What it costs. 32 and 33: a register with such marks has no figure until they are taken out. 35: the same register twice, with no other
+GSTIN in it and sales on fewer than six days, had a figure and has none until one of the two is withdrawn. 38 and 40: so does a
+register of a quarter that is there twice, if its sales are on 6 to 14 days.
+
 ## Files that do not fit (added 2026-12-31, awaiting CA sign-off)
 
 The user decided on 2026-12-31 what a draft does with files of the client that it cannot use: "Read the register anyway if all

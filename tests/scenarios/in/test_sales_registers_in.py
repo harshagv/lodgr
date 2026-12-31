@@ -16,10 +16,17 @@ Sources:
 - CGST Rules rule 46, the proviso on small sales (section 31(3)(b)) to people who are not registered: "a consolidated tax
   invoice for such supplies at the close of each day" (read 2027-01-01 in the rules as of 2021-06-01):
   https://cbic-gst.gov.in/pdf/01062021-CGST-Rules-2017-Part-A-Rules.pdf
+- CGST Act section 25(4), a person with several registrations is a distinct person in respect of each; CGST Rules rule
+  61(1)(ii), a GSTR-3B for a quarter (both read 2027-01-01):
+  https://taxinformation.cbic.gov.in/content/html/tax_repository/gst/acts/2017_CGST_act/active/chapter6/section25_v1.00.html,
+  https://taxinformation.cbic.gov.in/content/html/tax_repository/gst/rules/cgst_rules/active/chapter8/rule61_v1.00.html
 - CLAUDE.md non-negotiables 4 and 5: every figure traces to a source line; unknown means unknown.
 
 The rules (Team 1, 2026-12-31)
 ==============================
+
+**Not decided yet.** Two parts are Team 1's of 2027-01-01: that the client's own GSTIN is no customer's (item 4a, and so in item 6),
+and how many days prove one register when they are from more than one month (item 4b). TODO-USER: the user has not seen them.
 
 **What they guard against.** First a tax that is too low, because two different sales are taken for one. Then a tax
 that is too high, because one sale is counted twice. Where the files do not show which it is, Table 3.1 has no
@@ -28,7 +35,8 @@ figure and the files are named.
 1. **What is compared.** The client's sales registers that are not withdrawn and have a line dated in the period, and of
    those only the lines dated in the period. A register that cannot be read leaves the table unknown, as always. With one
    register nothing here applies: its lines are summed as they are, whatever is in the columns that only this comparison
-   reads, and reading those never makes a file unreadable.
+   reads, and reading those never makes a file unreadable. (A stray quotation mark that hides lines does, in whatever column it is:
+   tests/scenarios/in/test_register_quotes_in.py.)
 2. **A document** is Document Type and Document Number, trimmed and without regard to upper and lower case (ISS-0069). The
    customer is not part of it: the numbers are the client's own, and rule 46(b) allows each once in a financial year. (A
    return period never spans two of them, so the year needs no comparison.) An invoice and a note with one number are two
@@ -40,15 +48,21 @@ figure and the files are named.
    a. one has a number and a customer's GSTIN. By rule 46(b) that is one sale wherever it stands. **A customer's GSTIN,**
       here and in item 6, is a real one only: two digits that are not ``00``, and thirteen letters or digits, the last of
       them the right check character. Anything else in that column (blank, ``URP``, fifteen zeros, ``NOTREGISTERED00``, a
-      GSTIN with a wrong letter) is the same as none. It names nobody, and two shops that write it beside one cash line
-      each are still two shops;
-   b. their lines, added up by Document Date, come to six or more different totals of Taxable Value. That is for shops that
-      sell to consumers, and it needs neither GSTIN nor number.
+      GSTIN with a wrong letter) is the same as none. **So is the client's own,** the one that the return is for, in capitals or
+      not: nobody is their own customer, and whoever has to fill the column for a sale to a consumer may well write it there. It
+      names nobody, and two shops that write it beside one cash line each are still two shops. Another registration of the same
+      firm is a customer like any other: by section 25(4) it is a person of its own;
+   b. their lines, added up by Document Date, come to enough different totals of Taxable Value: more than there are days of any
+      one weekday in the time that the dates are from, and six at least. That is for shops that sell to consumers, and it needs
+      neither GSTIN nor number. The time that the dates are from is
+      - one month, if they are all in one calendar month: six totals;
+      - otherwise the period of the return or, if that is longer, the time from the first date to the last: one total more than it
+        has weeks, a week that has begun counted as one. That is 15 for a quarter of 92 days, and 14 for one of 90 or 91.
    Anything less proves nothing. Two shops may both call their cash sales ``CASH/09``, and a month's total is not an invoice, so
    rule 46(b) says nothing of it. Two shops that both number their bills from 1 may have the same few bills by chance, or by
    nature: two buildings with the same rents, all on the 1st, are alike in every line. That is why the totals of days count
-   and not the bills: such a list is one day, however long it is. And six, because a month has no more than five of any
-   weekday, so what comes only once a week never proves anything.
+   and not the bills: such a list is one day, however long it is. And there have to be more than there are of any weekday, five
+   in a month and up to 14 in a quarter, so what comes only once a week never proves anything.
 5. **Every two registers must fit, in one of three ways.** The order in which they were uploaded never matters. And where
    one register comes to the totals of several others together (item 6d and e), it and those others do not fit.
 
@@ -64,9 +78,9 @@ figure and the files are named.
    If any two do not fit, every figure of Table 3.1 is ``unknown``, and ``missing`` has ``document:<id>`` of each register
    that does not fit with another, in upload order, and of no other. Table 4(A)(5) does not depend on it.
 6. **Signs that one sale stands under two numbers,** or in another form, on registers without a common document. Each of
-   them alone is enough. In all of this item, b and c included, a customer's GSTIN is a real one only (item 4a), and
-   anything else in that column is the same as none; and Nil Rated and Exempted are one Supply Type, as they are one row,
-   3.1(c).
+   them alone is enough. In all of this item, b and c included, a customer's GSTIN is a real one only, and not the client's own
+   (item 4a), and anything else in that column is the same as none; and Nil Rated and Exempted are one Supply Type, as they are
+   one row, 3.1(c).
    a. two numbers of one Document Type are the same without spaces and without the zeros a group of digits begins with
       (``0041`` and ``41``; a spreadsheet takes them off);
    b. two lines with a customer's GSTIN agree in Document Type, Document Date, Customer GSTIN, Supply Type and the five
@@ -152,7 +166,7 @@ figure and the files are named.
    once more changes nothing.
 8. **The same file twice,** byte for byte, is one register, as ever, and is not mentioned; ``missing`` names its first upload.
    Unless the whole file, of whatever dates, does not prove one register (item 4): two shops can have the same file of one
-   cash line. Then each upload is a register, and they do not fit.
+   cash line, or of a bill each week from July to September. Then each upload is a register, and they do not fit.
 9. **Lines of one register are never merged,** not even equal ones: that register does book the document twice. This is also
    the way for a firm that really has given one number to two sales: one register with both.
 10. **Credit and debit notes** are documents like invoices, and do in several registers what they do in one (ISS-0038 rules
@@ -217,11 +231,11 @@ NOT COVERED, because no file shows it:
 - a register whose documents were all cancelled or issued again since, beside the newer one: added to it, because it could
   as well be another branch's;
 - two registers alike in every line, where an invoice to a registered customer under one number is really two supplies
-  (two floors let to one bank for the same rent), which rule 46(b) forbids: counted once. So too with the client's own
-  GSTIN in place of a customer's, which passes for one;
+  (two floors let to one bank for the same rent), which rule 46(b) forbids: counted once;
 - a document whose date moved over the end of the month, on an older and a newer register: counted in both months, as with
   one register for each;
-- two shops whose bills to consumers have the same numbers and are alike in every line on six days or more: counted once.
+- two shops whose bills to consumers have the same numbers and are alike in every line on as many days as item 4b asks for (two
+  bills a week come to more than six in a month): counted once.
 
 (A register with its columns in another order is read: tests/scenarios/in/test_register_columns_in.py. One that Lodgr does not
 recognise is a red flag on the return: tests/scenarios/test_documents_not_read.py. Both were decided on 2026-12-31. Registers that
@@ -236,6 +250,7 @@ import json
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
+from datetime import date, timedelta
 from decimal import Decimal
 from itertools import permutations
 from typing import Any
@@ -1236,14 +1251,16 @@ def test_fees_billed_twice_a_month_are_added(clients: Clients) -> None:
             _added(d, "45000.00", "0.00", "4050.00", "4050.00", "0.00")
 
 
-def _quarter(clients: Clients, files: dict[str, bytes]) -> Drafted:
-    """As ``clients.draft``, for July to September."""
+def _quarter(
+    clients: Clients, files: dict[str, bytes], start: str = "2026-07-01", end: str = "2026-09-30"
+) -> Drafted:
+    """As ``clients.draft``, for July to September or another quarter."""
     clients.count += 1
     client_id = f"in-ret-quarter-{clients.count}"
     clients.h.seed_client(clients.firm.tenant_id, client_id, "ZZZ Narmada", "in", "29ZZZFN4321K1ZH")
     firm = replace(clients.firm, client_id=client_id, files={})
     put_documents(clients.h, firm, files)
-    task = request_draft(clients.h, firm.preparer, firm, "GSTR-3B", "2026-07-01", "2026-09-30")
+    task = request_draft(clients.h, firm.preparer, firm, "GSTR-3B", start, end)
     return Drafted(files, firm, task, get_return(clients.h, firm.preparer, return_id_of(task)))
 
 
@@ -1811,3 +1828,123 @@ def test_two_sales_that_were_counted_once_both_count_when_the_advice_is_followed
     both = [*HOSUR, HOSUR[0].replace("HSR/0101", "HSR/0104")]
     d = clients.without(clients.also(d, {"both.csv": _file(both)}), ["one.csv", "other.csv"])
     _is_table(d, {**_HOSUR, "3.1(a)": ["280000.00", "20000.00", "12600.00", "12600.00", "0.00"]})
+
+
+# -- a tax that was too low, and nothing said so (items 4a and 4b, Team 1, 2027-01-01) ------------------------
+
+OWN = "29ZZZFN4321K1ZH"  # the client's own GSTIN, the one that the return is for
+
+
+def test_clients_own_gstin_proves_no_register(clients: Clients) -> None:
+    """Golden: README 35. Two shops each have one line CASH/09 of 20,000.00, and where a customer's GSTIN belongs both write the
+    client's own. That names no customer, so these may be two shops, or one register twice: taken for one, 3,600.00 of tax
+    could be missing. No figure, both named; so too in small letters with a space, and when the two files are the same byte
+    for byte. Source: item 4a."""
+    for entry in (OWN, f"{OWN.lower()} "):
+        line = entry + _cash("CASH/09", 30, 20000)
+        for again in (_file([line], "\r\n"), _file([line])):
+            d = clients.draft({"shop-1.csv": _file([line]), "peenya.csv": _file(PEENYA), "shop-2.csv": again})
+            _perhaps_one_sale(d, {"shop-1.csv": [2], "shop-2.csv": [2]})
+
+
+def test_equal_bills_with_the_clients_own_gstin_are_added(clients: Clients) -> None:
+    """Golden: README 36. Two shops with three bills each to people, and the client's own GSTIN beside them. Both sold for 500.00
+    on the 5th. One customer who has the same amount on the same day twice is a sign of one sale (item 6b), but the client is
+    no customer: 2,000.00 + 500.00 + 1,000.00 + 500.00 + 2,400.00 + 700.00 = 7,100.00, CGST = SGST 639.00. Source: item 4a."""
+    one = [OWN + _cash(f"A-{day}", day, taxable) for day, taxable in ((3, 2000), (5, 500), (8, 1000))]
+    two = [OWN + _cash(f"B-{day}", day, taxable) for day, taxable in ((5, 500), (10, 2400), (12, 700))]
+    _added(
+        clients.draft({"one.csv": _file(one), "two.csv": _file(two)}),
+        *("7100.00", "0.00", "639.00", "639.00", "0.00"),
+    )
+
+
+def test_till_with_the_clients_own_gstin_beside_the_books(clients: Clients) -> None:
+    """Golden: README 36. A till's twelve bills to people, 6,900.00, with the client's own GSTIN on each, and its bills to two
+    firms, 3,000.00 and 2,100.00. The books have the twelve in one line without a GSTIN, and two other invoices. That line is
+    the total of what the till sold to people: no figure, in either order. Added up, 3.1(a) would be 76,900.00 + 12,000.00 =
+    88,900.00 in place of 82,000.00. Sources: items 4a and 6e1."""
+    till = [*(OWN + line for line in TWELVE), _to(BUILDERS, "B13", 8, 3000), _to(KABINI, "B14", 21, 2100)]
+    for d in clients.every_order({"till.csv": _file(till), "books.csv": _file(BOOKS)}):
+        _perhaps_one_sale(d, {"till.csv": range(2, 14), "books.csv": [4]})
+
+
+def test_another_registration_of_the_firm_is_a_customer(clients: Clients) -> None:
+    """Golden: README 37. The client sends goods for 40,000.00, IGST 7,200.00, to its own shop in Delhi, which is registered there
+    as 07ZZZFN4321K1ZN. That is an invoice to another person, so it proves that the two files are one register, and it counts
+    once beside Peenya's: 92,345.60 + 40,000.00 = 1,32,345.60, IGST 7,200.00. So too with a second registration in the same
+    State, 29ZZZFN4321K2ZG: 1,32,345.60, CGST = SGST 8,311.10 + 3,600.00 = 11,911.10. This is so today. Sources: item 4a; CGST
+    Act section 25(4)."""
+    for gstin, taxes, row_a in (
+        ("07ZZZFN4321K1ZN", ("7200.00", "0.00", "0.00"), ("7200.00", "8311.10", "8311.10")),
+        ("29ZZZFN4321K2ZG", ("0.00", "3600.00", "3600.00"), ("0.00", "11911.10", "11911.10")),
+    ):
+        who = f"{gstin},ZZZ Narmada second shop,Invoice"
+        sent = [_line(who, "BR/07", 12, "40000.00", *taxes, "0.00", place=gstin[:2])]
+        files = {"one.csv": _file(sent), "peenya.csv": _file(PEENYA), "two.csv": _file(sent, "\r\n")}
+        _is_table(clients.draft(files), TABLES["peenya"] | {"3.1(a)": ["132345.60", *row_a, "0.00"]})
+
+
+def _weekly(first: date, count: int) -> Lines:
+    """A bill each week from this day on, the first for 10,000.00 and each for 1,000.00 more than the one before."""
+    return [_bill(n + 1, first + timedelta(weeks=n), 10000 + 1000 * n) for n in range(count)]
+
+
+def _bill(number: int, day: date, taxable: int) -> str:
+    return _cash(f"{number}", day.day, taxable).replace("-09-2026", f"{day:-%m-%Y}")
+
+
+JULY_ON = _weekly(date(2026, 7, 1), 14)  # to 30 September; five of them in September, on lines 11 to 15
+APRIL_ON = _weekly(date(2026, 4, 1), 13)  # to 24 June
+
+
+def test_bills_once_a_week_prove_no_register_in_a_quarter(clients: Clients) -> None:
+    """Golden: README 38. A return for July to September. Two shops bill once a week, each Wednesday, by the same price list, and
+    both number their bills from 1: fourteen bills, 10,000.00 to 23,000.00, together 2,31,000.00 in each shop, alike in every
+    line. Taken for one register, 41,580.00 of tax is missing. No figure, both named, also when the files are the same byte
+    for byte. So too when the first bill came a day later and the last one a day earlier; and with the thirteen Wednesdays
+    of April to June, 2,08,000.00 in each shop. Source: item 4b."""
+    moved = _change(JULY_ON, ("01-07-2026", "02-07-2026"), ("30-09-2026", "29-09-2026"))
+    for bills, quarter in (
+        (JULY_ON, ("2026-07-01", "2026-09-30")),
+        (moved, ("2026-07-01", "2026-09-30")),
+        (APRIL_ON, ("2026-04-01", "2026-06-30")),
+    ):
+        for again in (_file(bills, "\r\n"), _file(bills)):
+            d = _quarter(clients, {"one.csv": _file(bills), "two.csv": again}, *quarter)
+            _perhaps_one_sale(d, dict.fromkeys(d.files, range(2, len(bills) + 2)))
+
+
+def test_what_proves_one_register_in_a_quarter(clients: Clients) -> None:
+    """Golden: README 39. One day more than there are of any weekday, with a total of its own, and the second file can only be a
+    copy, which counts once: the fourteen Wednesdays and Thursday 2 July, 24,000.00, come to 2,55,000.00, CGST = SGST
+    22,950.00; the thirteen of April to June and Thursday 2 April, 23,000.00, to 2,31,000.00 and 20,790.00. And a shop has a
+    register for each month, July's is there twice, and it has six bills on six days, 75,000.00. Six are enough in one month:
+    with August's bill of 10,000.00 it is 85,000.00 and 7,650.00. This is so today. Source: item 4b."""
+    july_on, april_on = ("2026-07-01", "2026-09-30"), ("2026-04-01", "2026-06-30")
+    july = [_bill(n, date(2026, 7, 4 * n), 9000 + 1000 * n) for n in range(1, 7)]
+    august = {"august.csv": _file([_bill(7, date(2026, 8, 3), 10000)])}
+    for bills, others, quarter, taxable, tax in (
+        ([*JULY_ON, _bill(15, date(2026, 7, 2), 24000)], {}, july_on, "255000.00", "22950.00"),
+        ([*APRIL_ON, _bill(14, date(2026, 4, 2), 23000)], {}, april_on, "231000.00", "20790.00"),
+        (july, august, july_on, "85000.00", "7650.00"),
+    ):
+        for again in (_file(bills, "\r\n"), _file(bills)):
+            d = _quarter(clients, {"one.csv": _file(bills), **others, "two.csv": again}, *quarter)
+            assert d.named() == [], d.task["summary"]
+            assert _amounts(d.ret)["3.1(a)"] == [taxable, "0.00", tax, tax, "0.00"]
+
+
+def test_one_file_of_several_months_in_two_shops(clients: Clients) -> None:
+    """Golden: README 40. The two shops of 38, each with its file for July to September, and the return is for September alone. The
+    files are the same byte for byte, so item 8 asks the whole file, and that is a bill a week in a time of 92 days. No figure:
+    September has the last five, 19,000.00 to 23,000.00, 1,05,000.00 in each shop, and with one of the two 18,900.00 of tax is
+    missing. With 2 July's bill in the file it can only be one that was uploaded twice: 1,05,000.00, CGST = SGST 9,450.00.
+    Sources: items 4b and 8."""
+    bills = _file(JULY_ON)
+    d = clients.draft({"one.csv": bills, "two.csv": bills})
+    _perhaps_one_sale(d, dict.fromkeys(d.files, range(11, 16)))
+    more = _file([*JULY_ON, _bill(15, date(2026, 7, 2), 24000)])
+    d = clients.draft({"one.csv": more, "two.csv": more})
+    assert d.named() == [], d.task["summary"]
+    assert _amounts(d.ret)["3.1(a)"] == ["105000.00", "0.00", "9450.00", "9450.00", "0.00"]
