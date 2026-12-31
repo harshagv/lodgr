@@ -1,9 +1,15 @@
 """Hash-chained, append-only audit log.
 
 Each event's hash covers the previous event's hash plus its own canonical JSON, so editing or
-removing any row except the newest breaks verification. Removing the newest rows is only detectable
-against an anchor kept outside Lodgr: the hash of an event, which covers all before it. The record of
-each export of a return has that of its own event (``audit_hash``), and ``verify_for_firm`` takes it.
+removing a row breaks verification. It does not if only the newest rows were removed, or if the hashes
+from there on were computed anew: there is no key in them, so whoever can write to the database can.
+Both are only detectable against an anchor kept outside Lodgr: the hash of an event, which covers all
+before it. The record of each export of a return has that of its own event (``audit_hash``), and
+``verify_for_firm`` takes it.
+
+The record has the hash that the log has when it is read. So an anchor vouches for the time since it
+was copied out of Lodgr, not since the export, and only for the events up to its own: later ones can be
+gone, changed or made up.
 """
 
 from __future__ import annotations

@@ -85,3 +85,13 @@ notes: |
   - To open a return that was exported, Lodgr looks through the firm's part of the log: about 10 ms for 40,000 events, growing with the log. An index would end that,
     but a start adds none to a table that is there already.
   - There is still no export of the log itself, as Team 2 says above.
+
+  FIXER-79 (2026-12-31, after the review of f55a33b, one more commit): words and tests; the code does what it did.
+  - README and the docstrings of app/audit.py and of the route promised more than an anchor can show. audit_hash is read from the log as it is, so an anchor vouches
+    from the moment it was copied out of Lodgr, not from the export: copy it from the answer to the export, keep every one, check the older ones too. The links show a
+    change only if the hashes from there on were not computed anew. After the newest anchor entries can be gone, changed or made up. README also says now what ok
+    false with anchor_found true means, what null means, and that an anchor is not found either when only that export's own entry was taken out.
+  - unit/test_anchors.py, two more tests, each on SQLite and on PostgreSQL: every field of an entry changed by hand in turn, and a log of three entries with its hashes
+    written down, one of them with text that is not ASCII. HOW THE HASH IS COMPUTED IS A PROMISE NOW: in another way, every log and every anchor from before would
+    look tampered with. It is the same since the first commit.
+  CHECKED: the hash broken in 19 ways, the two tests catch all, those from before two. README's sentences against 923 logs changed by hand at random, on both databases.

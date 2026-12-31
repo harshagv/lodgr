@@ -1,13 +1,15 @@
 """Anchors of the audit log: the hash in an export record, and the check against one (ISS-0096). The rule is in
-tests/canaries/test_audit_anchor.py; here: which export has which hash, whose anchors count, and how the log is read."""
+tests/canaries/test_audit_anchor.py; here: which export has which hash, whose anchors count, how the log is read, and
+what a hash covers."""
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import insert, select, text
+from sqlalchemy import insert, select, text, update
 from sqlalchemy.orm import Session, sessionmaker
 from test_returns_postgres import PG, pg, team  # noqa: F401 - fixtures
 from test_returns_workflow import (  # noqa: F401 - ``approved``, ``flow`` and ``form`` are fixtures
@@ -28,6 +30,14 @@ from app.models import AuditEvent
 
 VERIFY = "/api/audit/verify"
 A = {"X-Lodgr-Tenant": "firm-a"}
+
+
+@pytest.fixture(params=["sqlite", pytest.param("postgres", marks=pytest.mark.postgres)])
+def log(request: pytest.FixtureRequest) -> sessionmaker[Session]:
+    """An empty log, on a fresh SQLite file or on the scratch PostgreSQL database."""
+    if request.param == "postgres":
+        return request.getfixturevalue("pg").factory
+    return request.getfixturevalue("factory")
 
 
 def _exports(factory: sessionmaker[Session]) -> list[str]:
@@ -164,3 +174,60 @@ def test_anchors_on_postgres(pg: PG, team: dict[str, str]) -> None:  # noqa: F81
         s.execute(text("DELETE FROM audit_events WHERE action = 'return.exported'"))
     answer = client.get(VERIFY, headers=manager, params={"anchor": r.json()["audit_hash"]}).json()
     assert (answer["ok"], answer["anchor_found"]) == (False, False)
+
+
+def test_a_hash_covers_every_field(log: sessionmaker[Session]) -> None:
+    """Each field of one entry is changed by hand in turn, and no hash: not ``ok``, though a later anchor is found."""
+    changes: dict[str, Any] = {
+        "tenant_id": "firm-b",
+        "at": "2026-01-01T00:00:00.000000+00:00",
+        "actor": "another",
+        "action": "another",
+        "subject": "another",
+        "data": {"flags": ["another"]},
+    }
+    assert {*changes, "seq", "prev_hash", "hash"} == set(AuditEvent.__table__.columns.keys())
+    with log.begin() as s:
+        _unlock(s)
+        said: dict[str, Any] = {"actor": "u", "action": "x", "subject": "s", "data": {"flags": ["f"]}}
+        _, entry, last = [audit.append(s, tenant_id="firm-a", **said) for _ in range(3)]
+        seq, anchor = entry.seq, last.hash
+    for field, value in changes.items():
+        with log() as s:  # never committed, so each change is the only one
+            s.execute(update(AuditEvent).where(AuditEvent.seq == seq).values({field: value}))
+            report = audit.verify_for_firm(s, "firm-a", anchor)
+            assert (report.ok, report.anchor_found) == (False, True), field
+    with log() as s:
+        assert audit.verify_for_firm(s, "firm-a", anchor) == audit.FirmChainReport(True, 3, True)
+
+
+def test_a_log_from_before_still_verifies(log: sessionmaker[Session]) -> None:
+    """Firms keep anchors for years. If hashes were computed in another way, every log and every anchor from before would
+    look tampered with: another formula may only be for new entries. Each text here is what its hash covers, after
+    the hash before it, worked out without Lodgr: ``printf %s%s "$before" "$text" | shasum -a 256``."""
+    written = [
+        (
+            '{"action":"client.profile_set","actor":"u1","at":"2026-10-01T04:30:00.000001+00:00",'
+            '"data":{"profile":{"branches":["Pune","Köln"],"closed":null,"employees":12,"gst_registered":true,'
+            r'"tally_bank_ledger":"बैंक \"März\" 😀"}},"subject":"c1","tenant_id":"firm-a"}',
+            "25048643602c0906058f5d4fa3979fb1eac205eaf93e9056f6e11d2318f3c6ba",
+        ),
+        (
+            '{"action":"token.issued","actor":"system","at":"2026-10-01T04:30:01.000000+00:00",'
+            '"data":{},"subject":"t1","tenant_id":"firm-b"}',
+            "129062bfe067dcef2dd6000fd96bbaf5592508cf9b5f6ac9db18ec7b49e2ef9f",
+        ),
+        (
+            '{"action":"return.exported","actor":"u1","at":"2026-10-01T04:31:00.250000+00:00",'
+            '"data":{"export_id":"e1","format":"json","version":"v1"},"subject":"r1","tenant_id":"firm-a"}',
+            "86212bb3b6092d9745f498ef2a122ed763996f57f66183d279f25917e6f2ce50",
+        ),
+    ]
+    before, rows = "0" * 64, []
+    for entry, hash_ in written:
+        rows.append(json.loads(entry) | {"prev_hash": before, "hash": hash_})
+        before = hash_
+    with log.begin() as s:
+        s.execute(insert(AuditEvent), rows)
+    with log() as s:
+        assert audit.verify_for_firm(s, "firm-a", before) == audit.FirmChainReport(True, 2, True)
