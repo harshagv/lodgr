@@ -139,6 +139,11 @@ register followed by the old one gave the credit of a document that had been tak
   or manager withdraws the wrong register, and the next run has the figure.
 - **Which copy counts.** Of a document on several registers the rows of the first uploaded one are matched and cited. That is
   all the upload order decides.
+- **Which registers a return used.** It is flagged when one of these is withdrawn (tests/scenarios/test_document_withdrawal.py items 5
+  and 6): a register of which a row was counted; and one of which none was, if a part and the whole fit only because it has
+  documents that the part lacks, as a new draft without it has no figure. Where several would do, one is enough, of equal ones the
+  first uploaded, so a copy was not used. (Team 1, 2027-01-01; it follows from the user's decision of 2026-12-23 that past results
+  which used a withdrawn document are flagged.)
 - **The same file twice,** byte for byte, is one register, whenever it is uploaded, and is not mentioned. ``missing`` names its
   first upload. So uploading a register once more settles nothing and unsettles nothing. A register that is wrong has to be
   withdrawn as often as it was uploaded.
@@ -188,8 +193,7 @@ register followed by the old one gave the credit of a document that had been tak
     document of GSTR-2B gives its credit once, whatever the books say, and a number that GSTR-2B does not have gives none: it
     stays on hold and the match lists it.
   - Item 8, the same file twice: always one register. The exception there is for files of cash lines.
-  - Item 11, figures and lineage: as above under "Which copy counts". Which withdrawn registers flag a return is in
-    tests/scenarios/test_document_withdrawal.py items 5 and 6, as before.
+  - Item 11, figures and lineage: as above under "Which copy counts" and "Which registers a return used".
   - Item 12, what a firm is told: the findings above, and what is said of withdrawing. There is no ``perhaps_one_sale``.
 - **Two different GSTR-2B files** of one GSTIN and month are always unknown, because the portal generates one statement for
   them, so one of the two is not it.
@@ -238,6 +242,7 @@ from tests.m3_support import (
     says_how_to_withdraw,
     seed_firm,
     withdraw_ok,
+    withdrawn_ids,
 )
 
 DATASET = "in-reco-2026q2"
@@ -1219,6 +1224,59 @@ def test_month_and_its_halves_in_every_order(harness: Harness) -> None:
         _assert_golden_match(task, files, {n: at[0] for n, at in copies.items()})
         again = [at for _, *others in copies.values() for at in others]
         assert _findings(task, files) == [_finding("repeated_documents", again)], order
+
+
+# By hand: the registers in the order in which they were uploaded, and those of them that the return used.
+USED = [
+    ("1-15 month 16-30", "1-15 month 16-30"),
+    ("16-30 month 1-15", "16-30 month 1-15"),
+    ("month 1-15 16-30", "month 1-15 16-30"),
+    ("month 16-30 1-15", "month 16-30 1-15"),
+    ("1-15 16-30 month", "1-15 16-30"),
+    ("16-30 1-15 month", "16-30 1-15"),
+    ("month 1-10 11-15 16-30 16-30-again", "month 1-10 11-15 16-30"),
+]
+
+
+def test_register_that_makes_others_fit_flags_the_return_when_it_is_withdrawn(harness: Harness) -> None:
+    """Golden: in-reco-2026q2 README section 4e. The month's register and its two halves in all six orders, and once in three parts. A
+    part fits with the month only because the others have what it lacks. Table 4(A)(5) is the golden one each time. The return used:
+
+    | uploaded | a row was counted of | the others fit only with | not used |
+    |---|---|---|---|
+    | a half, the month, the other half | the first two | the other half | |
+    | the month, then the halves | the month | each half | |
+    | the halves, then the month | both halves | | the month |
+    | the month, three parts, the last of them saved again | the month | each part | the copy |
+
+    The registers are withdrawn one by one, the last upload first, and the return is flagged for those it used and for no other.
+    Sources: "Which registers a return used" above; the user's decision of 2026-12-23 (ISS-0062: past results that used a withdrawn
+    document are flagged)."""
+    registers = {
+        "month": _register(SEPTEMBER),
+        "1-15": _register([ROW[n] for n in (2, 3, 4)]),
+        "1-10": _register([ROW[n] for n in (2, 3)]),
+        "11-15": _register([ROW[4]]),
+        "16-30": _register([ROW[n] for n in (5, 6, 7, 8)]),
+        "16-30-again": _register([ROW[n] for n in (5, 6, 7, 8)], "\r\n"),
+    }
+    golden = {f["field"]: f["amount"] for f in expected(IN_DATASET, "gstr3b_draft.json")["figures"]}
+    firm = seed_firm(harness, IN_DATASET, PEOPLE_IN)
+    for n, (uploaded, used) in enumerate(USED):
+        harness.seed_client(firm.tenant_id, f"in-ret-used-{n}", "ZZZ Narmada", "in", "29ZZZFN4321K1ZH")
+        client = replace(firm, client_id=f"in-ret-used-{n}", files={})
+        order = uploaded.split()
+        ids = put_documents(harness, client, {name: registers[name] for name in order})
+        put_documents(harness, client, {GSTR2B: in_document(GSTR2B)})
+        task = request_draft(harness, client.preparer, client, "GSTR-3B", "2026-09-01", "2026-09-30")
+        ret = get_return(harness, client.preparer, return_id_of(task))
+        itc = {field: f["amount"] for field, f in figures(ret).items() if field.startswith("4(A)(5)")}
+        assert itc == {field: golden[field] for field in itc} and len(itc) == 4, uploaded
+        for i, name in reversed(list(enumerate(order))):
+            withdraw_ok(harness, client.manager, client.client_id, ids[name], "Not needed")
+            now = get_return(harness, client.preparer, ret["return_id"])
+            flagged = [client.files[document_id] for document_id in withdrawn_ids(now)]
+            assert flagged == [x for x in order[i:] if x in used.split()], f"{uploaded}: {name} withdrawn"
 
 
 def test_month_in_two_sets_of_registers_is_unknown(harness: Harness) -> None:

@@ -54,9 +54,10 @@ Interface (Team 1, 2026-12-23)
    ``withdrawn_documents``: ``[{"document_id", "withdrawn_at"}]`` in upload order, ``[]`` when there is
    none. No reason: it is on the document. They are the withdrawn documents the result **used**:
    those it names in its lineage, findings, ``data.document_id`` or ``missing``, and a GSTR-2B or a
-   ledger export it took as the period's record although that has no line of the period to cite. A
-   document that only has lines of other periods was not used, with one exception, "A statement that settled a
-   balance" below. Nor was a file that only a red flag of a return cites, ``document_not_read`` or
+   ledger export it took as the period's record although that has no line of the period to cite. A return also
+   used a purchase register that only makes others fit (tests/scenarios/in/test_itc_match_in.py, "Which registers a
+   return used"). A document that only has lines of other periods was not used, with one exception, "A statement that
+   settled a balance" below. Nor was a file that only a red flag of a return cites, ``document_not_read`` or
    ``documents_do_not_fit`` (tests/scenarios/test_documents_not_read.py rule 6,
    tests/scenarios/in/test_documents_that_do_not_fit_in.py rule 6). For a return this is its current
    version, for an export record the version exported; what a version still uses once figures were entered by hand is
