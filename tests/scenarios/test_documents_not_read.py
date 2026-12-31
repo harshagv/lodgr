@@ -26,7 +26,8 @@ Rules (Team 1, 2026-12-31)
 2. **The flag.** ``{"code": "document_not_read", "message", "lineage"}``, one for all these files together. ``lineage`` has
    each of them, ``{"document_id", "locator": "file"}``: the locator for a whole file. Two uploads of one unknown file are both
    there, since both have to be withdrawn. ``message`` says how many files there are, that nothing in them is in the return,
-   and what to do. It has at most 400 characters, and no file name nor anything else from the file: a name can be a
+   and what to do: if a file belongs there, upload it in a form that Lodgr reads; have the one that cannot be read withdrawn;
+   and draft again. It has at most 400 characters, and no file name nor anything else from the file: a name can be a
    person's, and who may read the return can open the file.
 3. **Where.** On the **first figure of the return, and only there**: ``3.1(a).taxable_value`` of a GSTR-3B, ``G1`` of a BAS. It is about
    the return as a whole. An approver names every flagged field, so on all figures it would be 24 names for one stray
@@ -67,6 +68,7 @@ from sqlalchemy import text
 
 from app.orchestrator import Orchestrator
 from tests.acceptance_support import Harness, golden, load_json
+from tests.m2_support import document_bytes
 from tests.m3_support import (
     AU_DATASET,
     GSTR2B,
@@ -123,8 +125,9 @@ def _codes(ret: dict[str, Any], field: str) -> list[str]:
 
 
 def _assert_flag(ret: dict[str, Any], field: str, files: list[str]) -> None:
-    """The flag is on ``field`` and on no other figure, once, and cites exactly ``files`` (rules 2 and 3)."""
-    says_of_files(ret, CODE, {field: files} if files else {})
+    """The flag is on ``field`` and on no other figure, once, cites exactly ``files`` and says what to do (rules 2 and 3)."""
+    for message in says_of_files(ret, CODE, {field: files} if files else {}):
+        assert "upload" in message.lower() and "withdraw" in message.lower(), message
 
 
 class Drafts:
@@ -296,16 +299,24 @@ def test_flag_stands_on_a_figure_that_is_unknown_or_set_by_hand(harness: Harness
     assert _codes(by_hand(clear=True), field) == [CODE]
 
 
-def test_register_that_is_recognised_but_cannot_be_read_is_flagged_too(harness: Harness) -> None:
+@pytest.mark.parametrize(
+    ("name", "amount", "letters"),
+    [(PURCHASE_REGISTER, b"250000.00", b"25OOOO.OO"), (GSTR2B, b'"txval": 250000,', b'"txval": "25OOOO",')],
+    ids=["purchase-register", "gstr2b"],
+)
+def test_file_that_is_recognised_but_cannot_be_read_is_flagged_too(
+    harness: Harness, name: str, amount: bytes, letters: bytes
+) -> None:
     """Golden: in-gstr3b-2026-09 README "Files that do not fit" 10. Source: the user's decision ("any other file Lodgr can't read");
-    rule 1b. An amount of the purchase register has letters for zeros. Table 4(A)(5) has no figure and ``missing`` names the
-    register, as before; Table 3.1 is the golden one, with the flag on its first figure. With the four amounts entered by
-    hand nothing is missing any more, and the flag is still there."""
-    unreadable = in_document(PURCHASE_REGISTER).replace(b"250000.00", b"25OOOO.OO")
+    rule 1b. An amount of the purchase register, or of the GSTR-2B, has letters for zeros. Table 4(A)(5) has no figure and
+    ``missing`` names the file, as before; Table 3.1 is the golden one, with the flag on its first figure. With the four
+    amounts entered by hand nothing is missing any more, and the flag is still there."""
+    raw = in_document(name)
+    assert raw.count(amount) == 1
     firm = seed_firm(harness, IN_DATASET, PEOPLE_IN)
-    ids = put_documents(harness, firm, _golden_files() | {PURCHASE_REGISTER: unreadable})
+    ids = put_documents(harness, firm, _golden_files() | {name: raw.replace(amount, letters)})
     drafts = Drafts(harness, firm, "in")
-    unread = [ids[PURCHASE_REGISTER]]
+    unread = [ids[name]]
     ret = drafts.draft(unread)
     itc = [field for field in figures(ret) if field.startswith("4(A)(5)")]
     assert _amounts(ret) == _golden_amounts("in") | dict.fromkeys(itc)
@@ -348,10 +359,14 @@ def _known_no_longer(h: Harness, document_id: str) -> None:
 
 def test_which_uploads_the_flag_is_about(harness: Harness) -> None:
     """Golden: in-gstr3b-2026-09 README "Files that do not fit" 8. Source: rules 1 and 5. An unknown file uploaded twice is
-    cited twice, and once when one of the two is withdrawn. August's return has the flag as September's does; another client's
-    has not. An empty file is refused and leaves nothing."""
+    cited twice, and once when one of the two is withdrawn. A bank statement and a Tally export are there as well: Lodgr can read
+    them, and a GSTR-3B has no use for them, so they are not cited. August's return has the flag as September's does; another
+    client's has not. An empty file is refused and leaves nothing."""
     firm = seed_firm(harness, IN_DATASET, PEOPLE_IN)
-    put_documents(harness, firm, _golden_files())
+    of_no_use = {
+        n: document_bytes("in-reco-2026q2", n) for n in ("bank_2026-09.csv", "tally_daybook_2026q2.xml")
+    }
+    put_documents(harness, firm, _golden_files() | of_no_use)
     drafts = Drafts(harness, firm, "in")
     letters = [drafts.upload(name, LETTER) for name in ("letter.csv", "letter (1).csv")]
     drafts.draft(letters)

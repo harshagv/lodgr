@@ -10,12 +10,13 @@ What it is for: while a figure is unknown the return cannot be sent for review, 
 are entered by hand ``missing`` is empty, and each of them only says ``untraced``. The approver then acknowledges twenty amounts, and nothing
 on the return says that the client's own registers contradict each other.
 Other sources: CLAUDE.md "Model guardrails", "Sign-off gates", non-negotiable 5. Golden: in-gstr3b-2026-09 (README "Files that do not fit"
-16 to 19).
+16 to 20).
 
 Rules (Team 1, 2026-12-31)
 ==========================
 
-1. **When.** A GSTR-3B draft leaves a table without figures because files of the client do not fit together, whatever the reason:
+1. **When.** A GSTR-3B draft leaves a table without figures because files of the client do not fit together, whatever the reason they do
+   not (two amounts for one document, one that a register lacks, perhaps one sale under two numbers, or any other):
    - Table 3.1: sales registers (tests/scenarios/in/test_sales_registers_in.py);
    - Table 4(A)(5): purchase registers (tests/scenarios/in/test_itc_match_in.py, "Several purchase registers"), or different GSTR-2Bs for one
      month. The portal makes one, so at least one of them is not it, and an approver has to know that as well.
@@ -83,15 +84,20 @@ def _changed(register: bytes, old: bytes, new: bytes) -> bytes:
 
 
 _MT = b"250000.00,45000.00,0.00,0.00,0.00,295000.00"  # MT-7781
+_PEENYA = document_bytes(IN_DATASET, "sales_register_2026-09_peenya.csv")
+[_BHADRA] = [line for line in _SALES.splitlines(keepends=True) if b",NHS/26-27/0304," in line]
 OTHER_SALES = "Sales of ZZZ Kaveri Rao ZZZPK1234Q.csv"  # a file's name can have a person's in it
 FILES = {
     "sales.csv": _SALES,
     OTHER_SALES: _changed(_SALES, b"240000.00,0.00,21600.00,21600.00,0.00,283200.00", b"204000.00,0.00,18360.00,18360.00,0.00,240720.00"),
-    "peenya.csv": document_bytes(IN_DATASET, "sales_register_2026-09_peenya.csv"),
+    "sales-one-less.csv": _changed(_SALES, _BHADRA, b""),
+    "peenya.csv": _PEENYA,
+    "peenya-one-more.csv": _PEENYA + _changed(_BHADRA, b"NHS/26-27/0304", b"PNY/0103"),
     "books-1.csv": _1ST,
     "books-2.csv": _2ND,
     "books-1-b.csv": _changed(_1ST, _MT, b"25000.00,4500.00,0.00,0.00,0.00,29500.00"),
     "books-1-c.csv": _changed(_1ST, _MT, b"260000.00,46800.00,0.00,0.00,0.00,306800.00"),
+    "books-1-one-less.csv": b"".join(_BOOKS[:3]),
     "books-1-letters-for-zeros.csv": _changed(_1ST, _MT, b"25OOOO.OO,45000.00,0.00,0.00,0.00,295000.00"),
     GSTR2B: in_document(GSTR2B),
     "older-2b.json": older_gstr2b(),
@@ -171,3 +177,24 @@ def test_the_flag_is_about_files_that_contradict_each_other_and_no_others(harnes
     ret = september.draft(["document.gstr2b"])
     assert flagged_fields(ret) == []
     assert _amounts(ret) == {f: None if f.startswith("4(A)(5)") else a for f, a in GOLDEN.items()}
+
+
+def test_the_flag_does_not_depend_on_why_files_do_not_fit(harness: Harness) -> None:
+    """Golden: in-gstr3b-2026-09 README "Files that do not fit" 20. Rule 1, "whatever the reason". Above, registers have two amounts for one
+    document. Here the sales register and the first part of the purchases are there once more, each with a line less. Then, in place of
+    these, there is Peenya's sales register with a sale of the first one in it under a number of its own; the purchases fit
+    again. Each time the flag is on the table without figures, names the two files and says what to do."""
+    september = September(harness, FILES, ["sales.csv", "books-1.csv", "books-2.csv", GSTR2B])
+    for at in (
+        {SALES: ["sales.csv", "sales-one-less.csv"], ITC: ["books-1.csv", "books-1-one-less.csv"]},
+        {SALES: ["sales.csv", "peenya-one-more.csv"]},
+    ):
+        others = [other for _, other in at.values()]
+        september.upload(others)
+        ret = september.draft([name for names in at.values() for name in names])
+        cited = {field: [september.ids[x] for x in names] for field, names in at.items()}
+        for message in says_of_files(ret, CODE, cited):
+            says_how_to_withdraw(message)
+        assert flagged_fields(ret) == list(at)
+        september.withdraw(others)
+    assert _amounts(ret) == {f: a if f.startswith("4(A)(5)") else None for f, a in GOLDEN.items()}

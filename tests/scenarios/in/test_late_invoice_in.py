@@ -304,9 +304,9 @@ def test_which_documents_are_named(harness: Harness) -> None:
 
 def test_documents_whose_credit_is_not_missing_for_the_month_are_not_named(harness: Harness) -> None:
     """Golden: in-gstr3b-2026-09, in-reco-2026q2 README sections 2a and 3c. Source: rule 2. Booked in August and in September's GSTR-2B, and
-    not named: with ``itcavl`` "N"; without tax; under reverse charge, which awaits a ruling; under another supplier or as
-    another type, which is another document; on a register that was withdrawn; with other amounts; and a credit note, for
-    which the month has no figure (ISS-0104). So it is today, and it stays so."""
+    not named: with ``itcavl`` "N"; without tax; under reverse charge, which awaits a ruling; under another supplier, as
+    another type or dated a year earlier, which is another document; on a register that was withdrawn; with other amounts; and a
+    credit note, for which the month has no figure (ISS-0104). So it is today, and it stays so."""
     zero = ROWS[0].replace("9000.00,9000.00,0.00,118000.00", "0.00,0.00,0.00,100000.00")
     assert zero != ROWS[0]
     cases: dict[str, tuple[bytes, bytes]] = {
@@ -318,6 +318,7 @@ def test_documents_whose_credit_is_not_missing_for_the_month_are_not_named(harne
         "reverse charge": (_books(), _reported(lambda docdata: _invoice(docdata).update(rev="Y"))),
         "another supplier": (_books(lambda row: row.replace(STEEL, TOOLS)), _reported()),
         "another type": (_books(lambda row: row.replace(",Invoice,", ",Debit Note,")), _reported()),
+        "another financial year": (_books(day="28-08-2025"), _reported()),
         "other amounts": (
             _books(
                 lambda row: row.replace("100000.00,0.00,9000.00,9000.00", "90000.00,0.00,8100.00,8100.00")

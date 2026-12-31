@@ -58,12 +58,11 @@ figure and the files are named.
    | **The same:** all documents of both in common, each said the same, and they prove one register (item 4) | each document counts once |
    | **A part and the whole:** as "the same", but one lacks documents of the other, and each of those is on a third register that has no document in common with the one that lacks it (two branches and the month of both) | each document counts once |
 
+   Two registers that **each** lack documents of the other never fit, also when all of these are on third registers: the
+   month by branch and once more by half-month, in four files, where none of the four is the whole. Told that the table stays
+   empty for such a month, the user answered on 2026-12-31: "Yes, keep the table empty in that case (with a flag?)".
    If any two do not fit, every figure of Table 3.1 is ``unknown``, and ``missing`` has ``document:<id>`` of each register
    that does not fit with another, in upload order, and of no other. Table 4(A)(5) does not depend on it.
-   Two registers that **each** lack documents of the other never fit, also when all of these are on third registers: the
-   month by branch and once more by half-month, in four files, where none of the four is the whole. The user was told that this
-   is rare and that withdrawing either pair solves it, and answered on 2026-12-31: "Yes, keep the table empty in that case
-   (with a flag?)".
 6. **Signs that one sale stands under two numbers,** or in another form, on registers without a common document. Each of
    them alone is enough. In all of this item, b and c included, a customer's GSTIN is a real one only (item 4a), and
    anything else in that column is the same as none; and Nil Rated and Exempted are one Supply Type, as they are one row,
