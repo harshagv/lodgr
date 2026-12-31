@@ -124,9 +124,9 @@ Interfaces (defined by Team 1 for M3; Team 3 builds them)
    No model decides a figure: drafts are computed with ``LODGR_MODEL_PROVIDER=none``.
 
    Inputs. GSTR-3B: the client's classified ``sales_register`` (new ``DocType``; Intake format
-   ``sales_register_csv``, recognised by the header ``Customer GSTIN,Customer Name,Document Type,
+   ``sales_register_csv``, recognised by the columns ``Customer GSTIN,Customer Name,Document Type,
    Document Number,Document Date,Place of Supply,Supply Type,Taxable Value,IGST,CGST,SGST,Cess,
-   Total``; Supply Type ``Taxable`` | ``Zero Rated`` | ``Nil Rated`` | ``Exempted`` | ``Non-GST``;
+   Total``, in any order (tests/m2_support.py item 4); Supply Type ``Taxable`` | ``Zero Rated`` | ``Nil Rated`` | ``Exempted`` | ``Non-GST``;
    dates DD-MM-YYYY; Document Type ``Invoice`` | ``Debit Note`` | ``Credit Note``: notes count
    in the period of their own Document Date, debit notes adding and credit notes subtracting in
    the row of their Supply Type, ISS-0038) for Table 3.1, and the M2 ``gstr2b_itc`` match of the client's

@@ -269,6 +269,25 @@ nil-rated and exempt supplies may be compared as one, because 3.1(c) has both in
 Sources: CGST Rules rule 46(b), 49(b) and 53(1A)(c): the number of an invoice, a bill of supply or a note is "unique for a
 financial year" (read 2026-12-31 on https://taxinformation.cbic.gov.in, addresses in the test file).
 
+## Files that do not fit (added 2026-12-31, awaiting CA sign-off)
+
+The user decided on 2026-12-31 what a draft does with files of the client that it cannot use: "Read the register anyway if all
+its columns are there, in any order. For any other file Lodgr can't read, show a red flag on the return that the approver
+must acknowledge." The examples are built in the tests from the documents above.
+
+**Registers with their columns in another order** (rules: `tests/m2_support.py` item 4; cases:
+`tests/scenarios/in/test_register_columns_in.py`). The header of Peenya's register, as the layout has it and moved:
+
+    Customer GSTIN,Customer Name,Document Type,Document Number,Document Date,Place of Supply,Supply Type,...
+    Document Type,Document Number,Customer GSTIN,Customer Name,Document Date,Place of Supply,Supply Type,...
+
+| | Uploaded | Draft | Why |
+|---|---|---|---|
+| 1 | the golden sales and purchase registers with their columns moved, also with a header in small letters, and the GSTR-2B | `expected/gstr3b_draft.json` exactly, the same lines cited | all columns are there |
+| 2 | Hosur Road as ever, Peenya with the header above | 3.1(a) taxable 2,20,000.00 + 92,345.60 = **3,12,345.60**, IGST **20,000.00**, CGST = SGST 7,200.00 + 8,311.10 = **15,511.10** | as example 1 of the section before. Before this rule: 2,20,000.00 and 7,200.00, with 2 x 8,311.10 = 16,622.20 of tax missing and nothing said |
+| 3 | the purchases in two files, lines 2-4 as ever and 5-8 with their columns moved | 4(A)(5) **46,400.00 / 8,100.00 / 8,100.00 / 0.00**, as with one file | the two are the golden register |
+| 4 | a register with a column more ("Cancelled", or an empty one), one missing, or one twice | not read as a register | what its lines mean would be a guess |
+
 ## Judgements a CA must confirm
 
 1. 4(A)(5) claims only ITC on which the books and GSTR-2B agree exactly; the portal would

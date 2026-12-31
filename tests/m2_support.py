@@ -49,7 +49,7 @@ Interfaces (defined by Team 1 for M2; Team 3 builds them):
    |---|---|---|
    | ``bank_csv`` | ``bank_statement`` | CSV whose header row is ``Date,Narration,Chq./Ref.No.,Value Dt,Withdrawal Amt.,Deposit Amt.,Closing Balance`` (India layout) or ``Date,Description,Debit,Credit,Balance`` (Australia layout) |
    | ``tally_xml`` | ``ledger_export`` | XML ``ENVELOPE`` with ``HEADER/TALLYREQUEST`` and ``VOUCHER`` elements (Tally's XML format) |
-   | ``purchase_register_csv`` | ``purchase_register`` | CSV with header ``Supplier GSTIN,Supplier Name,Document Type,Document Number,Document Date,Place of Supply,Taxable Value,IGST,CGST,SGST,Cess,Total`` |
+   | ``purchase_register_csv`` | ``purchase_register`` | CSV with the columns ``Supplier GSTIN,Supplier Name,Document Type,Document Number,Document Date,Place of Supply,Taxable Value,IGST,CGST,SGST,Cess,Total``, in any order (below) |
    | ``gstr2b_json`` | ``gstr2b`` | JSON object with ``data.rtnprd`` and ``data.docdata`` (GSTR-2B download) |
    | ``xero_bank_transactions_json`` | ``ledger_export`` | JSON object with a top-level ``BankTransactions`` list (Xero Accounting API shape) |
 
@@ -60,6 +60,23 @@ Interfaces (defined by Team 1 for M2; Team 3 builds them):
    "unknown"``, ``data.format = null``, ``missing`` names the document id, nothing emitted, and
    the document's metadata shows ``doc_type: "unknown"``. A ``document.received`` whose document is
    not stored is also ``unknown`` (never guessed). Text inside a document never changes any of this.
+
+   **A register with its columns in another order** (the user's decision of 2026-12-31: "Read the register anyway if all its
+   columns are there, in any order"; the rest is Team 1's ruling; cases: tests/scenarios/in/test_register_columns_in.py).
+   It holds for the two registers, ``purchase_register_csv`` and ``sales_register_csv`` (tests/m3_support.py item 5), and for
+   no other format: a bank statement, Tally, GSTR-2B or Xero file is recognised as before.
+
+   - A file is the register when its header has **exactly the columns of the layout, each once**. It is then read as if they
+     stood in the layout's order: every value, every figure and every cited ``line:<n>`` is what it is for the ordinary file.
+     ``format`` is the same too.
+   - Of a column's name, spaces around it and upper and lower case do not matter, nor does a byte order mark before the first
+     one. No two names of a layout are alike without them. Anything else is another name ("Taxable Amount", "GST No").
+   - **One column more, one missing, or one twice: not recognised.** So is a file with the columns of both registers. An
+     extra column can change what the lines mean: "Cancelled", "Reverse Charge" or "Amount in USD" would be passed over in
+     silence, and the figure would look right. It costs that a firm whose export has a remarks column, or an empty one at
+     the end, has to take it out first. It is told so: a file that is not recognised is a red flag on the client's
+     returns (tests/scenarios/test_documents_not_read.py).
+   - As before, a file in which a line has more or fewer cells than the header is not recognised.
 
 5. Reconcile (``document.classified`` is accepted with outcome ``ok``; the reconciliation itself runs
    on ``reconcile.requested {client_id, kind, period_start, period_end}``) using the client's
