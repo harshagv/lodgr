@@ -46,6 +46,7 @@ from app.db import is_postgres
 from app.identity import PREPARING_ROLES
 from app.masking import mask_text
 from app.models import (
+    AuditEvent,
     Client,
     Return,
     ReturnApproval,
@@ -596,14 +597,28 @@ def find_export(session: Session, ret: Return, export_id: str) -> ReturnExportRe
 def export_records(
     session: Session, ret: Return, rows: Collection[ReturnExportRecord]
 ) -> list[dict[str, Any]]:
-    """The records of ``ret``'s exports ``rows``, each with the withdrawn documents its version used and
-    whether an older computation made it."""
+    """The records of ``ret``'s exports ``rows``, each with the withdrawn documents its version used,
+    whether an older computation made it, and the hash of its event in the audit log."""
     checks = withdrawals.check_exports(session, ret, rows)
-    return [export_record(row, checks[row.id]) for row in rows]
+    hashes = _audit_hashes(session, ret) if rows else {}
+    return [export_record(row, checks[row.id], hashes.get(row.id)) for row in rows]
 
 
-def export_record(row: ReturnExportRecord, sources: withdrawals.SourceCheck) -> dict[str, Any]:
-    """The export record (tests/m3_support.py item 7): ids, version, format and hash; no content."""
+def _audit_hashes(session: Session, ret: Return) -> dict[str, str]:
+    """Of each export of ``ret``, by its id: the hash of its event in the audit log, which a firm can keep as an
+    anchor (ISS-0096). It is read there, so an export from before the record had it has it too."""
+    events = select(AuditEvent.data["export_id"].as_string(), AuditEvent.hash).where(
+        AuditEvent.tenant_id == ret.tenant_id,
+        AuditEvent.subject == ret.id,
+        AuditEvent.action == "return.exported",
+    )
+    return {export_id: hash_ for export_id, hash_ in session.execute(events)}
+
+
+def export_record(
+    row: ReturnExportRecord, sources: withdrawals.SourceCheck, audit_hash: str | None
+) -> dict[str, Any]:
+    """The export record (tests/m3_support.py item 7): ids, version, format and hashes; no content."""
     return {
         "export_id": row.id,
         "return_id": row.return_id,
@@ -615,6 +630,7 @@ def export_record(row: ReturnExportRecord, sources: withdrawals.SourceCheck) -> 
         "filename": row.filename,
         "exported_by": row.exported_by,
         "exported_at": row.exported_at.replace(tzinfo=UTC).isoformat(),
+        "audit_hash": audit_hash,
         **sources.view(),
     }
 

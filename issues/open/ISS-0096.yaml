@@ -64,3 +64,24 @@ notes: |
   - WHAT IT DOES NOT SHOW: events after the newest anchor that the firm kept can be gone unnoticed, and an anchor has to be kept outside Lodgr. README must not promise more.
   app/audit.py's docstring is right once this is built. ISS-0097 part A now empties the scratch database with TRUNCATE, so a trigger against it would have to
   leave that a way.
+
+  FIXER-79 (2026-12-31, branch fix/ISS-0096-audit-anchor, on top of ISS-0067): built to the rule above.
+  - app/returns/service.py export_records() reads audit_hash from the event return.exported that names the export. Nothing new is stored, so older exports have it.
+    null where the event is gone.
+  - app/audit.py verify_for_firm() takes the anchor. Any event of the firm itself counts, not only an export's. Digits in capital letters are taken too: they are hex
+    digits as well.
+  - README: how to keep an anchor, how to check it, and what it does not show. The docstring of app/audit.py says what an anchor is and where it comes from.
+  - verify() reads the log in parts of 1,000 events. 40,000 events, before and after: 122 MB and 6 MB at the peak, about 0.6 s and 0.5 s, the same on SQLite and on
+    PostgreSQL.
+  - With the build, as asked: three docstrings in app/returns/workflow.py said that refused steps leave no trace; that is out of date since ISS-0042.
+  UNIT TESTS: unit/test_anchors.py is new, two of its tests on PostgreSQL; none changed.
+
+  CHECKED: the code broken in 14 ways; the unit tests catch all, the cases 9.
+  SUITES, for the three stacked branches together (ISS-0070, ISS-0067, this one): unit 3,424 passed, on PostgreSQL 221. Acceptance 1,233 passed / 32
+  failed, the same tests on SQLite and on PostgreSQL; on 13ecf3e it is 1,226 / 39. All 32 fail there too: 30 belong to ISS-0105 and two to ISS-0038. All 7
+  failing_tests of the three issues pass.
+
+  WHAT IS LEFT:
+  - To open a return that was exported, Lodgr looks through the firm's part of the log: about 10 ms for 40,000 events, growing with the log. An index would end that,
+    but a start adds none to a table that is there already.
+  - There is still no export of the log itself, as Team 2 says above.

@@ -453,6 +453,7 @@ class ExportView(ResultSources):
     filename: str
     exported_by: str
     exported_at: str  # ISO 8601 UTC
+    audit_hash: str | None  # of its own event in the audit log (app.audit); null if the log has none any more
 
 
 class ApprovedBy(BaseModel):

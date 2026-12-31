@@ -118,7 +118,19 @@ and tokens: who, when and what. Entries are only ever added, and each is linked 
 `GET /api/audit/verify` tells partners and managers whether the links are sound and how many entries are the firm's.
 Nothing in Lodgr lists the entries yet: whoever runs the database reads them in its table `audit_events`.
 
-Every refused approval and every refused export is in it too (since December 2026), whatever the reason: the role, the
+The links show what was changed or taken out in between, but not that the newest entries are gone. For that, keep an
+anchor: the `audit_hash` in the record of each export of a return (in the answer to the export, and under `exports` of
+the return, but not in the exported file). It covers the entry of that export and every one before it.
+
+- **Keep it outside Lodgr,** for example beside the exported file.
+- **To check,** a partner or manager calls `GET /api/audit/verify?anchor=<audit_hash>`. The answer also has
+  `anchor_found`, and `ok` is true only if the links are sound and the anchor was found: nothing up to that export is
+  missing or was changed.
+- **Not found:** the end of the log is gone, from before that export on (somebody with access to the database, or an
+  older backup that was put back), or the log was written anew. Or the hash was copied wrongly or is another firm's.
+- **What an anchor does not show:** entries after the newest anchor you kept can be gone, also when `ok` is true.
+
+Every refused approval and every refused export is in the log too (since December 2026), whatever the reason: the role, the
 four-eyes rule, an old version, red flags that were not acknowledged, a withdrawn document, an older computation, no
 valid approval, another dry run, or a return the firm does not have.
 

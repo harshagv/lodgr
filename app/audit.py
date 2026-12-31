@@ -2,7 +2,8 @@
 
 Each event's hash covers the previous event's hash plus its own canonical JSON, so editing or
 removing any row except the newest breaks verification. Removing the newest rows is only detectable
-against an exported anchor (the last hash); exports include it for peer-review files.
+against an anchor kept outside Lodgr: the hash of an event, which covers all before it. The record of
+each export of a return has that of its own event (``audit_hash``), and ``verify_for_firm`` takes it.
 """
 
 from __future__ import annotations
@@ -87,9 +88,11 @@ class ChainReport:
 
 
 def verify(session: Session) -> ChainReport:
+    """Read the whole log, oldest first and a part at a time, so that a long one does not fill the memory."""
     prev = GENESIS
     count = 0
-    for ev in session.scalars(select(AuditEvent).order_by(AuditEvent.seq)):
+    log = select(AuditEvent).order_by(AuditEvent.seq).execution_options(yield_per=1000)
+    for ev in session.scalars(log):
         count += 1
         if ev.prev_hash != prev:
             return ChainReport(False, count, prev, ev.seq, "prev_hash does not match previous event")
@@ -110,20 +113,30 @@ def verify(session: Session) -> ChainReport:
 
 @dataclass(frozen=True)
 class FirmChainReport:
-    """What one firm may learn about the chain: whether it verifies, and how many of the events in
-    it are the firm's own. Nothing that depends on another firm's events (their count, the chain
-    head, a failure's position or cause) is in it."""
+    """What one firm may learn about the chain: whether it verifies, how many of the events in it are
+    the firm's own, and whether the anchor it gave (None: it gave none) is one of those. Nothing that
+    depends on another firm's events (their count, the chain head, a failure's position or cause) is
+    in it."""
 
     ok: bool
     events: int
+    anchor_found: bool | None = None
 
 
-def verify_for_firm(session: Session, tenant_id: str) -> FirmChainReport:
+def verify_for_firm(session: Session, tenant_id: str, anchor: str | None = None) -> FirmChainReport:
     """Verify the whole chain (it is one chain across firms, so a firm's events are only as sound
     as every link before them) and report it in firm terms. ``events`` is the firm's own total,
-    counted separately so a failure does not reveal where in the log it happened."""
+    counted separately so a failure does not reveal where in the log it happened.
+
+    With ``anchor``, the hash of an event that the firm kept (ISS-0096), it is ``ok`` only if the firm
+    still has that event too. Another firm's hash is one that nobody has."""
     ok = verify(session).ok
-    events = session.scalar(
-        select(func.count()).select_from(AuditEvent).where(AuditEvent.tenant_id == tenant_id)
+    events = (
+        session.scalar(select(func.count()).select_from(AuditEvent).where(AuditEvent.tenant_id == tenant_id))
+        or 0
     )
-    return FirmChainReport(ok=ok, events=events or 0)
+    if anchor is None:
+        return FirmChainReport(ok=ok, events=events)
+    kept = select(AuditEvent.seq).where(AuditEvent.tenant_id == tenant_id, AuditEvent.hash == anchor)
+    found = session.scalar(kept) is not None
+    return FirmChainReport(ok=ok and found, events=events, anchor_found=found)

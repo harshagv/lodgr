@@ -70,7 +70,8 @@ prepare -> **dry run** -> **review** -> **approve** -> **execute = export**.
 Audit: ``return.edited``, ``return.dry_run``, ``return.review_requested``, ``return.approved``,
 ``return.reopened``, ``return.exported``; the actor is the user id; the data names versions, fields,
 hashes and ids, never a note, a flag message, a reopen reason (free text may hold an identifier) or
-exported content.
+exported content. A refused step writes nothing here. A refused approval or export is recorded once its
+transaction has rolled back (app.api ``_session``, ISS-0042).
 """
 
 from __future__ import annotations
@@ -189,7 +190,7 @@ _NEXT_STEP = {
 def _require_no_withdrawn_document(session: Session, ret: Return) -> None:
     """Refuse the return's next step while its current version rests on a withdrawn document (module
     docstring). Called with the return and the user's row locked, before anything is written. Every such
-    refusal is raised here and leaves no trace; auditing refused steps is ISS-0042."""
+    refusal is raised here; app.api records it if the step was an approval or an export (ISS-0042)."""
     withdrawals.lock_documents(session, ret)
     gone = [w.document_id for w in withdrawals.check_return(session, ret).withdrawn]
     if gone:
@@ -202,9 +203,8 @@ def _require_no_withdrawn_document(session: Session, ret: Return) -> None:
 
 def _require_no_redraft_due(session: Session, ret: Return) -> None:
     """Refuse the return's next step because of a withdrawn document, else because an older computation made
-    its current version (module docstring). Called where :func:`_require_no_withdrawn_document` says, and it
-    leaves no trace either. The return's lock is enough for the second question: whoever records what made a
-    version holds it."""
+    its current version (module docstring). Called where :func:`_require_no_withdrawn_document` says. The
+    return's lock is enough for the second question: whoever records what made a version holds it."""
     _require_no_withdrawn_document(session, ret)
     if not computations.return_is_older(session, ret):
         return

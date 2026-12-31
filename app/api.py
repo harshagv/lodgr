@@ -1216,15 +1216,24 @@ def _routes(app: FastAPI) -> None:
         )
 
     @app.get("/api/audit/verify")
-    def audit_verify(session: SessionDep, caller: AuditCallerDep) -> dict[str, Any]:
+    def audit_verify(
+        session: SessionDep,
+        caller: AuditCallerDep,
+        anchor: Annotated[str | None, Query(pattern=r"^[0-9a-fA-F]{64}$")] = None,
+    ) -> dict[str, Any]:
         """Whether the audit chain verifies, and how many of its events are the caller's firm's.
 
         The chain is one chain across firms, so ``ok`` covers all of it; nothing else in the answer
         depends on another firm's events (no chain head, global count or failure position).
+
+        ``anchor`` is the ``audit_hash`` of an export that the firm kept outside Lodgr. ``anchor_found`` then
+        says whether the log still has that event, and ``ok`` is true only if it has. Events after the anchor
+        can be missing all the same.
         """
         _require_role(caller.user, AUDIT_VERIFY_ROLES, "verify the audit trail")
-        report = audit.verify_for_firm(session, caller.tenant_id)
-        return {"ok": report.ok, "events": report.events}
+        report = audit.verify_for_firm(session, caller.tenant_id, anchor.lower() if anchor else None)
+        answer: dict[str, Any] = {"ok": report.ok, "events": report.events}
+        return answer if report.anchor_found is None else answer | {"anchor_found": report.anchor_found}
 
     @app.get("/api/trust")
     def trust(request: Request) -> dict[str, Any]:
