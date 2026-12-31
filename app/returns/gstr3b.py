@@ -270,7 +270,7 @@ class Sources:
                 settled.add(doc.sha256)
         if not registers:
             return Gap(("document.sales_register",))
-        found = combine(registers)
+        found = combine(registers, (r.period_start, r.period_end))
         findings = sales_register_findings(found)
         told = Told(findings, sales_registers_remark(found))
         if found.concerned:

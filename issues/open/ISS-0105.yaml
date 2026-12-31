@@ -157,3 +157,44 @@ notes: |
   - CHECKED: 4,488 tables of made-up firms with up to eight registers, every mix of registers withdrawn that the return is not flagged for (36,954): the new draft always says the same; before,
     10,605 of 45,818 did not. Through the API in all six upload orders: flagged, and the export is refused. 23 wrong builds: all seen but one, which keeps the findings of a refused draft.
     Unit 3,497 passed; of the acceptance files on sales registers, notes, GSTR-3B drafts and withdrawal, only the two of ISS-0038 fail. PostgreSQL and the whole gate were not run.
+
+  FIXER-78, FOURTH COMMIT (2027-01-01): the stricter check, item 6 in the wording of 2027-01-01 (Team 1 writes it into the contract), with the GSTIN of item 4a. No figure changes into
+  another: a sign only ever leaves Table 3.1 empty.
+  - app/returns/sales_signs.py is new and has all of item 6: the same lines (a to c), the same totals (d) and lines that are totals (e). combine() is given the period: a total
+    dated on its last day stands for all of it (d1).
+  - A customer's GSTIN has the right check character and a State code other than 00, in items 4a and 6 only. gstin_is_valid is as it was.
+  - One register can come to as much as several others together. missing then names these registers, of the smallest such sets, and none that has nothing to do with it.
+  - ADVICE: not_on_every_register, perhaps_one_sale and README said of a sale on two registers: "that register is the one to correct. Take them out of it." Where two parts of the month
+    overlap, that is true of both, and the sale was gone. Now: out of one of the two, so that it stays on the other. perhaps_one_sale also names a shop's bills beside the books: the
+    bills are withdrawn, not the books.
+  - README has the signs in plain words, and a list of what counts twice without a word.
+  - NOT AS IN THE FIRST COMMIT'S CHOICES ANY MORE: half of the lines (c) counts a line only if both registers have it as often, and what d and e add up takes a credit note off, as
+    Table 3.1 is to do. The day totals of 4b still add it up: for ISS-0038 to look at.
+  - UNIT TESTS: test_sales_signs.py is new and takes over the cases of item 6 from test_sales_registers.py. The wording made three of them wrong: a line that differs only in the place of
+    supply, two of four equal bills on the other register, and a total that is 0.01 off. test_sales_register_advice.py has four firms more, and both ways out of an overlap.
+
+  CHECKED (scripts not committed):
+  - 60,000 random firms full of coincidences beside the trial build of the wording. As they stand 58,380 are the same; 1,020 name other registers, 395 cite other lines, 194 are empty only
+    here and 11 only there; none has another figure. With three readings of the trial put into a copy of this build, all 60,000 are the same in every register and line: it keeps Nil Rated
+    and Exempted apart in b and c, with more than eight others it takes in some that cannot have a day in common, and of two lines that are both the total of a day it cites one.
+  - The same firms beside the commit before: no figure changed into another.
+  - 16,000 firms with known sales in 53,019 upload orders, with the same result in every order: 3,775 right, 12,114 empty (most are damaged on purpose), 102 too high, 9 too low. Before: 47
+    too high, 9 too low. 65 that were empty are too high now: 37 are one bill, and the books' line for it on the last day of the month (d1: as many lines on both sides), 28 an old copy with
+    other numbers and other contents: a line twice in 12 of them (c: as often), another date or another supply type. 10 that were too high are empty. The trial says the same of all but one. Both kinds are in README.
+  - Withdrawals (item 11): on 9,144 tables every mix of registers that the return is not flagged for (78,116): the new draft always says the same.
+  - Through the API: 40 firms that do what the advice says, each to a right Table 3.1 for every month concerned and to the export.
+  - 117 wrong builds and 34 wrong texts: the unit tests see all.
+  - WHAT IT FINDS: of 83 kinds of made-up firms that uploaded the same sales twice in another form, 66 were counted twice before, in part or always; 8 are now. One is a little worse: a busy
+    shop and its card sales exported again (never before, 5% now, by "as often" in c).
+  - WHAT IT COSTS, separate sales whose table stays empty, share of made-up firms: branches of a trader 0 to 1%; shops of similar size 0 to 2% up to seven of them, 0 to 11% for 8 to 13, 10%
+    to 20% for 8 or 9 with 300 to 3,000 bills each; a register for each day 4% to 5%, and 12% to 28% beside another shop with a line a day; gyms with two fees 17%; landlords and subscriptions 0
+    with firms as customers of one branch each, 15% to 18% and 42% with firms that several branches share, 65% and 69% with people at round prices. Before, the last two were 74% and 89%,
+    two gyms 96%, and restaurants with 300 to 3,000 bills each 60% to 100%.
+  - TIME (processor, to read and put together): two registers of 20,000 lines 0.50 s, before 0.39; twelve 3.3 s, before 2.8; sixty of 2,000 1.8 s, before 1.6; sixty of 20 0.07 s, before
+    0.02. The slowest that was found for its size, sixty with a line on every day of a quarter, 0.33 s, before 0.07.
+  SUITES: unit 3,574 passed. Of the acceptance files on sales registers, notes, GSTR-3B drafts and withdrawal 95 passed, and only the two of ISS-0038 fail. PostgreSQL and the whole gate were
+  not run.
+
+  WHAT IS LEFT:
+  - With ten registers or more: a copy that was left out can be withdrawn without a flag, and if that leaves nine, every set of the others is looked at (d7), so that a new draft can find a
+    sign that the first one did not.

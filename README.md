@@ -359,19 +359,31 @@ supply type and amounts. Every two registers must fit in one of the first three 
 
 | Two registers | Table 3.1 | `data.register_findings` |
 |---|---|---|
-| have no document in common, and nothing shows that a sale is on both under two numbers | every line counts | none |
+| have no document in common, and nothing shows that a sale is on both under two numbers or in another form | every line counts | none |
 | have the same documents, say the same of them, and these prove that it is one register | each document counts once | `repeated_documents` |
 | the same, but one lacks some documents, and these are on further registers that have nothing in common with it (the month, and all its parts) | each document counts once | `repeated_documents` |
 | do not say the same of a document | `unknown` | `document_differs` |
 | are one register by what they have in common, but one lacks documents, and the other parts of the month are not there | `unknown` | `not_on_every_register` |
-| can have the same sales, or different ones that only look alike | `unknown` | `perhaps_one_sale` |
+| can have the same sales, or different ones that only look alike or come to the same total; also one register and several others together | `unknown` | `perhaps_one_sale` |
 
 - **What proves that two files are one register.** A numbered document in common that names a customer's GSTIN; or
   documents in common whose lines, added up by day, come to six or more different totals. Two shops can both have a bill
-  1 or a line "CASH" for the same amount, so a few bills to consumers prove nothing.
-- **When the numbers differ, but the sales may be the same:** numbers that differ only in leading zeros or spaces (0041
-  and 41); the same line for the same registered customer; half or more of the lines of the shorter register on the other
-  one, but for the number; or the same total of all lines without a customer GSTIN. Then nothing is added up.
+  1 or a line "CASH" for the same amount, so a few bills to consumers prove nothing. A GSTIN is one with the right check
+  character: "URP", fifteen zeros or "NOTREGISTERED00" in that column is none.
+- **When the numbers differ, but the sales may be the same,** nothing is added up. Any one of these is enough:
+  - Two numbers differ only in leading zeros or spaces (0041 and 41).
+  - But for the numbers, a line for a registered customer is on both registers, or half or more of the lines of the
+    shorter register are on the other one, and as often.
+  - One register comes to the same as another one, or as several others together: in all its lines, or in its sales of a
+    supply type without a customer GSTIN. So do the books beside the bills of a till or of several shops, and one month out
+    of two programs that date it differently. The registers must have a day in common and, if both name customers, the same
+    ones. A total dated the last day of a month, or one line for many bills, stands for the days before it too.
+  - A line without a customer GSTIN is the total of a till: of all its bills or, on four days or more, of the bills of that
+    day. So it is in books that have other sales to consumers as well.
+
+  "The same" allows for rounding: 5.00, or more for a long register. Shops that are really separate can come to the same by
+  chance, above all with subscriptions or rents at a few fixed prices, or with a register for each day. They need one
+  register with all their sales.
 - **The same file uploaded twice** counts once, but if it has only a few bills to consumers, Lodgr cannot tell a second
   upload from a second shop, and the table is empty.
 - **Within one register nothing is merged:** all its lines count, also two that are alike.
@@ -385,10 +397,10 @@ lines are the reason and what to do:
 
 - **One is the whole month and the other a part of it:** withdraw the part if all its sales are on the whole, or upload the
   other parts. Never withdraw the whole while a part is missing.
-- **All sales of a register are on one that stays:** withdraw it. That is so for a copy, and for every part of the month beside
-  the whole.
+- **All sales of a register are on one that stays:** withdraw it. That is so for a copy, for every part of the month beside the
+  whole, and for the bills of a shop beside the books that have their total: withdraw the bills, not the books.
 - **Documents were added or cancelled since:** withdraw the older register.
-- **Only some sales of a register are on another one too:** that register is the one to correct. Take them out of it.
+- **Only some sales of a register are on another one too:** take them out of one of the two, so that they stay on the other.
 - **These are different sales:** upload one register that has each sale of these registers once, and then withdraw those it
   replaces: all lines of one register are counted.
 
@@ -400,11 +412,28 @@ it again first, and then withdraw the old one. Then draft the return again. See 
 if it is only one: compare that with what the client sent. A register that is missing altogether is not noticed. Two kinds of
 upload are not counted there and not mentioned: a register without a line dated in the month, and the same file as another
 one, if it counts once. The return does not say that a register came after the draft: draft again. Two shops whose bills to
-consumers are alike in every line, with six different day totals or more, count as one. A sale counts twice if an old export
-has other numbers and other amounts than the new one, or if two registers have the same cash sales under two names and with
-two totals. A register whose documents were all cancelled or issued again since is added to the newer one. A practising CA
-still has to confirm these rules. GSTR-3B drafts from before this was added (December 2026) are flagged (see "Results of an
-older computation"): two different registers left their Table 3.1 empty.
+consumers are alike in every line, with six different day totals or more, count as one; so do two registers alike in every
+line, if one invoice number to a registered customer on them stands for two supplies (rule 46(b) does not allow that). A
+register whose documents were all cancelled or issued again since is added to the newer one. A practising CA still has to
+confirm these rules. GSTR-3B drafts from before this was added (December 2026) are flagged (see "Results of an older
+computation"): two different registers left their Table 3.1 empty.
+
+Some sales count twice, and nothing says so:
+
+- the bills of a till, and books that have other sales to consumers as well, if these have a line for each week, each tax
+  rate, each way of payment or for fewer than four days, or one line for all bills that has neither the date of the last
+  bill nor the last day of a month;
+- a month from two programs, if each dates all invoices on one day, but not on the same day (rents on the 1st and on the
+  2nd), or if they date them differently and one has many wrong customer GSTINs;
+- one line on each register: a bill and the books' line for it under another date, or the cash sales of half a month and
+  those of the whole month under two names;
+- the invoices of some shops, and a list of all shops with one line for each customer;
+- the bills of more than eight shops, and books that have some of these shops, but not all or all but one;
+- a till that rounds the tax down on every article, and the books, with more than about twenty articles a bill;
+- a part of a busy shop's bills, exported again with other numbers, that is not a number of whole days (its card sales, for
+  example), or half a month, if its dates differ too or its GSTINs are missing;
+- the same sales on several registers on both sides, such as the tills of three shops and the two halves of the books;
+- an old export that has other numbers than the new one and also other contents (amounts, dates, a line twice).
 
 **GSTR-2B documents Lodgr does not decide (India).** The `gstr2b_itc` match covers B2B invoices, credit notes
 and debit notes. Four kinds of document are set aside until a practising CA has ruled how Lodgr should treat

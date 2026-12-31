@@ -61,14 +61,21 @@ def bill(number: str, taxable: str = "1000.00", day: int = 5, **more: Any) -> Sa
     return sale(number, taxable, day, "", **more)
 
 
-def of(*registers: Iterable[SalesLine]) -> CombinedRegisters:
+SEPTEMBER, QUARTER = (date(2026, 9, 1), date(2026, 9, 30)), (date(2026, 7, 1), date(2026, 9, 30))
+
+
+def of(*registers: Iterable[SalesLine], period: tuple[date, date] = SEPTEMBER) -> CombinedRegisters:
     """These registers put together, their lines numbered."""
     return combine(
         [
             [replace(x, document_id=f"r{i}", locator=f"line:{n}") for n, x in enumerate(lines, start=2)]
             for i, lines in enumerate(registers)
-        ]
+        ],
+        period,
     )
+
+
+FAR = [bill(f"far{n}", f"{n}1.11", 20 + n) for n in range(1, 8)]  # so that no other sign is met by chance
 
 
 def written(documents: str) -> list[SalesLine]:
@@ -144,6 +151,8 @@ SIX = [bill("", f"{100 * day}.00", day) for day in range(1, 7)]
         ([sale("a", customer=A[:-1])], False),
         ([sale("a", customer=f"{A}1")], False),
         ([sale("a", customer="CASH CUSTOMER 1")], False),  # as long as a GSTIN
+        ([sale("a", customer="NOTREGISTERED00")], False),
+        ([sale("a", customer="0" * 15)], False),
         (SIX, True),
         (SIX[:5], False),
         ([*SIX[:5], bill("x", "500.00", 20)], False),  # six days, but the total of the last is there already
@@ -261,91 +270,6 @@ def test_a_document_that_differs_is_cited_on_every_register() -> None:
         (0, 1, 2, 3),
         ([], [], [["a@r0:2", "a@r1:2", "a@r2:2", "a@r2:3", "a@r3:2"]]),
     )
-
-
-# -- Signs of one sale under two numbers -------------------------------------------------------------
-
-FAR = [bill(f"far{n}", f"{n}1.11", 20 + n) for n in range(1, 8)]  # so that no other sign is met by chance
-
-
-@pytest.mark.parametrize(
-    ("one", "other", "sign"),
-    [
-        ("0041", "41", True),
-        ("HSR/2026/007", "hsr / 2026 / 7", True),
-        ("A 1", "A1", True),
-        ("A\u00a01", "A\t1", True),
-        ("000", "0", True),
-        ("A0", "A", False),
-        ("100", "1", False),
-        ("1-10", "1-1", False),
-        ("10", "010", True),
-        ("HSR/01/007", "HSR/1/7", True),  # every group of digits
-        ("A1", "A-1", False),
-        ("ß1", "SS1", False),
-    ],
-)
-def test_two_numbers_that_a_spreadsheet_makes_of_one(one: str, other: str, sign: bool) -> None:
-    here, there = [*FAR, bill(one, "5.00", 1)], [bill(other, "8.00", 2), bill("own", "9.00", 3)]
-    found = of(here, there)
-    assert found.concerned == ((0, 1) if sign else ())
-    assert at(found.doubtful) == ([f"{one}@r0:9", f"{other}@r1:2"] if sign else [])
-
-
-def test_an_invoice_and_a_note_with_alike_numbers_are_two_documents() -> None:
-    note = bill("41", "8.00", 2, document_type="Credit Note")
-    assert of([*FAR, bill("0041", "5.00", 1)], [note, bill("own", "9.00", 3)]).concerned == ()
-    assert of([*FAR, sale("a", day=1)], [sale("b", day=1, document_type="Debit Note")]).concerned == ()
-
-
-def test_a_sale_to_a_registered_customer_on_both_under_two_numbers() -> None:
-    more = [bill(f"m{n}", f"{n}2.22", 10 + n) for n in range(1, 8)]
-    found = of([*FAR, sale("a")], [*more, sale("b")])
-    assert at(found.doubtful) == ["a@r0:9", "b@r1:9"]
-    changes: list[dict[str, Any]] = [
-        {"customer": B},
-        {"customer": "URP"},
-        {"date": date(2026, 9, 6)},
-        {"place_of_supply": "7"},
-        {"supply_type": "Exempted"},
-        {"amounts": replace(sale("b").amounts, cess=Decimal("0.01"))},
-    ]
-    for change in changes:
-        assert of([*FAR, sale("a")], [*more, sale("b", **change)]).concerned == (), change
-
-
-def test_half_of_the_lines_of_the_shorter_register_on_the_other() -> None:
-    mine = [bill(f"m{n}", f"{n}1.00", n) for n in range(1, 8)]
-    copy = [bill(f"c{n}", f"{n}1.00", n) for n in range(1, 4)]  # the first three
-    own = [bill(f"o{n}", f"{n}2.00", n) for n in range(1, 5)]
-    half = of(mine, [*copy, *own[:3]])
-    assert at(half.doubtful) == ["m1@r0:2", "m2@r0:3", "m3@r0:4", "c1@r1:2", "c2@r1:3", "c3@r1:4"]
-    assert half.concerned == of([*copy, *own[:3]], mine).concerned == (0, 1)
-    assert of(mine, [*copy, *own]).concerned == ()  # three of seven
-    # As often as on the other: of four equal bills, one is the one that the other register has.
-    equal = [bill(f"e{n}", "3.00", 9) for n in range(4)]
-    assert of([*equal, bill("x", "4.00", 9)], [bill("y", "3.00", 9), *mine]).concerned == ()
-    assert at(of([*equal], [bill("y", "3.00", 9), bill("z", "3.00", 9), *mine]).doubtful) == [
-        *("e0@r0:2", "e1@r0:3", "e2@r0:4", "e3@r0:5"),
-        *("y@r1:2", "z@r1:3"),
-    ]
-
-
-def test_the_bills_of_a_shop_and_their_total_in_one_line() -> None:
-    bills = [bill(f"{n}", f"{n}00.00", n) for n in range(1, 5)]
-    taxes = {"igst": "0.00", "cgst": "360.00", "sgst": "360.00", "cess": "0.00"}
-    total = Amounts(Decimal("1000.00"), **{head: Decimal(tax) for head, tax in taxes.items()})
-    line = bill("COUNTER", day=30, amounts=total)
-    found = of([sale("a"), *bills], [line, sale("b", "7.00")])
-    assert at(found.doubtful) == ["1@r0:3", "2@r0:4", "3@r0:5", "4@r0:6", "COUNTER@r1:2"]
-    for name in ("taxable_value", *taxes):
-        other = replace(line, amounts=replace(total, **{name: Decimal("999.99")}))
-        assert of([sale("a"), *bills], [other, sale("b", "7.00")]).concerned == (), name
-    # Nothing without a GSTIN, or nothing of value: no sign.
-    assert of([sale("a")], [sale("b", "7.00")]).concerned == ()
-    nothing = Amounts(*[Decimal("0.00")] * 5)
-    zeros = ([sale("a"), bill("x", amounts=nothing)], [sale("b", "7.00"), bill("y", day=9, amounts=nothing)])
-    assert of(*zeros).concerned == ()
 
 
 # -- Numbers written differently ---------------------------------------------------------------------

@@ -20,7 +20,7 @@ from test_gstr3b import amounts, draft, register
 from app.config import Settings
 from app.returns.sales_registers import FIX, NOTES, CombinedRegisters, Finding, remark
 
-A, B = "29ZZZCS1001A1ZG", "29ZZZCM2002B1ZL"
+A, B = "29ZZZCS1001A1ZG", "29ZZZCM2002B1ZH"
 
 # The advice of the texts: when, and what to do then.
 type Advice = tuple[str, str]
@@ -35,17 +35,14 @@ PART = (
 )
 ON_ONE_THAT_STAYS = (
     "all sales of a register are on one that stays",
-    "withdraw it. That is so for a copy, and for every part of the month beside the whole.",
+    "withdraw it. That is so for a copy, for every part of the month beside the whole, and for the bills of a shop beside "
+    "the books that have their total: withdraw the bills, not the books.",
 )
 OLDER = ("documents were added or cancelled since", "withdraw the older register.")
-BY_MISTAKE = (
-    "documents in common are on one of them by mistake, or because two parts of the month overlap",
-    "that register is the one to correct. Take them out of it.",
-)
-SOME = (
-    "only some sales of a register are on another one too",
-    "that register is the one to correct. Take them out of it.",
-)
+BY_MISTAKE = ("documents in common are on one of them by mistake", "take them out of that one.")
+STAY = "take them out of one of the two, so that they stay on the other."
+OVERLAP = ("two parts of the month overlap", STAY)
+SOME = ("only some sales of a register are on another one too", STAY)
 DIFFERENT = ("these are different sales", ONE_REGISTER)
 ONE_NUMBER = ("a document in common is two different sales", ONE_REGISTER)
 NUMBERS = (
@@ -60,7 +57,7 @@ ADVICE: dict[Finding, tuple[Advice, ...]] = {
     "repeated_documents": (DIFFERENT,),
     "number_written_differently": (NUMBERS,),
     "document_differs": (WRONG, DIFFERENT),
-    "not_on_every_register": (PART, OLDER, BY_MISTAKE, ONE_NUMBER),
+    "not_on_every_register": (PART, OLDER, BY_MISTAKE, OVERLAP, ONE_NUMBER),
     "perhaps_one_sale": (ON_ONE_THAT_STAYS, SOME, DIFFERENT),
 }
 IN_README = (PART, ON_ONE_THAT_STAYS, OLDER, SOME, DIFFERENT)
@@ -115,8 +112,15 @@ class Follows:
 # Two shops: two invoices each, and the cash sales in one line.
 H = [sale("H/1", 2, 60000), sale("H/2", 9, 40000, B), bill("H/CASH", 30, 20000)]
 P = [sale("P/1", 5, 15000), sale("P/2", 12, 25000, B), bill("P/CASH", 30, 30000)]
-TILL = [bill(f"{n:04d}", 4 * n, 100 * n) for n in range(1, 5)]
+TILL = [bill(f"{n:04d}", 4 * n, 100 * n) for n in range(1, 8)]
 SAME_BILLS = [bill(str(n), 4 * n, 100 * n) for n in range(1, 8)]  # of seven days
+SECOND, THIRD = (
+    [bill(f"S-{n}", 3 * n, 50 * n + 20) for n in range(1, 9)],
+    [bill(f"T-{n}", 3 * n + 1, 75 * n) for n in range(1, 10)],
+)
+# The books of these shops have two invoices, and the bills of a till in one line: 2,800.00, 1,960.00 and 3,375.00.
+BOOKS, BOOKS_OF_THREE = [*P[:2], bill("CASH", 30, 2800)], [*P[:2], bill("CASH", 30, 8135)]
+AS_MUCH = [*(bill(f"F-{n}", 3 * n, 100 * n + 200) for n in range(1, 8)), bill("F-8", 25, 560)]  # 4,760.00
 # The two shops' quarter. H/9 was 70,000.00 and is 71,000.00 now.
 JULY_H, JULY_P = [sale("H/7", 5, 40000, month=7)], [sale("P/7", 8, 31000, month=7)]
 QUARTER_H, QUARTER_P = [*JULY_H, H[0], sale("H/9", 9, 70000, B)], [*JULY_P, *P]
@@ -160,13 +164,21 @@ FIRMS = {
         uploads={"p, corrected": P},
         withdraws=("p",),
     ),
-    "two parts of the month have the 9th": Follows(
+    "two parts of the month have the 9th, and it stays on the first": Follows(
         "not_on_every_register",
-        BY_MISTAKE,
+        OVERLAP,
         {"to the 9th": H[:2], "from the 9th": H[1:]},
         H,
         uploads={"from the 10th": H[2:]},
         withdraws=("from the 9th",),
+    ),
+    "two parts of the month have the 9th, and it stays on the second": Follows(
+        "not_on_every_register",
+        OVERLAP,
+        {"to the 9th": H[:2], "from the 9th": H[1:]},
+        H,
+        uploads={"to the 8th": H[:1]},
+        withdraws=("to the 9th",),
     ),
     "H/9a and H/9A are two sales": Follows(
         "not_on_every_register",
@@ -219,13 +231,31 @@ FIRMS = {
         uploads={"p, corrected": P},
         withdraws=("p",),
     ),
-    "the bills of a shop, and their total in the books": Follows(
+    "the bills of a shop go, and the books with their total stay": Follows(
+        "perhaps_one_sale", ON_ONE_THAT_STAYS, {"till": TILL, "books": BOOKS}, BOOKS, withdraws=("till",)
+    ),
+    "the books have one line for the bills of three shops": Follows(
+        "perhaps_one_sale",
+        ON_ONE_THAT_STAYS,
+        {"one": TILL, "two": SECOND, "books": BOOKS_OF_THREE, "three": THIRD},
+        BOOKS_OF_THREE,
+        withdraws=("one", "two", "three"),
+    ),
+    "an invoice on the till is not in the books": Follows(
         "perhaps_one_sale",
         SOME,
-        {"till": TILL, "books": [*P[:2], bill("CASH", 30, 1000)]},
-        [*TILL, *P[:2]],
-        uploads={"books, corrected": P[:2]},
-        withdraws=("books",),
+        {"till": [*TILL, H[0]], "books": BOOKS},
+        [H[0], *BOOKS],
+        uploads={"till, corrected": [H[0]]},
+        withdraws=("till",),
+    ),
+    "one shop sold as much as two others together": Follows(
+        "perhaps_one_sale",
+        DIFFERENT,
+        {"one": TILL, "two": SECOND, "three": AS_MUCH},
+        [*TILL, *SECOND, *AS_MUCH],
+        uploads={"all": [*TILL, *SECOND, *AS_MUCH]},
+        withdraws=("one", "two", "three"),
     ),
     "0001 and 1 are bills of two shops": Follows(
         "perhaps_one_sale",
@@ -293,6 +323,13 @@ def test_the_whole_month_is_never_withdrawn_while_a_part_is_missing(settings: Se
     with_july = FIRMS["a part has another month too, so the other part comes"]
     without = {name: rows for name, rows in with_july.registers.items() if name != "h"}
     assert table_3_1(settings, without, 7) == right(JULY_P, 7) != right(with_july.sold, 7)
+
+
+def test_a_sale_on_two_registers_is_not_taken_out_of_both(settings: Settings) -> None:
+    """Why STAY says so: that a sale is on another register too is true of both, and without it the tax is too low."""
+    assert table_3_1(settings, {"to the 8th": H[:1], "from the 10th": H[2:]}, 9) == right([H[0], H[2]], 9)
+    for text in (FIX["not_on_every_register"], FIX["perhaps_one_sale"], words_of_the_readme()):
+        assert "stay on the other" in text and "Take them out of it" not in text
 
 
 # -- The texts --------------------------------------------------------------------------------------------

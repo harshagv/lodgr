@@ -16,12 +16,14 @@ from __future__ import annotations
 
 import csv
 import io
+import re
 from dataclasses import dataclass
 from datetime import date
+from functools import cached_property
 
 from app.document_formats import SALES_REGISTER_HEADER
+from app.identifiers import gstin_is_valid
 from app.reconcile.gstr2b_documents import (
-    GSTIN,
     Amounts,
     Numbered,
     UnreadableDocument,
@@ -35,6 +37,12 @@ from app.reconcile.shared import Lineage, document_ref
 # The values the register's enumerated columns may hold; any other value makes the file unreadable.
 DOCUMENT_TYPES = frozenset({"Invoice", "Credit Note", "Debit Note"})
 SUPPLY_TYPES = frozenset({"Taxable", "Zero Rated", "Nil Rated", "Exempted", "Non-GST"})
+_FIRST_ZEROS = re.compile(r"(?<![0-9])0+(?=[0-9])")  # of a group of digits, but for its last digit
+
+
+def without_first_zeros(text: str) -> str:
+    """``text`` without the zeros that a group of digits begins with, as spreadsheets leave them out: 7 for 007, 0 for 00."""
+    return _FIRST_ZEROS.sub("", text)
 
 
 @dataclass(frozen=True)
@@ -51,9 +59,12 @@ class SalesLine(Numbered):
     customer: str  # the Customer GSTIN column, trimmed and in capitals: a GSTIN, "URP", nothing, any text
     place_of_supply: str  # trimmed
 
-    @property
+    @cached_property
     def registered_customer(self) -> bool:
-        return GSTIN.match(self.customer) is not None
+        """Whether ``customer`` is a GSTIN, and not what a program puts there for none ("URP", ``NOTREGISTERED00``): its
+        check character is right. Fifteen zeros have the right one too, but no State has the code 00."""
+        text = self.customer
+        return text.isascii() and not text.startswith("00") and gstin_is_valid(text)
 
     def lineage(self) -> Lineage:
         return document_ref(self.document_id, self.locator)

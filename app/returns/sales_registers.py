@@ -7,7 +7,8 @@ its items. This module reads no file: it is given the lines dated in the period,
 because one sale is counted twice. Every two registers must fit (5), or nothing is counted and the registers that do not
 are named. The order of the uploads decides only which copy of a line is counted and cited.
 
-- **Separate:** no document in common, and nothing that shows one sale under two numbers (6, :func:`_signs`).
+- **Separate:** no document in common, and no sign of one sale under two numbers or in another form (6,
+  app/returns/sales_signs.py).
 - **The same:** all documents in common and said the same, and enough of them to prove one register (4,
   :func:`prove_one_register`).
 - **A part and the whole:** the same, but one lacks documents of the other, and each of these is on a third register that
@@ -23,24 +24,21 @@ their lines say, a small int for all lines that say the same, so a comparison is
 from __future__ import annotations
 
 import re
-from collections import Counter, defaultdict
+from collections import defaultdict
 from collections.abc import Hashable, Iterable, Mapping, Sequence, Set
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
-from functools import cached_property
 from itertools import combinations, permutations
 from typing import Any, Literal
 
 from app.reconcile.gstr2b_documents import MAX_DOCUMENT_NUMBER, REGISTER_TYPES
-from app.returns.sales_register import SalesLine
+from app.returns.sales_register import SalesLine, without_first_zeros
+from app.returns.sales_signs import Period, Place, signs
 
 Document = tuple[str, str]  # its type, and its number as numbers are compared, "" for none (2)
 
 DAY_TOTALS = 6  # a month has no more than five of any weekday, so what comes once a week proves nothing (4b)
-_SPACES = re.compile(r"\s+")
-_FIRST_ZEROS = re.compile(r"(?<![0-9])0+(?=[0-9])")  # of a group of digits, but for its last digit
-_AMOUNTS = ("taxable_value", "igst", "cgst", "sgst", "cess")
 _CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")  # control characters, and all that ends a line
 
 
@@ -52,7 +50,7 @@ def _says(line: SalesLine) -> Hashable:
     """All that is compared of a line but its number (3), with its type."""
     place = line.place_of_supply
     if place.isdigit():
-        place = _FIRST_ZEROS.sub("", place)
+        place = without_first_zeros(place)
     return (line.document_type, line.date, line.customer, place, line.supply_type, line.amounts)
 
 
@@ -86,61 +84,10 @@ class _Register:
     def places(self, documents: Iterable[Document]) -> list[int]:
         return [place for document in documents for place in self.documents[document]]
 
-    # What the signs of item 6 compare.
-
-    @cached_property
-    def bare_numbers(self) -> list[Document]:
-        """Each line's document, its number without spaces and without the zeros a group of digits begins with."""
-        return [
-            (kind, _FIRST_ZEROS.sub("", _SPACES.sub("", number)))
-            for kind, number in map(_document, self.lines)
-        ]
-
-    @cached_property
-    def distinct_bare_numbers(self) -> frozenset[Document]:
-        return frozenset(self.bare_numbers)
-
-    @cached_property
-    def said_of_registered(self) -> frozenset[int]:
-        return frozenset(says for says, x in zip(self.says, self.lines, strict=True) if x.registered_customer)
-
-    @cached_property
-    def how_often(self) -> Counter[int]:
-        return Counter(self.says)
-
-    @cached_property
-    def unregistered_total(self) -> tuple[Decimal, ...]:
-        lines = [line for line in self.lines if not line.registered_customer]
-        return tuple(sum((getattr(x.amounts, name) for x in lines), Decimal(0)) for name in _AMOUNTS)
-
 
 # Places in the one and in the other of two registers.
 _Places = tuple[Sequence[int], Sequence[int]]
 _NONE: _Places = ((), ())
-
-
-def _signs(one: _Register, other: _Register) -> _Places:
-    """The lines that show that two registers without a common document may have a sale in common all the same, under two
-    numbers (6)."""
-    numbers = one.distinct_bare_numbers & other.distinct_bare_numbers
-    says = set(one.said_of_registered & other.said_of_registered)
-    both = one.how_often & other.how_often
-    if 2 * both.total() >= min(len(one.lines), len(other.lines)):
-        says |= both.keys()
-    same_total = one.unregistered_total == other.unregistered_total and any(one.unregistered_total)
-    if not (numbers or says or same_total):
-        return _NONE
-
-    def of(register: _Register) -> list[int]:
-        return [
-            place
-            for place, line in enumerate(register.lines)
-            if register.bare_numbers[place] in numbers
-            or register.says[place] in says
-            or (same_total and not line.registered_customer)
-        ]
-
-    return of(one), of(other)
 
 
 @dataclass(frozen=True)
@@ -156,10 +103,9 @@ class _Misfit:
 
 
 def _compare(one: _Register, other: _Register, holders: Mapping[Document, int]) -> _Misfit:
-    """Whether two registers fit in one of the three ways (5). ``holders``: the registers that have a document, as bits."""
+    """Whether two registers with a document in common fit, as the same or as a part and the whole (5). ``holders``: the
+    registers that have a document, as bits."""
     common = one.documents.keys() & other.documents.keys()
-    if not common:
-        return _Misfit(doubtful=_signs(one, other))
     same = [document for document in common if one.said[document] == other.said[document]]
     differing = common.difference(same)
     if not prove_one_register(one.lines[place] for place in one.places(same)):
@@ -198,8 +144,8 @@ class CombinedRegisters:
         return len({_document(line) for line in self.repeated})
 
 
-def combine(registers: Sequence[Sequence[SalesLine]]) -> CombinedRegisters:
-    """The lines of ``registers`` put together, given in upload order, each with at least one line."""
+def combine(registers: Sequence[Sequence[SalesLine]], period: Period) -> CombinedRegisters:
+    """The lines of ``registers`` put together, given in upload order, each with at least one line, all dated in ``period``."""
     known: dict[Hashable, int] = {}
     held = [_Register(lines, known) for lines in registers]
     holders: dict[Document, int] = defaultdict(int)
@@ -214,10 +160,11 @@ def combine(registers: Sequence[Sequence[SalesLine]]) -> CombinedRegisters:
 
     concerned: set[int] = set()
     differing: set[Document] = set()
-    lacking: set[tuple[int, int]] = set()  # a line: its register, and its place there
-    doubtful: set[tuple[int, int]] = set()
+    lacking: set[Place] = set()
+    doubtful = signs(registers, [register.apart for register in held], period)
+    concerned.update(i for i, _ in doubtful)
     for (i, one), (j, other) in pairs:
-        if misfit := _compare(one, other, holders):
+        if not one.apart >> j & 1 and (misfit := _compare(one, other, holders)):
             concerned |= {i, j}
             differing |= misfit.differing
             for found, places in ((lacking, misfit.lacking), (doubtful, misfit.doubtful)):
@@ -325,15 +272,16 @@ FIX: dict[Finding, str] = {
         "These documents are on only one of two sales registers that were taken for one, because they have other documents "
         "in common. If one is the whole month and the other a part of it, withdraw the part if all its sales are on the "
         "whole, or upload the other parts. Never withdraw the whole while a part is missing. If documents were added or "
-        "cancelled since, withdraw the older register. If documents in common are on one of them by mistake, or because two "
-        "parts of the month overlap, that register is the one to correct. Take them out of it. If a document in common is "
-        f"two different sales, {_ONE_REGISTER} {WITHDRAWING} {_UNTIL_THEN}"
+        "cancelled since, withdraw the older register. If documents in common are on one of them by mistake, take them out of "
+        "that one. If two parts of the month overlap, take them out of one of the two, so that they stay on the other. If a "
+        f"document in common is two different sales, {_ONE_REGISTER} {WITHDRAWING} {_UNTIL_THEN}"
     ),
     "perhaps_one_sale": (
-        "These lines can be the same sales on two sales registers, or different sales that only look alike; the files do "
-        "not show which. If all sales of a register are on one that stays, withdraw it. That is so for a copy, and for "
-        "every part of the month beside the whole. If only some sales of a register are on another one too, that register "
-        f"is the one to correct. Take them out of it. {WITHDRAWING} {_DIFFERENT_SALES} {_UNTIL_THEN}"
+        "These lines can be the same sales on more than one sales register, or different sales that only look alike or come "
+        "to the same total; the files do not show which. If all sales of a register are on one that stays, withdraw it. That "
+        "is so for a copy, for every part of the month beside the whole, and for the bills of a shop beside the books that "
+        "have their total: withdraw the bills, not the books. If only some sales of a register are on another one too, take "
+        f"them out of one of the two, so that they stay on the other. {WITHDRAWING} {_DIFFERENT_SALES} {_UNTIL_THEN}"
     ),
 }
 
