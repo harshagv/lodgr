@@ -402,7 +402,8 @@ and upload it again first, and then withdraw the old one. Then run the match or 
 **What else the match says of the registers.** `number_written_differently` lists in `documents` how the registers and
 GSTR-2B write a number that differs only in upper and lower case, and the run's summary says how many there are. If two of
 these numbers really belong to different documents, correct the wrong one in the books, upload the register again and then
-withdraw the old one. The GSTR-3B draft has this finding and `repeated_documents` in its `notes` (see "Notes on a return").
+withdraw the old one. For `booked_in_another_month` see "An invoice that the supplier reports a month late". The GSTR-3B
+draft has both findings and `repeated_documents` in its `notes` (see "Notes on a return").
 
 Two different GSTR-2B files for one month leave the ITC without a figure too: withdraw the one that is not it.
 
@@ -524,7 +525,8 @@ them:
 **Notes on a return.** `notes` of a return (`GET /api/returns/{return_id}`) says what whoever reviews or approves it should
 know of how its figures were made, though nothing is wrong. Today a GSTR-3B draft notes for Table 4(A)(5) that a
 purchase register was repeated and its documents were counted once, and that document numbers were matched only because
-upper and lower case is ignored; and the same two for Table 3.1 and the sales registers. Each note has a `code`, a
+upper and lower case is ignored; and the same two for Table 3.1 and the sales registers. For Table 4(A)(5) it also notes
+documents of GSTR-2B that are booked in another month (see the next paragraph). Each note has a `code`, a
 `message` with what to do if it is not right, the `fields` it is about and the lines it rests on (`lineage`).
 
 - **A note is not a red flag.** Nobody has to acknowledge it. It is in no version, dry run, approval or export, so the
@@ -533,6 +535,26 @@ upper and lower case is ignored; and the same two for Table 3.1 and the sales re
 - `[]` says that there was nothing to note, as for every BAS today. `null` says that nobody knows: the return was last
   drafted before this was added (December 2026). Draft it again to find out.
 - Why a figure is unknown is never a note; that is in `missing`.
+
+**An invoice that the supplier reports a month late (India).** An invoice of 28 August is in the August books, but the
+supplier reports it only in September's GSTR-2B. Lodgr compares only register rows dated in the month, so it takes this ITC
+by itself in neither month. In which month it is claimed is a question for a practising CA. Until one has answered, no
+figure changes, but Lodgr names the invoice:
+
+- **In the month the supplier reports it** the `gstr2b_itc` run has the finding `booked_in_another_month`, and the GSTR-3B
+  draft a note of that name for Table 4(A)(5). Both list each such invoice in `documents`, with the month it is booked in
+  (`booked_in`) and the ITC that is not in the figure (`credit`). In the note, an identifier in a document number, such as
+  a PAN, is masked.
+- **What to do then:** do not book the invoice again. Check first that its ITC was not claimed already, for example by hand
+  in August. Ask the CA about the month, and until they have answered add the ITC by hand to Table 4(A)(5). The figure is
+  then flagged as different from the computation, and the approver has to acknowledge that.
+- **In the month it is booked in** the run holds it as `missing_in_gstr2b`, also once the supplier has reported it in
+  another month, because Lodgr does not look there.
+- **Which documents:** an invoice or debit note with ITC available (`itcavl` "Y") and tax on it that is not set aside (see
+  above), if a purchase register has the same document in an earlier or later month, with the same taxable value and taxes.
+  If the amounts differ, or no register has the document, it is not named; what to do is then in the run's `mismatches`.
+- **It can be overlooked:** it is a note, not a red flag, so nobody has to acknowledge it. Lodgr does not know what was
+  filed, so the note is there also when the ITC was claimed already.
 
 **A supplier's credit note that is not matched (India).** An invoice that GSTR-2B and the purchase register do not
 agree on is left out, so the ITC is too low at worst. A credit note reduces the ITC, so leaving one out would make it

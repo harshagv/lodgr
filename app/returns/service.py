@@ -255,7 +255,7 @@ def record_draft(session: Session, task: Task, draft: DraftReturn) -> AgentResul
         revisions=computations.revisions_now(ret.form),
     )
     if draft.notes is not None:
-        notes = [note.model_dump(mode="json") for note in draft.notes]
+        notes = [note.model_dump(mode="json", exclude_none=True) for note in draft.notes]
         session.add(ReturnNotes(tenant_id=tenant_id, return_id=ret.id, task_id=task_id, notes=notes))
     audit.append(
         session,

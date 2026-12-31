@@ -44,3 +44,23 @@ notes: |
   - A finding, a note and advice only. REVISIONS stays for it; ISS-0115 raises gstr2b_itc, and only by that do drafts from before ask to be made again and get the note.
   - The note has a key of its own, documents, beside code, message, fields and lineage. A number in it is masked as in missing (ISS-0094).
   - A purchase register is read whole already, so the rows of other months are there without another read.
+
+  FIXER-82 (2027-01-01, branch fix/ISS-0116-credit-of-a-late-invoice, on top of ISS-0115): built to the contract as it stands. No figure, outcome, category, amount or missing changes, no number in REVISIONS
+  goes up for it, and there is no red flag.
+  - app/reconcile/gstr2b_itc.py: look_elsewhere() finds the register rows of other months for an invoice or debit note of GSTR-2B whose ITC is left out. With the same amounts it is in the finding
+    booked_in_another_month and counted in the summary. New advice: for its entry, for one that is booked with other amounts, for one dated outside the period and not booked, and for a document that only the
+    register has.
+  - app/returns/gstr3b.py, content.py and service.py: the note of the same code with documents, their numbers masked. Other notes are stored and shown without that key, as before.
+  - README: "An invoice that the supplier reports a month late", and "Notes on a return".
+  CHOICES where the contract leaves room:
+  - The advice to add ITC by hand is given only where there is ITC to take. A document with itcavl "N" or without tax keeps the advice it had, whatever its date.
+  - An invoice whose amendment is in the same GSTR-2B is not named: which of the two counts awaits a ruling, and in its own month its row is not used either.
+  - In a match over a part of a month, the rest of that month is no other month.
+  - A document that GSTR-2B lists twice is named once, with its ITC once.
+  - The return does not rest on the register of the other month that its note cites. If that one is withdrawn, the match is flagged and the return is not.
+  CHECKED (scripts not committed): 34,000 made-up firms in four periods each, the last 8,000 with the final code: exactly the documents are named that differ in nothing but the month, with their credit, and
+  nothing else differs from ISS-0115. 12,000 firms with one register: every value as before both issues. 24 wrong builds, each caught by a test.
+  LEFT: the CA's answer (ISS-0020), in which month Table 4(A)(5) takes this ITC. And two cases that the contract does not have:
+  - An invoice that the supplier reports on time and the firm books a month later. With the invoice's own date, the return and the match of that month say nothing of it. With the date of booking, the match
+    advises to ask the supplier to report it, though the month before has it.
+  - Only the date in the books is wrong. The advice is by hand and a CA's question, and does not say that the right date brings the ITC by itself.

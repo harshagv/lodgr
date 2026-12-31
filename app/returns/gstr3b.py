@@ -33,8 +33,10 @@ from decimal import Decimal
 from functools import cached_property
 from typing import Any
 
+from app.masking import mask_text
 from app.reconcile.gstr2b_documents import TAX_HEADS, UnreadableDocument
 from app.reconcile.gstr2b_itc import (
+    BY_HAND,
     WITHDRAWING,
     MatchUnknown,
     PeriodMatch,
@@ -46,7 +48,7 @@ from app.reconcile.gstr2b_itc import (
     register_findings,
 )
 from app.returns.computation import DraftRequest, FormDraft
-from app.returns.content import DocumentLine, Figure, Note, RuleRef
+from app.returns.content import DocumentLine, Figure, Note, NotedDocument, RuleRef, money
 from app.returns.rules import missing_rule
 from app.returns.sales_register import SalesLine, read_sales_register
 from app.returns.sales_registers import (
@@ -145,7 +147,7 @@ NOT_PREPARED: tuple[str, ...] = (
 )
 
 
-# What a draft says of a finding of the ITC match, with how many rows or documents it is about.
+# What a draft says of a finding of the ITC match, with how many rows or documents it is about, and the ITC left out.
 MATCH_NOTES = {
     "repeated_documents": (
         "A purchase register was repeated: {} row(s) of documents already on one uploaded earlier, with the same "
@@ -159,6 +161,11 @@ MATCH_NOTES = {
         "written (register_findings). If the numbers really belong to two documents, correct the wrong one in the "
         f"books and upload the register again. {WITHDRAWING} Then draft the return again."
     ),
+    "booked_in_another_month": (
+        "{} document(s) in GSTR-2B for the period are in the purchase register under another month, with ITC of INR {} in "
+        "all (see documents). Only register rows dated in the period are compared, so this ITC is not in the figures of "
+        f"Table 4(A)(5). {BY_HAND}"
+    ),
 }
 
 
@@ -169,6 +176,7 @@ class Noted:
     code: str
     message: str
     lineage: tuple[DocumentLine, ...]
+    documents: tuple[NotedDocument, ...] | None = None
 
 
 @dataclass(frozen=True, eq=False)
@@ -213,17 +221,28 @@ class Sales:
 
 def match_notes(found: PeriodMatch) -> tuple[Noted, ...]:
     """What the ITC match says of the purchase registers behind it, for whoever signs the return."""
+    late = itc_total(pair.document for pair in found.booked_elsewhere)
     about = {
-        "repeated_documents": len(found.repeated),
-        "number_written_differently": len(found.written_differently),
+        "repeated_documents": (len(found.repeated),),
+        "number_written_differently": (len(found.written_differently),),
+        "booked_in_another_month": (len(found.booked_elsewhere), money(sum(late.values(), Decimal()))),
     }
     return tuple(
         Noted(
             code=finding["finding"],
-            message=MATCH_NOTES[finding["finding"]].format(about[finding["finding"]]),
+            message=MATCH_NOTES[finding["finding"]].format(*about[finding["finding"]]),
             lineage=tuple(DocumentLine(**line) for line in finding["lineage"]),
+            documents=_noted_documents(finding) if finding["finding"] == "booked_in_another_month" else None,
         )
         for finding in register_findings(found)
+    )
+
+
+def _noted_documents(finding: dict[str, Any]) -> tuple[NotedDocument, ...]:
+    """The documents of a finding. A number can hold an identifier, so it is masked as in ``missing`` (ISS-0094)."""
+    return tuple(
+        NotedDocument(**document | {"document_number": mask_text(document["document_number"])})
+        for document in finding["documents"]
     )
 
 
@@ -415,7 +434,13 @@ def compute(request: DraftRequest) -> FormDraft:
         documents_by_figure=behind,
         remark="".join(source.remark for source in told) + credit_note_summary(missing),
         notes=tuple(
-            Note(code=note.code, message=note.message, fields=tuple(fields), lineage=note.lineage)
+            Note(
+                code=note.code,
+                message=note.message,
+                fields=tuple(fields),
+                lineage=note.lineage,
+                documents=note.documents,
+            )
             for note, fields in noted.items()
         ),
         register_findings=tuple(finding for source in told for finding in source.findings),

@@ -3,7 +3,8 @@ app/reconcile/gstr2b_itc.py, MATCH_NOTES of app/returns/gstr3b.py, and README).
 
 As test_sales_register_advice.py: each advice is followed here, and Table 4(A)(5) is compared with the credit of the purchases
 there were, which only this file knows; and no text tells a firm to do anything that is not followed here. Whoever changes an
-advice changes it here too, with a firm that follows it.
+advice changes it here too, with a firm that follows it. ``booked_in_another_month`` asks for no other register: what it
+advises is followed in test_late_invoice.py.
 """
 
 from __future__ import annotations
@@ -60,6 +61,7 @@ NOT_BOOKED = (
 ADVICE: dict[str, tuple[Advice, ...]] = {
     "repeated_documents": (),
     "number_written_differently": (NUMBERS,),
+    "booked_in_another_month": (),
     "document_differs": (WRONG,),
     "not_on_every_register": (PART, OLDER, TWO_SETS, BY_MISTAKE, OVERLAP),
     "credit_note": (NOT_BOOKED,),
@@ -67,6 +69,7 @@ ADVICE: dict[str, tuple[Advice, ...]] = {
 IN_A_NOTE: dict[str, tuple[Advice, ...]] = {
     "repeated_documents": (WRONG_ON_ALL,),
     "number_written_differently": (NUMBERS,),
+    "booked_in_another_month": (),
 }
 IN_README = ADVICE["not_on_every_register"]
 WITHDRAWING = (

@@ -1101,6 +1101,7 @@ def test_nothing_but_what_is_shown_reads_a_number_as_written() -> None:
     assert reads == {
         "gstr2b_documents.compared_number",
         "gstr2b_documents.gstr2b_documents",  # of a Section: under which name the file has it
+        "gstr2b_itc._booked_elsewhere_view",
         "gstr2b_itc._registers_disagree",
         "gstr2b_itc._same_amounts",
         "gstr2b_itc.credit_notes_in_doubt",
