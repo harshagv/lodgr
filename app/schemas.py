@@ -18,7 +18,7 @@ from pydantic import (
 )
 
 from app.identity import MembershipBody, MembershipNumber, PersonName, Role
-from app.returns.content import ReturnContent
+from app.returns.content import Note, ReturnContent
 from app.task_types import DocType, Id, ReturnDraftRequested
 
 
@@ -53,6 +53,8 @@ class AgentResult(BaseModel):
     # Of a return draft: which of them are behind each figure, known or unknown (ISS-0065). None: the agent does not
     # say. Never part of the stored result either.
     documents_by_figure: dict[str, tuple[str, ...]] | None = Field(default=None, exclude=True)
+    # Of a return draft: what it notes (ISS-0106). None: the agent does not say. Never part of the stored result either.
+    notes: tuple[Note, ...] | None = Field(default=None, exclude=True)
 
 
 # -- Proposed writes (ISS-0041) --------------------------------------------------------------------
@@ -89,6 +91,7 @@ class DraftReturn(ProposedWrite):
     summary: str
     documents: tuple[str, ...] = ()  # what it rests on (app.withdrawals); not part of ``content``
     documents_by_figure: dict[str, tuple[str, ...]] | None = None  # the same for each figure; None: not said
+    notes: tuple[Note, ...] | None = None  # recorded beside ``content``; None: not said
 
 
 class TaskCreate(BaseModel):
@@ -344,11 +347,13 @@ class ReturnSummary(ResultSources):
 
 
 class ReturnView(ReturnSummary):
-    """``GET /api/returns/{return_id}``. ``content`` is exactly what ``version`` hashes."""
+    """``GET /api/returns/{return_id}``. ``content`` is exactly what ``version`` hashes. ``notes`` is what the last
+    draft noted (app.returns.content.Note); null when it was made before Lodgr kept that."""
 
     jurisdiction: str
     outcome: str
     missing: list[str]
+    notes: list[dict[str, Any]] | None
     content: dict[str, Any]
     prepared_by: list[str]
     dry_runs: list[dict[str, Any]]

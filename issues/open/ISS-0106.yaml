@@ -55,3 +55,28 @@ notes: |
   are. They need a table of their own, append-only as return_missing is. No REVISIONS goes up, as no figure changes.
   Two unit tests in unit/test_gstr3b.py compare whole drafts, one of them with a note: test_a_repeated_purchase_register_changes_nothing_in_the_draft and
   test_a_credit_note_in_small_letters_still_reduces_table_4a5. The figures stay equal, the notes do not. The sentence of README quoted above goes.
+
+  FIXER-76 (2026-12-31, branch fix/ISS-0106-notes-on-the-draft, on top of ISS-0104): built to the rule above.
+  - app/returns/content.py Note is one note. A draft hands them on beside its content (FormDraft, Draft, AgentResult, DraftReturn), the orchestrator takes them over
+    as it does documents_used, and record_draft() writes one row for each draft into return_notes (ReturnNotes), append-only like return_missing. An edit writes
+    none.
+  - app/returns/service.py notes_of(): the notes of the last draft at the version that was read, found by the draft's task in return_missing. null where that draft
+    has no row: made before this, or by a worker of the code before while an upgrade is under way, also if an older draft of the return has notes.
+  - app/reconcile/gstr2b_itc.py register_findings() makes the findings for the match and for the draft, so code and lines are the same. The words are the draft's own
+    (MATCH_NOTES in app/returns/gstr3b.py): how many, when there is nothing to do, and what to do otherwise. They quote no document.
+  - README: the sentence quoted above is gone, and "Notes on a return" is new.
+  FOR ISS-0105: a source gives its notes with the result of the row (Noted, in Total or Gap). compute() makes one note of it for all rows that have it, with the
+  figures of each. A unit test does so with the rows of Table 3.1.
+  CHOICE, for Team 1: a note that cites an upload does not count it as used by the return. The figures do not rest on the copy that was not counted, and withdrawing
+  it flags nothing, as before.
+  UNIT TESTS CHANGED: the two that Team 1 names; they compare the drafts without their notes now, and the notes by themselves.
+
+  CHECKED (scripts not committed):
+  - 4,000 random months, the code before against this one: match and draft are the same word for word, but for the notes.
+  - A database written by 4cadaba (a GSTR-3B, approved, and a BAS) and opened by this code, on SQLite and on PostgreSQL: both returns open with null, also after an
+    edit and a reopening; drafted again, the GSTR-3B has its note and the BAS an empty list.
+  - On PostgreSQL, two drafts at the same moment, and a draft and an edit in either order, all with the same version: the notes are those of the draft recorded last.
+  - The code broken in 14 ways: the unit tests catch all, the acceptance cases 6 (most of the others need a row or a worker that no request can make).
+  SUITES: unit 3,276 passed. The gate and PostgreSQL ran on the last of the three stacked branches: see ISS-0094.
+
+  WHAT IS LEFT: the notes are in the API only; there is no page that shows a return yet. An approval does not say whether the approver saw them, as ruled.

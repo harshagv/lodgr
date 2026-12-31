@@ -21,7 +21,7 @@ from app.config import ROOT, Settings
 from app.reconcile.gstr2b_documents import UnreadableDocument
 from app.returns import drafting, gstr3b
 from app.returns.computation import DraftRequest, FormDraft
-from app.returns.content import DocumentLine, Figure, FigureStatus
+from app.returns.content import DocumentLine, Figure, FigureStatus, Note
 from app.returns.sales_register import DOCUMENT_TYPES, SUPPLY_TYPES, read_sales_register
 from app.rules_engine import Rule, RulePack, load_pack, schema
 from app.tenant_data import ClientFacts, DocumentInfo
@@ -147,8 +147,12 @@ def amounts(figs: dict[str, Figure], row: str) -> list[str | None]:
     return [f.amount for name, f in figs.items() if name.startswith(f"{row}.")]
 
 
-def locators(fig: Figure) -> list[str]:
+def locators(fig: Figure | Note) -> list[str]:
     return [getattr(x, "document_id", "") + "@" + getattr(x, "locator", "") for x in fig.lineage]
+
+
+def codes(result: FormDraft) -> list[str]:
+    return [note.code for note in result.notes]
 
 
 # -- registration ---------------------------------------------------------------------------------
@@ -456,9 +460,12 @@ def test_each_source_is_read_once(settings: Settings) -> None:
 # -- ISS-0063: several purchase registers ----------------------------------------------------------
 
 
-def test_a_repeated_purchase_register_changes_nothing_in_the_draft(settings: Settings) -> None:
+def test_a_repeated_purchase_register_changes_nothing_in_the_draft_but_its_notes(settings: Settings) -> None:
     again = stored("p2", "purchase_register", PURCHASES.replace(b"\n", b"\r\n"))
-    assert draft(settings, [*ALL, again]) == draft(settings, ALL)
+    result, figs = draft(settings, [*ALL, again])
+    plain, same = draft(settings, ALL)
+    assert (codes(result), plain.notes) == (["repeated_documents"], ())
+    assert (dataclasses.replace(result, notes=()), figs) == (plain, same)
 
 
 def test_purchase_registers_that_disagree_leave_only_table_4a5_unknown(settings: Settings) -> None:
@@ -475,7 +482,81 @@ def test_a_credit_note_in_small_letters_still_reduces_table_4a5(settings: Settin
     small = stored("p", "purchase_register", PURCHASES.replace(b",C1,", b",c1,"))
     result, figs = draft(settings, [ALL[0], small, ALL[2]])
     assert amounts(figs, "4(A)(5)") == ["0.00", "81.00", "81.00", "0.00"]
-    assert (result, figs) == draft(settings, ALL)
+    assert codes(result) == ["number_written_differently"]
+    plain, same = draft(settings, ALL)
+    assert (dataclasses.replace(result, notes=()), figs) == (plain, same)
+
+
+# -- ISS-0106: what a draft notes ------------------------------------------------------------------
+
+ITC = tuple(f"4(A)(5).{column}" for column in ("integrated_tax", "central_tax", "state_ut_tax", "cess"))
+SMALL = PURCHASES.replace(b",C1,", b",c1,").replace(b",I2,", b",i2,")
+
+
+def test_the_notes_are_the_findings_of_the_match_with_how_many_and_what_to_do(settings: Settings) -> None:
+    """Both registers write C1 and I2 in small letters, and the second is the first saved again: three rows repeated, two
+    documents recognised. The lines are those that the match cites."""
+    docs = [ALL[0], stored("p", "purchase_register", SMALL), ALL[2]]
+    docs.append(stored("p2", "purchase_register", SMALL.replace(b"\n", b"\r\n")))
+    result, figs = draft(settings, docs)
+    repeated, written = result.notes
+    assert (repeated.code, written.code) == ("repeated_documents", "number_written_differently")
+    assert repeated.fields == written.fields == ITC
+    assert locators(repeated) == ["p2@line:2", "p2@line:3", "p2@line:4"]
+    assert sorted(locators(written)) == [
+        "g@/data/docdata/b2b/0/inv/1",
+        "g@/data/docdata/cdnr/0/nt/0",
+        *("p2@line:3", "p2@line:4", "p@line:3", "p@line:4"),
+    ]
+    assert " 3 row(s) " in repeated.message and written.message.startswith("2 document(s) ")
+    assert "upper and lower case" in written.message
+    for note in result.notes:
+        assert "Nothing to do if" in note.message and "raft the return again" in note.message
+        assert not any(name in note.message for name in ("ZZZ", "C1", "c1", "I2", "i2", "p2"))
+    assert all(not fig.flags for fig in figs.values())
+    assert result.documents == draft(settings, [*docs[:3]])[0].documents == ("g", "p", "s")
+
+
+def test_a_match_that_is_made_but_unknown_has_its_notes(settings: Settings) -> None:
+    """A ruling, and a credit note that is not booked. Why the figures are unknown is in ``missing`` and is no note."""
+    for raw, register, missing in (
+        (statement().replace(b'"rev": "N"', b'"rev": "Y"', 1), PURCHASES, "ruling.gstr2b_reverse_charge"),
+        (statement(), PURCHASES.replace(b",C1,", b",C9,"), f"match.gstr2b_credit_note:{A}/C1"),
+    ):
+        again = stored("p2", "purchase_register", register.replace(b"\n", b"\r\n"))
+        docs = [ALL[0], stored("p", "purchase_register", register), stored("g", "gstr2b", raw), again]
+        result, figs = draft(settings, docs)
+        assert (result.missing, unknown_rows(figs)) == ((missing,), {"4(A)(5)"})
+        assert [(n.code, n.fields) for n in result.notes] == [("repeated_documents", ITC)]
+
+
+def test_there_is_no_note_without_a_match_or_a_mapping(settings: Settings) -> None:
+    again = stored("p2", "purchase_register", PURCHASES.replace(b"\n", b"\r\n"))
+    shorter = stored("p3", "purchase_register", b"".join(PURCHASES.splitlines(keepends=True)[:-1]))
+    for docs in ([*ALL, shorter, again], [*ALL[:2], again], []):
+        result, figs = draft(settings, docs)
+        assert result.notes == () and "4(A)(5)" in unknown_rows(figs)
+    result, _ = draft(settings, [*ALL, again], start=date(2017, 7, 1), end=date(2017, 7, 31))
+    assert result.notes == ()
+
+
+def test_one_note_of_several_rows_names_the_figures_of_each(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """What a source notes comes with the result of every row that rests on it, and is said once."""
+    seen = gstr3b.Noted("seen_twice", "Counted once.", (DocumentLine(document_id="s", locator="line:2"),))
+    total = gstr3b.SalesRegisterRows.total
+
+    def noting(self: gstr3b.SalesRegisterRows, sources: gstr3b.Sources) -> gstr3b.Total | gstr3b.Gap:
+        return dataclasses.replace(total(self, sources), notes=(seen,))
+
+    monkeypatch.setattr(gstr3b.SalesRegisterRows, "total", noting)
+    again = stored("p2", "purchase_register", PURCHASES.replace(b"\n", b"\r\n"))
+    for docs in ([*ALL, again], [*ALL[1:], again]):  # the second lacks the sales register
+        result, figs = draft(settings, docs)
+        assert codes(result) == ["seen_twice", "repeated_documents"]
+        assert result.notes[0].fields == tuple(field for field in figs if field.startswith("3.1("))
+        assert result.notes[1].fields == ITC
 
 
 # -- ISS-0062: what a draft used -------------------------------------------------------------------

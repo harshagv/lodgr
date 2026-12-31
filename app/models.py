@@ -463,6 +463,19 @@ class ReturnComputations(Base):
     revisions: Mapped[dict[str, int]] = mapped_column(JSON)  # {"GSTR-3B": 1, "gstr2b_itc": 1}
 
 
+class ReturnNotes(Base):
+    """What a draft of a return noted (its ``notes``; append-only; app.returns.service): one row for each draft, an
+    empty list when there was nothing to note. None for a draft from before ISS-0106."""
+
+    __tablename__ = "return_notes"
+
+    seq: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    return_id: Mapped[str] = mapped_column(ForeignKey("returns.id"), index=True)
+    task_id: Mapped[str] = mapped_column(ForeignKey("tasks.id"))  # the draft's
+    notes: Mapped[list[dict[str, Any]]] = mapped_column(JSON)  # app.returns.content.Note
+
+
 class ReturnMissing(Base):
     """What a return lacked (its ``missing``) each time a version became its current one, by a draft or an edit
     (append-only; app.returns.service). The last row of a version counts: unknown figures look the same whatever

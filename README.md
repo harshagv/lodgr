@@ -313,8 +313,8 @@ or inner spaces is another document.
 
 `number_written_differently` lists in `documents` how the registers and GSTR-2B write each such number, and
 the run's summary says how many there are. If two of these numbers really belong to different documents,
-correct the wrong one in the books, upload the register again and withdraw the old one. The GSTR-3B draft
-does not show this finding: run the match as well before you approve Table 4(A)(5). Results from before this
+correct the wrong one in the books, upload the register again and withdraw the old one. The GSTR-3B draft has
+this finding and `repeated_documents` in its `notes` (see "Notes on a return"). Results from before this
 was added (December 2026) took such a number for another document, so their Table 4(A)(5) can be too low, or too
 high if it was a credit note's. Lodgr flags them (see "Results of an older computation").
 
@@ -352,6 +352,19 @@ them:
   ITC, in the match and in Table 4(A)(5). Lodgr flags them and stops such a return until it is redrafted (see
   "Results of an older computation"). It does not look for the months concerned: if a GSTR-3B was already filed
   for a month whose GSTR-2B has an invoice or note with `rev` "Y", check its ITC with the CA.
+
+**Notes on a return.** `notes` of a return (`GET /api/returns/{return_id}`) says what whoever reviews or approves it should
+know of how its figures were made, though nothing is wrong. Today a GSTR-3B draft notes for Table 4(A)(5) that a
+purchase register was repeated and its documents were counted once, and that document numbers were matched only because
+upper and lower case is ignored. Each note has a `code`, a `message` with what to do if it is not right, the `fields` it is
+about and the lines it rests on (`lineage`).
+
+- **A note is not a red flag.** Nobody has to acknowledge it. It is in no version, dry run, approval or export, so the
+  approval does not show that the approver saw it.
+- **Each draft sets the notes anew.** Nothing else changes them: no edit, upload, withdrawal, review or reopening.
+- `[]` says that there was nothing to note, as for every BAS today. `null` says that nobody knows: the return was last
+  drafted before this was added (December 2026). Draft it again to find out.
+- Why a figure is unknown is never a note; that is in `missing`.
 
 **A supplier's credit note that is not matched (India).** An invoice that GSTR-2B and the purchase register do not
 agree on is left out, so the ITC is too low at worst. A credit note reduces the ITC, so leaving one out would make it

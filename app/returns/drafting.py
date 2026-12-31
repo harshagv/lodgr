@@ -18,7 +18,7 @@ from dataclasses import dataclass
 
 from app.returns import bas, gstr3b
 from app.returns.computation import Compute, DraftRequest, FormDraft
-from app.returns.content import CURRENCY, ReturnContent, period_text
+from app.returns.content import CURRENCY, Note, ReturnContent, period_text
 from app.schemas import Outcome
 
 __all__ = ["COMPUTATIONS", "Compute", "Draft", "DraftRequest", "FormDraft", "IncompleteDraft", "draft"]
@@ -37,6 +37,7 @@ class Draft:
     documents: tuple[str, ...] | None  # ``FormDraft.documents``; not part of the content
     documents_by_figure: dict[str, tuple[str, ...]] | None  # the same of ``FormDraft``
     remark: str  # ``FormDraft.remark``
+    notes: tuple[Note, ...]  # ``FormDraft.notes``; not part of the content
 
 
 class IncompleteDraft(ValueError):
@@ -68,4 +69,5 @@ def draft(request: DraftRequest, compute: Compute) -> Draft:
         documents=result.documents,
         documents_by_figure=result.documents_by_figure,
         remark=result.remark,
+        notes=result.notes,
     )

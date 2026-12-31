@@ -95,4 +95,5 @@ class ReturnsPrepAgent(Agent):
             missing=list(draft.missing),
             documents_used=draft.documents,
             documents_by_figure=draft.documents_by_figure,
+            notes=draft.notes,
         )

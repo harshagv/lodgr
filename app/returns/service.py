@@ -25,7 +25,8 @@ Lifecycle. One return per (client, form, period), in state ``draft`` -> ``in_rev
 Versions are immutable rows (``ReturnVersion``; triggers reject UPDATE and DELETE) holding the
 canonical JSON text whose SHA-256 is the version, so an approval can name exactly what it approved.
 What a return lacks is not part of that: it is recorded beside the version each time one becomes the
-current one (``ReturnMissing``, ISS-0066), and read with ``missing_of``.
+current one (``ReturnMissing``, ISS-0066), and read with ``missing_of``. Nor is what a draft noted for whoever
+signs: it is recorded with each draft and with nothing else (``ReturnNotes``, ISS-0106), and read with ``notes_of``.
 """
 
 from __future__ import annotations
@@ -37,7 +38,7 @@ from enum import StrEnum
 from typing import Any
 
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app import audit, computations, withdrawals
@@ -51,6 +52,7 @@ from app.models import (
     ReturnDryRun,
     ReturnExportRecord,
     ReturnMissing,
+    ReturnNotes,
     ReturnPreparer,
     ReturnVersion,
     Task,
@@ -178,6 +180,7 @@ def pending_draft(task: Task, result: AgentResult) -> DraftReturn | None:
             )
         ),
         documents_by_figure=result.documents_by_figure,
+        notes=result.notes,
     )
     check_draft(task, draft)
     return draft
@@ -248,6 +251,9 @@ def record_draft(session: Session, task: Task, draft: DraftReturn) -> AgentResul
         documents_by_figure=draft.documents_by_figure,
         revisions=computations.revisions_now(ret.form),
     )
+    if draft.notes is not None:
+        notes = [note.model_dump(mode="json") for note in draft.notes]
+        session.add(ReturnNotes(tenant_id=tenant_id, return_id=ret.id, task_id=task_id, notes=notes))
     audit.append(
         session,
         tenant_id=tenant_id,
@@ -358,6 +364,34 @@ def missing_of(session: Session, current: ReturnVersion) -> tuple[str, ...]:
         .limit(1)
     )
     return tuple(current.missing if recorded is None else recorded)
+
+
+def notes_of(session: Session, current: ReturnVersion) -> list[dict[str, Any]] | None:
+    """What the last draft of the return noted, also after edits of it; None when that draft was made before notes were
+    kept, or by a worker that keeps none: whether there was something to note is not known then. The last draft is the
+    one before the version ``current`` last became the current one, so the answer is true of the version that was
+    read, as that of ``missing_of`` is."""
+    of_this = (ReturnMissing.return_id == current.return_id, ReturnMissing.tenant_id == current.tenant_id)
+    made_current = select(func.max(ReturnMissing.seq)).where(
+        *of_this, ReturnMissing.version == current.version
+    )
+    last_draft = (
+        select(ReturnMissing.task_id)
+        .where(
+            *of_this,
+            ReturnMissing.task_id.is_not(None),
+            ReturnMissing.seq <= made_current.scalar_subquery(),
+        )
+        .order_by(ReturnMissing.seq.desc())
+        .limit(1)
+    )
+    return session.scalar(
+        select(ReturnNotes.notes).where(
+            ReturnNotes.return_id == current.return_id,
+            ReturnNotes.tenant_id == current.tenant_id,
+            ReturnNotes.task_id == last_draft.scalar_subquery(),
+        )
+    )
 
 
 def drafted_missing(session: Session, ret: Return, unknown: Collection[str]) -> tuple[str, ...]:
@@ -597,6 +631,7 @@ def return_view(session: Session, ret: Return) -> ReturnView:
         version=ret.version,
         outcome=current.outcome,
         missing=list(missing_of(session, current)),
+        notes=notes_of(session, current),
         content=content,
         prepared_by=prepared_by(session, ret),
         dry_runs=dry_runs(session, ret),

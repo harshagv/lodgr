@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from datetime import date
 
 from app.config import Settings
-from app.returns.content import Figure
+from app.returns.content import Figure, Note
 from app.returns.rules import RuleLookup, lookup_rule
 from app.rules_engine import RulePack
 from app.tenant_data import ClientFacts, TenantReader
@@ -48,7 +48,8 @@ class FormDraft:
     the figures rest on, cited in a lineage or not; None (not said) counts every document that was read.
     ``documents_by_figure`` says for every field which uploads its amount was computed with, or are why it is
     unknown. None is not said: then a withdrawn one can flag the return for longer (app.withdrawals.after_edit).
-    ``remark`` is what the task's summary says beside the number of figures, with a space before it."""
+    ``remark`` is what the task's summary says beside the number of figures, with a space before it. ``notes``
+    are for whoever signs, whether the figures are known or not; what a figure lacks belongs into ``missing``."""
 
     figures: tuple[Figure, ...]
     not_prepared: tuple[str, ...]
@@ -56,6 +57,7 @@ class FormDraft:
     documents: tuple[str, ...] | None = None
     documents_by_figure: dict[str, tuple[str, ...]] | None = None
     remark: str = ""
+    notes: tuple[Note, ...] = ()
 
 
 Compute = Callable[[DraftRequest], FormDraft]

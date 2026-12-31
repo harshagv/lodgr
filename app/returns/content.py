@@ -110,6 +110,17 @@ class Flag(_Frozen):
     lineage: tuple[Lineage, ...] = ()
 
 
+class Note(_Frozen):
+    """What whoever reviews or signs a return should know of how the figures ``fields`` were made, though nothing is
+    wrong and none of them depends on it (ISS-0106). It is no part of ``ReturnContent``, so of no version, dry run,
+    approval or export, and nobody has to acknowledge it. ``message`` never quotes a document."""
+
+    code: Annotated[str, StringConstraints(min_length=1, max_length=64)]
+    message: Annotated[str, StringConstraints(min_length=1, max_length=1000)]
+    fields: tuple[str, ...]
+    lineage: tuple[Lineage, ...]
+
+
 class Figure(_Frozen):
     field: Annotated[str, StringConstraints(min_length=1, max_length=64)]
     label: Text

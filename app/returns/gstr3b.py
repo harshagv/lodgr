@@ -16,6 +16,9 @@ never computed with another version's mapping.
 Every column is the exact ``Decimal`` sum of what the sources record: no rate, threshold or rounding
 is applied, so ``amount`` = ``computed_amount`` = ``exact_amount``. A source that is absent or
 unreadable makes its rows unknown (never 0.00) with ``missing`` naming it. No model is involved.
+
+**Notes** (ISS-0106). What a source found that changes no figure, but that whoever signs should know, comes with the
+row's result (``Noted``), known or not, and :func:`compute` makes one note of it for all the rows that have it.
 """
 
 from __future__ import annotations
@@ -34,9 +37,10 @@ from app.reconcile.gstr2b_itc import (
     eligible_pairs,
     itc_total,
     match_period,
+    register_findings,
 )
 from app.returns.computation import DraftRequest, FormDraft
-from app.returns.content import DocumentLine, Figure, RuleRef
+from app.returns.content import DocumentLine, Figure, Note, RuleRef
 from app.returns.rules import missing_rule
 from app.returns.sales_register import SalesLine, read_sales_register
 from app.rules_engine import Rule, schema
@@ -127,12 +131,39 @@ NOT_PREPARED: tuple[str, ...] = (
 )
 
 
+# What a draft says of a finding of the ITC match, with how many rows or documents it is about.
+MATCH_NOTES = {
+    "repeated_documents": (
+        "A purchase register was repeated: {} row(s) of documents already on one uploaded earlier, with the same "
+        "values, were counted once. Nothing to do if the register was saved or exported again. If one of the "
+        "registers is wrong, a partner or manager can withdraw it, with a reason; then draft the return again."
+    ),
+    "number_written_differently": (
+        "{} document(s) were recognised only because upper and lower case is ignored in a document number, and each "
+        "was counted as one document. Nothing to do if that is right; the GSTR-2B match shows how each number is "
+        "written (register_findings). If the numbers really belong to two documents, correct the wrong one in the "
+        "books and upload the register again; a partner or manager can withdraw the old one, with a reason. Then "
+        "draft the return again."
+    ),
+}
+
+
+@dataclass(frozen=True)
+class Noted:
+    """A :class:`Note` before it is known which figures it is about."""
+
+    code: str
+    message: str
+    lineage: tuple[DocumentLine, ...]
+
+
 @dataclass(frozen=True)
 class Gap:
     """Why a row cannot be computed: the ``missing`` entries, and the uploads that are the reason, if any are."""
 
     missing: tuple[str, ...]
     documents: tuple[str, ...] = ()
+    notes: tuple[Noted, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -143,6 +174,23 @@ class Total:
     sums: dict[str, Decimal]
     lineage: tuple[DocumentLine, ...]
     documents: tuple[str, ...]
+    notes: tuple[Noted, ...] = ()
+
+
+def match_notes(found: PeriodMatch) -> tuple[Noted, ...]:
+    """What the ITC match says of the purchase registers behind it, for whoever signs the return."""
+    about = {
+        "repeated_documents": len(found.repeated),
+        "number_written_differently": len(found.written_differently),
+    }
+    return tuple(
+        Noted(
+            code=finding["finding"],
+            message=MATCH_NOTES[finding["finding"]].format(about[finding["finding"]]),
+            lineage=tuple(DocumentLine(**line) for line in finding["lineage"]),
+        )
+        for finding in register_findings(found)
+    )
 
 
 class Sources:
@@ -183,7 +231,7 @@ class Sources:
         except MatchUnknown as unknown:
             reasons = {*unknown.documents, *named_documents(None, unknown.missing)}
             return Gap(tuple(unknown.missing), tuple(reasons))
-        return Gap(tuple(found.missing), found.documents) if found.missing else found
+        return Gap(tuple(found.missing), found.documents, match_notes(found)) if found.missing else found
 
 
 @dataclass(frozen=True)
@@ -232,7 +280,7 @@ class EligibleItc:
             for side in (p.register, p.gstr2b)
             if side is not None
         )
-        return Total(itc_total(p.document for p in pairs), lineage, found.documents)
+        return Total(itc_total(p.document for p in pairs), lineage, found.documents, match_notes(found))
 
 
 def from_computes(computes: schema.SalesRegisterRows | schema.EligibleItc) -> SalesRegisterRows | EligibleItc:
@@ -273,6 +321,7 @@ def compute(request: DraftRequest) -> FormDraft:
     figures: list[Figure] = []
     missing: list[str] = []
     behind: dict[str, tuple[str, ...]] = {}
+    noted: dict[Noted, list[str]] = {}
     for row in ROWS:
         lookup = request.rule(row.rule_id)
         rule, ref = lookup.rule, lookup.ref
@@ -294,6 +343,8 @@ def compute(request: DraftRequest) -> FormDraft:
             drafted = _figures(row, rules, result)
         figures += drafted
         behind |= {figure.field: tuple(sorted(result.documents)) for figure in drafted}
+        for note in result.notes:
+            noted.setdefault(note, []).extend(figure.field for figure in drafted)
     return FormDraft(
         figures=tuple(figures),
         not_prepared=NOT_PREPARED,
@@ -301,4 +352,8 @@ def compute(request: DraftRequest) -> FormDraft:
         documents=tuple(sorted({document_id for ids in behind.values() for document_id in ids})),
         documents_by_figure=behind,
         remark=credit_note_summary(missing),
+        notes=tuple(
+            Note(code=note.code, message=note.message, fields=tuple(fields), lineage=note.lineage)
+            for note, fields in noted.items()
+        ),
     )

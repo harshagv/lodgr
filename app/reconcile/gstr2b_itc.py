@@ -765,6 +765,19 @@ def match_period(data: TenantReader, client: ClientFacts, start: date, end: date
     )
 
 
+def register_findings(found: PeriodMatch) -> list[dict[str, Any]]:
+    """What a match that was made says of the purchase registers behind it; a GSTR-3B draft notes the same."""
+    findings = []
+    if found.repeated:
+        findings.append(_register_finding("repeated_documents", found.repeated))
+    if written := found.written_differently:
+        cited = dict.fromkeys(document for w in written for document in (*w.rows, *w.gstr2b))
+        findings.append(
+            _register_finding("number_written_differently", cited, documents=[w.view() for w in written])
+        )
+    return findings
+
+
 def _prepare(ctx: AgentContext, payload: ReconcileRequested) -> AgentResult:
     client = ctx.data.client(payload.client_id)
     if client is None:
@@ -777,14 +790,6 @@ def _prepare(ctx: AgentContext, payload: ReconcileRequested) -> AgentResult:
     matched = [entry(p) for p in pairs if p.category == "matched"]
     mismatches = [entry(p, set_aside_numbers, first, last) for p in pairs if p.category != "matched"]
     total = totals(register, gstr2b, pairs)
-    register_findings = []
-    if found.repeated:
-        register_findings.append(_register_finding("repeated_documents", found.repeated))
-    if written := found.written_differently:
-        cited = dict.fromkeys(document for w in written for document in (*w.rows, *w.gstr2b))
-        register_findings.append(
-            _register_finding("number_written_differently", cited, documents=[w.view() for w in written])
-        )
     return AgentResult(
         outcome=Outcome.UNKNOWN if found.missing else Outcome.OK,
         summary=(
@@ -809,7 +814,7 @@ def _prepare(ctx: AgentContext, payload: ReconcileRequested) -> AgentResult:
             "matched_count": len(matched),
             "mismatches": mismatches,
             "totals": total,
-            "register_findings": register_findings,
+            "register_findings": register_findings(found),
             **({"not_matched": not_matched} if not_matched else {}),
         },
         missing=found.missing,
