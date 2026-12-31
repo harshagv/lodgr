@@ -4,7 +4,9 @@ amounts by hand.
 Where registers do not fit together the table has no figure, and only the firm can say which of them is right (the user's decisions of
 2026-12-31: tests/scenarios/in/test_sales_registers_in.py, tests/scenarios/in/test_itc_match_in.py). About a month that is there in two sets
 of sales registers they said the same day: "Yes, keep the table empty in that case (with a flag?)". What the flag does is ruled here by
-Team 1.
+Team 1. The user was shown it in short on 2027-01-01, that it stays when amounts are typed by hand and also covers two different
+GSTR-2Bs for one month, with its cost, one more flag to read; was asked "Accept all nine rules as I recommend them?", and answered:
+"Yes, accept all".
 
 What it is for: while a figure is unknown the return cannot be sent for review, and ``missing`` names the files. As soon as the amounts
 are entered by hand ``missing`` is empty, and each of them only says ``untraced``. The approver then acknowledges twenty amounts, and nothing

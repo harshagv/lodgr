@@ -62,7 +62,9 @@ Interfaces (defined by Team 1 for M2; Team 3 builds them):
    not stored is also ``unknown`` (never guessed). Text inside a document never changes any of this.
 
    **A register with its columns in another order** (the user's decision of 2026-12-31: "Read the register anyway if all its
-   columns are there, in any order"; the rest is Team 1's ruling; cases: tests/scenarios/in/test_register_columns_in.py).
+   columns are there, in any order"; cases: tests/scenarios/in/test_register_columns_in.py). The rest is Team 1's ruling. The
+   user was shown it in short on 2027-01-01 with its cost, that a file with an extra column is not read, was
+   asked "Accept all nine rules as I recommend them?", and answered: "Yes, accept all".
    It holds for the two registers, ``purchase_register_csv`` and ``sales_register_csv`` (tests/m3_support.py item 5), and for
    no other format: a bank statement, Tally, GSTR-2B or Xero file is recognised as before.
 

@@ -99,7 +99,9 @@ again, a corrected one, a later export with more bookings, or one per branch or 
 today for sales registers: if two registers differ, the figure stays empty until the wrong one is withdrawn, whatever the
 upload order." They were told the cost: "if a firm uploads a fuller register later in the month, it has to withdraw the
 earlier one. Today the fuller one simply counts." So no register is "the later one" any more. Before this, the corrected
-register followed by the old one gave the credit of a document that had been taken out, and said nothing.
+register followed by the old one gave the credit of a document that had been taken out, and said nothing. The user was shown the
+rule once more on 2027-01-01, with an example and with what is said below of a register that only makes others fit, was
+asked "Accept all nine rules as I recommend them?", and answered: "Yes, accept all".
 
 - **What identifies a document.** Supplier GSTIN, Document Type, Document Number and the financial
   year (April to March) of the Document Date: a supplier's number is "unique for a financial year"
@@ -143,7 +145,7 @@ register followed by the old one gave the credit of a document that had been tak
   and 6): a register of which a row was counted; and one of which none was, if a part and the whole fit only because it has
   documents that the part lacks, as a new draft without it has no figure. Where several would do, one is enough, of equal ones the
   first uploaded, so a copy was not used. (Team 1, 2027-01-01; it follows from the user's decision of 2026-12-23 that past results
-  which used a withdrawn document are flagged.)
+  which used a withdrawn document are flagged, and is among what they accepted on 2027-01-01.)
 - **The same file twice,** byte for byte, is one register, whenever it is uploaded, and is not mentioned. ``missing`` names its
   first upload. So uploading a register once more settles nothing and unsettles nothing. A register that is wrong has to be
   withdrawn as often as it was uploaded.

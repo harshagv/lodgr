@@ -4,7 +4,9 @@ Decided by the user on 2026-12-31, asked what Lodgr should do with a register it
 if all its columns are there, in any order. For any other file Lodgr can't read, show a red flag on the return that the
 approver must acknowledge." They were told the cost: "a stray letter in the uploads also raises the flag until someone withdraws
 it." The first sentence is tests/scenarios/in/test_register_columns_in.py, the second is here. The rules below are Team
-1's; they hold for a GSTR-3B and a BAS alike. (Files that can be read, but contradict each other, have a flag of their own:
+1's; they hold for a GSTR-3B and a BAS alike. The user was shown them in short on 2027-01-01, one flag on the return and its
+cost, that "one stray letter flags every new return of that client until it's withdrawn", was asked "Accept all nine rules as I
+recommend them?", and answered: "Yes, accept all". (Files that can be read, but contradict each other, have a flag of their own:
 tests/scenarios/in/test_documents_that_do_not_fit_in.py.)
 Other sources: CLAUDE.md non-negotiables 4 and 5, "Data protection". Golden: in-gstr3b-2026-09 (README "Files that do not fit") and
 au-bas-2026q1 (README "A file Lodgr cannot read").

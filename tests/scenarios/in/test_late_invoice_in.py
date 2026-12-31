@@ -6,7 +6,9 @@ credit is in neither draft.
 
 Decided by the user on 2026-12-31, for the time until a practising CA has answered: "asking a CA before changing any figure. Until
 then: the September return names the invoice and the missing credit; the August advice is corrected." They were told the cost: the
-figure stays too low until the CA answers. The rules below are Team 1's.
+figure stays too low until the CA answers. The rules below are Team 1's. The user was shown them in short on 2027-01-01, with the
+cost: "It's a note, not a flag, so it can be overlooked." Asked "Accept all nine rules as I recommend them?", they answered: "Yes,
+accept all".
 Other sources: CLAUDE.md non-negotiables 1, 4 and 5; CGST Rules rule 36(4)(b) (no credit before the invoice is in GSTR-2B),
 https://taxinformation.cbic.gov.in/content/html/tax_repository/gst/rules/cgst_rules/active/chapter5/rule36_v1.00.html
 Golden: in-gstr3b-2026-09, README "Files that do not fit" 12 to 15.
