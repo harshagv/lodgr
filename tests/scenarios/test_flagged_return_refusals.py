@@ -94,7 +94,9 @@ from tests.m3_support import (
 
 SEPTEMBER = ("2026-09-01", "2026-09-30")
 PAN = "ZZZPK1234Q"  # synthetic, as in tests/canaries/test_document_pii.py
-WRONG_SALES = in_document(SALES_REGISTER).replace(b"240000.00", b"204000.00")
+WRONG_SALES = in_document(SALES_REGISTER).replace(  # with a right Total: another red flag is about that
+    b"240000.00,0.00,21600.00,21600.00,0.00,283200.00", b"204000.00,0.00,18360.00,18360.00,0.00,240720.00"
+)
 UNREADABLE_SALES = in_document(SALES_REGISTER).replace(b"240000.00", b"24OOOO.OO")
 ITC = [f"4(A)(5).{column}" for column in ("integrated_tax", "central_tax", "state_ut_tax", "cess")]
 

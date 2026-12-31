@@ -336,6 +336,18 @@ that table then has the flag `documents_do_not_fit`, which names the files and i
 | 19 | the golden GSTR-2B, and the one from before SS/26-27/0451 was filed | 4(A)(5) has **no figure**, as before, and the flag on its IGST names the two. The older one withdrawn: 62,600.00 in all; the other one withdrawn: 62,600.00 - 18,000.00 = 44,600.00 | the portal makes one GSTR-2B for a month, so one of the two is not it |
 | 20 | the golden documents, and once more the sales register without NHS/26-27/0304 (line 6) and lines 2-3 of the purchases beside lines 2-4 and 5-8; then, in place of the two that lack a line, Peenya's sales register with the sale of NHS/26-27/0304 (Bhadra Interiors, 15 September, 15,432.10, CGST = SGST 1,388.89) in it as PNY/0103 | first **no figure** in either table, and both have the flag, each for its two files; then none in Table 3.1, with the flag, and 4(A)(5) **46,400.00 / 8,100.00 / 8,100.00 / 0.00** without one | the flag says that the files do not fit, whatever the reason: here a register lacks a document of the other, and there one sale may stand under two numbers |
 
+**The red flag for a register that was cut short** (rules and cases: `tests/scenarios/in/test_register_totals_in.py`). The user decided on
+2027-01-01 that a line is flagged if its Total is not the sum of its amounts. A file that breaks off inside the last cell of a line can still
+be read, and Lodgr sums what is left. The first figure of the table then has the flag `total_is_not_the_sum`, which cites the lines. No
+figure changes because of it.
+
+| | Uploaded | Draft | Why |
+|---|---|---|---|
+| 21 | the golden sales register, broken off in line 3 after `2188` of the Total 2,18,890.59 | 3.1(a) taxable 2,40,000.00 + 1,85,500.50 = **4,25,500.50**, IGST **33,390.09**, CGST = SGST **21,600.00**, all other rows 0.00, as before; now with the flag, for line 3 | the lines after it are gone. In place of 4,89,237.68 / 33,390.09 / 27,336.35 / 27,336.35 that is 2 x 5,736.35 = 11,472.70 of tax too little |
+| 22 | the golden purchase register with the credit note SS/CN/0032 in line 4, broken off in line 5 (KP/0915) after `14567.8` of the Total 14,567.81; the golden GSTR-2B | 4(A)(5) IGST **45,000.00**, CGST = SGST **8,100.00**, as before; now with the flag, for line 5 | YD/26/3344 with IGST 1,400.00 stood below. A paisa is missing from the Total, but every other amount in the file has two decimals |
+| 23 | the amounts of 21 and 22 changed by hand; then cleared, the whole files uploaded, the two others withdrawn, drafted again | the flags stay, beside `differs_from_computation`; then `expected/gstr3b_draft.json`, no flag | what a draft found stays true of it |
+| 24 | registers with one Total or another changed | flagged: 70,801.01 for 70,800.00; `11800`, `11800.` or nothing in the last line, where all else has two decimals; `as agreed`; -70,800.00 on an invoice. Not flagged: 70,801.00 for 70,800.00; 1,60,000.00 on both lines of HSR/0102 (1,18,000.00 + 42,000.00), also when another supplier has an invoice with the same number; no Total at all; a file that a spreadsheet wrote (`218890.59`, `283200`) | one rupee is what rounding does, and the invoice's total is what many programs repeat. How a Total is written says something only in the last line, because a cut shows only there |
+
 ## Judgements a CA must confirm
 
 1. 4(A)(5) claims only ITC on which the books and GSTR-2B agree exactly; the portal would

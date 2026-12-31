@@ -126,7 +126,8 @@ Interfaces (defined by Team 1 for M3; Team 3 builds them)
    Inputs. GSTR-3B: the client's classified ``sales_register`` (new ``DocType``; Intake format
    ``sales_register_csv``, recognised by the columns ``Customer GSTIN,Customer Name,Document Type,
    Document Number,Document Date,Place of Supply,Supply Type,Taxable Value,IGST,CGST,SGST,Cess,
-   Total``, in any order (tests/m2_support.py item 4); Supply Type ``Taxable`` | ``Zero Rated`` | ``Nil Rated`` | ``Exempted`` | ``Non-GST``;
+   Total``, in any order (tests/m2_support.py item 4); no figure is made from the Total, but one that is not the sum of its line is
+   a red flag (item 6, ``total_is_not_the_sum``); Supply Type ``Taxable`` | ``Zero Rated`` | ``Nil Rated`` | ``Exempted`` | ``Non-GST``;
    dates DD-MM-YYYY; Document Type ``Invoice`` | ``Debit Note`` | ``Credit Note``: notes count
    in the period of their own Document Date, debit notes adding and credit notes subtracting in
    the row of their Supply Type, ISS-0038) for Table 3.1, and the M2 ``gstr2b_itc`` match of the client's
@@ -184,7 +185,10 @@ Interfaces (defined by Team 1 for M3; Team 3 builds them)
      the return; on the first figure only, known or not, the files in ``lineage``; the user's decision of 2026-12-31,
      rules in tests/scenarios/test_documents_not_read.py), ``documents_do_not_fit`` (GSTR-3B: files of the client contradict
      each other, so a table has no figure; on the first figure of that table, also once its amounts are entered by hand,
-     the files in ``lineage``; rules in tests/scenarios/in/test_documents_that_do_not_fit_in.py).
+     the files in ``lineage``; rules in tests/scenarios/in/test_documents_that_do_not_fit_in.py), ``total_is_not_the_sum``
+     (GSTR-3B: lines of a register whose Total is not the sum of their amounts, as when a file was cut short; on the first
+     figure of the register's table, known or not, the lines in ``lineage``; the user's decision of 2027-01-01, rules in
+     tests/scenarios/in/test_register_totals_in.py).
      Never a silent number:
      every non-null ``amount`` is either equal to ``computed_amount`` or flagged.
    ``not_prepared``: the rows/labels this pass does not draft (GSTR-3B 3.1(d), 3.1.1, 3.2, 4(A)(1)-
