@@ -13,6 +13,9 @@ Sources:
   https://taxinformation.cbic.gov.in/content/html/tax_repository/gst/rules/cgst_rules/active/chapter6/rule46_v1.00.html,
   .../chapter6/rule49_v1.00.html, .../chapter6/rule53_v1.00.html
 - GSTN advisory of 4 April 2025 (numbers in upper and lower case): https://www.gst.gov.in/newsandupdates/read/592
+- CGST Rules rule 46, the proviso on small sales (section 31(3)(b)) to people who are not registered: "a consolidated tax
+  invoice for such supplies at the close of each day" (read 2027-01-01 in the rules as of 2021-06-01):
+  https://cbic-gst.gov.in/pdf/01062021-CGST-Rules-2017-Part-A-Rules.pdf
 - CLAUDE.md non-negotiables 4 and 5: every figure traces to a source line; unknown means unknown.
 
 The rules (Team 1, 2026-12-31)
@@ -34,8 +37,11 @@ figure and the files are named.
    case ignored), Place of Supply (``07`` is ``7``), Supply Type, Taxable Value, IGST, CGST, SGST and Cess, each line as
    often. The customer's name, the Total, line order, line endings, quotes and ``100000`` for ``100000.00`` do not matter.
 4. **The documents in common prove one register** when they are said the same and either is true of them:
-   a. one has a number and names a registered customer (a Customer GSTIN of 15 letters and digits). By rule 46(b) that is one
-      sale wherever it stands;
+   a. one has a number and a customer's GSTIN. By rule 46(b) that is one sale wherever it stands. **A customer's GSTIN,**
+      here and in item 6, is a real one only: two digits that are not ``00``, and thirteen letters or digits, the last of
+      them the right check character. Anything else in that column (blank, ``URP``, fifteen zeros, ``NOTREGISTERED00``, a
+      GSTIN with a wrong letter) is the same as none. It names nobody, and two shops that write it beside one cash line
+      each are still two shops;
    b. their lines, added up by Document Date, come to six or more different totals of Taxable Value. That is for shops that
       sell to consumers, and it needs neither GSTIN nor number.
    Anything less proves nothing. Two shops may both call their cash sales ``CASH/09``, and a month's total is not an invoice, so
@@ -43,7 +49,8 @@ figure and the files are named.
    nature: two buildings with the same rents, all on the 1st, are alike in every line. That is why the totals of days count
    and not the bills: such a list is one day, however long it is. And six, because a month has no more than five of any
    weekday, so what comes only once a week never proves anything.
-5. **Every two registers must fit, in one of three ways.** The order in which they were uploaded never matters.
+5. **Every two registers must fit, in one of three ways.** The order in which they were uploaded never matters. And where
+   one register comes to the totals of several others together (item 6d and e), it and those others do not fit.
 
    | the two registers | then |
    |---|---|
@@ -57,13 +64,84 @@ figure and the files are named.
    month by branch and once more by half-month, in four files, where none of the four is the whole. The user was told that this
    is rare and that withdrawing either pair solves it, and answered on 2026-12-31: "Yes, keep the table empty in that case
    (with a flag?)".
-6. **Signs that one sale stands under two numbers** on two registers without a common document. Each of them alone is enough:
+6. **Signs that one sale stands under two numbers,** or in another form, on registers without a common document. Each of
+   them alone is enough. In all of this item, b and c included, a customer's GSTIN is a real one only (item 4a), and
+   anything else in that column is the same as none; and Nil Rated and Exempted are one Supply Type, as they are one row,
+   3.1(c).
    a. two numbers of one Document Type are the same without spaces and without the zeros a group of digits begins with
       (``0041`` and ``41``; a spreadsheet takes them off);
-   b. two lines with a customer GSTIN agree in type and in all that item 3 compares;
-   c. half or more of the lines of the register with fewer lines are on the other one, but for the number;
-   d. the lines without a customer GSTIN come to the same totals on both, not all zero (the bills of a shop, and one line
-      for its month).
+   b. two lines with a customer's GSTIN agree in Document Type, Document Date, Customer GSTIN, Supply Type and the five
+      amounts. The Place of Supply is not compared here, because two programs write it in two ways (``29`` and
+      ``29-Karnataka``);
+   c. half or more of the lines of the register with fewer lines are on the other one, compared as in b, **and as often**:
+      a line that one register has three times must be there three times, or none of the three counts. (Two busy counters
+      with round prices share many lines by chance, but not as often.)
+   d. **The same totals.** One register ("the one") and another one, or several others together ("the others"), come to
+      the same Taxable Value, IGST, CGST, SGST and Cess. Of two registers, either can be the one. Compared are, each by
+      itself:
+      - (i) all lines of the one with all lines of the others;
+      - (ii) the lines without a customer's GSTIN of the one with those of the others, in one Supply Type;
+      - (iii) the lines without a customer's GSTIN of the one with **all** lines of the others in that Supply Type, if
+        those are four or more and the one has fewer. (The books have a whole till in a few lines, its bills to firms as
+        well.)
+
+      1. *Days.* Each of the others has a day in common with the one. A register stands for all days from its first line
+         in the period to its last. The lines that are added up on it can stand for more than that:
+         - if each of them is dated the last day of a month, and they are fewer than the lines on the other side: for
+           those whole months, and for the whole period if one of them is dated its last day. (A month's or a quarter's
+           total is booked on the last day. The same fees billed on the 15th and on the 30th are as many lines on both
+           sides, and are two sales.)
+         - if they all have one date, and are half as many as the lines on the other side or fewer, there four or more:
+           for that month up to that date. (The cash line of the 29th, for bills up to the 24th.)
+      2. *Supply Type.* In ii and iii only the Supply Type counts in which the lines of the others that are added up come
+         to the largest Taxable Value (its size, whatever the sign; of two that come to the same, each).
+      3. *The same* is a difference of no more than 5.00 in each of the five or, if that is more, of 0.25 for each line
+         that is added up on the longer side, when the shorter side has half as many lines or fewer, as a total has, or
+         just as many, as a copy has. In all other cases it is 5.00 or, if that is more, 0.01 for each line of the longer
+         side.
+      4. A credit note takes away, as in the table. It is no sign when all five are zero on a side. Each of several others
+         must add something.
+      5. Several others have no document in common with the one, nor with each other. Only the smallest sets count: a set
+         says nothing more when it has a smaller one in it that comes to the same.
+      6. One line and one line are no sign in i, as b and c look at those. In ii they are.
+      7. *How many.* Of up to eight others that can be meant (a day in common, no document in common, something to add),
+         every set. Of more: each by itself, all of them together, and all but one.
+      8. *Customers.* In i and ii, if both sides have lines with a customer's GSTIN, they must be the same customers: half
+         or more of the customers on the side that names fewer come to the same Taxable Value on both sides (3). Otherwise
+         it is no sign.
+   e. **Lines that are totals.** A line without a customer's GSTIN on the one register, whatever else that register holds,
+      comes to lines of another one, or of several others together, in its Supply Type: to all of them, or to those
+      without a customer's GSTIN. The Supply Type need not be the largest one, and the customers are not asked about. *The
+      same* is 5.00 or, if that is more, 0.25 for each line that is added up; 4 and 5 of d hold here too.
+      1. *Of all their lines.* Those are four lines or more; none of them is dated later than the line; and the line has
+         the date of the last of them, or is dated the last day of a month. How many as in d7, where only the registers
+         can be meant that have no such line dated later than the line. (The books have the till's cash line and other
+         sales to people beside it; or a line for each of three shops, and one shop's bills were uploaded; or a line for
+         each month, and the shops a register for each.)
+      2. *Of one day each.* On four dates or more, a line comes to the others' lines of that same date. On such a date
+         those are two lines or more, and more than the one register has without a customer's GSTIN in that Supply Type.
+         Each of several others has lines on one of these dates. (The books have a line for each day's takings, as rule 46
+         has it for small sales, and other sales to people beside them.)
+
+   A sign only ever leads to no figure. It never decides which register is right, and it never changes one figure into
+   another. ``missing`` has the one and the others of each smallest set. The lineage of ``perhaps_one_sale`` (item 12) has
+   the lines that were added up, and in e the lines that are totals as well.
+
+   The way on, if the sales are the same: withdraw the registers whose sales are all on another one too. Those are the
+   bills, as the books have them in the cash line, and not the books, which have more. If the sales are separate: upload
+   one register that has each of them once, then withdraw those it replaces.
+
+   **The user's decision of 2026-12-31.** They were shown README 13 to 15 (15 without the three registers beside it),
+   where the same sales counted twice and nothing on the return said so. They were told: "if one register comes to the
+   same totals as another, or as several others together, Table 3.1 stays empty and names the files. Small rounding
+   differences don't count: ₹1, or one paisa per line in long registers"; that some separate branches get an empty table
+   too, if they have only a few sales at fixed prices; that it does not catch "half a month exported again from another
+   program, with different numbers and also different dates or no GSTINs" (NOT COVERED); and that "the way out is to
+   upload one register with all the sales". Asked "Should Table 3.1 also stay empty when registers come to the same
+   totals?", they answered: "Yes, stricter check". The wording above is of 2027-01-01. It goes further than what they were
+   told in some points and less far in others: the limits of *the same* (3), the days (1), the customers (8), how many are
+   looked at (7), a whole till (iii), and e.
+   TODO-USER: their answer on this wording, in their words and with its date.
 7. **Why a shorter export beside the full one is unknown.** One register has all of the other and more. The shorter one may
    be an earlier export; or an invoice was cancelled and the longer one is out of date. The files look the same in both
    cases, and the upload order proves nothing, as files are often uploaded together. (For purchase registers the later upload
@@ -76,10 +154,14 @@ figure and the files are named.
    the way for a firm that really has given one number to two sales: one register with both.
 10. **Credit and debit notes** are documents like invoices, and do in several registers what they do in one (ISS-0038 rules
     what that is).
-11. **Figures and lineage.** As with one register, from the lines counted. Of a document on several registers the lines of the
-    first uploaded one are counted and cited. A register gave the figures of Table 3.1 when a line of it was counted; one
-    of which none was does not flag the return when it is withdrawn (tests/scenarios/test_document_withdrawal.py). When the
-    table is unknown, the registers in ``missing`` are the reason, and no others.
+11. **Figures and lineage.** As with one register, from the lines counted. Of a document on several registers the lines of
+    the first uploaded one are counted and cited. A register gave the figures of Table 3.1 when a line of it was counted.
+    **So did one that has the documents which another register lacks, where the two fit (as a part and the whole) only
+    because of it;** where several would do, at least one of them, and of a register and its copies no other than the
+    first uploaded. A return rests on it: without it a new draft has no figure, whatever the upload order. A copy of which
+    no line was counted, and without which a new draft says the same, does not flag the return when it is withdrawn. (The
+    user's decision of 2026-12-23: tests/scenarios/test_document_withdrawal.py items 5 and 6.) When the table is unknown,
+    the registers in ``missing`` are the reason, and no others.
 12. **What a firm is told.** In the result of the draft's task, as the ITC match does for purchases:
     ``data.register_findings``, each ``{finding, lineage, suggested_fix, ...}``; the list is empty or absent when there is
     nothing to say, and has only the findings that are the reason when the table is unknown.
@@ -92,7 +174,9 @@ figure and the files are named.
     | ``not_on_every_register`` | unknown | one finding: the lines of documents that one register lacks, of two whose documents in common prove one register |
     | ``perhaps_one_sale`` | unknown | one finding: of two registers whose documents in common do not prove one register, the lines of those said the same; and the lines that show a sign of item 6 |
 
-    ``document_type`` is ``invoice``, ``credit_note`` or ``debit_note``. Each ``suggested_fix`` for an unknown table says that
+    ``document_type`` is ``invoice``, ``credit_note`` or ``debit_note``. A document number that a finding shows has at
+    most 64 characters, and U+FFFD in place of each control character; it is compared as it is on the file. Each
+    ``suggested_fix`` for an unknown table says that
     the wrong register can be withdrawn. The task's ``summary`` says it too, for whoever reads only that: from how many
     sales registers the table was put together and how many documents are on more than one and were counted once; or how many
     sales registers do not fit, and that one can be withdrawn. No customer's name or GSTIN stands in a finding or the
@@ -111,6 +195,27 @@ figure and the files are named.
 NOT COVERED, because no file shows it:
 - cash sales only, under two names and with two totals (the first half of the month in one file, the whole month in the
   other): counted twice;
+- books with a line for each week, for each rate or for each kind of payment, or for each of fewer than four days, that
+  hold other sales to people as well, beside the bills: counted twice;
+- books whose cash line for the bills has neither the date of the last of them nor the last day of a month, with other
+  sales to people beside it: counted twice;
+- a month from two programs, each with all its invoices on one day, but not on the same day (the rents on the 1st in one,
+  on the 2nd in the other): counted twice;
+- a month from two programs that date the invoices differently, when many of the GSTINs have a wrong letter in one of
+  them: counted twice in part of the cases;
+- a list with one line for each customer, beside the invoices of only some of the shops it is made of: counted twice;
+- more than eight others, of which the books have only some, but not all or all but one: counted twice;
+- a till that cuts the tax off on every article, with more than about twenty articles a bill on average, beside the books:
+  counted twice in part of the cases;
+- a part of a busy shop's bills, at prices that come several times a day, picked by anything but days (its card sales),
+  exported again with other numbers; half a month exported again with other numbers and also other dates or no GSTINs; the
+  same sales on several registers on both sides (the bills of two shops, and the books in two halves of the month, each
+  with a cash line for both): counted twice;
+- a register whose documents were all cancelled or issued again since, beside the newer one: added to it, because it could
+  as well be another branch's;
+- two registers alike in every line, where an invoice to a registered customer under one number is really two supplies
+  (two floors let to one bank for the same rent), which rule 46(b) forbids: counted once. So too with the client's own
+  GSTIN in place of a customer's, which passes for one;
 - a document whose date moved over the end of the month, on an older and a newer register: counted in both months, as with
   one register for each;
 - two shops whose bills to consumers have the same numbers and are alike in every line on six days or more: counted once;
@@ -766,6 +871,629 @@ def test_sales_that_only_look_alike_are_added(clients: Clients) -> None:
         )
         assert (d.named(), d.findings()) == ([], [])
         assert _amounts(d.ret)["3.1(a)"] == [taxable, "0.00", tax, tax, "0.00"]
+
+
+# -- the same totals (item 6d), lines that are totals (6e), and one sale from two programs (6b, 6c) --------
+
+BUILDERS = "29ZZZCT7007G1ZL,ZZZ Tungabhadra Builders,Invoice"
+INTERIORS = "29ZZZCB1010K1ZB,ZZZ Bhadra Interiors,Invoice"
+KABINI = "29ZZZCK2020L1ZW,ZZZ Kabini Traders,Invoice"
+FITTINGS = "07ZZZCY4040N1ZC,ZZZ Yamuna Fittings,Invoice"
+SEZ = "29ZZZFS9009J1Z3,ZZZ Shimsha SEZ Developers,Invoice"
+MISTYPED = "29ZZZCT7007G1ZM"  # Tungabhadra Builders' with a wrong last letter
+STATES = {"29": "29-Karnataka", "07": "07-Delhi"}
+WITH_GSTIN = [[line for line in lines if not line.startswith(",")] for lines in (HOSUR, PEENYA, BOTH)]
+
+
+def _line(who: str, number: str, day: int, *amounts: str, place: str = "29", supply: str = "Taxable") -> str:
+    """``who``: GSTIN, name and document type. ``amounts``: taxable value, IGST, CGST, SGST and cess."""
+    total = sum(map(Decimal, amounts))
+    return ",".join([who, number, f"{day:02d}-09-2026", place, supply, *amounts, f"{total:.2f}"])
+
+
+def _no_tax(who: str, number: str, day: int, value: str, supply: str) -> str:
+    return _line(who, number, day, value, *["0.00"] * 4, supply=supply)
+
+
+def _to(who: str, number: str, day: int, taxable: int) -> str:
+    """As ``_cash``, to a customer with a GSTIN."""
+    return who + _cash(number, day, taxable).removeprefix(CASH)
+
+
+def _other_program(lines: Lines) -> Lines:
+    """The same sales with H0101 for HSR/0101 and 29-Karnataka for 29."""
+    cells = [line.split(",") for line in _numbers(lines, lambda number: number[0] + number[4:])]
+    return [",".join([*c[:5], STATES[c[5]], *c[6:]]) for c in cells]
+
+
+def _perhaps_one_sale(d: Drafted, lines: dict[str, Iterable[int]]) -> None:
+    """No figure, these registers named and no other, and the one finding has these lines of them."""
+    _is_unknown(d, lines)
+    assert d.findings() == [_finding("perhaps_one_sale", *(_at(name, *n) for name, n in lines.items()))]
+
+
+def _added(d: Drafted, *row_a: str) -> None:
+    """Every line counts, there is nothing to report, and 3.1(a) is this."""
+    assert (d.named(), d.findings()) == ([], []), d.task["summary"]
+    assert _amounts(d.ret)["3.1(a)"] == list(row_a)
+
+
+# Twelve bills of a counter, 300.00 to 850.00, on every second day to the 24th: the first five 2,000.00, the others 4,900.00,
+# together 6,900.00. The books have them in one line, beside two invoices.
+TWELVE = [_cash(f"B{n}", 2 * n, 250 + 50 * n) for n in range(1, 13)]
+INVOICES = [_to(INTERIORS, "INV/0101", 3, 40000), _to(INTERIORS, "INV/0102", 9, 30000)]
+BOOKS = [*INVOICES, _cash("CASH/09", 30, 6900)]
+
+
+def test_same_sales_in_another_form_are_unknown(clients: Clients) -> None:
+    """Golden: README 13 to 15, the three cases that the user was shown. The invoices of both shops to registered
+    customers, from two programs that write numbers and States in two ways: counted twice the tax is 84,044.40 in place of
+    42,022.20. A counter's bills, and the books with one line for them that is 0.01 off; the bills of two counters, and
+    one line for both: 15,084.00 in place of 13,842.00. No figure, whatever was uploaded first, and the finding has the
+    lines that come to the same: not the invoices in the books. Beside the two counters, three registers that have nothing
+    to do with it are not named: Hosur Road's; a shop that was closed, 0.00; and a kiosk that sold one bag for 4.00, with
+    which the two counters come to within 5.00 of the books as well, but do so without it. Source: the user's decision of
+    2026-12-31 (item 6d)."""
+    office = _file(_other_program(WITH_GSTIN[2]))
+    for d in clients.every_order({"tally.csv": _file(WITH_GSTIN[2]), "office.csv": office}):
+        _perhaps_one_sale(d, {"tally.csv": range(3, 9), "office.csv": range(3, 9)})
+    a_paisa_off = _change(BOOKS, ("6900.00,0.00", "6900.01,0.00"))
+    for d in clients.every_order({"bills.csv": _file(TWELVE), "books.csv": _file(a_paisa_off)}):
+        _perhaps_one_sale(d, {"bills.csv": range(2, 14), "books.csv": [4]})
+    files = {
+        "books.csv": _file(BOOKS),
+        "hosur.csv": _file(HOSUR),
+        "counter-1.csv": _file(TWELVE[:5]),
+        "kiosk.csv": _file([_cash("BAG/1", 28, 4)]),
+        "counter-2.csv": _file(TWELVE[5:]),
+        "closed.csv": _file([_cash("KOR/CASH/09", 30, 0)]),
+    }
+    names = list(files)
+    for order in (names, names[::-1], [*names[2:], *names[:2]]):
+        d = clients.draft({name: files[name] for name in order})
+        _perhaps_one_sale(d, {"books.csv": [4], "counter-1.csv": range(2, 7), "counter-2.csv": range(2, 9)})
+
+
+# One month from two programs that number the invoices differently, the second with the day of delivery for a date.
+INVOICED = [
+    _to(BUILDERS, "A/1", 5, 10000),
+    _line(FITTINGS, "A/2", 12, "5000.00", "900.00", "0.00", "0.00", "50.00", place="07"),
+]
+DELIVERED = [
+    _to(BUILDERS, "D/71", 6, 10000),
+    _line(FITTINGS, "D/72", 14, "5000.00", "900.00", "0.00", "0.00", "50.00", place="07"),
+]
+FIVE_AND_A_PAISA = {
+    # a cell of the second program that is 5.01 more, and what the column of both comes to
+    "taxable_value": ("10000.00,0.00,900.00", "10005.01,0.00,900.00", "30005.01"),
+    "integrated_tax": ("5000.00,900.00", "5000.00,905.01", "1805.01"),
+    "central_tax": ("0.00,900.00,900.00", "0.00,905.01,900.00", "1805.01"),
+    "state_ut_tax": ("0.00,900.00,900.00", "0.00,900.00,905.01", "1805.01"),
+    "cess": ("50.00,5950.00", "55.01,5950.00", "105.01"),
+}
+
+
+def test_same_totals_but_for_rounding(clients: Clients) -> None:
+    """Golden: README 16 and 17. Two invoices from two programs, with other numbers and dates. Each register comes to
+    15,000.00 / 900.00 / 900.00 / 900.00 / 50.00, for the same two customers: no figure, also when the second has 5.00
+    more in each of the five. With 5.01 more in one of them, whichever it is, both count. A total may differ by 0.25 for
+    each bill, as tills cut the tax off on every article: 40 bills of a kiosk, 4,000.00, and the books' line with 40 x
+    0.25 = 10.00 more: no figure, also in two lines, or with another sale to people beside it (e1); with 10.01 more they
+    count, 70,000.00 + 4,010.01 + 4,000.00 = 78,010.01, CGST = SGST 6,300.00 + 2 x 360.00 = 7,020.00. So too the 40 bills
+    from a second program, at 100.25 each: no figure, as a copy has as many lines. But 400 bills of 15.00 are no total of
+    600 of 10.00. There it is 0.01 for each of the 600, 6.00: with 6,006.00 beside 6,000.00 no figure; with 6,006.01 both
+    count, 12,006.01, CGST = SGST 540.00 + 540.54 = 1,080.54. Source: as above."""
+    more = _change(
+        DELIVERED,
+        ("10000.00,0.00,900.00,900.00", "10005.00,0.00,905.00,905.00"),
+        ("5000.00,900.00,0.00,0.00,50.00", "5000.00,905.00,0.00,0.00,55.00"),
+    )
+    for delivered in (DELIVERED, more):
+        d = clients.draft({"invoiced.csv": _file(INVOICED), "delivered.csv": _file(delivered)})
+        _perhaps_one_sale(d, {"invoiced.csv": [2, 3], "delivered.csv": [2, 3]})
+    both = dict(zip(COLUMNS, ("30000.00", "1800.00", "1800.00", "1800.00", "100.00"), strict=True))
+    for column, (old, new, amount) in FIVE_AND_A_PAISA.items():
+        delivered = _file(_change(DELIVERED, (old, new)))
+        d = clients.draft({"delivered.csv": delivered, "invoiced.csv": _file(INVOICED)})
+        _added(d, *(both | {column: amount}).values())
+
+    kiosk = _file([_cash(f"K{n}", 1 + n % 28, 100) for n in range(1, 41)])
+    line = _line(CASH, "CASH/09", 30, "4010.00", "0.00", "360.00", "360.00", "0.00")
+    halves = [
+        _line(CASH, f"CASH/{day}", day, "2005.00", "0.00", "180.00", "180.00", "0.00") for day in (15, 30)
+    ]
+    for cash, places in (([line], [4]), (halves, [4, 5]), ([line, _cash("CASH/91", 20, 5050)], [4])):
+        d = clients.draft({"kiosk.csv": kiosk, "books.csv": _file([*INVOICES, *cash])})
+        _perhaps_one_sale(d, {"kiosk.csv": range(2, 42), "books.csv": places})
+    d = clients.draft(
+        {"kiosk.csv": kiosk, "books.csv": _file([*INVOICES, line.replace("4010.00", "4010.01")])}
+    )
+    _added(d, "78010.01", "0.00", "7020.00", "7020.00", "0.00")
+    again = _file(
+        _line(CASH, f"R{n}", 1 + n % 28, "100.25", "0.00", "9.02", "9.02", "0.00") for n in range(1, 41)
+    )
+    d = clients.draft({"kiosk.csv": kiosk, "again.csv": again})
+    _perhaps_one_sale(d, dict.fromkeys(d.files, range(2, 42)))
+
+    many = _file(_cash(f"K{n}", 1 + n % 28, 10) for n in range(1, 601))
+    others = [_cash(f"P{n}", 1 + n % 28, 15) for n in range(1, 400)]
+    last = _line(CASH, "P400", 27, "21.00", "0.00", "1.89", "1.89", "0.00")
+    d = clients.draft({"many.csv": many, "others.csv": _file([*others, last])})
+    _perhaps_one_sale(d, {"many.csv": range(2, 602), "others.csv": range(2, 402)})
+    d = clients.draft({"many.csv": many, "others.csv": _file([*others, last.replace(",21.00,", ",21.01,")])})
+    _added(d, "12006.01", "0.00", "1080.54", "1080.54", "0.00")
+
+
+def test_same_totals_as_several_others(clients: Clients) -> None:
+    """Golden: README 18. The invoices of both shops to registered customers, and the office's list with one line for each
+    customer, all dated the 30th. The list comes to neither shop's total, but to that of the two together, 3.1(a)
+    2,62,345.60 and 3.1(b) 75,000.00: no figure, in every order. The shop that sells to consumers (README 11) has nothing
+    to do with it and is not named. Source: as above."""
+    customers = [
+        _line(BUILDERS, "", 30, "72345.60", "0.00", "6511.10", "6511.10", "0.00"),
+        _line(FITTINGS, "", 30, "140000.00", "20000.00", "0.00", "0.00", "0.00", place="07"),
+        _line(INTERIORS, "", 30, "50000.00", "0.00", "4500.00", "4500.00", "0.00"),
+        _no_tax(SEZ, "", 30, "75000.00", "Zero Rated"),
+    ]
+    files = {
+        "list.csv": _file(customers),
+        "hosur.csv": _file(WITH_GSTIN[0]),
+        "peenya.csv": _file(WITH_GSTIN[1]),
+    }
+    for d in clients.every_order(files):
+        _perhaps_one_sale(d, {"list.csv": range(2, 6), "hosur.csv": range(2, 6), "peenya.csv": [2, 3]})
+    d = clients.draft({**files, "shop.csv": _file(SHOP)})
+    _perhaps_one_sale(d, {"list.csv": range(2, 6), "hosur.csv": range(2, 6), "peenya.csv": [2, 3]})
+
+
+def test_lines_without_a_gstin_are_added_up_by_supply_type(clients: Clients) -> None:
+    """Golden: README 19. The twelve bills, and books that have other lines without a GSTIN as well: nil-rated goods, an
+    export, and August's cash sales; the cash line has ``URP`` for the customer. Three bills of milk that the till has as
+    exempt, 9,500.00, and Peenya's register, which has 8,000.00 of it as nil-rated and 1,500.00 as exempt: one row,
+    3.1(c), so one Supply Type. One cash line in each of two registers, 20,000.00 on the 30th and on the 29th. Four bills
+    and a credit note of 1,000.00, and one line for 9,000.00. A till with the twelve bills and two to firms, 6,900.00 +
+    3,000.00 + 2,100.00 = 12,000.00, and books that have all of it in a line for each half of the month: 3,150.00 +
+    3,000.00 = 6,150.00, and 3,750.00 + 2,100.00 = 5,850.00. And a till that also sold milk for 300.00 five times: the
+    books have its other sales by week, beside one of 5,050.00, which shows nothing, but the milk in one line of 1,500.00
+    (e1). No figure each time, and only the lines that come to the same are in the finding. Source: as above."""
+    books = [
+        *INVOICES,
+        "URP" + _cash("CASH/09", 30, 6900),
+        _no_tax(CASH, "NIL/09", 30, "8000.00", "Nil Rated"),
+        _no_tax(",ZZZ Overseas Buyer,Invoice", "EXP/0007", 11, "83500.00", "Zero Rated"),
+        _cash("CASH/08", 30, 5000).replace("30-09-2026", "31-08-2026"),
+    ]
+    d = clients.draft({"books.csv": _file(books), "bills.csv": _file(TWELVE)})
+    _perhaps_one_sale(d, {"books.csv": [4], "bills.csv": range(2, 14)})
+    milk = [
+        _no_tax(CASH, f"M{day}", day, v, "Exempted")
+        for day, v in ((10, "5000.00"), (20, "3000.00"), (28, "1500.00"))
+    ]
+    d = clients.draft({"milk.csv": _file(milk), "peenya.csv": _file(PEENYA)})
+    _perhaps_one_sale(d, {"milk.csv": [2, 3, 4], "peenya.csv": [5, 6]})
+    one, two = [HOSUR[0], _cash("CASH-1", 30, 20000)], [_cash("CASH-2", 29, 20000)]
+    d = clients.draft({"one.csv": _file(one), "two.csv": _file(two)})
+    _perhaps_one_sale(d, {"one.csv": [3], "two.csv": [2]})
+    returned = _cash("CN/1", 20, 1000).replace(",Invoice,", ",Credit Note,")
+    d = clients.draft(
+        {"bills.csv": _file([*BILLS, returned]), "books.csv": _file([_cash("CASH/09", 30, 9000)])}
+    )
+    _perhaps_one_sale(d, {"bills.csv": range(2, 7), "books.csv": [2]})
+    till = [*TWELVE, _to(BUILDERS, "B13", 8, 3000), _to(KABINI, "B14", 21, 2100)]
+    halves = [*INVOICES, _cash("CASH/1", 15, 6150), _cash("CASH/2", 30, 5850)]
+    d = clients.draft({"till.csv": _file(till), "books.csv": _file(halves)})
+    _perhaps_one_sale(d, {"till.csv": range(2, 16), "books.csv": [4, 5]})
+    till = [*TWELVE, *(_no_tax(CASH, f"M{day}", day, "300.00", "Nil Rated") for day in (3, 9, 15, 21, 27))]
+    weeks = [
+        _cash(f"WEEK/{day}", day, v) for day, v in ((7, 1050), (14, 2100), (21, 2100), (28, 1650), (11, 5050))
+    ]
+    books = [*weeks, _no_tax(CASH, "MILK/09", 30, "1500.00", "Nil Rated")]
+    d = clients.draft({"till.csv": _file(till), "books.csv": _file(books)})
+    _perhaps_one_sale(d, {"till.csv": range(14, 19), "books.csv": [7]})
+
+
+def test_one_sale_from_two_programs_is_unknown(clients: Clients) -> None:
+    """Golden: README 20. One invoice to Tungabhadra Builders on both registers, under two numbers and with the State as
+    ``29`` and ``29-Karnataka``. One of 4,000.00 to Kabini Traders for milk, nil-rated on one register and exempt on the
+    other. And 2 of the 4 bills of a counter on another register, with the State in two ways and ``URP`` where the first
+    has no GSTIN. The totals differ, and only these lines are in the finding. Source: item 6b and 6c."""
+    same_sale = _SAME_SALE.replace(",29,", ",29-Karnataka,")
+    d = clients.draft({"hosur.csv": _file(HOSUR), "peenya.csv": _file([*PEENYA, same_sale])})
+    _perhaps_one_sale(d, {"hosur.csv": [2], "peenya.csv": [9]})
+    one = [HOSUR[0], _no_tax(KABINI, "K/1", 7, "4000.00", "Nil Rated")]
+    other = [PEENYA[0], _no_tax(KABINI, "3301", 7, "4000.00", "Exempted")]
+    _perhaps_one_sale(
+        clients.draft({"one.csv": _file(one), "other.csv": _file(other)}), {"one.csv": [3], "other.csv": [3]}
+    )
+    bills = [
+        _cash(f"X-{n}", day, v) for n, day, v in ((1, 5, 1000), (2, 12, 2000), (3, 19, 3500), (4, 26, 4500))
+    ]
+    urp = ["URP" + line.replace(",29,", ",29-Karnataka,") for line in bills]
+    d = clients.draft({"bills.csv": _file(BILLS), "other.csv": _file(urp)})
+    _perhaps_one_sale(d, {"bills.csv": [2, 3], "other.csv": [2, 3]})
+
+
+def test_same_totals_that_are_no_sign(clients: Clients) -> None:
+    """Golden: README 21. Two invoices to one customer on one day, one on each register, 15,000.00 and 15,002.00: one line
+    and one line are no sign when all lines are added up, so 30,002.00, CGST = SGST 1,350.00 + 1,350.18 = 2,700.18. The
+    shop of README 11 (4,350.00) and a copy of its register, beside a shop with cash sales of 8,700.00, which is twice as
+    much: the two are one register and no set, so 4,350.00 + 8,700.00 = 13,050.00, CGST = SGST 391.50 + 783.00 = 1,174.50.
+    Two groceries that each sold 300.00 of nil-rated goods, beside 10,000.00 and 7,500.00 of others: the Supply Type is
+    not the largest one, so 17,500.00, CGST = SGST 1,575.00, and 600.00 in 3.1(c). A shop that was closed, 0.00 on the
+    30th, and a kiosk that sold four bags for 1.00 each: nothing is no total, so 4.00, CGST = SGST 0.36. Sources: as
+    above; item 5."""
+    second = _line(BUILDERS, "TWO/1", 5, "15002.00", "0.00", "1350.18", "1350.18", "0.00")
+    d = clients.draft({"one.csv": _file([_to(BUILDERS, "ONE/1", 5, 15000)]), "two.csv": _file([second])})
+    _added(d, "30002.00", "0.00", "2700.18", "2700.18", "0.00")
+    twice = _file([_cash("CASH/09", 30, 8700)])
+    d = clients.draft({"shop.csv": _file(SHOP), "twice.csv": twice, "again.csv": _file(SHOP, "\r\n")})
+    assert (d.named(), [f["finding"] for f in d.findings()]) == ([], ["repeated_documents"])
+    assert _amounts(d.ret)["3.1(a)"] == ["13050.00", "0.00", "1174.50", "1174.50", "0.00"]
+    one = [_cash("J-1", 4, 6000), _cash("J-2", 18, 4000), _no_tax(CASH, "J-3", 9, "300.00", "Nil Rated")]
+    two = [_cash("M-1", 7, 5000), _cash("M-2", 21, 2500), _no_tax(CASH, "M-3", 16, "300.00", "Nil Rated")]
+    d = clients.draft({"one.csv": _file(one), "two.csv": _file(two)})
+    _added(d, "17500.00", "0.00", "1575.00", "1575.00", "0.00")
+    assert _amounts(d.ret)["3.1(c)"][0] == "600.00"
+    bags = _file(_cash(f"BAG/{day}", day, 1) for day in (4, 11, 18, 25))
+    d = clients.draft({"closed.csv": _file([_cash("KOR/CASH/09", 30, 0)]), "kiosk.csv": bags})
+    _added(d, "4.00", "0.00", "0.36", "0.36", "0.00")
+
+
+def test_ways_on_from_registers_with_the_same_totals(harness: Harness) -> None:
+    """Golden: README 13, 15 and 22. What item 6 says to do, done to its end. The month from two programs: one of them
+    withdrawn, each invoice counts once, 2,62,345.60 and 42,022.20 of tax. The two counters and the books: the bills
+    withdrawn, the books have all the sales, 40,000.00 + 30,000.00 + 6,900.00 = 76,900.00 and 13,842.00 of tax. Two gyms
+    with six members at 1,000.00 and four at 1,500.00, whose sales are separate and yet come to the same 6,000.00: no
+    figure either; one register with the lines of both is uploaded, then the two are withdrawn: 12,000.00, CGST = SGST
+    1,080.00. Source: as above."""
+    gyms = {
+        "gym-1.csv": [_cash(f"G/{n}", 4 * n, 1000) for n in range(1, 7)],
+        "gym-2.csv": [_cash(f"H/{n}", 5 * n, 1500) for n in range(1, 5)],
+    }
+    files = {
+        "tally.csv": _file(WITH_GSTIN[2]),
+        "office.csv": _file(_other_program(WITH_GSTIN[2])),
+        "counter-1.csv": _file(TWELVE[:5]),
+        "counter-2.csv": _file(TWELVE[5:]),
+        "books.csv": _file(BOOKS),
+        **{name: _file(lines) for name, lines in gyms.items()},
+        "both-gyms.csv": _file([line for lines in gyms.values() for line in lines]),
+    }
+    september = September(harness, files, ["tally.csv", "office.csv"])
+    september.draft(["tally.csv", "office.csv", *NO_ITC])
+    september.withdraw(["office.csv"])
+    amounts = _amounts(september.draft(NO_ITC))
+    assert amounts["3.1(a)"] == ["262345.60", "20000.00", "11011.10", "11011.10", "0.00"]
+    assert amounts["3.1(b)"] == ["75000.00", "0.00", "0.00", "0.00", "0.00"]
+
+    september.withdraw(["tally.csv"])
+    september.upload(["counter-1.csv", "counter-2.csv", "books.csv"])
+    september.draft(["counter-1.csv", "counter-2.csv", "books.csv", *NO_ITC])
+    september.withdraw(["counter-1.csv", "counter-2.csv"])
+    amounts = _amounts(september.draft(NO_ITC))
+    assert amounts["3.1(a)"] == ["76900.00", "0.00", "6921.00", "6921.00", "0.00"]
+
+    september.withdraw(["books.csv"])
+    september.upload(list(gyms))
+    september.draft([*gyms, *NO_ITC])
+    september.upload(["both-gyms.csv"])
+    september.withdraw(list(gyms))
+    amounts = _amounts(september.draft(NO_ITC))
+    assert amounts["3.1(a)"] == ["12000.00", "0.00", "1080.00", "1080.00", "0.00"]
+
+
+def test_busy_counters_with_the_same_prices_are_added(clients: Clients) -> None:
+    """Golden: README 23. Two juice counters sell glasses at 20.00, 50.00 and 80.00, on each of ten days. Every line of
+    one is on the other too, but one sells each glass twice a day and the other three times: 2 x 150.00 x 10 + 3 x 150.00
+    x 10 = 7,500.00, CGST = SGST 675.00. If the second sells as often as the first on five of the days, 30 of the 60 lines
+    of the first are on the other as often as there, which is half: no figure, and these lines are in the finding. Source:
+    item 6c."""
+
+    def glasses(tag: str, times: dict[int, int]) -> Lines:
+        sold = [(day, price) for day, n in times.items() for price in (20, 50, 80) for _ in range(n)]
+        return [_cash(f"{tag}{i}", day, price) for i, (day, price) in enumerate(sold, start=1)]
+
+    days = range(1, 11)
+    one = _file(glasses("J", dict.fromkeys(days, 2)))
+    d = clients.draft({"one.csv": one, "two.csv": _file(glasses("Q", dict.fromkeys(days, 3)))})
+    _added(d, "7500.00", "0.00", "675.00", "675.00", "0.00")
+    two = _file(glasses("Q", {day: 2 if day < 6 else 3 for day in days}))
+    d = clients.draft({"one.csv": one, "two.csv": two})
+    _perhaps_one_sale(d, {"one.csv": range(2, 32), "two.csv": range(2, 32)})
+
+
+def test_fees_billed_twice_a_month_are_added(clients: Clients) -> None:
+    """Golden: README 24. A coaching class bills three students 6,000.00, 7,500.00 and 9,000.00 on the 15th and again on
+    the 30th, a register for each half of the month: the same totals, but no day in common, and as many lines on the 30th,
+    so that is no total of the others. Two sales each: 45,000.00, CGST = SGST 4,050.00. The same for three firms. With the
+    fees of the first half on the 1st, 2nd and 15th, and those of the second on the 16th, 17th and 30th, as well; but if
+    one of the first half is of the 16th, the registers have that day in common, and the files do not show whether they
+    are the same sales: no figure. Source: item 6d1."""
+    students = (CASH, CASH, CASH)
+    firms = (BUILDERS, INTERIORS, KABINI)
+    for who, first, second in (
+        (students, (15, 15, 15), (30, 30, 30)),
+        (firms, (15, 15, 15), (30, 30, 30)),
+        (students, (1, 2, 15), (16, 17, 30)),
+        (students, (1, 2, 16), (16, 17, 30)),
+    ):
+        halves = {
+            f"{tag}.csv": _file(
+                _to(w, f"{tag}/{n}", days[n], (6000, 7500, 9000)[n]) for n, w in enumerate(who)
+            )
+            for tag, days in (("first", first), ("second", second))
+        }
+        d = clients.draft(halves)
+        if 16 in first:
+            _perhaps_one_sale(d, dict.fromkeys(halves, (2, 3, 4)))
+        else:
+            _added(d, "45000.00", "0.00", "4050.00", "4050.00", "0.00")
+
+
+def _quarter(clients: Clients, files: dict[str, bytes]) -> Drafted:
+    """As ``clients.draft``, for July to September."""
+    clients.count += 1
+    client_id = f"in-ret-quarter-{clients.count}"
+    clients.h.seed_client(clients.firm.tenant_id, client_id, "ZZZ Narmada", "in", "29ZZZFN4321K1ZH")
+    firm = replace(clients.firm, client_id=client_id, files={})
+    put_documents(clients.h, firm, files)
+    task = request_draft(clients.h, firm.preparer, firm, "GSTR-3B", "2026-07-01", "2026-09-30")
+    return Drafted(files, firm, task, get_return(clients.h, firm.preparer, return_id_of(task)))
+
+
+def test_quarter_with_the_same_rents_each_month(clients: Clients) -> None:
+    """Golden: README 25. A return for a quarter. Three shops are let for 10,000.00, 12,000.00 and 15,000.00, billed on
+    the 1st, with a register for each month: the same totals three times, but no day in common, so 3 x 37,000.00 =
+    1,11,000.00, CGST = SGST 9,990.00. Beside them the books, with a line of 37,000.00 on the last day of each month,
+    which stands for that month: no figure. So too with a line for each of two buildings on the last day of the quarter, 3
+    x 22,000.00 = 66,000.00 and 3 x 15,000.00 = 45,000.00, which stand for the whole quarter. But a line stands for
+    nothing later than itself: a kiosk with four sales of 9,250.00 from July to September comes to 37,000.00 as well, and
+    is not what the books have on 31 July, beside 20,000.00 on 31 August. All count: 37,000.00 + 20,000.00 + 4 x 9,250.00
+    = 94,000.00, CGST = SGST 8,460.00. Sources: items 6d1 and 6e1."""
+    months = {}
+    for month in (7, 8, 9):
+        rents = [_cash(f"R{month}/{n}", 1, rent) for n, rent in enumerate((10000, 12000, 15000), start=1)]
+        months[f"rents-{month}.csv"] = _file(line.replace("-09-2026", f"-0{month}-2026") for line in rents)
+    _added(_quarter(clients, months), "111000.00", "0.00", "9990.00", "9990.00", "0.00")
+    monthly = [
+        _cash(f"L/{month}", last, 37000).replace("-09-2026", f"-0{month}-2026")
+        for month, last in ((7, 31), (8, 31), (9, 30))
+    ]
+    buildings = [_cash("L/A", 30, 66000), _cash("L/B", 30, 45000)]
+    for books in (monthly, buildings):
+        d = _quarter(clients, {**months, "books.csv": _file(books)})
+        _perhaps_one_sale(d, dict.fromkeys(months, (2, 3, 4)) | {"books.csv": range(2, 2 + len(books))})
+    sales = [
+        _cash(f"K/{day}", day, 9250).replace("-09-2026", f"-0{month}-2026")
+        for day, month in ((10, 7), (4, 8), (22, 8), (15, 9))
+    ]
+    two = [monthly[0], _cash("L/B", 31, 20000).replace("-09-2026", "-08-2026")]
+    d = _quarter(clients, {"books.csv": _file(two), "kiosk.csv": _file(sales)})
+    _added(d, "94000.00", "0.00", "8460.00", "8460.00", "0.00")
+
+
+def test_cash_line_dated_before_the_end_of_the_month(clients: Clients) -> None:
+    """Golden: README 26. The twelve bills to the 24th, and the books of the counter with nothing but one line for them,
+    dated the 29th, when the month was closed: no figure. A line stands only for the days up to its own: 4,900.00 on the
+    10th is not the total of the seven bills from the 12th on, so 9,800.00, CGST = SGST 882.00. And one line is the total
+    of four lines or more: three sales of 2,000.00, 2,400.00 and 2,500.00 to the 8th, and another shop's one sale of
+    6,900.00 on the 29th: 13,800.00, CGST = SGST 1,242.00. But if that one is dated the 30th, as a month's total is, there
+    is no figure. Source: item 6d1."""
+    d = clients.draft({"books.csv": _file([_cash("CASH/09", 29, 6900)]), "bills.csv": _file(TWELVE)})
+    _perhaps_one_sale(d, {"books.csv": [2], "bills.csv": range(2, 14)})
+    d = clients.draft({"books.csv": _file([_cash("CASH/09", 10, 4900)]), "bills.csv": _file(TWELVE[5:])})
+    _added(d, "9800.00", "0.00", "882.00", "882.00", "0.00")
+    three = _file([_cash("F-1", 3, 2000), _cash("F-2", 5, 2400), _cash("F-3", 8, 2500)])
+    d = clients.draft({"three.csv": three, "one.csv": _file([_cash("S-1", 29, 6900)])})
+    _added(d, "13800.00", "0.00", "1242.00", "1242.00", "0.00")
+    d = clients.draft({"three.csv": three, "one.csv": _file([_cash("S-1", 30, 6900)])})
+    _perhaps_one_sale(d, {"three.csv": [2, 3, 4], "one.csv": [2]})
+
+
+def test_branches_with_firms_and_a_few_sales_to_people_are_added(clients: Clients) -> None:
+    """Golden: README 27. Hosur Road's invoices to two firms and Peenya's to two; each branch also sold for 1,500.00 to
+    people, one in two sales, the other in one. The customers show that these are two branches, although Tungabhadra
+    Builders buys at both: 60,000.00 + 1,40,000.00 + 1,500.00 + 50,000.00 + 12,345.60 + 1,500.00 = 2,65,345.60, IGST
+    20,000.00, CGST = SGST 5,400.00 + 135.00 + 4,500.00 + 1,111.10 + 135.00 = 11,281.10. But one month from two programs,
+    with other numbers and dates, where the office booked one of the two invoices to another customer: half of the
+    customers come to the same on both, and so do all the lines, 1,01,500.00: no figure. Source: item 6d8."""
+    hosur = [*HOSUR[:3], _cash("HSR/P1", 8, 500), _cash("HSR/P2", 22, 1000)]
+    peenya = [*PEENYA[:2], _cash("PNY/P1", 15, 1500)]
+    for d in clients.every_order({"hosur.csv": _file(hosur), "peenya.csv": _file(peenya)}):
+        _added(d, "265345.60", "20000.00", "11281.10", "11281.10", "0.00")
+    tally = [HOSUR[0], _to(INTERIORS, "HSR/0104", 9, 40000), *hosur[3:]]
+    office = [_to(BUILDERS, "71", 3, 60000), _to(KABINI, "72", 10, 40000), _cash("73", 23, 1500)]
+    for d in clients.every_order({"tally.csv": _file(tally), "office.csv": _file(office)}):
+        _perhaps_one_sale(d, {"tally.csv": range(2, 6), "office.csv": range(2, 5)})
+
+
+def test_mistyped_gstin_is_the_same_as_none(clients: Clients) -> None:
+    """Golden: README 28. The twelve bills, and books whose invoice of 40,000.00 has the customer's GSTIN with a wrong
+    last letter. It counts as a sale to somebody without one, so the books' sales to people come to 46,900.00. The cash
+    line of 6,900.00 is the total of the bills all the same: no figure in place of 76,900.00 + 6,900.00 = 83,800.00, and
+    the finding has that line and not the invoice. Source: items 4a and 6e1."""
+    books = [BOOKS[0].replace("29ZZZCB1010K1ZB", MISTYPED), *BOOKS[1:]]
+    for d in clients.every_order({"books.csv": _file(books), "bills.csv": _file(TWELVE)}):
+        _perhaps_one_sale(d, {"books.csv": [4], "bills.csv": range(2, 14)})
+
+
+@pytest.mark.parametrize("entry", ["NOTREGISTERED00", "000000000000000", MISTYPED])
+def test_what_is_no_gstin_proves_no_register(clients: Clients, entry: str) -> None:
+    """Golden: README 28. Two shops each have one line CASH/09 of 20,000.00, with the same filler, or the same wrong
+    GSTIN, where a customer's belongs. Only a real GSTIN makes a number the one of an invoice (rule 46(b)). These may be
+    two shops, or one register twice: taken for one, 3,600.00 of tax could be missing. No figure, both named. Source: item
+    4a."""
+    line = entry + _cash("CASH/09", 30, 20000)
+    d = clients.draft(
+        {"shop-1.csv": _file([line]), "peenya.csv": _file(PEENYA), "shop-2.csv": _file([line], "\r\n")}
+    )
+    _perhaps_one_sale(d, {"shop-1.csv": [2], "shop-2.csv": [2]})
+
+
+def test_books_with_a_line_for_each_shop(clients: Clients) -> None:
+    """Golden: README 29. The books have a line for the month of each of three shops and an invoice to a firm, 6,900.00 +
+    8,200.00 + 5,400.00 + 40,000.00 = 60,500.00, and only the first shop's bills were uploaded too. The totals differ,
+    60,500.00 and 6,900.00, but the first line is the total of the bills: no figure, and only that line and the bills are
+    in the finding. So too if the line has the date of the last bill, the 24th; and if the till has two bills to other
+    firms as well, whether the line is for all of it, 12,000.00, or for the twelve bills to people. A line of the 23rd
+    cannot have a bill of the 24th, and one of the 26th has neither the date of the last bill nor that of a month's total,
+    so each is a sale like any other: 60,500.00 + 6,900.00 = 67,400.00, CGST = SGST 6,066.00. And three sales of a shop
+    are too few to be a month's total, although they come to 5,400.00 like the third line: beside the books without the
+    first line, 53,600.00 + 5,400.00 = 59,000.00, CGST = SGST 5,310.00. Source: item 6e1."""
+    others = [_cash("CASH/2", 30, 8200), _cash("CASH/3", 30, 5400), INVOICES[0]]
+    till = [*TWELVE, _to(BUILDERS, "B13", 8, 3000), _to(KABINI, "B14", 21, 2100)]
+    for day, taxable, bills, count in (
+        (30, 6900, TWELVE, 12),
+        (24, 6900, TWELVE, 12),
+        (30, 12000, till, 14),
+        (30, 6900, till, 12),
+    ):
+        books = _file([_cash("CASH/1", day, taxable), *others])
+        d = clients.draft({"books.csv": books, "bills.csv": _file(bills)})
+        _perhaps_one_sale(d, {"books.csv": [2], "bills.csv": range(2, 2 + count)})
+    for day in (23, 26):
+        books = _file([_cash("CASH/1", day, 6900), *others])
+        d = clients.draft({"books.csv": books, "bills.csv": _file(TWELVE)})
+        _added(d, "67400.00", "0.00", "6066.00", "6066.00", "0.00")
+    three = _file([_cash("F-1", 3, 2000), _cash("F-2", 5, 2400), _cash("F-3", 8, 1000)])
+    d = clients.draft({"three.csv": three, "books.csv": _file(others)})
+    _added(d, "59000.00", "0.00", "5310.00", "5310.00", "0.00")
+
+
+def test_books_with_a_line_for_each_day(clients: Clients) -> None:
+    """Golden: README 30. A till with three bills on each of five days: 1,000.00, 1,500.00, 1,200.00, 1,800.00 and
+    2,000.00. The books have a line for each day's takings, and other sales to people beside them, 5,000.00 on the 12th
+    and 800.00 on the 20th. On the 25th they have 2,040.00. The totals differ, and no line is the total of all the bills;
+    but on four dates a line comes to the bills of that date: no figure, and the finding has these four lines and their
+    twelve bills, of which one is to a firm. Added up it would be 7,500.00 + 13,340.00 = 20,840.00 in place of 13,340.00.
+    So too with the bills of two tills, and a bill to a firm that is not in the line of its day, as the books have it as
+    an invoice of the next day. Sources: item 6e2; CGST Rules rule 46, the proviso on small sales."""
+    sold = {
+        3: (300, 450, 250),
+        8: (500, 700, 300),
+        12: (400, 600, 200),
+        17: (900, 350, 550),
+        25: (650, 850, 500),
+    }
+    bills = [
+        _cash(f"T{day}/{n}", day, v) for day, sales in sold.items() for n, v in enumerate(sales, start=1)
+    ]
+    books = [_cash(f"DAY/{day}", day, sum(sales) + 40 * (day == 25)) for day, sales in sold.items()]
+    books += [_cash("CASH/91", 12, 5000), _cash("CASH/92", 20, 800)]
+    till = [*bills[:4], _to(KABINI, "T8/2", 8, 700), *bills[5:]]
+    for d in clients.every_order({"till.csv": _file(till), "books.csv": _file(books)}):
+        _perhaps_one_sale(d, {"till.csv": range(2, 14), "books.csv": range(2, 6)})
+    files = {
+        "till-1.csv": _file([*bills[::2], _to(KABINI, "T8/4", 8, 1200)]),
+        "till-2.csv": _file(bills[1::2]),
+        "books.csv": _file([*books, _to(KABINI, "INV/0103", 9, 1200)]),
+    }
+    _perhaps_one_sale(clients.draft(files), dict.fromkeys(files, range(2, 8)) | {"books.csv": range(2, 6)})
+
+
+def test_sales_that_come_to_others_of_their_day_are_added(clients: Clients) -> None:
+    """Golden: README 30. Two counters of a museum on the four Saturdays of September. One sells two single tickets for
+    500.00 each day, the other a ticket for a group. On three Saturdays that is one for 1,000.00, on the fourth one for
+    700.00: three dates are not enough, so 3,700.00 + 8 x 500.00 = 7,700.00, CGST = SGST 693.00. With a group for 1,000.00
+    and one for 700.00 on all four, both have two sales a day, and two are no total of two: 4 x 1,700.00 + 8 x 500.00 =
+    10,800.00, CGST = SGST 972.00. Source: item 6e2."""
+    saturdays = (5, 12, 19, 26)
+    single = _file(_cash(f"S{day}/{n}", day, 500) for day in saturdays for n in (1, 2))
+    for sizes, taxable, tax in (
+        ({5: (1000,), 12: (1000,), 19: (1000,), 26: (700,)}, "7700.00", "693.00"),
+        (dict.fromkeys(saturdays, (1000, 700)), "10800.00", "972.00"),
+    ):
+        groups = _file(_cash(f"G{day}/{v}", day, v) for day, values in sizes.items() for v in values)
+        d = clients.draft({"groups.csv": groups, "single.csv": single})
+        _added(d, taxable, "0.00", tax, tax, "0.00")
+
+
+def test_eight_others_and_nine_others(clients: Clients) -> None:
+    """Golden: README 31. Shops with one sale each, the first of 100.00 and each next one of twice as much, so that every
+    set of them has a total of its own. Of eight shops the books have five: 100.00 + 400.00 + 800.00 + 3,200.00 +
+    12,800.00 = 17,300.00. Of nine they have all, 51,100.00, or all but the fourth, 50,300.00. Each time once in two
+    lines, 10,050.00 and the rest, of which neither is a total by itself; and once in one line, beside another sale to
+    people of 5,050.00. These shops and the books are named, and no other shop. Added up, the sales of these shops would
+    count twice. Sources: items 6d7 and 6e1."""
+    for count, booked in ((8, (1, 3, 4, 6, 8)), (9, range(1, 10)), (9, (1, 2, 3, 5, 6, 7, 8, 9))):
+        sold = {n: 100 * 2 ** (n - 1) for n in range(1, count + 1)}
+        shops = {f"shop-{n}.csv": _file([_cash(f"S{n}/1", 5 + n, taxable)]) for n, taxable in sold.items()}
+        total = sum(sold[n] for n in booked)
+        two = [_cash("CASH/1", 15, 10050), _cash("CASH/2", 30, total - 10050)]
+        one = [_cash("CASH/09", 30, total), _cash("CASH/91", 20, 5050)]
+        for lines, places in ((two, [4, 5]), (one, [4])):
+            d = clients.draft(shops | {"books.csv": _file([INVOICED[1], INVOICED[0], *lines])})
+            _perhaps_one_sale(d, {f"shop-{n}.csv": [2] for n in booked} | {"books.csv": places})
+
+
+# -- what a figure rests on (item 11), and the number that a finding shows (item 12) ---------------------
+
+
+def test_withdrawing_a_part_without_which_the_others_do_not_fit(harness: Harness) -> None:
+    """Golden: README 3 and 6. Hosur Road's register, Peenya's, and the month of both: Hosur Road's and the month fit only
+    because Peenya's is there, so the return rests on Peenya's, also in the orders in which none of its lines is counted.
+    Withdrawn, in each of the six orders: the return says so, and a new draft has no figure. An approved return is not
+    exported either; the refusal names the document. A copy of Peenya's, uploaded last, gives no line, nor does the month
+    where it came after both branches. Without either a new draft says the same, so the return is not flagged for them.
+    Sources: item 11; tests/scenarios/test_document_withdrawal.py items 5 and 6 (the user's decision of 2026-12-23)."""
+    files = {"hosur.csv": _file(HOSUR), "peenya.csv": _file(PEENYA), "month.csv": _file(BOTH)}
+    others = {name: in_document(name) for name in (PURCHASE_REGISTER, GSTR2B)} | {
+        "copy.csv": _file(PEENYA, "\r\n")
+    }
+    h, clients = harness, Clients(harness)
+    for order in permutations(files):
+        d = clients.draft({name: files[name] for name in order} | others)
+        assert (d.named(), _amounts(d.ret)) == ([], TABLES["both-branches"])
+        firm, return_id = d.firm, str(d.ret["return_id"])
+        ids = {name: document_id for document_id, name in firm.files.items()}
+        run_id = bring_to(h, firm, return_id, "approved") if order[-1] == "peenya.csv" else ""
+        for name in ("copy.csv", "month.csv") if order[-1] == "month.csv" else ("copy.csv",):
+            withdraw_ok(h, firm.manager, firm.client_id, ids[name], "The branches' registers stay")
+            assert get_return(h, firm.preparer, return_id)["withdrawn_documents"] == [], (order, name)
+        withdraw_ok(h, firm.manager, firm.client_id, ids["peenya.csv"], "Not the right one")
+        ret = get_return(h, firm.preparer, return_id)
+        assert [w["document_id"] for w in ret["withdrawn_documents"]] == [ids["peenya.csv"]], order
+        if order[-1] == "peenya.csv":
+            refused = take_step(h, firm.manager, ret, run_id)
+            assert refused.status_code == 409 and ids["peenya.csv"] in refused.text, refused.text
+        elif order[-1] == "hosur.csv":
+            task = request_draft(h, firm.preparer, firm, "GSTR-3B", "2026-09-01", "2026-09-30")
+            again = get_return(h, firm.preparer, return_id_of(task))
+            assert again["missing"] == [f"document:{ids[name]}" for name in order if name != "peenya.csv"]
+
+
+def test_document_number_in_a_finding_is_short_and_printable(clients: Clients) -> None:
+    """Golden: README 1, 2 and 4. A finding shows a number for a person to read and is kept in the database: at most 64
+    characters, with U+FFFD for a control character such as NUL, which PostgreSQL has no text for. The number is compared
+    as the file has it. Hosur Road's register with a NUL in HSR/0101, and a copy with small letters: counted once, and the
+    finding has both ways of writing it without the NUL. One number of 70 characters with two amounts: no figure, and the
+    finding has its beginning. Two numbers that differ only in the 70th character, or in which control character they
+    have, are two documents: both count, 60,000.00 + 1,000.00 + 50,000.00 + 2,000.00 = 1,13,000.00, CGST = SGST 5,400.00 +
+    90.00 + 4,500.00 + 180.00 = 10,170.00. Source: item 12."""
+    nul = _file(_change(HOSUR, ("HSR/0101", "HSR/\x000101")))
+    small = _file(_change(HOSUR, ("HSR/0101", "hsr/\x000101")))
+    d = clients.draft({"hosur.csv": nul, "small.csv": small})
+    assert (d.named(), _amounts(d.ret)) == ([], TABLES["hosur-road"])
+    [written] = [f for f in d.findings() if f["finding"] == "number_written_differently"]
+    assert written["documents"] == [
+        {"document_type": "invoice", "register": ["HSR/\ufffd0101", "hsr/\ufffd0101"]}
+    ]
+    assert "\\u0000" not in json.dumps(d.task) + json.dumps(d.ret)
+
+    long = "HSR/" + "0123456789" * 6 + "012345"
+    one = _change(HOSUR, ("HSR/0101", long))
+    d = clients.draft({"hosur.csv": _file(one), "other.csv": _file(_change(one, CLASHES["taxable-value"]))})
+    _is_unknown(d, d.files)
+    [differs] = d.findings()
+    shown = differs["document_number"]
+    assert differs["finding"] == "document_differs" and len(shown) <= 64 and shown[:60] == long[:60], shown
+
+    for first, second in ((long, f"{long[:-1]}6"), ("HSR/\x01-7", "HSR/\x02-7")):
+        files = {
+            "hosur.csv": _file([HOSUR[0], _cash(first, 8, 1000)]),
+            "peenya.csv": _file([PEENYA[0], _cash(second, 9, 2000)]),
+        }
+        _added(clients.draft(files), "113000.00", "0.00", "10170.00", "10170.00", "0.00")
 
 
 # -- one register, and credit notes ----------------------------------------------------------------

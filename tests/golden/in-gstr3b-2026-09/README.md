@@ -210,6 +210,62 @@ it leaves Hosur Road's sales only, 2,20,000.00 with CGST = SGST 7,200.00, and 2 
 Table 4(A)(5) does not depend on any of this. The golden register split into two files (its lines 2-5 and 6-11) gives
 `expected/gstr3b_draft.json` unchanged.
 
+**The same sales in another form** (13 to 31, added 2027-01-01, awaiting CA sign-off). Registers without a document in
+common can have the same sales all the same: under other numbers, or a month's bills in one line of the books. The files
+do not show it for certain, so there is no figure, and the files are named (rule 6 of the test file). The user was shown
+13 to 15 on 2026-12-31, 15 without the three registers beside it.
+
+*The counter* of these examples has twelve bills to people, one on every second day from 2 to 24 September, at 18%:
+300.00, 350.00 and so on to 850.00, together 12 x 575.00 = **6,900.00**, CGST = SGST **621.00**. The first five come to
+2,000.00, the other seven to 4,900.00. Its books have one line for them, CASH/09 of 30 September, and two invoices to
+Bhadra Interiors: taxable 40,000.00 + 30,000.00 + 6,900.00 = **76,900.00**, CGST = SGST 3,600.00 + 2,700.00 + 621.00 =
+**6,921.00**.
+
+| | Uploaded, in any order | Table 3.1 | Why |
+|---|---|---|---|
+| 13 | the invoices of both shops to registered customers, from two programs: HSR/0101 and State 29 in one, H0101 and 29-Karnataka in the other | **unknown** | Right: 3.1(a) taxable 60,000.00 + 1,40,000.00 + 50,000.00 + 12,345.60 = 2,62,345.60; IGST 20,000.00; CGST = SGST 5,400.00 + 4,500.00 + 1,111.10 = 11,011.10; tax 20,000.00 + 2 x 11,011.10 = 42,022.20. Counted twice the tax would be **84,044.40** |
+| 14 | the counter's bills, and its books with 6,900.01 in the cash line | **unknown** | Right: tax 2 x 6,921.00 = 13,842.00. Counted twice: 13,842.00 + 2 x 621.00 = **15,084.00** |
+| 15 | the first five bills as one counter, the other seven as a second, and the books with one line for both; beside them Hosur Road, a shop that was closed (0.00) and a kiosk with one sale of 4.00 | **unknown**, naming the two counters and the books | as 14. With the kiosk they come to within 5.00 of the books' line as well, but they do so without it |
+| 16 | 10,000.00 to Tungabhadra Builders and 5,000.00 to Yamuna Fittings (IGST 900.00, cess 50.00) from two programs, with other numbers and dates; the second with 5.00 more in each of the five columns | **unknown** | 5.00 may be rounding. With 5.01 more in one column **both are added**, for example taxable 15,000.00 + 15,005.01 = 30,005.01 |
+| 17 | 40 bills of a kiosk at 100.00, and books with 4,010.00 for them in one line or two; or the same 40 bills at 100.25 from a second program | **unknown** | tills cut the tax off on every article: 0.25 for each bill, 40 x 0.25 = 10.00. With 4,010.01 in the books **both are added** |
+| 17 | 600 bills of 10.00, and 400 bills of another shop that come to 6,006.00 | **unknown** | neither can be the total of the other, nor a copy, so it is 0.01 for each line, 600 x 0.01 = 6.00. With 6,006.01 **both are added**: 6,000.00 + 6,006.01 = **12,006.01** |
+| 18 | the invoices of both shops to registered customers, and the office's list with one line for each customer, dated the 30th | **unknown** | 72,345.60 + 1,40,000.00 + 50,000.00 = 2,62,345.60 and 75,000.00 in 3.1(b): the list is what the two shops have together |
+| 19 | the counter's bills, and books that have nil-rated goods and an export without a GSTIN as well | **unknown** | lines without a GSTIN are added up for each supply type |
+| 19 | three bills of exempt milk, 9,500.00, and Peenya, with 8,000.00 of nil-rated and 1,500.00 of exempt goods | **unknown** | nil-rated and exempt goods are one row, 3.1(c) |
+| 19 | one cash line of 20,000.00 in each of two registers, dated the 30th and the 29th | **unknown** | one shop's month from two programs, or two shops |
+| 19 | four bills, 10,000.00 together, and a credit note of 1,000.00, and books with one line of 9,000.00 | **unknown** | a credit note takes away |
+| 19 | the counter's bills and two to firms, 6,900.00 + 3,000.00 + 2,100.00 = 12,000.00; the books with 6,150.00 to the 15th and 5,850.00 to the 30th | **unknown** | the books have all of the till in two lines, also its bills to firms |
+| 19 | the counter's bills and five of nil-rated milk for 300.00 each; books that have the other sales by week beside one of 5,050.00, and the milk in one line of 1,500.00 | **unknown** | that line is the total of the five. It need not be the supply type that sells most |
+| 20 | one invoice on both registers under two numbers, with State 29 and 29-Karnataka; one for milk, nil-rated on one and exempt on the other; two of four cash bills, with URP and with nothing for the GSTIN | **unknown** | two programs write one sale in two ways |
+| 21 | registers that come to the same and are no sign: 15,000.00 and 15,002.00 to one customer on one day; a shop, a copy of it, and another shop with twice as much; two groceries that each sold 300.00 of nil-rated goods; a shop that was closed, 0.00, and a kiosk that sold for 4.00 | **all added** | 30,002.00; 4,350.00 + 8,700.00 = 13,050.00; 17,500.00 and 600.00 in 3.1(c); 4.00 |
+| 22 | two gyms, six members at 1,000.00 and four at 1,500.00 | **unknown**; one register with all ten in place of the two: **12,000.00**, CGST = SGST **1,080.00** | the sales are separate, and the files do not show it. This is what the check costs |
+| 23 | two juice counters that sell at 20.00, 50.00 and 80.00 on ten days, one of them each glass twice a day, the other three times | **both added** | (2 + 3) x 150.00 x 10 = **7,500.00**; CGST = SGST **675.00**. Every line is on the other too, but not as often |
+| 24 | three students' fees of 6,000.00, 7,500.00 and 9,000.00, billed on the 15th in one register and on the 30th in the other | **both added** | 2 x 22,500.00 = **45,000.00**; CGST = SGST **4,050.00**. No day in common |
+| 25 | for a quarter: rents of 10,000.00, 12,000.00 and 15,000.00 on the 1st, a register for each month | **all added** | 3 x 37,000.00 = **1,11,000.00**; CGST = SGST **9,990.00** |
+| 25 | beside them books with 37,000.00 on the last day of each month, or with 66,000.00 and 45,000.00 for two buildings on 30 September | **unknown** | what is dated the last day stands for the month, or for the quarter |
+| 25 | for a quarter: books with 37,000.00 on 31 July and 20,000.00 on 31 August for two buildings, and a kiosk's four sales of 9,250.00 from July to September | **both added** | 4 x 9,250.00 = 37,000.00 as well, but a line stands for nothing later than itself: 37,000.00 + 20,000.00 + 37,000.00 = **94,000.00**; CGST = SGST **8,460.00** |
+| 26 | the counter's bills, and books with nothing but the cash line for them, dated the 29th | **unknown** | a single line stands for the month up to its day. Three sales of 6,900.00 to the 8th, and one of 6,900.00 on the 29th in another shop: **both added**, 13,800.00 |
+| 27 | Hosur Road's and Peenya's invoices, two customers each, and sales to people of 500.00 + 1,000.00 in one and 1,500.00 in the other | **both added** | no customer comes to the same on both, so these are two branches: 60,000.00 + 1,40,000.00 + 1,500.00 + 50,000.00 + 12,345.60 + 1,500.00 = **2,65,345.60**; IGST **20,000.00**; CGST = SGST 5,400.00 + 135.00 + 4,500.00 + 1,111.10 + 135.00 = **11,281.10** |
+| 27 | one month from two programs with other numbers and dates: 60,000.00 to one firm on both, 40,000.00 to a second, but to a third on the other register, and 1,500.00 to people | **unknown** | half of the customers come to the same on both, and all lines to 1,01,500.00 |
+| 28 | the counter's bills, and its books with a wrong last letter in the GSTIN of the invoice of 40,000.00 | **unknown** | a wrong GSTIN is the same as none, but the cash line is still the total of the bills |
+| 28 | two shops with one line CASH/09 of 20,000.00 each, and NOTREGISTERED00, fifteen zeros or the same wrong GSTIN for the customer | **unknown** | a filler names nobody, so it does not prove one register. Counted once, 3,600.00 of tax could be missing |
+| 29 | the counter's bills, and books with a line for each of three shops and an invoice to a firm, 6,900.00 + 8,200.00 + 5,400.00 + 40,000.00 = 60,500.00; so too with two bills to other firms in the till | **unknown** | the first line is the total of the bills. Counted twice: 60,500.00 + 6,900.00 = 67,400.00 |
+| 29 | the same, the first line dated the 23rd or the 26th | **both added** | a line of the 23rd cannot have the bill of the 24th; one of the 26th has neither the date of the last bill nor that of a month's total. **67,400.00**; CGST = SGST **6,066.00** |
+| 29 | the books without the first line, and three sales of a shop that come to 5,400.00 like the third line | **both added** | three sales are too few to be a month's total. 53,600.00 + 5,400.00 = **59,000.00**; CGST = SGST **5,310.00** |
+| 30 | a till with three bills on each of five days, and books with a line for each day and two other sales to people; or the bills of two tills, and one to a firm that is not in the line of its day | **unknown** | on four days the line is the total of that day's bills, as rule 46 allows one invoice "at the close of each day" for small sales to people. Counted twice: 7,500.00 + 13,340.00 = 20,840.00 |
+| 30 | two counters of a museum on the four Saturdays: one with two tickets for 500.00 a day; the other with a group for 1,000.00 on three and for 700.00 on the fourth, or with both on all four | **both added** | three dates are not enough: 3,700.00 + 8 x 500.00 = **7,700.00**. And two sales are no total of two: 4 x 1,700.00 + 8 x 500.00 = **10,800.00**; CGST = SGST **972.00** |
+| 31 | eight shops that sold 100.00, 200.00, 400.00 and so on, and books that have five of them, 17,300.00, in two lines, or in one line beside another sale to people; nine shops, and books that have all of them or all but one | **unknown**, naming the shops that the books have, and the books | 100.00 + 400.00 + 800.00 + 3,200.00 + 12,800.00 = 17,300.00 |
+
+What is still counted twice, because no file shows it (the whole list is in the test file, NOT COVERED): books with a line
+for each week, rate or kind of payment that hold other sales to people as well; a month from two programs, each with all
+its invoices on one day, but not on the same day; one line for only some of more than eight shops; the card sales of a
+busy shop, exported again with other numbers; half a month exported again with other numbers and also other dates or no
+GSTINs.
+
+For a CA to confirm, beside the figures: that an invoice number beside one customer's GSTIN is one supply, so that it
+counts once even if a firm gave it to two supplies (rule 46(b) forbids that; two floors let to one bank, say); and that
+nil-rated and exempt supplies may be compared as one, because 3.1(c) has both in one row.
+
 Sources: CGST Rules rule 46(b), 49(b) and 53(1A)(c): the number of an invoice, a bill of supply or a note is "unique for a
 financial year" (read 2026-12-31 on https://taxinformation.cbic.gov.in, addresses in the test file).
 
