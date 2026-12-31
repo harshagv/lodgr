@@ -108,6 +108,26 @@ The same rule holds for the texts Lodgr stores (summaries, errors, notes, reason
 audit log, where the name of a fact in a client's profile counts as the word before its value. The profile
 itself stays as it was entered.
 
+**The audit log.** Lodgr records what agents and people do with tasks, documents, client profiles, returns, users
+and tokens: who, when and what. Entries are only ever added, and each is linked to the one before it.
+`GET /api/audit/verify` tells partners and managers whether the links are sound and how many entries are the firm's.
+Nothing in Lodgr lists the entries yet: whoever runs the database reads them in its table `audit_events`.
+
+Every refused approval and every refused export is in it too (since December 2026), whatever the reason: the role, the
+four-eyes rule, an old version, red flags that were not acknowledged, a withdrawn document, an older computation, no
+valid approval, another dry run, or a return the firm does not have.
+
+- **The entry**, `return.approval_refused` or `return.export_refused`, has the user's id, the return's id, the version
+  they asked for and the reason they were given, with PAN, Aadhaar, TFN and bank numbers masked. Nothing else they
+  sent is kept. An id that cannot be a return's is recorded as `unknown`.
+- **A return the firm does not have** (`404`) is in the log of the firm of the person who asked, and only there. The
+  entry is the same whether another firm has that return or nobody does.
+- **Not in it:** requests without a valid token, requests Lodgr could not read or had no room or time for, and other
+  steps that were refused, such as a request for review.
+- **There is no limit:** the same request sent a thousand times is a thousand entries, of about 0.7 kB each.
+- **If an entry cannot be written,** the person gets the same answer, and the server's log says "the audit log lacks
+  an event" and names the return, but not the person.
+
 **When the database is away.** The worker waits for it, trying again after 1 second and then less often,
 but at least every 30, and goes on by itself; its log says when that began and ended. Queued tasks lose
 nothing. The task it was working on loses one of its three attempts and runs again, about ten minutes later at

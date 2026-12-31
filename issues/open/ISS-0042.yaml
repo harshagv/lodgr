@@ -128,3 +128,25 @@ notes: |
     in the new file. A guard there passes today: nothing else that is refused is recorded.
   FOR THE FIXER: write it at _session's exit, after the rollback. No acceptance case can make the event fail to be written; that the answer then stays as it was
   and the log says so needs a unit test.
+
+  FIXER-77 (2026-12-31, branch fix/ISS-0042-refusals-in-the-log, base 4cadaba).
+  CHANGED. app/api.py only. approve and exports answer a refusal with _SignOffRefused, an HTTPException that carries its event; _session writes
+  it with _record_refusal once the refused transaction has rolled back and given back its connection, before the answer is sent. The event
+  is put together from what was asked and the answer alone: nobody looks whether another firm has the return, so event and answer are the
+  same for both. If it cannot be written, for whatever reason, the answer stays and one line in the server's log names the step and the return,
+  with the first line of the database's error only: PostgreSQL shows the row, with the user's id, in the lines after it. Status, body and
+  headers of the answers do not change. README: what is in the audit log, and what is not.
+  CHECKED. unit/test_refusal_events.py: the event refused by the database, by its commit, and with no second transaction to be had; which ids are
+  "unknown"; the reason masked in the log and not in the answer; one connection is enough; 413, 422, 429, 500 and 503 are no events.
+  unit/test_refusal_events_postgres.py: two people refused at the same moment, who hold nothing while they wait for the chain; 120 refusals by six
+  people beside an approval; a stranger does not wait for a return that is locked in its firm; PostgreSQL's row is not in the server's log.
+  Fifteen wrong builds, each caught.
+  A FLOOD, measured through a real server with 16 connections of two people (busy computer): 320 refusals a second on PostgreSQL and 465 on SQLite,
+  against 470 and 656 before; alone a refusal takes 3.3 ms against 2.7, and 2.1 against 1.5. Others are served meanwhile (GET /api/me 15 ms
+  against 11 on PostgreSQL). An event takes about 0.7 kB there, so such a flood writes some 18 GB a day. GET /api/audit/verify reads the whole log
+  into memory: 0.5 s and 120 MB for 40,000 events, so about 3 GB for a million. That was so before, and anybody with a token could already
+  fill the log by issuing tokens for themselves; it is easier now.
+  404 for another firm's return and for none: the median of 400 each is 3.08 and 3.15 ms on PostgreSQL, 1.84 and 1.84 on SQLite.
+  LEFT. Three docstrings in app/returns/workflow.py still say that refused steps leave no trace; that file was another fixer's at the time, and
+  the wording is in the report. An event is lost if the server is killed between the rollback and the event's commit; then there is no answer
+  either.

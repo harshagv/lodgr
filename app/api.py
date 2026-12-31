@@ -24,6 +24,10 @@ Commit before answer (ISS-0052): a request's transaction ends before its answer 
 that has a 2xx for a write can read it at once from any request, and a commit that fails is answered
 500, nothing stored. Uploads commit in a transaction of their own before they answer.
 
+Refused approvals and exports (ISS-0042; tests/m3_support.py item 9): each 403, 404 or 409 to one is an
+event in the audit log of the firm of who asked. ``_session`` writes it once the refused transaction has
+rolled back, in one of its own, before the answer is sent. No other refused request is recorded.
+
 Capacity (ISS-0051, app/admission.py): a request is admitted before it takes a worker thread or a
 database connection. One user (or token, or caller) may have at most
 ``LODGR_API_MAX_REQUESTS_PER_USER`` requests in flight; one more is refused at once with 429 and
@@ -43,6 +47,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import re
 from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -206,10 +211,17 @@ def _session(request: Request) -> Any:
     """The request's one transaction: committed when the endpoint has returned and its answer is
     serialised, rolled back if anything raised, and in either case ended (its connection back in the
     pool, its locks released) before the answer is sent (ISS-0052). A commit that fails is answered
-    as the error it is (500; 503 for the pool timeout), never as the success the endpoint built."""
+    as the error it is (500; 503 for the pool timeout), never as the success the endpoint built.
+
+    A refused approval or export is recorded only then, so the request never holds two connections, and
+    nobody waits for its locks while it waits for the audit chain."""
     factory: sessionmaker[Session] = request.app.state.factory
-    with factory.begin() as session:
-        yield session
+    try:
+        with factory.begin() as session:
+            yield session
+    except _SignOffRefused as refused:
+        _record_refusal(factory, refused)
+        raise
 
 
 # scope="function": FastAPI exits the dependency after the endpoint and the response's validation and
@@ -417,6 +429,47 @@ _WORKFLOW_STATUS: dict[type[workflow.WorkflowError], int] = {
 def _workflow_error(exc: workflow.WorkflowError) -> HTTPException:
     """The HTTP answer to a refused workflow action (the transaction is rolled back)."""
     return HTTPException(_WORKFLOW_STATUS[type(exc)], str(exc))
+
+
+_LODGR_ID = re.compile(r"[0-9a-f]{32}")  # app.models.new_id
+
+
+class _SignOffRefused(HTTPException):
+    """The answer to a refused approval or export, with the event the audit log gets of it (``_session``).
+
+    The event says who asked, in their own firm, for which return and version, and the reason they are given;
+    nothing else they sent. It is the same for another firm's return as for one that does not exist, and an id
+    that Lodgr never gives out, which can be any text, is ``unknown``."""
+
+    def __init__(
+        self, exc: workflow.WorkflowError, action: str, user: User, return_id: str, version: str
+    ) -> None:
+        super().__init__(_WORKFLOW_STATUS[type(exc)], str(exc))
+        self.event: dict[str, Any] = {  # read now: the rollback leaves nothing of ``user`` to read
+            "tenant_id": user.tenant_id,
+            "actor": user.id,
+            "action": action,
+            "subject": return_id if _LODGR_ID.fullmatch(return_id) else "unknown",
+            "data": {"version": version, "reason": str(exc)},
+        }
+
+
+def _record_refusal(factory: sessionmaker[Session], refused: _SignOffRefused) -> None:
+    """Append the refusal to the audit log in a transaction of its own. If that fails, the refusal is answered
+    all the same and the server's log says so: without who asked, and with only the first line of the
+    database's error, as the row may follow in the next."""
+    try:
+        with factory.begin() as session:
+            audit.append(session, **refused.event)
+    except Exception as exc:  # noqa: BLE001 - whatever it is, the answer stays the refusal
+        cause = getattr(exc, "orig", None) or exc
+        log.error(
+            "the audit log lacks an event, %s of return %s, as it could not be written: %s: %s",
+            refused.event["action"],
+            refused.event["subject"],
+            type(cause).__name__,
+            str(cause).partition("\n")[0],
+        )
 
 
 _WITHDRAWAL_STATUS: dict[type[withdrawals.WithdrawalRefused], int] = {
@@ -970,7 +1023,7 @@ def _routes(app: FastAPI) -> None:
         try:
             approval = workflow.approve(session, user, return_id, body.version, body.acknowledged_flags)
         except workflow.WorkflowError as exc:
-            raise _workflow_error(exc) from exc
+            raise _SignOffRefused(exc, "return.approval_refused", user, return_id, body.version) from exc
         return ApprovalView.model_validate(returns.approval_record(approval, invalidated=False))
 
     @app.post("/api/returns/{return_id}/reopen")
@@ -992,7 +1045,7 @@ def _routes(app: FastAPI) -> None:
         try:
             row = workflow.export(session, user, return_id, body.version, body.dry_run_id, body.format)
         except workflow.WorkflowError as exc:
-            raise _workflow_error(exc) from exc
+            raise _SignOffRefused(exc, "return.export_refused", user, return_id, body.version) from exc
         ret = session.get_one(Return, row.return_id)
         return ExportView.model_validate(returns.export_records(session, ret, [row])[0])
 
