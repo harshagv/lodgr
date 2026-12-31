@@ -14,12 +14,18 @@ The rule:
    log still has an event of the firm with that hash. ``ok`` is then true only if the chain is sound **and** the anchor was
    found. Without ``anchor`` the answer is what it was, and has no such key. Anything but 64 hex digits is 422.
 3. **Another firm's hash** gets the answer of one that nobody has.
-4. **What it shows, and what not.** The anchor has to be kept outside Lodgr, for example with the exported file.
-   - Found, and the chain is sound: nothing up to that export is missing or was changed.
+4. **What it shows, and what not.** A record reads its hash from the log as the log is when somebody asks. So an anchor vouches
+   only from the moment it was copied out of Lodgr. A firm copies it when it exports, keeps it outside Lodgr, for example with
+   the exported file, and keeps every one. A hash that is copied after the log was rewritten is found, and ``ok`` is true.
+   - Found, and the chain is sound: nothing up to that export was changed or taken out since the anchor was copied. About the
+     time before that it says nothing. An older anchor can, so a firm checks the older ones too.
    - Not found: the end of the log is gone from before that export on (somebody with access to the database, or an older backup
-     that was put back), or the log was written anew. It can also be a hash that was copied wrongly.
-   - What came after the newest anchor that a firm keeps can be gone, and no anchor says so. So the case below asserts that
-     as well: ``ok`` is no promise about events after the anchor.
+     that was put back), the log was written anew, or the event of that export itself was taken out. It can also be a hash
+     that was copied wrongly.
+   - Found, and ``ok`` is false: an event somewhere in the log does not fit, before that export or after it. The links show a
+     change only if the hashes after it were not computed anew, and whoever can write to the database can do that.
+   - After the newest anchor that a firm kept, events can be gone, changed or made up, also when ``ok`` is true, and no anchor
+     says so. The case below asserts that for events that are gone: ``ok`` is no promise about events after the anchor.
 
 Why the database is changed by hand here: nothing in the product can remove an event.
 """
