@@ -1,8 +1,8 @@
 """HTTP API.
 
 Requests authenticate with ``Authorization: Bearer <token>`` (app.identity); the firm comes from the
-token. M3 endpoints (``/api/me``, ``/api/users*``, ``/api/tokens*``, ``/api/returns*``) accept only a
-token. The pre-M3
+token. M3 endpoints (``/api/me``, ``/api/users*``, ``/api/tokens*``, ``/api/returns*``) and
+``/api/queue`` accept only a token. The pre-M3
 endpoints (``/api/tasks*``, ``/api/clients/*``) keep the M0 ``X-Lodgr-Tenant`` header only when the
 request has no ``Authorization`` header and the mode is demo or test (tests/m3_support.py item 4);
 with an ``Authorization`` header the token alone decides, and a bad one is 401, never a fallback.
@@ -86,6 +86,7 @@ from app.models import (
     User,
     new_id,
 )
+from app.orchestrator import LEASE
 from app.returns import service as returns
 from app.returns import workflow
 from app.rules_engine import load_pack, mistyped_facts
@@ -855,6 +856,13 @@ def _routes(app: FastAPI) -> None:
     @app.get("/api/tasks/{task_id}")
     def get_task(task_id: str, session: SessionDep, caller: CallerDep) -> TaskView:
         return _task_view(session, _task_or_404(session, caller, task_id))
+
+    @app.get("/api/queue")
+    def get_queue(session: SessionDep, user: UserDep) -> queue.QueueState:
+        """How many of the firm's tasks wait for a worker, since when the first of them does, and how many a worker
+        is at work on. A worker does one task at a time, so a wait alone does not mean that none is running."""
+        _require_role(user, STAFF_ROLES, "see the queue")
+        return queue.state(session, user.tenant_id, lease=LEASE)
 
     # -- users and API tokens (M3: bearer token only) ---------------------------------------
 

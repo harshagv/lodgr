@@ -6,11 +6,12 @@ SQLite: every transaction is BEGIN IMMEDIATE (see app.db), so a claim is already
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import ColumnElement, and_, func, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -33,6 +34,16 @@ class InvalidPayload(ValueError):
 
 class UnknownTenant(LookupError):
     pass
+
+
+def _due(now: datetime) -> ColumnElement[bool]:
+    """A worker may take the task now."""
+    return and_(Task.status == "queued", Task.run_after <= now)
+
+
+def _lease_ended(now: datetime, lease: timedelta) -> ColumnElement[bool]:
+    """A worker took the task and did not finish it within the lease, so that worker counts as gone."""
+    return and_(Task.status == "running", Task.locked_at < now - lease)
 
 
 def enqueue(
@@ -89,12 +100,7 @@ def claim(
     """Atomically move the oldest runnable task to ``running`` and return it (detached)."""
     now = now or utcnow()
     with factory.begin() as session:
-        stmt = (
-            select(Task)
-            .where(Task.status == "queued", Task.run_after <= now)
-            .order_by(Task.created_at, Task.id)
-            .limit(1)
-        )
+        stmt = select(Task).where(_due(now)).order_by(Task.created_at, Task.id).limit(1)
         if agents is not None:
             stmt = stmt.where(Task.agent.in_(sorted(agents)))
         if is_postgres(session):
@@ -203,15 +209,15 @@ def requeue_stale(factory: sessionmaker[Session], *, lease: timedelta, now: date
     Each in a transaction of its own, so one the database refuses does not keep the others where they
     are; its error is raised once they are done."""
     now = now or utcnow()
-    expired = (Task.status == "running", Task.locked_at < now - lease)
+    expired = _lease_ended(now, lease)
     count = 0
     refused: SQLAlchemyError | None = None
     with factory.begin() as session:
-        task_ids = session.scalars(select(Task.id).where(*expired)).all()
+        task_ids = session.scalars(select(Task.id).where(expired)).all()
     for task_id in task_ids:
         try:
             with factory.begin() as session:
-                stmt = select(Task).where(Task.id == task_id, *expired)
+                stmt = select(Task).where(Task.id == task_id, expired)
                 if is_postgres(session):
                     stmt = stmt.with_for_update(skip_locked=True)
                 task = session.scalar(stmt)
@@ -225,3 +231,37 @@ def requeue_stale(factory: sessionmaker[Session], *, lease: timedelta, now: date
     if refused is not None:
         raise refused
     return count
+
+
+@dataclass(frozen=True)
+class QueueState:
+    """What a firm may know of its own tasks (ISS-0079; tests/scenarios/test_waiting_tasks.py has the rule). It says
+    nothing about workers: one that is busy with a long task keeps the others waiting just as none does."""
+
+    waiting: int  # a worker could take them now, or give them back since their lease ended
+    oldest_waiting_since: datetime | None  # UTC; when the first of them could have been taken
+    running: int
+
+
+def state(session: Session, tenant_id: str, *, lease: timedelta, now: datetime | None = None) -> QueueState:
+    """The firm's tasks that wait and that run, by the same rules as :func:`claim` and :func:`requeue_stale`.
+    One statement, so a task that is taken meanwhile is counted once."""
+    now = now or utcnow()
+    due, lease_ended = _due(now), _lease_ended(now, lease)
+    waiting, due_since, given_up, last_locked, running = session.execute(
+        select(
+            func.count().filter(due),
+            func.min(Task.run_after).filter(due),
+            func.count().filter(lease_ended),
+            func.min(Task.locked_at).filter(lease_ended),
+            func.count().filter(Task.status == "running"),
+        ).where(Task.tenant_id == tenant_id, Task.status.in_(("queued", "running")))
+    ).one()
+    since = [due_since] if due_since is not None else []
+    if last_locked is not None:
+        since.append(last_locked + lease)
+    return QueueState(
+        waiting=waiting + given_up,
+        oldest_waiting_since=min(since).replace(tzinfo=UTC) if since else None,
+        running=running - given_up,
+    )

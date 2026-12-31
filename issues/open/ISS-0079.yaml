@@ -55,3 +55,19 @@ notes: |
   {"waiting", "oldest_waiting_since", "running"} of the firm's own tasks; a client user is 403. A task that is to be tried again later does not wait; one whose
   lease has expired does (no case has that). It says since when, never that the worker is down. /healthz stays as it is.
   THE SECOND USE is not covered: a match made by an older computation is still found only by its id. A list of tasks would be an issue of its own.
+
+  FIXER-77 (2026-12-31, branch fix/ISS-0079-waiting-tasks, on top of ISS-0042).
+  CHANGED. GET /api/queue (app/api.py), for the firm's staff with a token, as Team 1's rule says. app/queue.py: state counts the firm's tasks in
+  one statement, so a task that a worker takes meanwhile is counted once. What waits is decided by the same two conditions by which a worker
+  takes a task (claim) and gives one back (requeue_stale); they are written once now, and neither function does anything else than before.
+  The lease is the worker's own (app/orchestrator.py LEASE). README: what the answer says, what it does not, and what to do.
+  /healthz, the worker and the tables are as they were.
+  CHECKED. unit/test_queue_state.py, on SQLite and PostgreSQL: a lease that ended, without waiting for it (the function is given the time; through
+  the API the task's own times are eleven and nine minutes old); every moment around the ends of waits and leases, to the microsecond; and
+  that a worker then gives back and takes exactly what was called waiting. Fifteen wrong builds, each caught.
+  A task whose third attempt ran out of its lease waits too, until a worker comes and says that it failed: nobody is at work on it.
+  THE TIME, with 100,000 finished tasks and 5 waiting (busy computer): the query takes 0.9 ms on PostgreSQL, and 2 ms before PostgreSQL has
+  statistics of the table; the whole request 4.7 and 18 ms, GET /api/me 4. With 100,000 of its own waiting, 24 ms.
+  On SQLite, which is for the demo, 0.4 ms with statistics and 78 without; nothing in Lodgr makes them there. NO INDEX is needed. One on
+  (tenant_id, status) would make it 0.4 ms there as well, but init_db adds no index to a table that exists.
+  LEFT: Team 2's second use, a list of tasks to find matches of an older computation, as Team 1 says above.

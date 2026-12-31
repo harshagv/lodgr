@@ -135,6 +135,26 @@ the latest; a finished one is never undone. With `make up`, Docker starts any se
 after a reboot, until you stop them (Ctrl-C or `make down`). If one keeps restarting (`docker compose ps`),
 its log says why.
 
+**Is anybody working on it?** Lodgr accepts uploads and tasks also when no worker runs; they then stay `queued`.
+`GET /api/queue` tells the firm's staff, in any role, how its own tasks stand:
+
+```
+{"waiting": 2, "oldest_waiting_since": "2026-09-30T09:15:02.123456Z", "running": 0}
+```
+
+- `waiting`: tasks a worker could take now, and none has. `oldest_waiting_since` says since when the first of them
+  could have been taken (UTC), or `null` if none waits.
+- `running`: tasks a worker is at work on. One that is not finished ten minutes after a worker took it counts as
+  waiting again, from the end of those ten minutes: that worker is taken to be gone.
+- **Not counted:** finished and failed tasks, and one that went wrong and is to be tried again later, until that time
+  comes (after 30 seconds, the second time after 60).
+- **What it does not say:** whether a worker runs. A worker does one task at a time and a Health Check may take nine
+  minutes, so some waiting is normal; and if several firms share one Lodgr, it may be busy with another firm's tasks,
+  which the answer does not show either.
+- **What to do:** if the wait grows while `running` stays at 0, look whether the worker runs and what its log says
+  (`docker compose ps` and `docker compose logs worker` with `make up`; without Docker, `python -m app worker` starts
+  one). `GET /healthz` says only that the API answers.
+
 **Withdrawing a document.** A file uploaded by mistake, or replaced by a better one, is withdrawn by a
 partner or manager with their own token; the reason (1 to 400 characters) is required:
 
