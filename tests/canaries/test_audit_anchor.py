@@ -11,9 +11,10 @@ The rule:
    and every event before it, of whatever firm. An export from before this was built shows it as well: its event is in the log.
    It is in the record only. The file, the dry run, the version and the approval are what they were.
 2. **How a firm checks.** ``GET /api/audit/verify?anchor=<hash>`` answers as without it, and says ``anchor_found``: whether the
-   log still has an event of the firm with that hash. ``ok`` is then true only if the chain is sound **and** the anchor was
-   found. Without ``anchor`` the answer is what it was, and has no such key. Anything but 64 hex digits is 422.
-3. **Another firm's hash** gets the answer of one that nobody has.
+   log still has the event of an export of the firm with that hash. ``ok`` is then true only if the chain is sound **and** the
+   anchor was found. Without ``anchor`` the answer is what it was, and has no such key. Anything but 64 hex digits is 422.
+3. **Any other hash,** another firm's or that of an event of the firm that is no export, gets the answer of one that nobody has. The
+   log is one chain for all firms: a yes would confirm a guess of what another firm did just before that event (ISS-0034).
 4. **What it shows, and what not.** A record reads its hash from the log as the log is when somebody asks. So an anchor vouches
    only from the moment it was copied out of Lodgr. A firm copies it when it exports, keeps it outside Lodgr, for example with
    the exported file, and keeps every one. A hash that is copied after the log was rewritten is found, and ``ok`` is true.
@@ -87,6 +88,14 @@ def _export_events(h: Harness) -> list[tuple[str, str]]:
     query = "SELECT subject, hash FROM audit_events WHERE action = 'return.exported' ORDER BY seq"
     with read_only_connection(h.settings.database_url) as conn:
         return [(str(subject), str(hash_)) for subject, hash_ in conn.execute(text(query))]
+
+
+def _events_that_are_no_export(h: Harness, firm: Firm) -> dict[str, str]:
+    """Of each other action that the firm has in the log, the hash of the newest event."""
+    query = "SELECT action, hash FROM audit_events WHERE tenant_id = :firm AND action != 'return.exported' ORDER BY seq"
+    with read_only_connection(h.settings.database_url) as conn:
+        found = conn.execute(text(query), {"firm": firm.tenant_id})
+        return {str(action): str(hash_) for action, hash_ in found}
 
 
 def _verify(h: Harness, who: Actor, anchor: str | None = None) -> dict[str, Any]:
@@ -166,9 +175,11 @@ def test_a_log_that_lost_its_newest_events_does_not_verify_against_an_anchor(har
 
 
 def test_an_anchor_of_another_firm_is_one_that_nobody_has(harness: Harness) -> None:
-    """Golden: in-gstr3b-2026-09, the same business as a client of two firms. Sources: ISS-0096; rule 3; CLAUDE.md "Data
-    protection" (tenancy). Each firm finds its own anchor. To the other it is a hash that no event has, word for word. What is
-    no hash is 422."""
+    """Golden: in-gstr3b-2026-09, the same business as a client of two firms. Sources: ISS-0096, ISS-0034; rule 3; CLAUDE.md "Data
+    protection" (tenancy). Each firm finds its own anchor. To the other it is a hash that no event has, word for word. So is, to
+    the firm itself, the hash of any event of its own that is no export, such as the approval or an export that was refused: a
+    firm can work such a hash out for each guess of what stands before the event, and a yes would tell it which guess is
+    right. What is no hash is 422."""
     firm, return_id = india_draft(harness)
     other = seed_firm(harness, "in-reco-2026q2", PEOPLE_IN)
     put_documents(harness, other, {name: in_document(name) for name in IN_DOCS})
@@ -181,6 +192,13 @@ def test_an_anchor_of_another_firm_is_one_that_nobody_has(harness: Harness) -> N
         nobodys = _verify(harness, who.partner, NOBODYS)
         assert (nobodys["ok"], nobodys["anchor_found"]) == (False, False)
         assert _verify(harness, who.partner, _anchor(foreign)) == nobodys
+
+    assert export(harness, firm.manager, return_id, NOBODYS, ours["dry_run_id"]).status_code == 409
+    no_exports = _events_that_are_no_export(harness, firm)
+    assert {"return.approved", "return.export_refused"} <= no_exports.keys()
+    nobodys = _verify(harness, firm.partner, NOBODYS)
+    told = {action: _verify(harness, firm.partner, hash_) for action, hash_ in no_exports.items()}
+    assert told == dict.fromkeys(told, nobodys), "a hash is found that is no export's"
     for no_hash in ("", "abc", NOBODYS + "0", "PAN ZZZPK1234Q"):
         r = harness.api.get("/api/audit/verify", headers=firm.partner.auth, params={"anchor": no_hash})
         assert r.status_code == 422, no_hash
