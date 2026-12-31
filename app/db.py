@@ -155,8 +155,8 @@ _PG_GUARDED_TABLES = text(
 
 def init_db(engine: Engine) -> None:
     """Create the tables and append-only guards that are missing, put right a guard that is switched off or of
-    another definition (PostgreSQL), and fill in what a table added since a database was created needs from
-    existing rows.
+    another definition (PostgreSQL), fill in what a table added since a database was created needs from
+    existing rows, and put right the membership keys an earlier version stored.
 
     Any number of processes may call it at once, and while others work (ISS-0075): one after the other, each
     does what is still to be done. Where that is nothing, it changes nothing and, on PostgreSQL, waits for no
@@ -219,7 +219,7 @@ def _create_what_is_missing(session: Session) -> list[str]:
     else:
         for stmt in _APPEND_ONLY_SQLITE:
             session.execute(text(stmt))
-    backfill_membership_holders(session)  # ISS-0035: users created before membership_holders
+    backfill_membership_holders(session)  # users from before ISS-0035, keys from before ISS-0130
     return [table for table in unguarded if table in there]
 
 

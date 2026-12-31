@@ -9,6 +9,8 @@ import json
 import logging
 import os
 import sqlite3
+import sys
+import unicodedata
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -23,14 +25,25 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app import identity
 from app.__main__ import main
-from app.api import _resolve_caller
+from app.api import _resolve_caller, create_app
 from app.config import Settings
-from app.db import init_db, make_engine
+from app.db import Base, init_db, make_engine
 from app.masking import mask_text
 from app.models import ApiToken, AuditEvent, MembershipHolder, TaskRequester, User
 from app.schemas import TokenIssued
 
 DIGEST = {"task_type": "digest.requested", "payload": {"as_of": "2026-12-20"}}
+DATABASES = ["sqlite", pytest.param("postgres", marks=pytest.mark.postgres)]
+
+
+@pytest.fixture
+def settings(request: pytest.FixtureRequest, tmp_path: Path) -> Settings:
+    """On SQLite, or on the database that a test asks for: ``parametrize("settings", DATABASES, indirect=True)``."""
+    if getattr(request, "param", "sqlite") == "sqlite":
+        return make_settings(tmp_path)
+    url = request.getfixturevalue("pg_url")
+    Base.metadata.drop_all(make_engine(url))
+    return make_settings(tmp_path, DATABASE_URL=url)
 
 
 def cli(settings: Settings, argv: list[str]) -> tuple[int, str, str]:
@@ -518,3 +531,152 @@ def test_init_db_gives_existing_users_their_holder_and_reports_twins_without_mer
     with factory() as s:
         assert s.get_one(MembershipHolder, "twin").membership_key == "990002"
         assert identity.backfill_membership_holders(s) == []
+
+
+# -- nor does the script or the form of its digits and letters make another number (ISS-0130) -------
+
+ZEROS = [ch for ch in map(chr, range(sys.maxunicode + 1)) if unicodedata.decimal(ch, None) == 0]
+DEVANAGARI, KANNADA, FULL_WIDTH = "\u0966", "\u0ce6", "\uff10"  # three of them
+
+
+def in_script(zero: str, number: str) -> str:
+    """``number`` in the digits of the script that has this 0; the ten of each stand in a row in Unicode."""
+    return "".join(chr(ord(zero) + int(ch)) for ch in number)
+
+
+@pytest.mark.parametrize("settings", DATABASES, indirect=True)
+def test_a_membership_number_is_the_same_in_every_script(api: TestClient, settings: Settings) -> None:
+    partner = boot(settings)  # ICAI 990001
+    prep = add_user(api, partner["token"], "preparer")
+    numbers = [in_script(zero, "990001") for zero in ZEROS]
+    assert len(set(numbers)) >= 68 and {int(number) for number in numbers} == {990001}
+    numbers += [  # digits that are of no such ten
+        "\u2079\u2079\u2070\u2070\u2070\u00b9",  # superscript
+        "\u2468\u2468\u24ea\u24ea\u24ea\u2460",  # in circles
+        "\u1371\u1371000\u1369",  # Ethiopic, which has no 0
+        "\u4e5d\u4e5d\u3007\u3007\u3007\u4e00",  # Han
+    ]
+    for number in numbers:
+        membership = {"role": "manager", "membership_body": "ICAI", "membership_number": number}
+        second = {"name": "Second account (synthetic)", **membership}
+        for r in (
+            api.post("/api/users", headers=bearer(partner["token"]), json=second),
+            api.patch(f"/api/users/{prep['user_id']}", headers=bearer(partner["token"]), json=membership),
+        ):
+            assert r.status_code == 409, (ascii(number), r.text)
+            assert partner["user_id"] in r.json()["detail"]  # a partner sees whose number it is
+    # Whoever has a number of their own is taken, in any script, and it is kept as entered.
+    for number, zero in enumerate(ZEROS, start=990002):
+        own = in_script(zero, str(number))
+        user = add_user(api, partner["token"], "manager", membership_body="ICAI", membership_number=own)
+        assert user["membership_number"] == own
+
+
+def test_every_way_to_write_a_letter_or_digit_is_the_same() -> None:
+    """All there are: taken apart or in one piece, small or large, full width, raised or plain. And whatever could be
+    used as a number still can."""
+    for ch in filter(str.isalnum, map(chr, range(sys.maxunicode + 1))):
+        key = identity.membership_key("ICAI", ch)
+        assert key is not None, ascii(ch)
+        forms = {unicodedata.normalize(form, ch) for form in ("NFC", "NFD", "NFKC", "NFKD")}
+        for form in (forms | {ch.lower(), ch.upper(), ch.casefold()}) - {ch}:
+            # None: a few Arabic letters are an accent on nothing.
+            assert identity.membership_key("ICAI", form) in (key, None), ascii(ch)
+        digit = unicodedata.digit(ch, None)
+        assert digit is None or key == ("ICAI", str(digit)), ascii(ch)
+
+
+@pytest.mark.parametrize(
+    ("number", "key"),
+    [
+        ("\u2116 990001", "990001"),  # as before: the sign is left out, and does not become the letters NO
+        ("\uff26\uff23\uff21-990001", "FCA990001"),  # full width
+        ("e\u0301-1", "E1"),  # an accent of its own was left out before
+        ("\u00c9 1", "E1"),
+        ("stra\u00dfe 7", "STRASSE7"),
+        ("\u2167", "VIII"),  # the Roman number as one character
+        ("\u0bf0", "\u0bf0"),  # Tamil ten: a number, but not a digit
+    ],
+)
+def test_a_number_is_compared_in_plain_letters_and_digits(number: str, key: str) -> None:
+    assert identity.membership_key("ICAI", number) == ("ICAI", key)
+
+
+@pytest.mark.parametrize("settings", DATABASES, indirect=True)
+def test_a_number_that_is_long_in_plain_letters_is_taken(api: TestClient, settings: Settings) -> None:
+    """One character can stand for 15 letters; membership_holders has room for 96."""
+    partner = boot(settings)
+    for number in ("\ufdfa" * 32, "\ufdfa" * 31 + "1", "\u2167" * 25):
+        add_user(api, partner["token"], "manager", membership_body="ICAI", membership_number=number)
+    second = {"name": "Second account (synthetic)", "role": "manager", "membership_body": "ICAI"}
+    for number in ("\ufdfa" * 32, "\u2167" * 24 + "viii"):
+        r = api.post(
+            "/api/users", headers=bearer(partner["token"]), json={**second, "membership_number": number}
+        )
+        assert r.status_code == 409, ascii(number)
+
+
+@pytest.mark.parametrize("settings", DATABASES, indirect=True)
+def test_a_start_puts_the_keys_of_an_earlier_version_right_and_nobody_loses_access(
+    settings: Settings, factory: sessionmaker[Session], caplog: pytest.LogCaptureFixture
+) -> None:
+    """Before ISS-0130 the digits of another script were another membership, so a firm can have two users with one."""
+    entered = {  # the oldest user first
+        "second": in_script(DEVANAGARI, "990001"),
+        "partner": "99-0001",
+        "early": in_script(DEVANAGARI, "990002"),
+        "late": in_script(FULL_WIDTH, "990002"),
+        "alone": in_script(KANNADA, "990003"),
+    }
+    tokens = {}
+    with factory.begin() as s:
+        for minute, (user_id, number) in enumerate(entered.items()):
+            user = User(id=user_id, tenant_id="firm-a", name="x", role="partner")
+            user.membership_body, user.membership_number = "ICAI", number
+            user.created_at = datetime(2026, 12, 1, 9, minute)
+            s.add(user)
+            s.flush()
+            before = "".join(ch for ch in number.upper() if ch.isalnum())
+            s.add(
+                MembershipHolder(
+                    user_id=user_id, tenant_id="firm-a", membership_body="ICAI", membership_key=before
+                )
+            )
+            tokens[user_id] = identity.issue_token(s, user, label=None, actor="test").token
+
+    def start() -> tuple[TestClient, dict[str, str], list[str]]:
+        caplog.clear()
+        api = TestClient(create_app(settings))
+        with factory() as s:
+            stored = {h.user_id: h.membership_key for h in s.scalars(select(MembershipHolder))}
+        return api, stored, [r.getMessage() for r in caplog.records if r.name == "lodgr.identity"]
+
+    for _ in range(2):  # it is said at every start
+        api, stored, said = start()
+        # Who held 990001 as it is compared now keeps it; of two who did not, the older one gets it.
+        assert stored == {"partner": "990001", "early": "990002", "alone": "990003"}
+        assert len(said) == 2
+        assert "user second " in said[0] and "user partner;" in said[0]
+        assert "user late " in said[1] and "user early;" in said[1]
+        for token in tokens.values():
+            users = api.get("/api/users", headers=bearer(token)).json()
+            assert {u["user_id"]: (u["role"], u["membership_number"]) for u in users} == {
+                user_id: ("partner", number) for user_id, number in entered.items()
+            }
+    third = {"name": "x", "role": "manager", "membership_body": "ICAI", "membership_number": "990003"}
+    r = api.post("/api/users", headers=bearer(tokens["partner"]), json=third)
+    assert (r.status_code, "user alone " in r.json()["detail"]) == (409, True)
+    # A partner gives one of the two their own number, whichever it is.
+    for user_id, number in (("late", "990004"), ("partner", "990005")):
+        own = {"role": "partner", "membership_body": "ICAI", "membership_number": number}
+        r = api.patch(f"/api/users/{user_id}", headers=bearer(tokens["second"]), json=own)
+        assert r.status_code == 200, r.text
+    _, stored, said = start()
+    assert said == []
+    assert stored == {
+        "second": "990001",
+        "partner": "990005",
+        "early": "990002",
+        "late": "990004",
+        "alone": "990003",
+    }

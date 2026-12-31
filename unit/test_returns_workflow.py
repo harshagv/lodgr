@@ -806,12 +806,18 @@ def test_a_manager_who_edited_never_approves(flow: Flow, factory: sessionmaker[S
 
 @pytest.mark.parametrize(
     ("preparer_number", "approver_number"),
-    [("990002", "990 002"), ("ab-990 002", "AB990002"), (" x1 ", "X1")],
+    [
+        ("990002", "990 002"),
+        ("ab-990 002", "AB990002"),
+        (" x1 ", "X1"),
+        ("990002", "\uff19\uff19\uff10\uff10\uff10\uff12"),  # full width (ISS-0130)
+        ("\u096f\u096f\u0966\u0966\u0966\u0968", "990002"),  # Devanagari
+    ],
 )
 def test_a_second_account_with_the_preparers_membership_is_refused(
     flow: Flow, factory: sessionmaker[Session], preparer_number: str, approver_number: str
 ) -> None:
-    """Stored without the API's normalisation (case, spaces, punctuation differ), so the unique
+    """Stored without the API's normalisation (case, spaces, punctuation or script differ), so the unique
     constraint lets both exist; the four-eyes comparison still treats them as one membership."""
     manager = _raw_user(factory, Role.MANAGER, "ICAI", preparer_number)
     v1 = flow.get()["version"]

@@ -12,12 +12,14 @@ The firm of a request comes from its token's row, never from a header.
 Client users (CLAUDE.md "Client users", ISS-0032): a ``client``-role user belongs to exactly one
 client of their firm (``check_client``) and reaches only that client (``client_scope``).
 
-Memberships (ISS-0035; CLAUDE.md "Approval policy", 2026-12-04): a membership is its body and
-normalised number (``membership_key``), so ICAI 990001, 99-0001 and 990 001 are one membership and
-CPA 990001 another. Within a firm one user holds it: the unique constraint on ``MembershipHolder``
-decides, also between concurrent transactions on PostgreSQL, and a write it refuses is answered with
-``MembershipTaken`` (409) like the early ``check_membership``. The history ``UserMembership`` keeps
-every membership a user has held, as entered.
+Memberships (ISS-0035, ISS-0130; CLAUDE.md "Approval policy", 2026-12-04): a membership is its body
+and normalised number (``membership_key``), so ICAI 990001, 99-0001, 990 001 and the same digits of
+another script are one membership and CPA 990001 another. Within a firm one user holds it: the unique
+constraint on ``MembershipHolder`` decides, also between concurrent transactions on PostgreSQL, and a
+write it refuses is answered with ``MembershipTaken`` (409) like the early ``check_membership``. The
+history ``UserMembership`` keeps every membership a user has held, as entered. The four-eyes rule works
+its keys out from what was entered, each time it is asked; those in ``MembershipHolder`` are stored, and
+every start puts them right (``backfill_membership_holders``).
 
 Concurrency on PostgreSQL (ISS-0049, ISS-0050; SQLite serialises every transaction with BEGIN
 IMMEDIATE). Every request that authenticates takes its user's lock in shared mode
@@ -41,8 +43,7 @@ its transaction), so no request that does not change a user or token can be in a
 
 Key (``_user_lock_key``): the two-int4 advisory key space, (``_PG_USER_LOCK_CLASS``, the first 32
 bits of SHA-256 of the user id as a signed int). PostgreSQL keeps that space apart from the bigint
-keys (the audit chain's ``audit._PG_LOCK_KEY``, ``_PG_HOLDERS_LOCK_KEY``, ``db._PG_START_LOCK_KEY``), so
-they never collide.
+keys (the audit chain's ``audit._PG_LOCK_KEY``, ``db._PG_START_LOCK_KEY``), so they never collide.
 Two users whose ids share the 32 bits share a lock: that only serialises their requests and changes
 more than needed (and can turn two changes of them into a 409 cycle), never lets one through early.
 
@@ -61,6 +62,7 @@ import hmac
 import logging
 import re
 import secrets
+import unicodedata
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -70,7 +72,7 @@ from functools import partial
 from typing import Annotated, Any
 
 from pydantic import StringConstraints
-from sqlalchemy import ColumnElement, and_, false, select, text, true
+from sqlalchemy import ColumnElement, and_, delete, false, select, text, true
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import QueryableAttribute, Session
 
@@ -92,10 +94,12 @@ log = logging.getLogger("lodgr.identity")
 TOKEN_PREFIX = "lodgr_"  # noqa: S105 - a public prefix, not a secret
 _TOKEN_BYTES = 32  # 256 bits; token_urlsafe gives 43 characters
 _TOKEN_SHAPE = re.compile(rf"^{TOKEN_PREFIX}[A-Za-z0-9_-]{{43}}$")
-_PG_HOLDERS_LOCK_KEY = 7_316_035  # arbitrary, fixed: serialises backfill_membership_holders
+_MEMBERSHIP_KEY_LENGTH = 96  # what MembershipHolder.membership_key has room for
+# backfill_membership_holders waits with it for whoever is changing a row, and until it ends nobody else can.
+_PG_HOLDERS_LOCK = text("LOCK TABLE membership_holders IN SHARE ROW EXCLUSIVE MODE")
 _PG_DEADLOCK_DETECTED = "40P01"  # SQLSTATE deadlock_detected
 # The first key of every user's advisory lock in the two-int4 key space (module docstring); arbitrary,
-# fixed. That space is apart from the bigint keys above and audit._PG_LOCK_KEY.
+# fixed. That space is apart from the bigint keys (audit._PG_LOCK_KEY, db._PG_START_LOCK_KEY).
 _PG_USER_LOCK_CLASS = 7_316_050
 _PG_USER_LOCK_SHARED = text(
     "SELECT pg_advisory_xact_lock_shared(CAST(:class AS integer), CAST(:key AS integer))"
@@ -148,13 +152,29 @@ def client_scope(
     return client == user.client_id
 
 
+def _plain_digit(ch: str) -> str:
+    """0 to 9 for a character of that value, of whatever script; any other character as it is."""
+    value = unicodedata.numeric(ch, -1)
+    return str(int(value)) if value in range(10) else ch
+
+
 def membership_key(body: str | None, number: str | None) -> tuple[str, str] | None:
-    """The form in which two memberships are compared for the four-eyes rule: the body and the
-    number upper-cased, keeping letters and digits only (so case, spaces and punctuation never make
-    a second identity). None when there is no usable membership."""
+    """The form in which two memberships are compared, for the four-eyes rule and for who holds one: the
+    body and the number in capital letters, keeping letters and digits only, each in its plain form. So
+    case, spaces, punctuation and accents never make a second identity, nor do the digits of another
+    script or letters of another form, such as full width (ISS-0130). None when there is no usable
+    membership."""
     if body is None or number is None:
         return None
-    key = (body.strip().upper(), "".join(ch for ch in number.upper() if ch.isalnum()))
+    # Signs go first and are not spelled out: № 990001 is 990001, not NO990001.
+    entered = "".join(ch for ch in number.upper() if ch.isalnum())
+    spelled = unicodedata.normalize("NFKD", entered).casefold().upper()  # an accent is now a sign of its own
+    # A few Arabic letters are nothing but an accent. They stay if there is nothing else, so that no membership
+    # stops being usable.
+    plain = "".join(_plain_digit(ch) for ch in spelled if ch.isalnum()) or entered
+    if len(plain) > _MEMBERSHIP_KEY_LENGTH:  # one character can stand for 15 letters; keys are only compared
+        plain = hashlib.sha256(plain.encode("utf-8")).hexdigest()
+    key = (body.strip().upper(), plain)
     return key if all(key) else None
 
 
@@ -214,18 +234,23 @@ def _membership_write(session: Session, recheck: Callable[[], None]) -> Iterator
         raise
 
 
-def backfill_membership_holders(session: Session) -> list[tuple[str, str, str]]:
-    """Give every user with a usable membership and no ``MembershipHolder`` row one (databases
-    created before ISS-0035), oldest user first. A user whose membership, normalised, is already
-    held by another user of the firm is not merged or changed: they keep their membership as entered
-    and are returned and logged as ``(tenant_id, user_id, holder's user_id)``, once per startup until
-    a partner gives them another membership (until then the firm cannot give theirs to anyone else,
-    and changing them answers 409). Safe to run repeatedly and concurrently."""
-    if is_postgres(session):
-        session.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": _PG_HOLDERS_LOCK_KEY})
-    holders = {
-        (tenant, body, key): user_id
-        for user_id, tenant, body, key in session.execute(
+def _holders_to_write(
+    session: Session,
+) -> tuple[list[str], list[MembershipHolder], list[tuple[str, str, str]]]:
+    """For ``backfill_membership_holders``: the users whose row is not the one of their membership, the rows
+    to add when those are gone, and the users who get none."""
+    usable = {}  # oldest user first
+    for user_id, tenant, body, number in session.execute(
+        select(User.id, User.tenant_id, User.membership_body, User.membership_number)
+        .where(User.membership_number.is_not(None))
+        .order_by(User.created_at, User.id)
+    ):
+        membership = membership_key(body, number)
+        if membership is not None:
+            usable[user_id] = (tenant, *membership)
+    stored = {
+        row.user_id: (row.tenant_id, row.membership_body, row.membership_key)
+        for row in session.execute(
             select(
                 MembershipHolder.user_id,
                 MembershipHolder.tenant_id,
@@ -234,41 +259,51 @@ def backfill_membership_holders(session: Session) -> list[tuple[str, str, str]]:
             )
         )
     }
-    unheld = session.scalars(
-        select(User)
-        .outerjoin(MembershipHolder, MembershipHolder.user_id == User.id)
-        .where(
-            MembershipHolder.user_id.is_(None),
-            User.membership_body.is_not(None),
-            User.membership_number.is_not(None),
-        )
-        .order_by(User.created_at, User.id)
-    ).all()
-    duplicates: list[tuple[str, str, str]] = []
-    for user in unheld:
-        key = membership_key(user.membership_body, user.membership_number)
-        if key is None:
-            continue
-        holder = holders.setdefault((user.tenant_id, *key), user.id)
-        if holder != user.id:
-            duplicates.append((user.tenant_id, user.id, holder))
-            continue
-        session.add(
-            MembershipHolder(
-                user_id=user.id, tenant_id=user.tenant_id, membership_body=key[0], membership_key=key[1]
+    holders = {key: user_id for user_id, key in stored.items() if usable.get(user_id) == key}
+    outdated = [user_id for user_id, key in stored.items() if holders.get(key) != user_id]
+    missing, twins = [], []
+    for user_id, key in usable.items():
+        holder = holders.setdefault(key, user_id)
+        tenant, body, number = key
+        if holder != user_id:
+            twins.append((tenant, user_id, holder))
+        elif stored.get(user_id) != key:
+            missing.append(
+                MembershipHolder(
+                    user_id=user_id, tenant_id=tenant, membership_body=body, membership_key=number
+                )
             )
-        )
+    return outdated, missing, twins
+
+
+def backfill_membership_holders(session: Session) -> list[tuple[str, str, str]]:
+    """Give every user with a usable membership the ``MembershipHolder`` row that belongs to it: one from before
+    ISS-0035 has none, and a row from before ISS-0130 can have a key that ``membership_key`` gives no longer.
+    Who has the right row keeps it, then the oldest user comes first.
+
+    A user whose membership another user of the firm holds is not merged or changed: they keep their access and
+    their membership as entered, have no row, and are returned and logged as ``(tenant_id, user_id, holder's
+    user_id)``, once per startup until a partner gives one of the two another membership (until then changing the
+    one without a row answers 409, unless they are given another in it). Safe to run repeatedly, concurrently and
+    beside requests; where every row is right it writes and locks nothing."""
+    outdated, missing, twins = _holders_to_write(session)
+    if is_postgres(session) and (outdated or missing):
+        session.execute(_PG_HOLDERS_LOCK)
+        outdated, missing, twins = _holders_to_write(session)
+    if outdated:
+        session.execute(delete(MembershipHolder).where(MembershipHolder.user_id.in_(outdated)))
+    session.add_all(missing)
     session.flush()
-    for tenant, user_id, holder in duplicates:
+    for tenant, user_id, holder in twins:
         log.warning(
-            "firm %s: user %s holds the same membership (however formatted) as user %s; nothing was"
-            " merged: a partner should give user %s their own membership (ISS-0035)",
+            "firm %s: user %s holds the same membership (however written) as user %s; nothing was merged, and"
+            " neither can approve what the other prepared: a partner should give one of them their own"
+            " membership (ISS-0035)",
             tenant,
             user_id,
             holder,
-            user_id,
         )
-    return duplicates
+    return twins
 
 
 def memberships_held(session: Session, tenant_id: str, user_ids: list[str]) -> set[tuple[str, str]]:
@@ -461,7 +496,7 @@ def check_membership(
         )
     holder = session.scalar(query)
     if holder is not None and holder != user_id:
-        raise MembershipTaken("this membership number already belongs to a user of the firm")
+        raise MembershipTaken(f"this membership number already belongs to user {holder} of the firm")
 
 
 def check_client(session: Session, tenant_id: str, role: Role, client_id: str | None) -> None:

@@ -34,10 +34,11 @@ from test_returns_postgres import (  # noqa: F401 - ``pg`` and ``team`` are fixt
     team,
 )
 
-from app import audit
+from app import audit, identity
 from app import db as database
 from app.db import _APPEND_ONLY, Base, init_db, make_engine, make_session_factory
-from app.models import User
+from app.identity import MembershipBody, Role
+from app.models import MembershipHolder, Tenant, User
 from app.returns import workflow
 from app.seed import seed_demo
 
@@ -377,6 +378,59 @@ def test_guards_are_put_right_one_table_at_a_time(db: Database, monkeypatch: pyt
         assert start.error() is None
     assert meanwhile.waits == [1]
     assert db.schema() == whole
+
+
+@pytest.mark.parametrize("stops_at", ["FROM membership_holders", "LOCK TABLE membership_holders"])
+@pytest.mark.parametrize("db", POSTGRES, indirect=True)
+def test_a_start_that_puts_a_membership_key_right_and_a_request_take_turns(
+    db: Database, stops_at: str
+) -> None:
+    """ISS-0130: a start finds the key of an earlier version for ICAI 990001, and a partner gives a new user that
+    number. If the start has only looked, the request goes first and the start looks again; once it is about to
+    write, the request waits. Neither ends in an error of the database."""
+    factory = make_session_factory(db.process())
+    with factory.begin() as s:
+        s.add(Tenant(id="firm-a", name="Firm A"))
+        s.flush()
+        old = User(id="old", tenant_id="firm-a", name="x", role="manager")
+        old.membership_body, old.membership_number = "ICAI", "\u096f\u096f\u0966\u0966\u0966\u0967"
+        s.add(old)
+        s.flush()
+        s.add(
+            MembershipHolder(
+                user_id="old",
+                tenant_id="firm-a",
+                membership_body="ICAI",
+                membership_key=old.membership_number,
+            )
+        )
+
+    def new_user() -> str:
+        with factory.begin() as s:
+            return identity.create_user(
+                s,
+                tenant_id="firm-a",
+                name="x",
+                role=Role.MANAGER,
+                membership_body=MembershipBody.ICAI,
+                membership_number="990001",
+                client_id=None,
+                actor="test",
+            ).id
+
+    start = Start(db, stops_at).run().until_it_stops()
+    request = Racer("request", new_user)
+    waited = _waits_for_a_lock(db.engines[0], request)
+    start.go.set()
+    assert start.error() is None
+    request.done()
+    if stops_at.startswith("FROM"):
+        assert (waited, request.error) == (False, None)
+        holder = request.value
+    else:
+        assert waited and isinstance(request.error, identity.MembershipTaken)
+        holder = "old"
+    assert db.rows("SELECT user_id, membership_key FROM membership_holders") == [(holder, "990001")]
 
 
 # -- a guard that is not as it should be -----------------------------------------------------------

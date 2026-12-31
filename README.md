@@ -44,6 +44,15 @@ see each user's id, name and role only, and client users may not see the list. `
 every user their own whole record. Demo and test modes still accept the M0 `X-Lodgr-Tenant` header
 on the pre-M3 endpoints when no `Authorization` header is sent.
 
+**One membership, one user.** In a firm, a membership belongs to one user: the professional body and the
+number, however the number is written. Capitals, spaces, punctuation and accents make no difference, nor do the
+digits of another script: 99-0001 and ९९०००१ are 990001. A second user who is given it gets `409`, which names
+the user who has it, and nobody can approve a return that was prepared under their own membership. Until
+January 2027 the digits of another script made another number. If two users of a firm have one membership from
+that time, both keep their access, but neither can approve what the other prepared, and the log names the two
+at every start ("holds the same membership"). A partner then gives one of them their own number
+(`PATCH /api/users/{id}`) or, if both are one person, revokes the tokens of one.
+
 **Capacity.** The API serves at most `LODGR_API_MAX_REQUESTS` (20) requests at once, at most
 `LODGR_API_MAX_REQUESTS_PER_USER` (8) of them one user's. A user's request beyond their share gets
 `429` with `Retry-After`, and nothing is done; beyond the total, a request waits up to
