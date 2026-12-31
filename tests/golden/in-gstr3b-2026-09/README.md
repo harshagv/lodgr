@@ -165,6 +165,7 @@ August's and October's line are not in September. `both-branches` has all 13 lin
 | 6 | Hosur Road, and the same without HSR/0103 | **unknown** | booked later, or cancelled since: 3.1(b) is 75,000.00 or 0.00 |
 | 6 | Hosur Road and the month of both, without Peenya's file | **unknown** | as above, for Peenya's 6 lines |
 | 6 | the month of both, the same without HSR/0103, and the same without PNY/0102 | **unknown** | three states of one month, not parts of it: either may have been cancelled |
+| 6 | Hosur Road and Peenya, and the same month in two halves: to 15 September, and from the 16th | **unknown**, all four named | every sale is on two files, but no file has all that another has. The halves are 3.1(a) taxable 2,50,000.00 and 62,345.60, CGST = SGST 9,900.00 and 5,611.10. With the two halves withdrawn, or the two shops: **both**, as above |
 | 7 | Hosur Road and Peenya, both with CASH/09 for the cash sales, or with no number | **unknown** | two shops, or one total and its correction. With 20,000.00 on both: one amount or two, 3,600.00 of tax |
 | 7 | a file with nothing but one cash line, rent of 15,000.00 + 1,350.00 + 1,350.00, uploaded twice | **unknown** | two shops let at one rent, or one file twice: 2,700.00 of tax. With one invoice to a registered customer in it, of any month, it can only be the same file: counted once |
 | 8 | two registers with other numbers, but signs of one sale | **unknown** | 0041 and 41; one customer, day and amount under two numbers; half the lines alike; four bills of 1,000.00 to 4,000.00 and one line of 10,000.00 |

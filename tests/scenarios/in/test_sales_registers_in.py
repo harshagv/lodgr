@@ -53,6 +53,10 @@ figure and the files are named.
 
    If any two do not fit, every figure of Table 3.1 is ``unknown``, and ``missing`` has ``document:<id>`` of each register
    that does not fit with another, in upload order, and of no other. Table 4(A)(5) does not depend on it.
+   Two registers that **each** lack documents of the other never fit, also when all of these are on third registers: the
+   month by branch and once more by half-month, in four files, where none of the four is the whole. The user was told that this
+   is rare and that withdrawing either pair solves it, and answered on 2026-12-31: "Yes, keep the table empty in that case
+   (with a flag?)".
 6. **Signs that one sale stands under two numbers** on two registers without a common document. Each of them alone is enough:
    a. two numbers of one Document Type are the same without spaces and without the zeros a group of digits begins with
       (``0041`` and ``41``; a spreadsheet takes them off);
@@ -143,6 +147,7 @@ from tests.m3_support import (
     sorted_refs,
     take_step,
     task_as,
+    withdraw_ok,
 )
 
 GOLDEN = {f["field"]: golden_figure(f) for f in expected(IN_DATASET, "gstr3b_draft.json")["figures"]}
@@ -261,8 +266,20 @@ class Clients:
         self.h.seed_client(self.firm.tenant_id, client_id, "ZZZ Narmada", "in", "29ZZZFN4321K1ZH")
         firm = replace(self.firm, client_id=client_id, files={})
         put_documents(self.h, firm, files)
+        return self._drafted(files, firm)
+
+    def _drafted(self, files: dict[str, bytes], firm: Firm) -> Drafted:
         task = request_draft(self.h, firm.preparer, firm, "GSTR-3B", "2026-09-01", "2026-09-30")
         return Drafted(files, firm, task, get_return(self.h, firm.preparer, return_id_of(task)))
+
+    def without(self, d: Drafted, names: Iterable[str]) -> Drafted:
+        """The return of ``d``, drafted again after these of its files were withdrawn."""
+        for document_id, name in d.firm.files.items():
+            if name in names:
+                withdraw_ok(
+                    self.h, d.firm.manager, d.firm.client_id, document_id, "These sales are on others too"
+                )
+        return self._drafted({name: raw for name, raw in d.files.items() if name not in names}, d.firm)
 
     def every_order(self, files: dict[str, bytes]) -> list[Drafted]:
         return [self.draft({name: files[name] for name in order}) for order in permutations(files)]
@@ -524,6 +541,23 @@ def test_two_shorter_registers_do_not_prove_the_full_one(clients: Clients) -> No
     _is_unknown(d, d.files)
     lines = [_at("no-hsr.csv", 7), _at("no-pny.csv", 7), _at("full.csv", 7, 8)]
     assert d.findings() == [_finding("not_on_every_register", *lines)]
+
+
+def test_month_in_two_sets_of_registers_is_unknown(clients: Clients) -> None:
+    """Golden: README 6. The month by branch, Hosur Road and Peenya, and once more by half, to the 15th and from the 16th. Every
+    sale is on two of the four files, but none of them has all that another has: no figure, all four named, with all their
+    lines of September. When the two halves are withdrawn, or the two branches, the return has both branches: 3.1(a)
+    3,12,345.60 / 20,000.00 / 15,511.10 / 15,511.10 / 0.00. Source: the user's decision of 2026-12-31 (item 5)."""
+    month = [line for line in BOTH if "-09-2026" in line]
+    early = [line for line in month if line.split(",")[4] <= "15-09-2026"]
+    halves = {"to-15.csv": _file(early), "from-16.csv": _file(month[len(early) :])}
+    branches = {"hosur.csv": _file(HOSUR), "peenya.csv": _file(PEENYA)}
+    for kept, withdrawn in ((branches, halves), (halves, branches)):
+        d = clients.draft(kept | withdrawn)
+        _is_unknown(d, d.files)
+        lines = [_at(name, n) for name, n, _ in _of_september(d.files)]
+        assert d.findings() == [_finding("not_on_every_register", *lines)]
+        _is_table(clients.without(d, withdrawn), TABLES["both-branches"])
 
 
 # -- registers that have only cash sales in common ------------------------------------------------
