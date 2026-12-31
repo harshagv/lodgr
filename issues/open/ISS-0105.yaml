@@ -26,6 +26,29 @@ failing_tests:
 - tests/scenarios/in/test_sales_registers_in.py::test_withdrawing_one_of_several_registers
 - tests/scenarios/in/test_sales_registers_in.py::test_return_notes_what_was_counted_once
 - tests/scenarios/in/test_sales_registers_in.py::test_drafts_from_before_registers_were_added_up_are_older
+- tests/scenarios/in/test_sales_registers_in.py::test_month_in_two_sets_of_registers_is_unknown
+- tests/scenarios/in/test_sales_registers_in.py::test_same_sales_in_another_form_are_unknown
+- tests/scenarios/in/test_sales_registers_in.py::test_same_totals_but_for_rounding
+- tests/scenarios/in/test_sales_registers_in.py::test_same_totals_as_several_others
+- tests/scenarios/in/test_sales_registers_in.py::test_lines_without_a_gstin_are_added_up_by_supply_type
+- tests/scenarios/in/test_sales_registers_in.py::test_one_sale_from_two_programs_is_unknown
+- tests/scenarios/in/test_sales_registers_in.py::test_same_totals_that_are_no_sign
+- tests/scenarios/in/test_sales_registers_in.py::test_ways_on_from_registers_with_the_same_totals
+- tests/scenarios/in/test_sales_registers_in.py::test_busy_counters_with_the_same_prices_are_added
+- tests/scenarios/in/test_sales_registers_in.py::test_fees_billed_twice_a_month_are_added
+- tests/scenarios/in/test_sales_registers_in.py::test_quarter_with_the_same_rents_each_month
+- tests/scenarios/in/test_sales_registers_in.py::test_cash_line_dated_before_the_end_of_the_month
+- tests/scenarios/in/test_sales_registers_in.py::test_branches_with_firms_and_a_few_sales_to_people_are_added
+- tests/scenarios/in/test_sales_registers_in.py::test_mistyped_gstin_is_the_same_as_none
+- tests/scenarios/in/test_sales_registers_in.py::test_what_is_no_gstin_proves_no_register
+- tests/scenarios/in/test_sales_registers_in.py::test_books_with_a_line_for_each_shop
+- tests/scenarios/in/test_sales_registers_in.py::test_books_with_a_line_for_each_day
+- tests/scenarios/in/test_sales_registers_in.py::test_sales_that_come_to_others_of_their_day_are_added
+- tests/scenarios/in/test_sales_registers_in.py::test_eight_others_and_nine_others
+- tests/scenarios/in/test_sales_registers_in.py::test_withdrawing_a_part_without_which_the_others_do_not_fit
+- tests/scenarios/in/test_sales_registers_in.py::test_document_number_in_a_finding_is_short_and_printable
+- tests/scenarios/in/test_sales_registers_in.py::test_the_advice_followed_to_its_end_gives_the_right_table
+- tests/scenarios/in/test_sales_registers_in.py::test_two_sales_that_were_counted_once_both_count_when_the_advice_is_followed
 expected: |
   Several sales registers of one month are put together by the rules in tests/scenarios/in/test_sales_registers_in.py: separate ones add up, a document on several counts once if
   all say the same of it, and where the files do not show which it is, Table 3.1 stays unknown with the registers named. The draft's task says what was found.
