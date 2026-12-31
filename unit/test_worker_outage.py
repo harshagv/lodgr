@@ -661,6 +661,21 @@ def test_a_task_that_cannot_be_given_back_keeps_no_other_waiting(
     assert len(_tracebacks(caplog)) == 1
 
 
+@pytest.mark.parametrize("length", [63, 200])  # the longest that a Kubernetes pod can have, and any
+@pytest.mark.parametrize("db", DATABASES, indirect=True)
+def test_a_worker_with_a_long_host_name_takes_tasks(
+    db: Db, length: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ISS-0098: PostgreSQL has room for 64 characters where the task keeps who took it. The process id stays, which
+    tells the workers of one host apart."""
+    monkeypatch.setattr(orchestrator.socket, "gethostname", lambda: "h" * length)
+    work = Orchestrator(make_session_factory(db.engine), db.settings, agents={**AGENTS, "intake": Intake()})
+    assert len(work.worker_id) == 64 and work.worker_id.endswith(f"h:{os.getpid()}")
+    task_id = db.add_task()
+    assert work.run_once() == task_id
+    assert db.task(task_id).status == "done"
+
+
 def test_an_error_that_is_not_the_databases_ends_the_loop(db: Db, monkeypatch: pytest.MonkeyPatch) -> None:
     def broken(*args: object, **kwargs: object) -> None:
         raise ZeroDivisionError("a bug")

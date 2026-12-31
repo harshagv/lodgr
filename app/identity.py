@@ -71,7 +71,8 @@ from enum import StrEnum
 from functools import partial
 from typing import Annotated, Any
 
-from pydantic import StringConstraints
+from pydantic import AfterValidator, StringConstraints
+from pydantic_core import PydanticKnownError
 from sqlalchemy import ColumnElement, and_, delete, false, select, text, true
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import QueryableAttribute, Session
@@ -122,10 +123,24 @@ class MembershipBody(StrEnum):
     TPB = "TPB"
 
 
+_MEMBERSHIP_NUMBER_LENGTH = 32  # characters, as every column that keeps one
+
+
+def _fits_as_stored(number: str) -> str:
+    """The length that counts is that of the number in capital letters, as it is stored: ß becomes SS (ISS-0098)."""
+    if len(number) > _MEMBERSHIP_NUMBER_LENGTH:
+        raise PydanticKnownError("string_too_long", {"max_length": _MEMBERSHIP_NUMBER_LENGTH})
+    return number
+
+
 # No format is checked (tests/m3_support.py item 1); case and surrounding spaces do not make a
 # second identity.
 MembershipNumber = Annotated[
-    str, StringConstraints(strip_whitespace=True, to_upper=True, min_length=1, max_length=32)
+    str,
+    StringConstraints(
+        strip_whitespace=True, to_upper=True, min_length=1, max_length=_MEMBERSHIP_NUMBER_LENGTH
+    ),
+    AfterValidator(_fits_as_stored),
 ]
 PersonName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 

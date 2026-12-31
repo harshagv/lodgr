@@ -253,7 +253,9 @@ class Orchestrator:
         self.factory = factory
         self.settings = settings
         self.agents = agents if agents is not None else AGENTS
-        self.worker_id = worker_id or f"{socket.gethostname()}:{os.getpid()}"
+        process = f":{os.getpid()}"
+        # Task.locked_by has room for 64 characters. Of a longer host name the end goes, not the process id.
+        self.worker_id = worker_id or socket.gethostname()[: 64 - len(process)] + process
         self.only_agents = only_agents
         self.documents = DocumentStore.open(settings)
         self.busy = False  # a task is in this worker's hands

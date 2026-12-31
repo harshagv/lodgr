@@ -680,3 +680,33 @@ def test_a_start_puts_the_keys_of_an_earlier_version_right_and_nobody_loses_acce
         "late": "990004",
         "alone": "990003",
     }
+
+
+# -- a number is as long as it is stored (ISS-0098) -------------------------------------------------
+
+
+@pytest.mark.parametrize("settings", DATABASES, indirect=True)
+def test_a_membership_number_too_long_in_upper_case_is_refused(api: TestClient, settings: Settings) -> None:
+    """It is stored in capital letters, where \u00df is SS and \u0390 three characters. PostgreSQL has room for 32 and
+    refuses more; SQLite does not look."""
+    partner = boot(settings)
+    p = bearer(partner["token"])
+    prep = add_user(api, partner["token"], "preparer")
+
+    def give(number: str, method: str) -> Any:
+        user = {"role": "manager", "membership_body": "ICAI", "membership_number": number}
+        if method == "POST":
+            return api.post("/api/users", headers=p, json={"name": "Manager (synthetic)", **user})
+        return api.patch(f"/api/users/{prep['user_id']}", headers=p, json=user)
+
+    before = api.get("/api/users", headers=p).json()
+    for number in ("\u00df" * 17, "\u00df" * 16 + "1", "\u0390" * 11):
+        for method in ("POST", "PATCH"):
+            r = give(number, method)
+            assert (r.status_code, r.json()) == (422, give("1" * 33, method).json()), ascii(number)
+        code, out, err = cli(settings, boot_argv("firm-b", number))
+        assert (code, out) == (1, "") and err.startswith("bootstrap-partner refused: ")
+    assert api.get("/api/users", headers=p).json() == before
+    for number, method, status in (("\u00df" * 16, "PATCH", 200), ("\u0390" * 10 + "12", "POST", 201)):
+        r = give(number, method)
+        assert (r.status_code, len(r.json()["membership_number"])) == (status, 32)
