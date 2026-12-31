@@ -288,6 +288,19 @@ must acknowledge." The examples are built in the tests from the documents above.
 | 3 | the purchases in two files, lines 2-4 as ever and 5-8 with their columns moved | 4(A)(5) **46,400.00 / 8,100.00 / 8,100.00 / 0.00**, as with one file | the two are the golden register |
 | 4 | a register with a column more ("Cancelled", or an empty one), one missing, or one twice | not read as a register | what its lines mean would be a guess |
 
+**Any other file Lodgr cannot read** (rules and cases: `tests/scenarios/test_documents_not_read.py`). It puts one red
+flag, `document_not_read`, on the first figure of every return of the client, 3.1(a) taxable value. The flag names the file,
+and the approver has to acknowledge it. No figure changes because of it.
+
+| | Uploaded | Draft | Why |
+|---|---|---|---|
+| 5 | the golden documents and a letter | `expected/gstr3b_draft.json` in every amount, and the flag. Without the letter, drafted again: no flag, the same version as before the letter came | nobody but a person can tell that the letter does not matter |
+| 6 | the purchases in two files: lines 2, 3, 4, 6; and lines 5, 7, 8 with a column "Cancelled" | 4(A)(5) IGST **45,000.00**, CGST = SGST **8,100.00**, and the flag. The second file has YD/26/3344 with 1,400.00, so the right IGST is 46,400.00 | the figure is as low as before this rule, but the return now says that a file is not in it |
+| 7 | the two files of 6 as they should be, the second not looked at by Intake yet | as 6; drafted again after Intake: **46,400.00**, no flag | the same is true of a file nobody has looked at |
+| 8 | the letter twice; one of the two withdrawn | the flag names both; then the one that is left | each upload is withdrawn by itself |
+| 9 | the sales register, stored as unknown by an older Lodgr; then the same file uploaded again | no figure in Table 3.1, and the flag; then the golden draft, no flag | the same bytes are now read, so nothing is missing |
+| 10 | the golden documents, with `25OOOO.OO` (letters for zeros) as the taxable value of MT-7781 on the purchase register | 4(A)(5) has **no figure** and the register is named, as before; Table 3.1 as ever, with the flag on its first figure. The four amounts entered by hand: nothing is missing any more, and the flag is still there | Lodgr knows that the file is a purchase register, but could not read it. Once amounts are entered, only the flag says so |
+
 ## Judgements a CA must confirm
 
 1. 4(A)(5) claims only ITC on which the books and GSTR-2B agree exactly; the portal would

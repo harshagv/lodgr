@@ -109,7 +109,9 @@ Interfaces (defined by Team 1 for M2; Team 3 builds them):
    came from: ``{"document_id", "locator"}`` for an uploaded document or ``{"connector",
    "locator"}`` for connector data. Locators: ``line:<n>`` for CSV (1-based physical line, the
    header is line 1); ``voucher:<n>`` for Tally XML (1-based position of the ``VOUCHER`` element in
-   the file); an RFC 6901 JSON Pointer for GSTR-2B (``/data/docdata/b2b/0/inv/1``); for Xero,
+   the file); an RFC 6901 JSON Pointer for GSTR-2B (``/data/docdata/b2b/0/inv/1``); ``file`` for a
+   whole file (only the red flag of a return about files Lodgr could not read:
+   tests/scenarios/test_documents_not_read.py); for Xero,
    ``StatementLines/<StatementLineID>``, ``BankTransactions/<BankTransactionID>`` or
    ``BankTransactions/<id>/LineItems/<index>``. Every source line in scope appears exactly once.
    (``bank`` and ``ledger_vs_feed``: a bank statement line repeated on a later upload is cited in

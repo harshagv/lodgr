@@ -426,20 +426,25 @@ def _enter(h: Harness, firm: Firm, return_id: str, amounts: dict[str, str]) -> d
 
 
 @pytest.mark.parametrize(
-    ("other", "table"),
-    [(WRONG_SALES, "3.1"), (older_gstr2b(), "4(A)(5)"), (UNREADABLE_SALES, "3.1")],
-    ids=["one-of-two-registers", "one-of-two-gstr2bs", "register-that-cannot-be-read"],
+    ("other", "table", "also"),
+    [
+        (WRONG_SALES, "3.1", {}),
+        (older_gstr2b(), "4(A)(5)", {}),
+        (UNREADABLE_SALES, "3.1", {"3.1(a).taxable_value": "document_not_read"}),
+    ],
+    ids=["one-of-two-registers", "one-of-two-gstr2bs", "register-that-is-not-read"],
 )
 def test_figures_the_document_only_made_unknown_can_be_entered_by_hand(
-    harness: Harness, other: bytes, table: str
+    harness: Harness, other: bytes, table: str, also: dict[str, str]
 ) -> None:
     """Golden: in-gstr3b-2026-09. Sources: decision 7; CLAUDE.md non-negotiable 5 and "Model guardrails" (a
     number that matches no computation is flagged red). A golden draft is drafted again after a second,
     different register or GSTR-2B arrived, or a register with an amount nobody can read, so one table is
     unknown. That document is withdrawn. With all but one of the unknown figures entered by hand it is
     still why the last is unknown, so the answer names it. With the last one entered the flag is gone
-    and the return goes through, exporting exactly those amounts, each red-flagged as untraced; the
-    approver has to acknowledge them all."""
+    and the return goes through, exporting exactly those amounts, each red-flagged as untraced, and with the red
+    flag about the document that the draft gave it (``also``: tests/m3_support.py item 6); the approver has to
+    acknowledge them all."""
     firm, _, return_id = _seeded(harness, {n: in_document(n) for n in IN_DOCS})
     [gone] = put_documents(harness, firm, {"wrong": other}).values()
     assert _draft(harness, firm.preparer, firm)["outcome"] == "unknown"
@@ -459,8 +464,9 @@ def test_figures_the_document_only_made_unknown_can_be_entered_by_hand(
     file, approval = finish(harness, firm, return_id)
     assert approval["acknowledged_flags"] == sorted(unknown)
     assert _amounts(file) == {field: f["amount"] for field, f in _golden_draft().items()} | amounts
-    exported = {f["field"]: (f["status"], f["flags"]) for f in json.loads(file)["figures"]}
-    by_hand = dict.fromkeys(unknown, ("preparer_entered", ["untraced"]))
+    exported = {f["field"]: (f["status"], sorted(f["flags"])) for f in json.loads(file)["figures"]}
+    codes = {field: [code for start, code in also.items() if field.startswith(start)] for field in unknown}
+    by_hand = {field: ("preparer_entered", sorted([*more, "untraced"])) for field, more in codes.items()}
     assert exported == dict.fromkeys(exported, ("computed", [])) | by_hand
 
 
@@ -525,15 +531,15 @@ def test_document_the_return_did_not_use_blocks_nothing(
     harness_factory: Callable[..., Harness], start_simulator: Callable[..., str], jurisdiction: str
 ) -> None:
     """Golden: in-gstr3b-2026-09 and au-bas-2026q1. Source: decisions 1 ("whose current version
-    used") and 6. Withdrawn before the review: October's sales register, a file of no known type and another client's register;
+    used") and 6. Withdrawn before the review: October's sales register and another client's register;
     in Australia the client's bank statement, which a BAS does not read (its figures come from Xero, so
     no uploaded document can block one). The return goes through review, approval and export, and is
-    exported again."""
+    exported again. (A file of no known type: tests/scenarios/test_documents_not_read.py.)"""
     if jurisdiction == "in":
         h = harness_factory()
         firm, return_id = india_draft(h)
         lines = in_document(SALES_REGISTER).splitlines(keepends=True)
-        files = {"october.csv": lines[0] + lines[-1], "scan.bin": b"\x00\x01"}
+        files = {"october.csv": lines[0] + lines[-1]}
     else:
         h = harness_factory(LODGR_SIM_URL=start_simulator(golden(AU_DATASET) / "sim"))
         firm, return_id = australia_draft(h)

@@ -179,7 +179,10 @@ Interfaces (defined by Team 1 for M3; Team 3 builds them)
      of accounts, so its coding cannot be checked; on every label the line is counted in, the
      line in ``lineage``; ISS-0039), ``tax_head_place_of_supply_mismatch`` (GSTR-3B 3.1(a): a Taxable sales-register line whose
      tax head does not fit its Place Of Supply against the State of the client's GSTIN, IGST Act
-     s.7(1)/s.8(1); on each tax column holding the line's tax, the line in ``lineage``; ISS-0038).
+     s.7(1)/s.8(1); on each tax column holding the line's tax, the line in ``lineage``; ISS-0038),
+     ``document_not_read`` (uploads of the client that Lodgr did not recognise or could not read, so nothing in them is in
+     the return; on the first figure only, known or not, the files in ``lineage``; the user's decision of 2026-12-31,
+     rules in tests/scenarios/test_documents_not_read.py).
      Never a silent number:
      every non-null ``amount`` is either equal to ``computed_amount`` or flagged.
    ``not_prepared``: the rows/labels this pass does not draft (GSTR-3B 3.1(d), 3.1.1, 3.2, 4(A)(1)-
@@ -235,10 +238,10 @@ Interfaces (defined by Team 1 for M3; Team 3 builds them)
    - **Clear a hand-set figure** (ISS-0031; human decision 2026-12-04, CLAUDE.md "Redrafting over
      hand edits"): the same PATCH with a figure entry ``{"field", "clear": true}`` (no
      ``amount``; ``note`` optional and never audited). An ``edited`` figure returns to
-     ``computed`` (amount = computed_amount, its computed lineage, no flags); a
+     ``computed`` (amount = computed_amount, its computed lineage); a
      ``preparer_entered`` figure returns to ``unknown`` (amount, computed_amount and exact_amount
-     null, no flags, no user lineage) and its ``missing`` entry is restored in the return's
-     ``missing`` (outcome ``unknown``). Clearing a figure that is not hand-set, or sending both
+     null, no user lineage) and its ``missing`` entry is restored in the return's ``missing`` (outcome
+     ``unknown``). Either has the flags that the draft gave it and no others. Clearing a figure that is not hand-set, or sending both
      ``clear`` and ``amount``, -> 422 and nothing changes. Like any edit: a new version, state
      ``draft`` only (409 otherwise), the user joins ``prepared_by``, audited as ``return.edited``
      with the user id as actor and no note text. A redraft is refused while any figure is

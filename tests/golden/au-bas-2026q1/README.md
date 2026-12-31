@@ -107,6 +107,15 @@ flag (as `gst_coding_mismatch` lines are) or makes its labels unknown; the test 
 As for in-gstr3b-2026-09: placeholders for `return_id`/`version`, labels, notice and
 `not_prepared` left out; 1B keeps its flag code.
 
+## A file Lodgr cannot read (added 2026-12-31)
+
+Decided by the user on 2026-12-31: "For any other file Lodgr can't read, show a red flag on the return that the approver must
+acknowledge." The rules and the case are in `tests/scenarios/test_documents_not_read.py`. Example 5: a letter is uploaded for
+the client of this data set. The BAS keeps every amount of `expected/bas_draft.json`; G1, its first figure, carries the red flag
+`document_not_read`, which names the file, beside the flag on 1B that is there anyway. An approver acknowledges G1 and 1B.
+A BAS takes no figure from an uploaded file, so the flag never means that one of its three figures lacks something that
+was uploaded. It says that the client sent a file nobody has looked at.
+
 ## Judgements a CPA must confirm
 
 1. The bank fee (#4) coded INPUT on an input-taxed account: whether 2.00 is claimable is the
