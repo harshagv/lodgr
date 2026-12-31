@@ -156,7 +156,7 @@ register followed by the old one gave the credit of a document that had been tak
   | ``number_written_differently`` | ok | documents that were recognised only because upper and lower case is ignored: a register row and the GSTR-2B document it is paired with (``matched``, ``amount_mismatch`` or ``gstin_mismatch``) or set aside with (``not_matched``), or the copies of a document on several registers. One finding for the run; lineage: the rows and the GSTR-2B documents of these documents, also those that are written alike. Extra key ``documents``, below |
   | ``booked_in_another_month`` | ok | invoices and debit notes of GSTR-2B that the registers have too, but dated outside the period, so that their credit is not in the figure. One finding; lineage: the rows and the GSTR-2B documents. Extra key ``documents``. Also with one register: tests/scenarios/in/test_late_invoice_in.py has the rules |
   | ``document_differs`` | unknown | one finding for each document two registers give different values. Lineage: its rows on them. Extra keys: ``gstin``, ``document_type``, ``document_number`` |
-  | ``not_on_every_register`` | unknown | documents that one register lacks, of two that have others in common and do not fit for it. One finding; lineage: their rows, on whichever of the registers they are. Its ``suggested_fix`` says what to do in each of three cases: withdraw the register that is out of date or not complete; upload the other parts where one part is beside the whole; and where the same month is there in two sets of registers, withdraw all of one set. For the last it has the words "one set" |
+  | ``not_on_every_register`` | unknown | documents that one register lacks, of two that have others in common and do not fit for it. One finding; lineage: their rows, on whichever of the registers they are. Its ``suggested_fix`` says what to do in each of three cases: withdraw the register that is out of date or not complete, on the condition below; upload the other parts where one part is beside the whole; and where the same month is there in two sets of registers, withdraw all of one set. For the last it has the words "one set" |
 - **What ``number_written_differently`` says**, so that nobody has to open a file to see it. ``documents`` has one
   entry for each of these documents: ``{gstin, document_type, register, gstr2b}``. ``register`` is the list of the
   ways the registers write the number, each once, the first uploaded register's first; ``gstr2b`` is the
@@ -166,6 +166,12 @@ register followed by the old one gave the credit of a document that had been tak
   two: correct the wrong number in the books, upload the register again and withdraw the old one. The run's
   summary has a sentence with the words "lower case" and the number of these documents, and points at
   ``register_findings``; without the finding it has no such sentence.
+- **What is said of withdrawing a register** is what tests/scenarios/in/test_sales_registers_in.py item 12 a to c says, with purchases
+  for sales: in every ``suggested_fix`` of ``register_findings`` that speaks of it, in the notes that a return has of them, and
+  in the summary of a run that is unknown because registers do not fit. A register that is lost takes its credit with it: with
+  Hosur Road's withdrawn as "the wrong one", and no corrected one there, 44,600.00 is eligible in place of 62,600.00, and the
+  return says nothing of it. For a month in two sets of registers the way is b: all of one set, as the other has every
+  purchase on it.
 - A GSTR-3B draft follows the match: 4(A)(5) is what it was with one register when the documents count
   once, and ``unknown`` with the same ``missing`` when the match is.
 - **The rules for sales registers** (ISS-0105, tests/scenarios/in/test_sales_registers_in.py), one by one. Those of its items 1,
@@ -177,12 +183,13 @@ register followed by the old one gave the credit of a document that had been tak
   - Item 3, what the same values are: not the place of supply, which the match does not read.
   - Item 4, what proves that two registers are one: any one document in common does. Every line names a registered
     supplier, so rule 46(b) speaks for each. The rule of six days is for bills to consumers, and there are none here.
-  - Item 6, signs of one sale under two numbers: not looked for. A document of GSTR-2B gives its credit once, whatever the
-    books say, and a number that GSTR-2B does not have gives none: it stays on hold and the match lists it.
+  - Item 6, signs of one sale under two numbers or in another form, and whatever item 5 says of them: not looked for. A
+    document of GSTR-2B gives its credit once, whatever the books say, and a number that GSTR-2B does not have gives none: it
+    stays on hold and the match lists it.
   - Item 8, the same file twice: always one register. The exception there is for files of cash lines.
   - Item 11, figures and lineage: as above under "Which copy counts". Which withdrawn registers flag a return is in
     tests/scenarios/test_document_withdrawal.py items 5 and 6, as before.
-  - Item 12, what a firm is told: the findings above. There is no ``perhaps_one_sale``.
+  - Item 12, what a firm is told: the findings above, and what is said of withdrawing. There is no ``perhaps_one_sale``.
 - **Two different GSTR-2B files** of one GSTIN and month are always unknown, because the portal generates one statement for
   them, so one of the two is not it.
 """
@@ -227,6 +234,7 @@ from tests.m3_support import (
     reconciled,
     request_draft,
     return_id_of,
+    says_how_to_withdraw,
     seed_firm,
     withdraw_ok,
 )
@@ -1236,6 +1244,85 @@ def test_month_in_two_sets_of_registers_is_unknown(harness: Harness) -> None:
             line_of[row]: _at(name, i)[0] for name, rows in kept.items() for i, row in enumerate(rows, 2)
         }
         _assert_golden_match(task, client.files, place)
+
+
+_YD_WRONG = ROW[5].replace("1400.00", "1440.00").replace("9177.77", "9217.77")
+WAYS_OUT: dict[str, list[tuple[dict[str, list[int | str]], dict[str, list[int | str]], str]]] = {
+    # What was uploaded, by golden lines; the corrected register, which goes up first; and the one that is then withdrawn.
+    "document_differs": [
+        # Peenya's YD/26/3344 was booked in Hosur Road's register as well, with another amount
+        (
+            {"hosur-road.csv": [2, 4, 7, _YD_WRONG], "peenya.csv": [3, 5, 6, 8]},
+            {"hosur-road-corrected.csv": [2, 4, 7]},
+            "hosur-road.csv",
+        ),
+        # an old export with another amount: all of its purchases are on the new one
+        ({"old.csv": [2, 3, 4, _YD_WRONG, 6, 7, 8], "new.csv": [2, 3, 4, 5, 6, 7, 8]}, {}, "old.csv"),
+    ],
+    "not_on_every_register": [
+        # two parts of the month that both have YD/26/3344
+        ({"1-15.csv": [2, 3, 4, 5], "15-30.csv": [5, 6, 7, 8]}, {"16-30.csv": [6, 7, 8]}, "15-30.csv"),
+        # a part beside the whole: all of its purchases are on the whole
+        ({"hosur-road.csv": [2, 4, 7], "month.csv": [2, 3, 4, 5, 6, 7, 8]}, {}, "hosur-road.csv"),
+    ],
+}
+
+
+@pytest.mark.parametrize("finding", list(WAYS_OUT))
+def test_the_advice_followed_to_its_end_gives_the_right_credit(harness: Harness, finding: str) -> None:
+    """Golden: in-reco-2026q2 README section 4w. For each finding of registers that do not fit, two ways in which a firm comes to
+    it. The advice and the summary say the three things about withdrawing, and the firm does them: it uploads the corrected register
+    first, and there is no match as long as the wrong one is there too; then it withdraws the wrong one. Or it withdraws one
+    whose purchases are all on the other. Each time it is the golden match, eligible 62,600.00. Sources: "What is said of
+    withdrawing a register" above; the user's decision of 2026-12-31."""
+    firm = seed_firm(harness, DATASET, PEOPLE_IN)
+    for n, (uploaded, corrected, wrong) in enumerate(WAYS_OUT[finding]):
+        harness.seed_client(firm.tenant_id, f"in-reco-advice-{n}", "ZZZ Narmada", "in", "29ZZZFN4321K1ZH")
+        client = replace(firm, client_id=f"in-reco-advice-{n}", files={})
+
+        def upload(held: dict[str, list[int | str]], client: Firm = client) -> dict[str, str]:
+            registers = {
+                k: _register([ROW[x] if isinstance(x, int) else x for x in v]) for k, v in held.items()
+            }
+            return put_documents(harness, client, registers)
+
+        def match(client: Firm = client) -> dict[str, Any]:
+            return reconciled(harness, client, "gstr2b_itc", ("2026-09-01", "2026-09-30"))
+
+        put_documents(harness, client, {GSTR2B: document_bytes(DATASET, GSTR2B)})
+        ids = upload(uploaded)
+        task = match()
+        assert task["outcome"] == "unknown", f"decided without a person: {task['summary']}"
+        found = task["result"]["data"]["register_findings"]
+        assert finding in {f["finding"] for f in found}
+        for said in (task["summary"], *(f["suggested_fix"] for f in found)):
+            says_how_to_withdraw(said)
+        if corrected:
+            ids |= upload(corrected)
+            assert match()["outcome"] == "unknown", "the wrong register is still there"
+        withdraw_ok(harness, client.manager, client.client_id, ids[wrong], "See the finding")
+        left = {name: lines for name, lines in {**uploaded, **corrected}.items() if name != wrong}
+        place = {int(x): _at(name, i)[0] for name, lines in left.items() for i, x in enumerate(lines, 2)}
+        _assert_golden_match(match(), client.files, place)
+
+
+def test_texts_of_a_match_that_is_made_say_how_to_withdraw(harness: Harness) -> None:
+    """Golden: in-reco-2026q2 README section 4m. The register and a copy with the numbers in small letters: the golden figures, two
+    findings of the match and two notes on the return, which whoever signs reads. Where one of these texts speaks of withdrawing
+    a register, it says the three things about it. Source: "What is said of withdrawing a register" above."""
+    firm = seed_firm(harness, IN_DATASET, PEOPLE_IN)
+    registers = {"first.csv": _register(SEPTEMBER), "small.csv": _register(_in_small_letters(*range(2, 9)))}
+    others = {name: in_document(name) for name in (SALES_REGISTER, GSTR2B)}
+    put_documents(harness, firm, registers | others)
+    task = request_draft(harness, firm.preparer, firm, "GSTR-3B", "2026-09-01", "2026-09-30")
+    notes = get_return(harness, firm.preparer, return_id_of(task))["notes"]
+    found = reconciled(harness, firm, "gstr2b_itc", ("2026-09-01", "2026-09-30"))["result"]["data"]
+    texts = [f["suggested_fix"] for f in found["register_findings"]] + [note["message"] for note in notes]
+    assert len(texts) == 4
+    speaking = [text for text in texts if "withdraw" in text.lower()]
+    assert len(speaking) >= 2, "each of the two on the number does"
+    for text in speaking:
+        says_how_to_withdraw(text)
 
 
 @pytest.mark.parametrize("saved_again", [False, True], ids=["one-register", "saved-again"])
