@@ -51,8 +51,9 @@ notes: |
   A guard passes today: the same bodies with ordinary text are accepted.
 
   FIXER-79 (2026-12-31): the code is in the commit of ISS-0070, one branch below this one; what was built and checked for both is noted there. For this issue:
-  - The app has a handler of its own for invalid requests (app/storable.py refused): type, loc and msg of each error, never input or ctx. So the errors of a
-    body do not repeat its values, on any route, and the answer cannot fail for what it holds.
+  - The app has a handler of its own for invalid requests (app/storable.py refused): type, loc and msg of each error, never input or ctx. So the answer cannot
+    fail for what a body holds. It repeats nothing of what this issue is about. Where a check of ours says what is wrong (an unknown type of task, an unknown
+    figure, a lodged period in other digits), its words can still name what was sent (found in review, only the sender sees it).
   - Before the schemas see a body, half of a character, NaN, Infinity, 1e999 and lists or objects more than 100 deep are 422 with the name of the field. The deepest
     body that a route accepts has four levels. Of what is too deep only the outermost name is said.
   - ALSO 422 NOW, and 400 before: bytes that are not UTF-8 (an emoji cut in the middle of its bytes), a body too deep for Python to read (between 5,000 and 20,000

@@ -72,8 +72,10 @@ reverse proxy in front must allow at least this limit and the upload's 25 MB + 6
 
 **What a body cannot hold.** A NUL character, half of a character (an emoji cut in two), a number that JSON does
 not have (`NaN`, `Infinity`, `1e999`), or lists and objects nested more than 100 deep: on every route the answer is
-`422`, whatever the database, and nothing is done. It names the field and does not repeat what was refused. The
-errors of any invalid body have `type`, `loc` and `msg`; since December 2026 no longer `input` and `ctx`.
+`422`, whatever the database, and nothing is done. It names the field and does not repeat what was refused.
+Any other error in the form of a body has `type`, `loc` and `msg`; since December 2026 no longer `input` and `ctx`.
+What a route checks after that, such as the type of a task or the name of a figure, it answers in its own words,
+and those can name what was sent.
 
 **Logs.** PAN, Aadhaar, TFN and bank account numbers and API tokens are masked in all that the API server
 and the worker write: the line of each request, errors and warnings, also in lower case, with other spaces or
