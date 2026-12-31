@@ -53,3 +53,14 @@ notes: |
 
   TEAM 1 HAS RULED (2027-01-01): item 4 of tests/m2_support.py, "What Tally really writes", with golden files (in-reco-2026q2, README section 6). One fixer builds ISS-0118, 0119 and 0120
   together. The tests named above come to main with the fix.
+
+  FIXER-84 (2027-01-01, branch fix/ISS-0118-what-tally-writes): built with ISS-0119 and ISS-0120.
+  - app/xml_files.py is the one place where an XML file goes to the parser, for Intake, for the reader of an upload and for the connector's answer. A file that the parser reads is not touched. If it stops at a character
+    that XML 1.0 does not have, it gets the file once more, in UTF-8 and with one U+FFFD in the place of each. In a CDATA section, a comment or an instruction a reference is only text and stays.
+  - An encoding that Python does not have makes a file unreadable, not the task fail. An ENVELOPE with a VOUCHER is an export if every HEADER/STATUS in it is 1; an empty one is not 1.
+  - REVISIONS["bank"] is 4: a stored export with another STATUS gave figures and now makes the run unknown, and an answer of the connector that could not be read now gives figures.
+  - Two unit cases stated the old rule, tally_without_request and tally_header_not_under_root (unit/test_document_formats.py): both files are exports now.
+  CHECKED: 297,144 random exports beside the code before, and 1,785,176 damaged files with the parser as the judge: no difference. The orchestrator: 152,000 random files against a reader of its own, character by
+  character: the same, and no file that was read before is read otherwise. 25 MB: a file that was read takes the time and memory it took; one full of references 2.2 s. 34 of 36 wrong builds are caught; the two others
+  are a revision that is not raised (no test can tell) and one that breaks no rule.
+  LEFT: no file and no answer of a real Tally was tried, and the connector stays unverified. ISS-0148 (memory) is older than this.

@@ -1,0 +1,33 @@
+id: ISS-0145
+title: 'A sales or purchase register whose dates have day and month exchanged gives a figure that is far too low: every line up to the 12th of the month leaves the return, and nothing says so'
+kind: bug
+milestone: M3
+failing_tests:
+- tests/scenarios/in/test_register_dates_in.py::test_lines_with_day_and_month_exchanged_are_never_left_out_in_silence
+expected: |
+  Lines that fall out of the period because the file has the month first are not left out without a word: what the draft says or asks then is Team 1's rule, which the user sees first.
+actual: |
+  On 38d9831 through the API, September 2026. In each file the date is written MM-DD-YYYY where the day is 12 or less, as a spreadsheet set to the United States saves what it took for a date; the others stay as
+  they were (the program could not read them as dates).
+                                             the file as it is                                  with the dates exchanged
+    Hosur Road's sales register, 3.1(a)      2,20,000.00 / 20,000.00 / 7,200.00 / 7,200.00      20,000.00 / 0.00 / 1,800.00 / 1,800.00
+    golden purchase register, 4(A)(5)        46,400.00 / 8,100.00 / 8,100.00                    1,400.00 / -900.00 / -900.00
+  The second draft is ok, with no note, no flag and nothing in missing. In the first, tax of 30,800.00 is not on the return.
+suspected_root_cause: |
+  app/returns/gstr3b.py Sources.sales() (:286) and app/reconcile/gstr2b_itc.py _register_rows() (:719) keep the lines dated in the period and do not count the others. 05-09-2026 and 09-05-2026 are both dates, so
+  no reader can tell from one line.
+related:
+- ISS-0105
+- ISS-0122
+- ISS-0126
+severity: high
+needs_human: true
+claimed_by: null
+attempts: []
+notes: |
+  Found by Team 1 while it wrote the rules of ISS-0122 and ISS-0123 (2027-01-01), reproduced by the orchestrator. Not a duplicate: ISS-0126 would list on the return what was left out, for who reads the list;
+  ISS-0122 is about lines that a quotation mark hides.
+  SEVERITY high, by agents/team2.md: a tax figure that is too low, in silence. For purchases it is the credit that is too low.
+
+  ROUTE: Team 1 (at work since 2027-01-01, branch tests/2027-01-01-register-dates). THE USER SEES THE RULE BEFORE ANYTHING IS MERGED OR BUILT, as it decides when a tax figure is given. The id above is NOT YET WRITTEN.
+  Then a fixer, in app/returns/sales_register.py, app/reconcile/gstr2b_documents.py and the two places above; not beside ISS-0122, ISS-0127 or ISS-0137. REVISIONS go up (GSTR-3B and gstr2b_itc).

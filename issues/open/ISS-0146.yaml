@@ -1,0 +1,39 @@
+id: ISS-0146
+title: 'Bank statements, both countries: two stray quotation marks take lines out of a statement, and if the first line is among them the run is ok, with a wrong opening balance and booked payments called missing'
+kind: bug
+milestone: M2
+failing_tests:
+- tests/scenarios/in/test_bank_reco_in.py::test_a_stray_quotation_mark_never_hides_a_bank_line
+expected: |
+  The run is unknown and names the statement and the line, or no line is lost.
+actual: |
+  On 38d9831 through the API, July 2026, with a ditto mark (a single quotation mark) as the narration of two lines. All from the first mark to the second is then one narration.
+    INDIA, golden in-reco-2026q2     outcome     bank lines    opening balance      bank net movement
+      as it is                       ok          5             5,00,000.00          19,989.50
+      marks on the lines 1 and 2     ok          4             6,18,000.00          -98,010.50
+      marks on the lines 1 and 5     ok          1             5,20,579.50          -590.00
+      marks on two later lines       unknown, "Statement balances do not run on from ... to ...", for each such pair
+    AUSTRALIA, golden au-reco-2026q1
+      as it is                       ok          4             20,000.00            3,938.00
+      marks on the lines 1 and 2     ok          3             25,500.00            -1,562.00
+      marks on the lines 1 and 4     ok          1             23,960.00            -22.00
+      marks on the lines 2 and 3     unknown, the balances do not run on
+  statement_findings is empty in the runs that are ok. They list the lost lines as payments that the bank does not have, with the advice for that. With the statement of the month before (India, August, marks on the
+  lines 1 and 2) the run is ok as well, but names the gap: balances_do_not_run_on.
+suspected_root_cause: |
+  parse_statement() in app/reconcile/bank_statement_in.py (:41) and in app/reconcile/ledger_vs_feed_sources.py (:111) take what csv.reader gives, and a cell may run over lines. The running balance shows the gap (ISS-0057),
+  but nothing comes before the first line of the first statement.
+related:
+- ISS-0057
+- ISS-0108
+- ISS-0122
+severity: low
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  Found by Team 1 with ISS-0122 (2027-01-01), reproduced by the orchestrator, who added the other places and Australia. Not a duplicate: ISS-0122 is about registers.
+  SEVERITY low: a bank's own export has no ditto marks, no tax figure rests on it, and beside the statement of the month before the gap is named. It takes a file that somebody has edited, and the mark on its first line.
+
+  ROUTE: Team 1 first (one rule for both countries, tests/scenarios/au/test_ledger_vs_feed_au.py "The bank statements"; that of ISS-0122 looks for the types of a register, which a statement does not have), then a fixer.
+  The id above is NOT YET WRITTEN. Not beside ISS-0103, ISS-0110 or ISS-0111. REVISIONS go up (bank and ledger_vs_feed).

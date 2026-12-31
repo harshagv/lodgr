@@ -1,0 +1,31 @@
+id: ISS-0148
+title: 'One XML upload of 25 MB can take 1.2 GB of a worker''s memory: the parser builds the whole tree, however many elements a file has and however deep they are in each other'
+kind: bug
+milestone: M2
+failing_tests:
+- tests/scenarios/in/test_tally_exports_in.py::test_a_file_with_more_elements_than_any_export_is_unknown
+expected: |
+  No upload takes much more memory than an ordinary export of its size. A file with more elements, or more of them in each other, than any export has is unknown, like any other file that cannot be read.
+actual: |
+  On 38d9831, app.document_formats.classify alone, files of 25 MB, memory more than before the call:
+    an ordinary Tally export                          0.7 s      220 MB
+    6.2 million empty elements side by side           2.6 s      660 MB
+    3.6 million elements, each inside the last        2.1 s    1,190 MB
+  The two last ones end as unknown. ISS-0118 changes none of the three.
+suspected_root_cause: |
+  Content.xml in app/document_formats.py hands the whole file to the parser, and only the size of the file is limited. Since ISS-0118 app/xml_files.py is the one place.
+related:
+- ISS-0111
+- ISS-0117
+- ISS-0118
+severity: medium
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  Found by fixer-84 with ISS-0118 (2027-01-01), measured again by the orchestrator. Not a duplicate: ISS-0117 is about the API's bodies, ISS-0111 about many statements.
+  SEVERITY medium: a client user may upload, and a worker in a container of 1 GB is killed by one such file. Its task then goes to the next worker, until its attempts are used up. No figure and no data of another
+  firm is touched.
+
+  ROUTE: Team 1 first (one line in item 4 of tests/m2_support.py, and the case), then a fixer: a limit on the elements and on their nesting in app/xml_files.py. An ordinary export has about 50 bytes for each element, so
+  500,000 in 25 MB, and a nesting of 8: fixer-84 proposes 2.5 million and 100. The id above is NOT YET WRITTEN. No figure changes, so no revision goes up.

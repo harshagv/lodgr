@@ -19,7 +19,7 @@ related:
 - ISS-0101
 severity: low
 needs_human: false
-claimed_by: null
+claimed_by: fixer-85
 attempts: []
 notes: |
   Found by Team 2 (2027-01-01), reading the queue after ISS-0079. Not a duplicate: ISS-0101 is about a task whose worker is still at work, this is about one whose worker is gone.

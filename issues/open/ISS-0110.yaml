@@ -28,7 +28,7 @@ related:
 - ISS-0136
 severity: low
 needs_human: false
-claimed_by: null
+claimed_by: fixer-86
 attempts: []
 notes: |
   Named by fixer-73 (ISS-0057), older than that fix; 2 and the counts by Team 2 (2026-12-31). Not a duplicate: ISS-0103 corrects what README promises about the place of a gap; this is about naming a

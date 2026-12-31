@@ -1,0 +1,32 @@
+id: ISS-0147
+title: 'India bank reconciliation: two exports of the same Tally books that differ in their bytes count every voucher twice, and the run then calls right entries duplicates'
+kind: bug
+milestone: M2
+failing_tests:
+- tests/scenarios/in/test_bank_reco_in.py::test_the_same_books_exported_twice_count_once
+expected: |
+  Vouchers that two exports have in common count once, as for bank statements (ISS-0057) and registers (ISS-0063, ISS-0105); or the run says that two exports have the same vouchers and asks for one to be withdrawn.
+actual: |
+  On 38d9831 through the API, golden in-reco-2026q2, July 2026, the day book uploaded twice:
+                                              outcome    book entries    books net movement    mismatches
+    byte for byte the same                    ok         4               20,579.50             a payment that clears later, and the bank's charges
+    once with other line ends                 ok         8               41,159.00             those, 3 entries as duplicate, and one as missing_in_bank
+  The advice for a duplicate is "Confirm it was entered twice and cancel the duplicate voucher." It was entered once.
+suspected_root_cause: |
+  app/reconcile/bank.py _inputs() (:206) leaves out only exports with the same bytes, and _book_entries() adds up the vouchers of all others.
+related:
+- ISS-0057
+- ISS-0063
+- ISS-0118
+- ISS-0121
+severity: low
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  Found by Team 1 with ISS-0118 (2027-01-01), reproduced by the orchestrator. Not a duplicate: ISS-0063 and ISS-0105 settled it for registers.
+  SEVERITY low: no figure of a return rests on it, and each entry counted twice is named. It becomes likelier once ISS-0118 is built: a firm whose export was unknown uploads it again, and a longer one a month later.
+  THE WAY OUT TODAY: withdraw one of the two.
+
+  ROUTE: Team 1 first: what makes two vouchers one (Tally gives each a GUID and a MASTERID or VCHKEY; a hand-made export has none), and what a run says when a voucher differs between two exports. Then a fixer.
+  The id above is NOT YET WRITTEN. REVISIONS["bank"] goes up.

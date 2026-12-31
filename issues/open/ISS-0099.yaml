@@ -24,7 +24,7 @@ related:
 - ISS-0075
 severity: low
 needs_human: false
-claimed_by: null
+claimed_by: fixer-85
 attempts: []
 notes: |
   Named by fixer-68 in ISS-0075, tried by Team 2 (2026-12-31). Older than ISS-0075. Not a duplicate.

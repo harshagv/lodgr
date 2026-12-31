@@ -29,3 +29,8 @@ notes: |
   ROUTE: a fixer. READY, Team 1 need write nothing; the id is NOT YET WRITTEN (unit/, rename freely, then update this list).
   FOR THE FIXER: the role is read again under the lock on purpose (it may be taken away in between). Keep that, and ask before the lock as well. Each refusal is an event in the audit log (ISS-0042), also for
   an id that nothing has; that stays.
+
+  FROM FIXER-83 (2027-01-01, in ISS-0117): the role is no dependency of the four other routes. They ask for it in app/returns/workflow.py, _locked_return(), before the lock and again after it. So on all six a wrong
+  body is answered 422 before the role is looked at. A dependency like _withdrawer() in app/api.py would put the role first on the four. On approve and exports a refusal is written into the audit log with the version
+  that the body names (ISS-0042), and a body that was not read has none.
+  RECOMMENDED: leave these two as they are, the body first, so that every refusal in the log still names its version. COST: a client user with a wrong body reads there what is wrong with it, and not 403.

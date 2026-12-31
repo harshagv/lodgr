@@ -27,7 +27,7 @@ related:
 - ISS-0124
 severity: low
 needs_human: false
-claimed_by: null
+claimed_by: fixer-86
 attempts: []
 notes: |
   Left by fixer-70 in ISS-0090; measured again by Team 2 (2026-12-31), who added the 28 days. Not a duplicate: ISS-0090 was about the search between long files.

@@ -17,7 +17,7 @@ related:
 - ISS-0098
 severity: low
 needs_human: false
-claimed_by: null
+claimed_by: fixer-85
 attempts: []
 notes: |
   Found by a reviewer of ISS-0070 (2026-12-31, BR-4), reproduced by Team 2 (2027-01-01). Not a duplicate: ISS-0035 was about punctuation.

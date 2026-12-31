@@ -27,7 +27,7 @@ related:
 - ISS-0110
 severity: low
 needs_human: false
-claimed_by: null
+claimed_by: fixer-86
 attempts: []
 notes: |
   1 by fixer-71 (ISS-0095), checked by Team 2 (2026-12-31); 2 by fixer-71, from ISS-0093. In one issue, as both are texts of one table and one change of README.

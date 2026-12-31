@@ -34,3 +34,5 @@ notes: |
 
   TEAM 1 HAS RULED (2027-01-01): item 4 of tests/m2_support.py, "What Tally really writes", with golden files (in-reco-2026q2, README section 6). One fixer builds ISS-0118, 0119 and 0120
   together. The tests named above come to main with the fix.
+
+  BUILT by fixer-84 with ISS-0118 (2027-01-01); its note is there.
