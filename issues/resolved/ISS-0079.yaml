@@ -71,3 +71,19 @@ notes: |
   On SQLite, which is for the demo, 0.4 ms with statistics and 78 without; nothing in Lodgr makes them there. NO INDEX is needed. One on
   (tenant_id, status) would make it 0.4 ms there as well, but init_db adds no index to a table that exists.
   LEFT: Team 2's second use, a list of tasks to find matches of an older computation, as Team 1 says above.
+resolved_on: 2027-01-01
+resolved_by_commit: a481bcc01006ed6d87a32fa3f0ed3c052a01bb18
+resolution: |
+  Fixed in a481bcc (fixer-77); the rule and the tests are Team 1's.
+
+  TEAM 2 (2027-01-01): full runs on 8b0525d: acceptance 1,283 passed / 42 failed on SQLite and on PostgreSQL, the same tests: 2 of ISS-0038 and 40 of the rules accepted on 2027-01-01 that are not built yet
+  (ISS-0113 to ISS-0116); unit 3,633 passed, PostgreSQL unit 223 passed. Both ids of failing_tests pass on both databases.
+  CHECKED through the API (SQLite): two drafts asked for and no worker: GET /api/queue says waiting 2 and since when, running 0; after a worker has been at work 0, null, 0. A viewer may ask, a client user is
+  answered 403.
+  WHAT IT MEANS: the firm's staff see that nobody works on their tasks, and since when. Before Lodgr sends a digest or an alert by itself, something has to look at this answer: see SEVERITY above.
+
+  WHERE THE REST WENT:
+  - "Team 2's second use, a list of tasks to find matches of an older computation": no issue of its own. ISS-0135 (the return names its draft's task) has the part that a reviewer needs, and says that a list
+    belongs to the web interface of M6.
+  - Found while checking: a task that was lost with its worker is taken up again only when the queue is empty. ISS-0139.
+  LEFT: nothing.

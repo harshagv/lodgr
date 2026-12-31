@@ -1,12 +1,13 @@
 id: ISS-0083
-title: An ABN that begins with 0 is accepted, though none can exist; the Health Check looks it up, and one TFN in 89 behind "01" to "09" stays readable as if it were part of an ABN
+title: 'An ABN that begins with 0 and a GSTIN with the State code 00 are accepted, though none can exist: the Health Check looks them up, and one TFN in 89 behind "01" to "09" stays readable as if it were part of an ABN'
 kind: bug
 milestone: M1
 failing_tests:
 - unit/test_identifiers.py::test_an_abn_does_not_begin_with_zero
+- unit/test_identifiers.py::test_a_gstin_does_not_begin_with_00
 expected: |
   Eleven digits that begin with 0 are no ABN: the Health Check says "invalid" and asks nobody, and the masker does not
-  leave them readable as one.
+  leave them readable as one. A GSTIN begins with the code of a State, and 00 is none: "invalid" as well.
 actual: |
   On main 807fc9d, with check-digit code of my own beside the app's:
   - app/identifiers.py abn_is_valid takes 00900000022. The method subtracts 1 from the first digit, so a 0 counts as -1,
@@ -16,13 +17,16 @@ actual: |
   - MASKING: a TFN behind two digits that begin with 0 ("05 876 543 ...": a number in a list, a month) stays whole in
     1,131 of 100,000. It is part of the "two digits and a TFN that pass for an ABN" which the user accepted in ISS-0077
     because nothing tells the two apart. Here something does.
+  - GSTIN (8b0525d, through the API): a client with 000000000000000 is looked up and reported "unknown, no record found"; 290000000000000 is "invalid, fails format or check digit; not looked up".
+    Every number that begins with 00 and has the right check character is taken, 2,000 of 2,000 tried. Programs write fifteen zeros where a customer has no GSTIN.
   - NOT AFFECTED: creating a client. Nothing there checks an ABN: there is no route for it, and app/seed.py stores
     registration_id as it is. After a word for a bank account eleven digits are masked anyway.
 suspected_root_cause: |
-  app/identifiers.py _ABN (:18): ^[0-9]{11}$ allows a 0 in front. app/masking.py _PUBLIC (:437) and
+  app/identifiers.py _ABN (:18): ^[0-9]{11}$ allows a 0 in front, and _GSTIN (:17) any two digits. app/masking.py _PUBLIC (:437) and
   app/agents/health_check.py SCHEMES (:109) use abn_is_valid.
 related:
 - ISS-0077
+- ISS-0105
 severity: low
 needs_human: false
 claimed_by: null
@@ -45,3 +49,8 @@ notes: |
   and a case for the masker in unit/test_masking_side_by_side.py.
   FOR THE FIXER, tried on a throwaway copy (not committed): ^[1-9][0-9]{10}$. All 2,165 unit tests and the canaries
   pass, tests/scenarios/au gives what it gives without the change, and none of 30,000 TFNs behind such a pair stays whole.
+
+  THE GSTIN was found by fixer-78 (2027-01-01) on the function, and tried through the API by Team 2. The rule "two digits that are not 00" is Team 1's, in the contract of ISS-0105 (item 4a), for customers in a sales
+  register; app/returns/sales_register.py registered_customer (:67) asks it by itself. FOR THE FIXER: ask it in gstin_is_valid(), then that second question can go. Whether other codes that no State has (45, say) are
+  refused too needs a list with a source, so not here.
+  TEAM 2 (2027-01-01, main 8b0525d): the ABN is as described, and the line references are right. READY for a fixer. Not side by side with ISS-0113 (app/returns/sales_register.py).

@@ -12,7 +12,7 @@ actual: |
   both 200 for all 40. In the log: IntegrityError, duplicate key value violates unique constraint "client_profiles_pkey".
   Nothing is stored or audited of the refused one, and the other one is complete. Sent again it is 200.
 suspected_root_cause: |
-  app/api.py put_client_profile (:1023) looks for the row and adds one when there is none, with nothing between two requests that both find none.
+  app/api.py put_client_profile (:1095) looks for the row and adds one when there is none, with nothing between two requests that both find none.
 related:
 - ISS-0003
 - ISS-0049
@@ -33,3 +33,6 @@ notes: |
   FOR THE FIXER, tried on a throwaway copy (not committed): lock the client's row before looking (with_for_update(key_share=True) on PostgreSQL); 120 pairs, all
   200. No cycle, by reading: who holds a client's row goes on to the return and the audit chain, and nobody who holds one of those waits for a client. The same lock puts two
   changes of one profile in the order of their audit events.
+
+  TEAM 2 (2027-01-01, main 8b0525d): tried again on PostgreSQL with 25 clients: one of the two is 500 for 24 of them. The line reference is updated. READY. Not side by side with ISS-0117, ISS-0129 or ISS-0131
+  (app/api.py).

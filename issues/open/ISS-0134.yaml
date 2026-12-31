@@ -1,0 +1,37 @@
+id: ISS-0134
+title: 'Sales registers that do not fit: the finding does not name the documents in common that made them one register, and where every line differs there is a finding for each, 21 MB for 20,000 lines'
+kind: bug
+milestone: M3
+failing_tests:
+- tests/scenarios/in/test_sales_registers_in.py::test_the_finding_names_what_the_registers_have_in_common
+- unit/test_sales_registers.py::test_findings_of_one_kind_have_a_limit
+expected: |
+  Who reads the findings can put the registers right. For that they have to see why Lodgr takes two files for one register (how many documents both have, and type and number of the first few), and a list that
+  a person can read: beyond some number of findings of one kind, the number of the rest.
+actual: |
+  On 8b0525d through the API, September 2026:
+  1. Hosur Road's first bill (HSR/0101) is also on Peenya's register by mistake. not_on_every_register lists the other ten lines of the two files and says they "are on only one of two sales registers that were
+     taken for one, because they have other documents in common". HSR/0101, the one line that is wrong, is not named.
+  2. Two registers with the same lines, one with "29" and one with "29-Karnataka" as the place of supply: one document_differs for each line.
+       lines in each     findings     the answer of GET /api/tasks/{id}
+                 100          100          0.1 MB
+               2,000        2,000          2.1 MB
+              20,000       20,000         21.2 MB
+suspected_root_cause: |
+  app/returns/sales_registers.py: _compare() (:105) drops the documents in common once they have proved the register (_Misfit has no place for them), and register findings are made one for each entry of
+  differing, without an end.
+related:
+- ISS-0105
+- ISS-0106
+- ISS-0115
+severity: low
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  1 by a reviewer of ISS-0105 (W4) and by Team 1 (2026-12-31), 2 by fixer-78; both reproduced by Team 2 (2027-01-01). Not a duplicate: ISS-0105 left both.
+  SEVERITY low, wording: the outcome is right in both, no figure is given and both files are named.
+
+  ROUTE: Team 1 first, one sentence and one case in item 12 of the contract (tests/scenarios/in/test_sales_registers_in.py): what is in common, and how many findings of a kind are listed. RECOMMENDED: the
+  first 100, and the number of the rest in the text of the last. Then a fixer. Both ids are NOT YET WRITTEN.
+  "29" and "29-Karnataka" are one place to a person. That they differ here is Team 1's rule for ISS-0105 (a difference is named, not explained away), and is not asked again.

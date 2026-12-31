@@ -1,0 +1,36 @@
+id: ISS-0140
+title: 'A firm cannot get its audit log out of Lodgr: CLAUDE.md wants it "Exportable for peer review and quality-control reviews", and neither the API nor the command line gives one entry of it'
+kind: feature
+milestone: M3
+failing_tests:
+- tests/scenarios/test_audit_log_export.py::test_a_firm_exports_its_own_log
+expected: |
+  CLAUDE.md, "Audit trail": "hash-chained, append-only log of every agent action, prompt, model version, rule-pack version, input document hash and human decision. Exportable for peer review and quality-control
+  reviews." So a partner can hand a reviewer the entries of the firm for a period, or for one return, as a file.
+actual: |
+  On 8b0525d, a firm with 45 entries. GET /api/audit/verify is the only route about the log and answers {"ok": true, "events": 45}. /api/audit, /api/audit/events and /api/audit/export are 404, and python -m app has
+  no command for it. Who approved and exported a return stands on the return. Refused approvals and exports (ISS-0042), changes of users and roles, tokens and withdrawals before the return can be read
+  only in the database, as README says ("Nothing in Lodgr lists the entries yet").
+suspected_root_cause: |
+  Not built. app/audit.py writes and verifies, app/api.py audit_verify() (:1219) gives the result and the count.
+related:
+- ISS-0034
+- ISS-0042
+- ISS-0096
+- ISS-0132
+- ISS-0133
+severity: low
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  Left open by ISS-0096 ("a build of its own and not part of this"), where fixer-79 and Team 2 named it; filed on its own when that was resolved (Team 2, 2027-01-01). Not a duplicate, and in no plan
+  (docs/M6-PLAN.md does not name it).
+  SEVERITY low: nothing is wrong or lost, and the log is there. It has to be there before the first firm uses Lodgr for a real peer review.
+
+  ROUTE: Team 1 first: who may, for which period or return, which fields, and which file. Then a fixer. It can wait behind every open bug. The id is NOT YET WRITTEN.
+  FOR TEAM 1, proposed: a partner or manager, as for verify (ISS-0034); the entries of the firm alone, as JSON and as CSV; the export is itself an entry of the log.
+  TO WATCH:
+  - The log is one chain for all firms, so a reviewer cannot recompute it from one firm's entries. The file can carry the answer of verify and the newest anchor, and must not promise more.
+  - The random salt in the entry of an export must not be in the file, or a firm can test again what other firms did in between (ISS-0034, 319dc3b). The same goes for sequence numbers and for hashes of
+    entries without a salt: with them the gaps between a firm's entries tell how busy the others are.

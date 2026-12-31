@@ -1,0 +1,59 @@
+id: ISS-0115
+title: 'Purchase registers: an old register uploaded after the corrected one counts, so Table 4(A)(5) takes the credit of a document that was taken out, and nothing says so'
+kind: bug
+milestone: M2
+failing_tests:
+- tests/scenarios/in/test_itc_match_in.py::test_register_that_lacks_a_document_of_another_is_unknown
+- tests/scenarios/in/test_itc_match_in.py::test_only_registers_that_do_not_fit_are_named
+- tests/scenarios/in/test_itc_match_in.py::test_longer_register_saved_again_does_not_outvote_the_shorter
+- tests/scenarios/in/test_itc_match_in.py::test_register_uploaded_once_more_settles_nothing
+- tests/scenarios/in/test_itc_match_in.py::test_old_register_beside_the_corrected_one_leaves_table_4_empty
+- tests/scenarios/in/test_itc_match_in.py::test_month_and_its_halves_in_every_order
+- tests/scenarios/in/test_itc_match_in.py::test_register_that_makes_others_fit_flags_the_return_when_it_is_withdrawn
+- tests/scenarios/in/test_itc_match_in.py::test_month_in_two_sets_of_registers_is_unknown
+- tests/scenarios/in/test_itc_match_in.py::test_the_advice_followed_to_its_end_gives_the_right_credit
+- tests/scenarios/in/test_itc_match_in.py::test_texts_of_a_match_that_is_made_say_how_to_withdraw
+- tests/scenarios/test_results_of_older_logic.py::test_a_ruled_change_of_a_figure_raises_the_number[purchase-registers-that-do-not-fit]
+expected: |
+  "Every two registers must fit, in one of three ways. The order in which they were uploaded never matters" (docstring of tests/scenarios/in/test_itc_match_in.py, "Several purchase registers"): they
+  have no document in common; or they have the same ones; or one is a part of the other, and what it lacks is on a third register. If any two do not fit, the match and Table 4(A)(5) have no
+  figure, and missing names the registers that do not.
+actual: |
+  On 8b0525d through the API, golden in-gstr3b-2026-09, September 2026. "Old" is the golden purchase register, "corrected" the same without YD/26/3344 (IGST 1,400.00):
+                                     outcome    4(A)(5) IGST    said
+    corrected alone                  ok            45,000.00    nothing
+    corrected, then the old one      ok            46,400.00    a note (repeated_documents) that 6 rows were counted once, "Nothing to do if the register was saved or exported again"
+    old, then the corrected one      unknown          none      both registers named
+  So with an old file uploaded last the credit is 1,400.00 too high, and the order of the uploads decides it.
+  THE ADVICE for registers that differ says to withdraw the wrong register, and not that all its rows go with it. If some of them are on no other register, their credit is lost and nothing says so.
+suspected_root_cause: |
+  app/reconcile/purchase_registers.py: combine() (:91) asks only whether a register that was uploaded later (_uploaded_later(), :81) has all documents of the earlier one. That was the rule of ISS-0063.
+  app/reconcile/gstr2b_itc.py match_period() records as used only registers of which a row was counted (:763). The texts: _DECIDE and REGISTER_FIX there (:148 to :174), MATCH_NOTES in
+  app/returns/gstr3b.py (:148).
+related:
+- ISS-0063
+- ISS-0069
+- ISS-0105
+- ISS-0116
+severity: high
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  Found by Team 1 with ISS-0105, reproduced by the orchestrator (2026-12-31) and by Team 2 (2027-01-01). Not a reopening of ISS-0063: that built the rule of 2026-12-23, by which the later register
+  counts, and this replaces it.
+  SEVERITY high, by agents/team2.md: a tax figure, the credit, too high in an ok draft.
+
+  DECIDED BY THE USER on 2026-12-31: "the rule you approved today for sales registers: if two registers differ, the figure stays empty until the wrong one is withdrawn, whatever the upload order."
+  They were told the cost: a firm that uploads a fuller register later in the month has to withdraw the earlier one. Shown it once more on 2027-01-01 with an example, also that a register
+  counts as used when it only makes others fit, and asked "Accept all nine rules as I recommend them?", they answered: "Yes, accept all". The rule and the tests are Team 1's.
+
+  ROUTE: a fixer. READY. With ISS-0116 by one fixer: both change app/reconcile/gstr2b_itc.py and the notes in app/returns/gstr3b.py.
+  FOR THE FIXER:
+  - REVISIONS["gstr2b_itc"] goes to 4, and a stored GSTR-3B that rests on a match is then older too.
+  - A register that only makes a part and the whole fit counts as used: withdrawn, it flags the return. app/returns/sales_registers.py _behind() is how that is built for sales.
+  - The texts follow item 12 a to c of tests/scenarios/in/test_sales_registers_in.py word for word, with purchases for sales. Where parts of the month overlap, use the words of ISS-0105: "take them
+    out of one of the two, so that they stay on the other". "Take them out of the wrong one" loses the credit, as it is true of both.
+  - Only a figure becomes no figure. If one figure turns into another, stop.
+  - Time: sales registers grow slow with their number (ISS-0105). Measure sixty small ones here from the start.
+  - Not side by side with ISS-0038, ISS-0114 or anything else in app/returns/gstr3b.py.

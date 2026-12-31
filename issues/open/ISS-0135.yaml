@@ -1,0 +1,27 @@
+id: ISS-0135
+title: 'A return does not name the task that drafted it, so the manager who has to act cannot open the findings that say which file is wrong and what to do'
+kind: feature
+milestone: M3
+failing_tests:
+- tests/scenarios/test_return_guardrails.py::test_a_return_names_the_task_that_drafted_it
+expected: |
+  GET /api/returns/{id} has the id of the task that made its last draft. Who may see the return may open that task.
+actual: |
+  On 8b0525d through the API: for registers that do not fit, the return has missing: ["document:<id>", "document:<id>"] and empty figures. What to do is in register_findings and in the summary of the draft's
+  task ("See register_findings for the lines and what to do"). The answer for the return has no id of a task, and no route lists tasks, so only who asked for the draft and kept the id can read them.
+suspected_root_cause: |
+  Not built: ReturnView has no field for it (app/returns/service.py return_view(), :639).
+related:
+- ISS-0079
+- ISS-0105
+- ISS-0106
+severity: low
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  Proposed in the review of ISS-0105 (W7, 2026-12-31) and seen by Team 1 for ISS-0079 as well (old results are found only by an id that the firm kept); looked at by Team 2 (2027-01-01). Not a duplicate.
+  SEVERITY low: nothing is wrong, and a new draft gives the same findings again, with an id.
+
+  ROUTE: Team 1 first, one line in tests/m3_support.py for the field; the id above is NOT YET WRITTEN. Then a fixer. A list of a firm's tasks is not asked for here: the web interface of M6 will need one, and
+  may choose its form then.

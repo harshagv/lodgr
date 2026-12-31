@@ -69,3 +69,20 @@ notes: |
   - A filename whose bytes are not UTF-8 is read as Latin-1 (Starlette does that), as before. So an emoji cut in the middle of its bytes there is stored as "ð" and
     a control character, not refused: it cannot be told from a real Latin-1 name.
   - The worker's own texts (app/queue.py complete and fail) are not looked at, as Team 2 notes above.
+resolved_on: 2027-01-01
+resolved_by_commit: d3645661030ced8d5f0ab6f7cb978996bf9ecfba
+resolution: |
+  Fixed in d364566 (fixer-79), together with ISS-0067; the rule and the tests are Team 1's. 9b074d1 makes one of its unit tests independent of the installed Starlette.
+
+  TEAM 2 (2027-01-01): full runs on 8b0525d: acceptance 1,283 passed / 42 failed on SQLite and on PostgreSQL, the same tests: 2 of ISS-0038 and 40 of the rules accepted on 2027-01-01 that are not built yet
+  (ISS-0113 to ISS-0116); unit 3,633 passed, PostgreSQL unit 223 passed. All ids of failing_tests pass on both databases.
+  CHECKED through the API, on SQLite and on PostgreSQL alike: a NUL and half of an emoji in a text of each of the 12 routes with a body (and in a membership number) are 422, and so is a NUL in a file name;
+  in an id in an address (a return, a task, a client's documents, ?client_id=) it is 404. Nothing was added to the audit log by any of them.
+  WHAT IT MEANS: text that the database cannot keep is refused with the name of the field, not with a server error.
+
+  WHERE THE REST WENT:
+  - The worker's own texts (queue.complete and fail) are not looked at, and a file can bring such a text into a task: ISS-0127.
+  - A file name whose bytes are not UTF-8 is read as Latin-1: nothing to do. It cannot be told from a real Latin-1 name, and it can be stored.
+  - app/api.py has an answer for a file name that its charset cannot read, which Starlette 1.11 and newer never bring about: harmless, noted in ISS-0125 for when the versions are fixed.
+  - What the largest invalid bodies cost, and an answer nine times as long as what was sent: ISS-0117.
+  LEFT: nothing.

@@ -17,12 +17,14 @@ actual: |
   MAX_STEPS (ISS-0090) does not hold here: hardly a step is taken.
   WHO CAN DO IT: a client user may upload any number of files; somebody of the firm has to start the match.
 suspected_root_cause: |
-  app/reconcile/statement_run.py _assemble() (:661): a relation is kept for every two statements, also for those that have nothing in common, and _unsettled(), _arrange() and _Beside go through all
+  app/reconcile/statement_run.py _assemble() (:673): a relation is kept for every two statements, also for those that have nothing in common, and _unsettled(), _arrange() and _Beside go through all
   of them.
 related:
 - ISS-0074
 - ISS-0079
 - ISS-0090
+- ISS-0110
+- ISS-0124
 severity: low
 needs_human: false
 claimed_by: null
@@ -38,4 +40,7 @@ notes: |
   A LIMIT ON THE STATEMENTS OF A RUN is not proposed: the time still grows with the square of the files, but ten thousand would take some 15 s by these figures (worked out, not tried).
   TWO MORE LIMITS THAT ISS-0090 LEFT, no change proposed: 120 files with 1.8 million lines of one day took 30 s and 5.9 GB for reading, joining and naming them (fixer-70); and files of an earlier month that
   use up MAX_STEPS make this month unknown too, with the lines of that month named, which the advice or a withdrawal clears.
-  Not side by side with ISS-0108, ISS-0109 or ISS-0110 (statement_run.py).
+  Not side by side with ISS-0110 (statement_run.py).
+
+  TEAM 2 (2027-01-01, main 8b0525d): measured again, the module alone: 1,000 files 1.0 s and 0.20 GB, 3,000 files 9.6 s and 1.09 GB, as before. The line reference is updated. READY. ISS-0124 is the same question for sales
+  registers, where 60 are enough.

@@ -85,3 +85,19 @@ notes: |
   - The rest (about 290) differ only in line_order_not_settled beside a break.
   WRONG BUILDS: ten, each caught by a unit test.
   LEFT, as ruled: a day that another statement orders against the rows of its own file, where these settle nothing.
+resolved_on: 2027-01-01
+resolved_by_commit: e3cc47a423a33a63ade9c558be51ee2ddd0958b3
+resolution: |
+  Fixed in e3cc47a (fixer-75), on top of ISS-0109; the decision is the user's of 2026-12-31, the contract and the tests are Team 1's. REVISIONS["bank"] is 3.
+
+  TEAM 2 (2027-01-01): full runs on 8b0525d: acceptance 1,283 passed / 42 failed on SQLite and on PostgreSQL, the same tests: 2 of ISS-0038 and 40 of the rules accepted on 2027-01-01 that are not built yet
+  (ISS-0113 to ISS-0116); unit 3,633 passed, PostgreSQL unit 223 passed. All ids of failing_tests pass on both databases.
+  CHECKED through the API (SQLite), the cases of "actual":
+    1. one file with both rows, with one of them, and newest first      ok, 1,000.00 -> 1,000.00 each time, no finding (both balances were null)
+    2. two files of one day                                             ok, four lines, net -700.00, 1,700.00 -> 1,000.00; one line is repeated (three lines and -200.00 before)
+    3. July not uploaded, June to August                                unknown, and the break of 500.00 between 30 June and 3 August is named
+  WHAT IT MEANS: a payment or a whole month that is missing beside such a day is no longer passed over.
+
+  WHERE THE REST WENT:
+  - "A day that another statement orders against the rows of its own file": ISS-0136.
+  LEFT: nothing.

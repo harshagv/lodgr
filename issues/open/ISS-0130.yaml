@@ -1,0 +1,29 @@
+id: ISS-0130
+title: 'Four-eyes: a membership number written in the digits of another script counts as another person, so a partner''s second account can approve the return that the partner prepared'
+kind: bug
+milestone: M3
+failing_tests:
+- unit/test_identity.py::test_a_membership_number_is_the_same_in_every_script
+expected: |
+  "The same body and number is the same person, however formatted" (CLAUDE.md, approval policy). 409 for the account, 403 for the approval.
+actual: |
+  On 8b0525d through the API. The partner is ICAI 990001. POST /api/users for a manager with ICAI and 990001, or 99-0001: 409. With the same digits in full width, in Devanagari or in Kannada: 201.
+  The partner drafts September, makes the dry run and asks for review. The partner's own approval is 403 (four-eyes rule); that of the second account is 201.
+suspected_root_cause: |
+  app/identity.py membership_key() (:151) keeps what str.isalnum() accepts, and that is the digits of every script, each as another character.
+related:
+- ISS-0028
+- ISS-0035
+- ISS-0098
+severity: low
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  Found by a reviewer of ISS-0070 (2026-12-31, BR-4), reproduced by Team 2 (2027-01-01). Not a duplicate: ISS-0035 was about punctuation.
+  SEVERITY low, although it passes the four-eyes rule: only a partner can make such an account, and as no format is checked (tests/m3_support.py item 1) a partner can type an invented number just as well. What
+  it adds is a record that looks right to a reader, as full-width digits look the same. ISS-0035 was low for the same reason.
+
+  ROUTE: a fixer. READY, Team 1 need write nothing; the id is NOT YET WRITTEN (unit/, rename freely, then update this list). Best together with ISS-0098: same file, same function.
+  FOR THE FIXER, tried by the reviewer: NFKC, then the value of each digit, in membership_key(). The four-eyes check works its keys out from the history, so it is right at once. The keys that are stored in
+  membership_holders have to be worked out again; say what happens if two users of a firm then have the same one.

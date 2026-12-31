@@ -1,0 +1,30 @@
+id: ISS-0138
+title: 'GSTR-3B for a quarter (QRMP): Table 4(A)(5) asks for a GSTR-2B of each of the three months, though the portal is said to make only one for the quarter'
+kind: bug
+milestone: M3
+failing_tests:
+- tests/scenarios/in/test_gstr3b_draft_in.py::test_a_quarterly_return_takes_the_quarterly_gstr2b
+expected: |
+  A firm whose client files GSTR-3B by the quarter (QRMP; packs/in/gst/gstr3b_qrmp_22.yaml and _24.yaml) gets Table 4(A)(5) from what the portal gives it.
+actual: |
+  On 8b0525d through the API, a GSTR-3B for July to September 2026 with the golden registers:
+    GSTR-2B uploaded                                       4(A)(5)
+    092026 alone                                           unknown, missing document.gstr2b
+    092026, and 072026 and 082026 without a document       ok, IGST 46,400.00, CGST and SGST 8,100.00 each
+suspected_root_cause: |
+  app/reconcile/gstr2b_itc.py _gstr2b_rows(): the statements wanted are those of every month in the period. A statement for a quarter is not known; nothing in the file is looked at that could say so.
+related:
+- ISS-0013
+- ISS-0116
+severity: medium
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  Found by Team 2 (2027-01-01). Not a duplicate.
+  SEVERITY medium: no figure is wrong, but clients under QRMP, all of them small firms, get no Table 4 without typing it in, and each such figure is flagged.
+
+  NOT VERIFIED, and the first thing to do: since the invoice management system of October 2024 the portal is said to make GSTR-2B for a QRMP client once a quarter and none for its first two months. This run
+  makes no request to the outside, so no source is given here. How the file then names its period has to be looked up as well.
+  ROUTE: Team 1 looks up the source (GSTN's advisories on the invoice management system) and rules what a quarterly statement is; if the portal does make one for each month, this issue is closed as wrong.
+  Then a fixer, after ISS-0116. Which month an invoice belongs to is ISS-0116's question.

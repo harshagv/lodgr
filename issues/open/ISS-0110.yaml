@@ -17,13 +17,15 @@ actual: |
        the only one named where the day has none or one other file       14,994 of 14,994
        not named at all where the day has two others                      2,938 of 15,006
 suspected_root_cause: |
-  app/reconcile/statement_run.py _orders() (:872): if the files of a day do not run on, only one order is tried, beginning at the lowest opening balance that no other file leads to
-  (_chain(), :814). _narrow() has then nothing to choose from.
+  app/reconcile/statement_run.py _orders() (:871): if the files of a day do not run on, only one order is tried, beginning at the lowest opening balance that no other file leads to
+  (_chain(), :824). _narrow() has then nothing to choose from.
 related:
 - ISS-0056
 - ISS-0057
 - ISS-0093
 - ISS-0103
+- ISS-0111
+- ISS-0136
 severity: low
 needs_human: false
 claimed_by: null
@@ -33,6 +35,8 @@ notes: |
   better one. The contract does not promise the right place ("Not detectable": "that the gap named is the one where the statement is missing").
   SEVERITY low: no figure is wrong and the outcome is right. It takes three files of one day.
 
-  ROUTE: fixer, after ISS-0108 and ISS-0109. Team 1 need write nothing. The failing_tests id is NOT YET WRITTEN: the fixer adds it in unit/ (rename freely, then update this list).
+  ROUTE: fixer. READY: ISS-0108 and ISS-0109 are on main. Team 1 need write nothing. The failing_tests id is NOT YET WRITTEN: the fixer adds it in unit/ (rename freely, then update this list).
   FOR THE FIXER, not tried: with one gap there are as many orders to try as ways to cut the walk; keep MAX_ORDERS and the rule that nothing depends on the upload order. If the breaks of an ok run
   change, REVISIONS goes up for "ledger_vs_feed" and "bank".
+
+  TEAM 2 (2027-01-01, main 8b0525d): both examples tried again through the API, the same. Line references updated. Not side by side with ISS-0111 (app/reconcile/statement_run.py); ISS-0136 waits for Team 1.

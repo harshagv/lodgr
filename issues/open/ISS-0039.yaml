@@ -11,7 +11,7 @@ expected: |
   - What a line does to the figures when its account is not in the chart, so that its coding cannot be checked, is ruled by a
     CPA, whether a label counts it or not.
 actual: |
-  On main 6d14422. The interim the user asked for is built (ccc711b); both of its tests pass on SQLite and PostgreSQL.
+  On main 8b0525d. The interim the user asked for is built (ccc711b); both of its tests pass on SQLite and PostgreSQL.
   1. app/returns/bas.py NOT_PREPARED (:82) has the 41 labels of expected/bas_draft.json. They are Team 1's transcription, NOT
      read off the official pages, which refused automated reading (golden README, "Labels of the BAS").
   2. A line that a label counts, on an account that is not in the chart or with no account: counted as coded, and the label
@@ -21,7 +21,7 @@ actual: |
      on either. If it was a sale, 1A is 30.00 too low and nothing says so. The same receipt on a sales account of the chart
      flags G1 and 1A (gst_coding_mismatch). So with a purchase and 1B.
 suspected_root_cause: |
-  Rulings that are missing, not a code defect. app/returns/bas.py tally() (:204, the check at :231) flags what the contract
+  Rulings that are missing, not a code defect. app/returns/bas.py tally() (:197, the check at :231) flags what the contract
   names, a line "counted in" a label.
 related:
 - ISS-0016
@@ -29,6 +29,7 @@ related:
 - ISS-0030
 - ISS-0086
 - ISS-0088
+- ISS-0114
 severity: high
 needs_human: true
 claimed_by: team1
@@ -95,3 +96,6 @@ notes: |
   LEFT: drafts made before this have neither the flag nor the full list, and Lodgr does not say so; README tells the firm to
   redraft (ISS-0081 is to flag them, and this fix changes what a BAS draft holds). The marketing site shows "Not prepared
   by Lodgr: G2, G3, G10, G11" from not_prepared_includes of the golden file, not all 41 (scripts/build_site_data.py).
+
+  TEAM 2 (2027-01-01, main 8b0525d): the example of 3 tried again through the API with golden au-bas-2026q1: the receipt of 330.00 coded BASEXCLUDED leaves G1 21,450.00 and 1A 1,800.00, with no flag on account 205 and
+  with gst_coding_mismatch on both on account 200. The line of tally() updated. ISS-0114 raises REVISIONS["BAS"] to 2, so a change from question 2 or 3 takes 3. Not side by side with it (app/returns/bas.py).

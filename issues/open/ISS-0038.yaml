@@ -15,26 +15,27 @@ expected: |
     CGST/SGST on an inter-state one, comparing Place Of Supply with the client's registration
     state) is flagged red on its row with lineage to the register line, never silently summed.
 actual: |
-  Checked on main da573ee. app/returns/sales_register.py:31 reads "Invoice", "Credit Note" and
-  "Debit Note", but app/returns/gstr3b.py:188 SalesRegisterRows sums only the document types of the
-  computes: block of the rule version in effect (converted by from_computes, gstr3b.py:236), and
+  Checked on main 8b0525d. app/returns/sales_register.py:38 reads "Invoice", "Credit Note" and
+  "Debit Note", but app/returns/gstr3b.py:297 SalesRegisterRows sums only the document types of the
+  computes: block of the rule version in effect (converted by from_computes, gstr3b.py:344), and
   the 3.1(a)/(b) blocks in packs/in/gst/gstr3b_tables/ are invoice-only (`document_types:
   {Invoice: add}`, ISS-0045 STEP A interim). A credit or debit note on a selected supply type yields
   `missing: mapping.sales_register:<Document Type>/<Supply Type>` and the row is unknown (correct
   under non-negotiable 5, but most real months have notes). The schema cannot express a credit
   note yet: app/rules_engine/schema.py:104 allows only the effect `add`, and
-  _no_credit_note_added (schema.py:108) refuses Credit Note. Place of supply is read and discarded
-  (`_pos` at sales_register.py:71): igst, cgst and sgst are summed as the register states them.
+  _no_credit_note_added (schema.py:108) refuses Credit Note. Place of supply is kept
+  with each line since ISS-0105 (SalesLine.place_of_supply, sales_register.py:108) and used only to tell whether two
+  registers have the same line: igst, cgst and sgst are summed as the register states them.
 suspected_root_cause: |
   Not mapped in the first pass (ISS-0025 scope). Team 1's golden cases, tests and rule notes now
   exist (notes below); a CA ruling is still pending. The mapping change is: a `subtract` effect in
   app/rules_engine/schema.py SalesRegisterRows.document_types (today Literal["add"], schema.py:104)
   with _no_credit_note_added (schema.py:108) lifted; gstr3b.from_computes / SalesRegisterRows
-  (gstr3b.py:236, :188) applying the sign; and the 3.1(a)/(b) computes: blocks in
+  (gstr3b.py:344, :297) applying the sign; and the 3.1(a)/(b) computes: blocks in
   packs/in/gst/gstr3b_tables/table_3_1_a.yaml and table_3_1_b.yaml changed to the ruling (e.g.
   {Invoice: add, Debit Note: add, Credit Note: subtract}), with the proven entries in
   unit/test_rules_computes.py GSTR3B_ENTRIES updated. The POS check is new code (no tax-head
-  check exists; `_pos` is discarded at app/returns/sales_register.py:71) plus a red flag code.
+  check exists; the place is there, SalesLine.place_of_supply) plus a red flag code.
 related:
 - ISS-0013
 - ISS-0025
@@ -42,6 +43,7 @@ related:
 - ISS-0045
 - ISS-0104
 - ISS-0105
+- ISS-0114
 severity: high
 needs_human: true
 claimed_by: null
@@ -139,3 +141,17 @@ notes: |
 
   TEAM 2 (2026-12-31, main ebe822e): both tests still fail, on both databases, and are the only two of the suite that do. The line references in actual are right. NOT SIDE BY SIDE with
   ISS-0104, ISS-0105 or ISS-0106 (app/returns/gstr3b.py). ISS-0105 raises REVISIONS["GSTR-3B"] as well, so whichever comes second asks Team 1 for the line in FLAG_CODES first.
+
+  TEAM 2 (2027-01-01, main 8b0525d): ISS-0104, ISS-0105 and ISS-0106 are on main, so what stood in the way is gone. Both tests still fail, on both databases. The line references in actual and
+  suspected_root_cause are updated.
+  - REVISIONS["GSTR-3B"] is 2 since ISS-0105 and becomes 3 with ISS-0114; FLAG_CODES expects 4 with this flag. FOR TEAM 1: the docstring at tests/scenarios/in/test_sales_registers_in.py:1663 still says 3.
+  - NOT SIDE BY SIDE with ISS-0114 or ISS-0115 (app/returns/gstr3b.py).
+  FROM ISS-0105, for whoever builds this:
+  - Several registers of one month are put together now (app/returns/sales_registers.py). Item 6 d and e of its contract take a credit note off, but the day totals of item 4b (prove_one_register(), :57) still add it.
+    With credit notes in the figure both should count alike (fixer-78). Team 1 rules it with the notes.
+  - THE SECOND HALF, tax and place of supply, is also what tells a register that belongs to another GSTIN of the same client. Tried through the API on 8b0525d with golden in-gstr3b-2026-09 (Karnataka, 29) and a second
+    register, a branch's, with one line of 100,000.00, place of supply 33 and CGST and SGST of 9,000.00 each: ok, no flag and no note, 3.1(a) 589,237.68 / 33,390.09 / 36,336.35 / 36,336.35 in place of
+    489,237.68 / 33,390.09 / 27,336.35 / 27,336.35. Tax of that kind on a supply to Tamil Nadu belongs to a registration there, so the line is not the client's under this GSTIN. The same line in the one
+    register does the same.
+  TWO MORE POINTS FOR THE CA, from the contract of ISS-0105 (README of golden in-gstr3b-2026-09, "Several sales registers for one month"): 1. one invoice number beside one customer's GSTIN is one supply and
+  counts once (rule 46(b) of the CGST Rules); 2. nil-rated and exempt supplies may be compared as one, as both are in 3.1(c).

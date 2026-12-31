@@ -1,0 +1,31 @@
+id: ISS-0131
+title: 'A client user or a viewer learns whether a return id exists: approve and exports answer 403 if it does and 404 if not'
+kind: bug
+milestone: M3
+failing_tests:
+- unit/test_returns_workflow.py::test_a_role_that_may_not_sign_or_export_learns_nothing_of_a_return
+expected: |
+  403, whether the return exists or not, as the five other routes answer (tests/m3_support.py items 1 and 7).
+actual: |
+  On 8b0525d through the API, a client user and a viewer:
+                                              a return of the firm     an id that nothing has
+    POST /api/returns/{id}/approve            403                      404
+    POST /api/returns/{id}/exports            403                      404
+    dry-run, request-review, reopen, PATCH    403                      403
+  A client user gets the 403 for a return of any client of the firm.
+suspected_root_cause: |
+  app/returns/workflow.py approve() (:443) and export() (:563) lock the return first and read the role after it; the others have the role as a dependency of the route in app/api.py.
+related:
+- ISS-0032
+- ISS-0042
+severity: low
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  Found by fixer-77 (2026-12-31), reproduced by Team 2 (2027-01-01). Not a duplicate.
+  SEVERITY low: ids are 32 random hexadecimal digits, so there is nothing to guess; and a viewer may see returns anyway.
+
+  ROUTE: a fixer. READY, Team 1 need write nothing; the id is NOT YET WRITTEN (unit/, rename freely, then update this list).
+  FOR THE FIXER: the role is read again under the lock on purpose (it may be taken away in between). Keep that, and ask before the lock as well. Each refusal is an event in the audit log (ISS-0042), also for
+  an id that nothing has; that stays.

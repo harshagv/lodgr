@@ -1,0 +1,33 @@
+id: ISS-0139
+title: 'A task that was lost with its worker waits until the queue is empty: the worker looks for ended leases only when it has nothing else to do, while README says ten minutes at the latest'
+kind: bug
+milestone: M3
+failing_tests:
+- unit/test_worker_outage.py::test_a_lost_task_is_given_back_while_other_tasks_wait
+expected: |
+  README, "When the database is away": the task that a worker was working on "runs again, about ten minutes later at the latest". Its lease is ten minutes, and it is older than whatever came in since, so it is
+  the next one once the lease has ended (and the 30 seconds of a second try have passed).
+actual: |
+  On 8b0525d, one firm, SQLite. One upload is marked as taken eleven minutes ago by a worker that is gone, 240 others wait behind it, and each task takes a quarter of a second. The worker looks for ended
+  leases once when it starts (made to find none, as when the lease ends a moment later) and then not until all 240 are done: the lost task, the oldest of all, is number 241 of 241. With 150 and with 400
+  tasks it is the last one too. GET /api/queue counts it as waiting all the time, since the end of its lease, which is right.
+suspected_root_cause: |
+  app/orchestrator.py run_forever() (:405): "if idle and not claiming.wait and reaping.due". idle is true only after a look that found no task.
+related:
+- ISS-0072
+- ISS-0079
+- ISS-0101
+severity: low
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  Found by Team 2 (2027-01-01), reading the queue after ISS-0079. Not a duplicate: ISS-0101 is about a task whose worker is still at work, this is about one whose worker is gone.
+  SEVERITY low: nothing is lost, and whoever asks sees since when it waits. It takes a worker that ended in the middle of a task (an update, a reboot) and more than ten minutes of other work: many uploads, or a few
+  Health Checks (five minutes each by default, nine at most). A return draft can then come hours late.
+
+  IT BECOMES MORE SERIOUS with the first digest or alert that is sent without being asked for (ISS-0079 says the same of a worker that does not run): a lost one would then come hours late, and a date with it.
+
+  ROUTE: fixer. READY, Team 1 need write nothing. The id is NOT YET WRITTEN: the fixer adds it in unit/ (rename freely, then update this list).
+  FOR THE FIXER: look for ended leases between two tasks as well, not more often than every few seconds, so that a long queue of short tasks does not pay for it each time. Tried on a throwaway copy with five
+  seconds: number 138 of 241, 35 seconds after the start. A worker holds no task between two, so one worker still never ends a lease of its own (ISS-0101). app/orchestrator.py only.

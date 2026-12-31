@@ -1,0 +1,35 @@
+id: ISS-0126
+title: 'A return does not say which registers it was made from, nor what was left out: a missing branch, a register of the wrong month, or purchases whose credit is held are seen only by who looks elsewhere'
+kind: feature
+milestone: M3
+failing_tests:
+- tests/scenarios/in/test_draft_notes_in.py::test_the_return_lists_the_registers_it_was_made_from
+expected: |
+  The reviewer reads on the return which registers were counted, each with the number of its documents, its first and last date and its total taxable value, and how many uploads of that kind were not counted,
+  and why (no line in the period, the same file as another). For Table 4(A)(5): how many documents of the purchase register are held, and their credit. No figure changes, nothing has to be acknowledged.
+actual: |
+  On 8b0525d through the API, September 2026.
+  1. TABLE 3.1. Uploads: the register of Hosur Road, the one of Peenya, a register that has only August, and Hosur Road's once more, byte for byte. Table 3.1(a) is right,
+  3,12,345.60. notes is empty. The return names the first two only in the lineage of each figure, line by line; the other two are nowhere, not on the draft's task either, whose summary says "Table 3.1 was put
+  together from 2 sales registers".
+  With Hosur Road's register alone, where Peenya's was forgotten, 3.1(a) is 2,20,000.00 and nothing on the return says that it rests on one register.
+  2. TABLE 4(A)(5), golden data. The credit is 62,600.00 and right. Of the register's 82,822.21 the match holds 20,222.21 (three documents that GSTR-2B lacks or has otherwise), and one invoice of GSTR-2B is
+     not booked. The match says so, for who asks for one; the return and the summary of its draft say nothing, notes is empty.
+suspected_root_cause: |
+  Not built: the contract of ISS-0105 says so (items 1 and 8 in tests/scenarios/in/test_sales_registers_in.py). app/returns/gstr3b.py Sources.sales() (:252) knows them; the notes of a return
+  (app/returns/content.py, ISS-0106) have a place for it.
+related:
+- ISS-0105
+- ISS-0106
+- ISS-0114
+severity: medium
+needs_human: true
+claimed_by: null
+attempts: []
+notes: |
+  1 by two reviewers of ISS-0105 (2026-12-31), reproduced by Team 2, who added 2 (2027-01-01). Not a duplicate: ISS-0106 made the place for notes, ISS-0114 is about files that were not read.
+  SEVERITY medium: a tax that is too low because a branch is missing can only be seen by a person who knows the branches, and the return does not show them what to look at.
+
+  FOR THE USER, one word is enough: "Shall each return list the registers that it was made from, and what was left out?" RECOMMENDED: yes. Cost: a few more lines on every return, also
+  when all is well. No figure, outcome or flag changes.
+  THEN: Team 1 (the note's code, text and data, in the contract of ISS-0106), then a fixer. The id above is NOT YET WRITTEN.

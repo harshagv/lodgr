@@ -1,0 +1,40 @@
+id: ISS-0124
+title: 'Sales registers: the time of a GSTR-3B draft grows with the cube of their number, so some hundred tiny uploads of one client keep the worker, which serves every firm, from all other work'
+kind: bug
+milestone: M3
+failing_tests:
+- unit/test_sales_registers.py::test_more_registers_than_the_limit_give_no_figure_at_once
+expected: |
+  A draft takes a time that has a limit, whatever a client uploads. With more sales registers than a firm can sensibly have for one period, Table 3.1 has no figure at once, and the summary says why and what
+  to do: upload one register with all sales, or withdraw those that are not needed.
+actual: |
+  On 8b0525d through the API, July to September 2026, registers of two bills of 0.01 a day in four supply types, 58 KB each. The draft alone, without the uploads:
+       registers     time of the draft
+              10                 0.5 s
+              20                 2.7 s
+              40                20.9 s
+  Measured by fixer-78 on the function alone: 60 registers 63 s; 180 registers of four lines each, 720 lines in all, 53 s. A task is given to a worker for ten minutes (LEASE in app/orchestrator.py); after
+  that it is taken again, and in the end it is failed (ISS-0101). About 400 tiny files would do.
+  Lines do not matter in this way: nine registers of 360,000 lines in all take 10 to 43 s.
+suspected_root_cause: |
+  app/returns/sales_signs.py compares sets of registers with one another (item 6 of the contract of ISS-0105); nothing limits how many registers combine() in app/returns/sales_registers.py takes.
+related:
+- ISS-0053
+- ISS-0101
+- ISS-0105
+- ISS-0111
+severity: medium
+needs_human: true
+claimed_by: null
+attempts: []
+notes: |
+  Found by a reviewer of ISS-0105 and measured by fixer-78 (2026-12-31 and 2027-01-01), measured again by Team 2 (2027-01-01). New with ISS-0105. Not a duplicate: ISS-0111 is the same for bank statements,
+  with thousands of files.
+  SEVERITY medium: any client user can upload, and one worker does the work of all firms; near a deadline their drafts wait. But a member of staff has to ask for the draft, and an ordinary firm with nine
+  registers waits a second.
+
+  FOR THE USER, one word is enough: "May Lodgr give no sales figures, and say why, when a client has more than 60 sales registers for one period?" RECOMMENDED: yes. Cost: a client with more than 60 branches
+  that each upload their own register has to put them into fewer files. Without a limit the draft stays correct and can take minutes to hours.
+  THEN: one sentence and one case of Team 1 in item 6 of the contract (tests/scenarios/in/test_sales_registers_in.py), then a fixer. Not before the limit is agreed: the id above is NOT YET WRITTEN.
+  FOR THE FIXER: the limit alone leaves 63 s for 60 registers. fixer-78 has a faster way to compare them, not merged: 60 take 7.8 s and 180 take 36 s, with the same results on 213,000 made-up firms; ordinary
+  firms with 60 or more small registers take up to 0.2 s longer. The orchestrator has the change.

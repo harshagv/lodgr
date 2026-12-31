@@ -3,10 +3,10 @@ title: 'The acceptance suite takes 5 minutes on SQLite and 7 to 8 on PostgreSQL,
 kind: feature
 milestone: M3
 failing_tests:
-- tests/test_harness.py::test_a_database_whose_shape_a_test_changed_is_made_anew
-- tests/test_harness.py::test_a_test_does_not_wait_for_its_simulator_to_stop
+- unit/test_gate_collection.py::test_a_case_that_ran_in_no_part_fails_the_gate
+- unit/test_rules_engine.py::test_a_pack_is_the_same_with_either_yaml_loader
 expected: |
-  The same cases (1,135 when this was measured, 1,178 on ebe822e) with the same orders and the same outcomes on both databases, in a good deal less time.
+  The same cases (1,135 when this was measured, 1,325 on 8b0525d) with the same orders and the same outcomes on both databases, in a good deal less time.
 actual: |
   Measured on 9978b8d on a laptop that others were using too. The suite: SQLite 290 s, PostgreSQL 443 to 485 s. GitHub's gate job took 15 minutes on the last push;
   it runs the unit tests, then the suite on the new commit, then the suite on the old one, one after the other (scripts/gate.py).
@@ -62,8 +62,8 @@ notes: |
   the number of reconcile.requested tasks that are run is the same; and a few builds broken on purpose (one line of _group(), a missing mask, an approval without
   its check) fail the same cases with the old harness and with the new one. The last two were not done for the trial.
 
-  ROUTE: Team 1 for A, in one go; B and C do not wait for it and can be built beside it. The failing_tests ids are for A and pass since it is done (see
-  the last note). Times are to be measured again when nobody else uses the machine: the same 28 cases took 61 s and then 32 s here.
+  ROUTE: Team 1 for A, in one go; B and C do not wait for it and can be built beside it. The two tests of A (tests/test_harness.py) pass since it is
+  done, see Team 1's note. Times are to be measured again when nobody else uses the machine: the same 28 cases took 61 s and then 32 s here.
 
   TEAM 2 (2026-12-31, main 0a0949a), after ISS-0065, ISS-0075 and ISS-0076:
   - The suite is the same 1,135 cases, so the figures above still stand for it. empty_database() measured again: 108 ms (median of 15). A start that has nothing
@@ -85,3 +85,7 @@ notes: |
   statements' _group() with the most gaps in place of the fewest (26 more cases fail), a task's summary not masked (3), an approval without the four-eyes check (7).
   On PostgreSQL all three in one build: the same cases too (36 more).
   TIME, on a laptop that others were using too: SQLite 236 -> 215 s, PostgreSQL 398 -> 307 s. To be measured again when nobody else uses it.
+
+  TEAM 2 (2027-01-01, main 8b0525d): the two tests of part A pass, so failing_tests has one id for B and one for C now. Both are NOT YET WRITTEN (unit/, rename freely, then update this list); B's belongs to whoever changes
+  scripts/gate.py. The suite is 1,325 cases: SQLite 249 s, PostgreSQL 398 s, both at the same time and beside the two unit suites, on a busy laptop. Unit: 3,633 cases in 211 s, 223 on PostgreSQL in 80 s. Three
+  fixers at a time each wait for a gate, so B is worth more than it was. C is READY for a fixer (app/rules_engine/loader.py :162) and on nobody else's files.

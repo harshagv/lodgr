@@ -1,0 +1,47 @@
+id: ISS-0136
+title: 'Bank statements, both countries: the order that another file gives to the lines of a day can contradict the balance rows of the day''s own file; the run is ok with the wrong balances and names no gap'
+kind: bug
+milestone: M2
+failing_tests:
+- tests/scenarios/in/test_bank_reco_in.py::test_another_file_does_not_overrule_the_balance_rows_of_a_day
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_another_file_does_not_overrule_the_balance_rows_of_a_day
+expected: |
+  Where the order that another statement gives to a day does not run on with the balance rows of the day's own file, either the break is named or both balances are null with line_order_not_settled. A balance
+  that a file of the client contradicts is not given as right.
+actual: |
+  On 8b0525d through the API, July 2026; the balance after the line in brackets.
+  1. File 1: 10 July +100.00 (1,500.00). File 2: 20 July +500.00 (1,500.00), a balance row of 1,500.00, 20 July -500.00 (1,000.00), a closing row of 21 July 1,000.00. A payment of 500.00 between the two is
+     not uploaded. India, 20 July: ok, opening 1,500.00, closing 1,500.00, no finding; Australia, July: ok, closing 1,500.00, no finding. File 2 closes at 1,000.00 and says so. File 2 alone (India): both
+     balances null, line_order_not_settled. Without the row between the two lines it is the same.
+  2. File 1: 6 July +500.00 (2,800.00), -500.00 (2,300.00), a row of 6 July 2,300.00. File 2: a row of 8 July 2,800.00, 10 July -500.00 (2,300.00), +500.00 (2,800.00). 7 to 9 July are not uploaded. Both
+     countries, 6 to 10 July: ok, closing 2,300.00, no finding. File 2 opens and closes at 2,800.00.
+  3. The other way round, no figure where the rows would give one (Australia, no balance on the lines). File 1: a row of 19 July 1,000.00, 20 July +500.00 and -200.00, a row of 20 July 1,300.00. File 2: the
+     same two lines without rows, listed from the bottom. Unknown, repeat_not_settled with all four lines; with file 2 listed from the top it is ok. The rows say that the day holds the two lines once.
+  4. The rows of a one-day file whose lines run on in both orders say nothing, though its beginning and end are the same in either (Australia). File 1: a row of 2 July 800.00, 2 July +300.00 and -200.00
+     without balances, a row of 2 July 900.00. File 2: a row of 5 July 800.00, 5 July +300.00 (1,100.00). A payment of 100.00 on 4 July is not uploaded. July: ok, closing 1,100.00, net 400.00, and the gap is not
+     named: only balance_not_stated for the two lines of 2 July. With one line of +100.00 in place of the two the same gap is named and the run is unknown (2 to 5 July, 900.00 to 800.00).
+suspected_root_cause: |
+  app/reconcile/balance_rows.py checks the rows of a file against that file's own lines (_breaks()), before build_run() of app/reconcile/statement_run.py settles the order of a day from its neighbours.
+  Nothing looks at the rows again after that.
+related:
+- ISS-0102
+- ISS-0107
+- ISS-0108
+- ISS-0110
+- ISS-0112
+severity: low
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  1 by Team 1, 2 by the orchestrator, 3 by fixer-75 (2026-12-31); all reproduced by Team 2 (2027-01-01). Not a duplicate: ISS-0107 and ISS-0108 are about rows within one file, ISS-0110 about which of
+  several breaks is named. A third example of the orchestrator (a file with two lines of -500.00 without balances) does not happen any more: that run is unknown and names the break.
+  SEVERITY low: it takes a missing statement, a day whose lines cancel out, and such rows. Among made-up accounts with rows 1 of 20,000 (Team 1) and 2 of 25,000 Australian ones (the orchestrator) had a
+  wrong balance; for 3, 119 of 30,000 were ok before ISS-0107 and are unknown now (fixer-75). No total is wrong, only the opening or closing balance.
+
+  ROUTE: Team 1 first: one sentence and one case in "A dated row that moves nothing" (tests/scenarios/in/test_bank_reco_in.py). Both ids are NOT YET WRITTEN. Cost to measure: where the row really is of a
+  later time and the neighbour is right, a balance that is given today becomes null.
+  FOR TEAM 1, still open from ISS-0107: may rows that fit both orders of a one-day statement state its opening and closing balance? What they say of its beginning and end is the same in either order.
+  FOR TEAM 1, left by ISS-0112 (resolved), one sentence in "A statement that settled a balance" (tests/scenarios/test_document_withdrawal.py item 5): a statement without which the run would be unknown is on record
+  too, not only one without which a balance would be null. It is built so, and the orchestrator accepts it: it only flags, and "everything the result used is on record" would not be true otherwise.
+  Then a fixer. Not side by side with ISS-0110 or ISS-0111 (statement_run.py).

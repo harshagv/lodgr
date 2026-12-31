@@ -1,5 +1,5 @@
 id: ISS-0088
-title: 'Marketing site: the BAS workpaper names four labels that Lodgr does not prepare, of 41, and a flag or mismatch without a wording would show as a raw code or as "undefined"'
+title: 'Marketing site: the BAS workpaper names 4 of the 41 labels that Lodgr does not prepare; a flag or mismatch without a wording would show as a code or "undefined"; and the page says that any change to the audit log shows'
 kind: bug
 milestone: M5
 failing_tests:
@@ -18,12 +18,16 @@ actual: |
      differs_from_computation, not_on_statement, unmatched_transaction. In the workpaper (:106) such a flag would be shown
      as its code; the approval screen (:156) has no fallback and would say "1 figure flagged for review: undefined".
      NOT SEEN TODAY: the golden data the page is made from has none of them.
+  3. The same file, :187: "Editing or deleting any event breaks every hash after it". That holds only for who does not compute the hashes anew. Whoever has the database can, and then only an anchor that the firm
+     kept shows it (ISS-0096). README says so since ec23be5. Deleting the newest events breaks no hash at all.
 suspected_root_cause: |
   1: build_site_data.py (:425) takes not_prepared_includes from expected/bas_draft.json, which is a sample. The full list
   is in the same file under not_prepared. (India, :405: that golden file has only not_prepared_includes, and it is full.)
   2: a table kept by hand beside FlagCode (app/returns/content.py) and the agents' categories.
 related:
 - ISS-0039
+- ISS-0096
+- ISS-0114
 severity: low
 needs_human: false
 claimed_by: null
@@ -36,3 +40,7 @@ notes: |
   list). 41 labels are long for one line; "and 37 more" with the full list behind it would be true as well.
   The page is built again at each push to main (.github/workflows/pages.yml), so this shows as soon as the fix is merged.
   older_computation (ISS-0081) is nowhere on the page, and nothing there is untrue without it.
+
+  3 was found by the review of ISS-0096 (2027-01-01), checked by Team 2. FOR THE FIXER: the same words as README, "The audit log", in one sentence; a test is not worth it.
+  TEAM 2 (2027-01-01, main 8b0525d): 1 and 2 are as described; the line references in actual are right. ISS-0114 adds two flag codes (document_not_read, documents_do_not_fit) that need a wording as well, so the test
+  over all codes comes best with it or after it.

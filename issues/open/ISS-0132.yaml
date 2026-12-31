@@ -1,0 +1,35 @@
+id: ISS-0132
+title: 'Audit log: what verify cannot see or say: a second value under the same name in an entry, an exported file or its record changed in the database, and an entry that cannot be read (500 in place of ok false)'
+kind: bug
+milestone: M3
+failing_tests:
+- unit/test_anchors.py::test_a_name_given_twice_in_an_entry_does_not_verify
+- unit/test_anchors.py::test_an_entry_that_cannot_be_read_does_not_verify
+- unit/test_returns_workflow.py::test_an_export_that_is_not_what_the_log_says_is_not_shown_as_sound
+expected: |
+  Whoever changes what the log holds, or what it vouches for, is seen by GET /api/audit/verify or on the return: ok false, never ok true and never 500.
+actual: |
+  On 8b0525d, a return approved and exported twice; then the database is changed with SQL, as its owner can, and Lodgr asked through the API with the anchor of the newest export:
+    changed in the database                                              verify              the return
+    the approval's entry gets a second "role" before the right one       ok true             200; SQLite reads the added role
+    half of a character, or a number of 5,000 digits, in an entry        500                 200; on PostgreSQL 500 for an export's entry with half of a character
+    an exported file and the sha256 of its record                        ok true             the changed hash beside the audit_hash as kept, and the changed file downloads
+    the record of an export deleted                                      ok true             one export fewer, without a word
+  If the file alone is changed, its download is 500: right that it is not served, but nothing says why.
+suspected_root_cause: |
+  app/audit.py verify() hashes what Python read out of the stored JSON, not the stored text, and has no answer for an entry that cannot be read. app/returns/service.py export_records() (:598) reads the
+  log's event of an export for its hash (_audit_hashes(), :608) and does not compare the sha256 that stands in the same event.
+related:
+- ISS-0029
+- ISS-0096
+severity: low
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  Found by a reviewer of ISS-0096 (2026-12-31, ANCHOR-6 to 8), reproduced by Team 2 on SQLite and PostgreSQL (2027-01-01). None is new with ISS-0096. Not a duplicate: ISS-0096 is about entries that are gone.
+  SEVERITY low: it takes write access to the database, and who has that can compute the whole chain anew. Only an anchor kept outside shows that (README), and it does not show these.
+
+  ROUTE: a fixer. READY, Team 1 need write nothing (what verify answers stays as it is). The ids are NOT YET WRITTEN: the fixer adds them in unit/ (rename freely, then update this list).
+  FOR THE FIXER: a name given twice counts as content that does not match its hash; so does an entry that cannot be read or put in canonical form. An entry must never keep a return from opening. For the
+  export: compare its record with its event, and say it on the return; which words, and whether the download is refused, is a line for Team 1 if the contract has none.

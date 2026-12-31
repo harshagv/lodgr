@@ -27,8 +27,8 @@ actual: |
   - The preparer enters 4(A)(5) by hand; it is flagged, and the approver has to acknowledge that.
 suspected_root_cause: |
   No defect: the tax treatment is not ruled. Where the ruling will go: app/reconcile/gstr2b_documents.py SECTIONS (:70)
-  says what is set aside and why, app/reconcile/gstr2b_itc.py totals() (:415) and match_period() (:657) make the
-  figures, app/returns/gstr3b.py EligibleItc (:217) gives 4(A)(5); 4(A)(1), (3), (4) and 3.1(d) are not prepared yet.
+  says what is set aside and why, app/reconcile/gstr2b_itc.py totals() (:484) and match_period() (:726) make the
+  figures, app/returns/gstr3b.py EligibleItc (:325) gives 4(A)(5); 4(A)(1), (3), (4) and 3.1(d) are not prepared yet.
 related:
 - ISS-0011
 - ISS-0014
@@ -54,7 +54,7 @@ notes: |
      The three set-aside tests above say the opposite of a ruling with figures, so Team 1 replaces them then.
   3. TEAM 1, without waiting for the CA: confirm the CHOICES 1 to 8 below. No answer is on record.
   NOT FOR A FIXER NOW: claimed_by is team1, as in ISS-0020, so that nobody takes it before the ruling. ISS-0020 waits for the
-  same CA; ask both at once, with ISS-0038 and ISS-0104.
+  same CA; ask both at once, with ISS-0038. The questions of ISS-0104 are in ISS-0020 since 2027-01-01.
   SEVERITY stays high: debit notes are part of eligible ITC today, with figures no CA has checked (question g), and what
   the ruling brings are ITC figures. The first reason, reverse charge as ordinary ITC, is gone.
   Results stored before 12611d5: ISS-0081.
@@ -139,3 +139,7 @@ notes: |
   WITHDRAWALS (Team 1): a preparer enters 4(A)(5) by hand because of a ruling, then the GSTR-2B is withdrawn: the
   return stays flagged until it is redrafted, although the document gave no figure. A third case of "Not tested"
   in tests/scenarios/test_document_withdrawal.py; it errs on the side of a redraft.
+
+  TEAM 2 (2027-01-01, main 8b0525d): line references updated; the behaviour is as described, tried again through the API with the variants of golden in-reco-2026q2: the debit note is matched
+  (eligible ITC 63,500.00, and 4(A)(5) has figures); reverse charge, b2ba, cdnra, isd, impg and impgsez each leave the match and 4(A)(5) unknown and name their ruling, the rest is matched (62,600.00).
+  The eight choices above are still built so, by reading; since ISS-0069 the numbers in them are compared without regard to upper and lower case. No answer of Team 1 to them is on record.

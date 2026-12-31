@@ -1,0 +1,46 @@
+id: ISS-0113
+title: 'A sales or purchase register whose columns stand in another order is not read: its sales are missing from Table 3.1, or its credit from Table 4(A)(5), and the return says nothing'
+kind: bug
+milestone: M3
+failing_tests:
+- tests/scenarios/in/test_register_columns_in.py::test_registers_with_their_columns_in_another_order_give_the_golden_draft
+- tests/scenarios/in/test_register_columns_in.py::test_registers_in_parts_count_whatever_the_order_of_their_columns
+expected: |
+  A file is the register "when its header has exactly the columns of the layout, each once. It is then read as if they stood in the layout's order: every value, every figure and every cited line:<n> is
+  what it is for the ordinary file" (tests/m2_support.py item 4, "A register with its columns in another order"). Capitals and spaces in a column's name do not matter. One column more, one missing
+  or one twice: not recognised, as today.
+actual: |
+  On 8b0525d through the API, golden in-gstr3b-2026-09, September 2026.
+  SALES, two shops; Peenya's register has Document Type and Document Number before the GSTIN:
+                                              3.1(a) taxable        IGST        CGST        SGST
+    both in Lodgr's order                        3,12,345.60   20,000.00   15,511.10   15,511.10
+    Peenya's in another order                    2,20,000.00   20,000.00    7,200.00    7,200.00
+  16,622.20 of tax is missing. The document list has doc_type "unknown" for the file. The return has no flag and no note, and missing does not name the file. The summary of the draft's task says
+  "Table 3.1 was put together from 1 sales register", which only helps who knows that there should be two.
+  PURCHASES in two files, the second (YD/26/3344, IGST 1,400.00) in another order: 4(A)(5) IGST 45,000.00 in place of 46,400.00, ok, no flag, no note.
+  THE ONLY REGISTER in another order: no figure (right), and missing says document.sales_register or document.purchase_register, though the file is there.
+suspected_root_cause: |
+  app/document_formats.py is_purchase_register_csv() (:118) and is_sales_register_csv() (:123) compare the header with the layout in its order, so Intake says "unknown". The readers compare it
+  once more and take each cell by its place: read_sales_register() in app/returns/sales_register.py (:86, :97) and read_purchase_register() in app/reconcile/gstr2b_documents.py (:211, :222).
+related:
+- ISS-0063
+- ISS-0105
+- ISS-0114
+severity: high
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  Found by Team 1 with ISS-0105, reproduced by the orchestrator (2026-12-31) and by Team 2 (2027-01-01). Not a duplicate: ISS-0105 adds up registers that were read.
+  SEVERITY high, by agents/team2.md: a tax figure too low in a draft that names nothing. It weighs more since ISS-0105, because a firm now expects two registers to be added up.
+
+  DECIDED BY THE USER on 2026-12-31: "Read the register anyway if all its columns are there, in any order." Shown the rule in short on 2027-01-01, with its cost (a file with an extra column is
+  not read), and asked "Accept all nine rules as I recommend them?", they answered: "Yes, accept all". The rule and the tests are Team 1's.
+
+  ROUTE: a fixer. READY, nothing to wait for.
+  FOR THE FIXER:
+  - One place decides what a header is and in which order its cells stand, for recognising and for reading, so that the two cannot differ.
+  - Bank statements, Tally, GSTR-2B and Xero files are recognised as before.
+  - A file stored as "unknown" stays so until it is uploaded again (tests/scenarios/test_documents_not_read.py rule 7).
+  - REVISIONS: Team 1 says that no number rises for it. Check it: the same documents have the same doc_type as before, so a stored result says what it would say today.
+  - Shares app/document_formats.py with ISS-0118, and app/returns/sales_register.py and app/reconcile/gstr2b_documents.py with every issue about what a register line may be. Not side by side with those.

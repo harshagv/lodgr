@@ -63,3 +63,16 @@ notes: |
   For whoever reads the answers with a program: input and ctx are gone from every 422, and a body that is no JSON says why in msg.
 
   WHAT IS LEFT: nothing of this issue.
+resolved_on: 2027-01-01
+resolved_by_commit: d3645661030ced8d5f0ab6f7cb978996bf9ecfba
+resolution: |
+  Fixed in d364566 (fixer-79), the commit of ISS-0070; 6c93e73 has the note and d19a020 the exact words of README. The rule and the tests are Team 1's.
+
+  TEAM 2 (2027-01-01): full runs on 8b0525d: acceptance 1,283 passed / 42 failed on SQLite and on PostgreSQL, the same tests: 2 of ISS-0038 and 40 of the rules accepted on 2027-01-01 that are not built yet
+  (ISS-0113 to ISS-0116); unit 3,633 passed, PostgreSQL unit 223 passed. All ids of failing_tests pass on both databases.
+  CHECKED through the API, on SQLite and on PostgreSQL alike: half of an emoji in each of the 12 routes with a body is 422, and so are NaN and a value nested 5,000 deep. No answer repeats what was sent.
+  WHAT IT MEANS: an invalid request is answered as invalid, whatever it holds, and its content is not in the server's log.
+
+  WHERE THE REST WENT:
+  - An answer can still be nine times as long as the body, and the worst bodies cost memory (BR-9 of fixer-79's review): ISS-0117.
+  LEFT: nothing.

@@ -102,3 +102,23 @@ notes: |
   - The event now has a random salt that is in no answer and no log line. The refusals keep exactly version and reason.
   - verify?anchor= finds the exports of the firm and no other event, against what the first note says: with a yes for any event, 500 to 3,000 requests told the same.
   - Exports from before have no salt. Their anchors verify and are found, and what was between two of them can still be tested, for good.
+resolved_on: 2027-01-01
+resolved_by_commit: 319dc3b077711a48d6b44aaaada653719312ee07
+resolution: |
+  Fixed in d0ed282, ec23be5 and 319dc3b (fixer-79); the rule and the tests (07e3513, 504b9bc) are Team 1's.
+
+  TEAM 2 (2027-01-01): full runs on 8b0525d: acceptance 1,283 passed / 42 failed on SQLite and on PostgreSQL, the same tests: 2 of ISS-0038 and 40 of the rules accepted on 2027-01-01 that are not built yet
+  (ISS-0113 to ISS-0116); unit 3,633 passed, PostgreSQL unit 223 passed. All ids of failing_tests pass on both databases.
+  CHECKED through the API (SQLite): the answer to an export has audit_hash. GET /api/audit/verify?anchor= with it: ok true, anchor_found true. Then the five newest events taken out by hand in the
+  database: without the anchor still ok true, as nothing in the log shows it; with it ok false, anchor_found false.
+  WHAT IT MEANS: a firm that keeps the hash of an export can find out later whether the log still goes back to it. It has to keep it outside Lodgr; README says how, and what an anchor does not show.
+
+  WHERE THE REST WENT:
+  - To open an exported return Lodgr looks through the firm's part of the log, and the time of verify grows with all firms' events: ISS-0133.
+  - What the log leaves out or can be made to hide: ISS-0132.
+  - The website still says that editing any event breaks every hash after it: ISS-0088.
+  - There is no export of the log itself: ISS-0140.
+  KNOWN, and nothing to do:
+  - Anchors of exports from before 319dc3b have no salt: what other firms did between two of them can be guessed and tested, for good. Such exports exist only in installations from before 2027-01-01.
+  - On PostgreSQL TRUNCATE audit_events still empties the log without an error. Only somebody with the rights of the owner of the tables can do it, and an anchor shows it.
+  LEFT: nothing.

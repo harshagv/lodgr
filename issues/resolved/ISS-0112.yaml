@@ -57,3 +57,18 @@ notes: |
   record, and the record does not depend on the upload order. In about 1 of 2,000 ok runs one is on record that is not needed besides the others. Files cut within a day, 28,000 accounts: in 1 of
   17,644 ok runs a statement is missed (a gap that the search above does not look for).
   WRONG BUILDS: ten, each caught by a unit test or by the two cases above.
+resolved_on: 2027-01-01
+resolved_by_commit: a320d36602106d2d0b6847356c04d0ad145deeff
+resolution: |
+  Fixed in a320d36 (fixer-75), on top of ISS-0102; the rule in the contract and the tests are Team 1's.
+
+  TEAM 2 (2027-01-01): full runs on 8b0525d: acceptance 1,283 passed / 42 failed on SQLite and on PostgreSQL, the same tests: 2 of ISS-0038 and 40 of the rules accepted on 2027-01-01 that are not built yet
+  (ISS-0113 to ISS-0116); unit 3,633 passed, PostgreSQL unit 223 passed. All ids of failing_tests pass on both databases.
+  CHECKED through the API (SQLite) in both countries: with June's statement July is ok, 1,500.00 -> 1,500.00; after June's is withdrawn the same result names it in withdrawn_documents; run again, July is ok
+  with both balances null and line_order_not_settled.
+  WHAT IT MEANS: a balance that rests on another month's statement is flagged when that statement is withdrawn.
+
+  WHERE THE REST WENT:
+  - A statement without which the run would be unknown is on record too, which the contract does not say yet: one sentence for Team 1, noted in ISS-0136.
+  - In 1 of 17,644 ok runs, only with files cut within a day, a statement is missed (measured by fixer-75): nothing to do. README asks for whole days (ISS-0102).
+  LEFT: nothing.

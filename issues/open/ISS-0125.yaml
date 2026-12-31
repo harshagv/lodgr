@@ -1,0 +1,33 @@
+id: ISS-0125
+title: 'Nineteen of the 31 Python packages in Lodgr''s Docker image come in whatever version is newest on the day it is built, so what runs is not what was tested'
+kind: bug
+milestone: M6
+failing_tests:
+- unit/test_gate_collection.py::test_the_installed_packages_are_those_of_the_lock_file
+expected: |
+  An image that is built from a commit has the packages that the gate tested on that commit, whenever it is built, and pip-audit looks at exactly these.
+actual: |
+  requirements.txt names ten packages with their versions. 21 more come with them, and only two of those are fixed by who needs them (pydantic-core, psycopg-binary). The other 19 are the newest that fit:
+  annotated-doc, annotated-types, anyio, certifi, cffi, click, h11, httpcore, httptools, idna, opentelemetry-api, pycparser, python-dotenv, starlette, typing-extensions, typing-inspection, uvloop,
+  watchfiles, websockets. 35 more come with the tools of the gate.
+  WHAT IT DID (the orchestrator, 2027-01-01): GitHub's gate failed on d19a020 with two unit tests that pass on the developer's machine. GitHub had installed starlette 1.11.2, the machine has 1.10.0, and
+  since 1.11.0 the charset that a request names is not looked at when an upload's name is read. 15 packages differed that day.
+suspected_root_cause: |
+  Dockerfile (:8), .github/workflows/gate.yml (:19, :54, :81), pages.yml (:23) and Makefile (:27) run pip install with requirements.txt or requirements-dev.txt alone. scripts/gate.py (:196) gives
+  pip-audit requirements.txt, and it works out the rest for itself.
+related:
+- ISS-0070
+severity: medium
+needs_human: true
+claimed_by: null
+attempts: []
+notes: |
+  Found by the orchestrator (2027-01-01); the packages counted by Team 2 from what is installed (2027-01-01). Not a duplicate.
+  SEVERITY medium: a release with a fault, or a hostile one, of any of the 19 is in the next image without anybody having looked. So far it has cost two tests (they no longer depend on the version).
+
+  FOR THE USER, one word is enough: "May the versions of all packages be written into a file that the image and the gate install from?" RECOMMENDED: yes, with the hashes of the files as well
+  (pip install --require-hashes). No new package comes in. Cost: making the file is an install, and so is renewing it, each time with the user's approval; an update of security reaches Lodgr only when
+  somebody renews the file. pip-audit in the gate says when that is due.
+  THEN: a fixer; Dockerfile, workflows, Makefile and scripts/gate.py are not Team 1's. The id above is NOT YET WRITTEN.
+  With Starlette fixed at 1.11 or newer, the answer "the name of the file cannot be read in the charset the request names" (app/api.py) can go: the library never fails there any more. Keep it while 1.10 can be
+  installed (ISS-0070).

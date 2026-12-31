@@ -41,6 +41,10 @@ notes: |
   - 2: "Between these two lines the balances do not run on: a statement is missing, mostly there (upload it), or ...". If the statement for these days does not
     settle it, one for the whole period shows where.
 
-  TEAM 2 (2026-12-31, main ebe822e): 1 tried again through the API: unknown, unknown, ok. For 2, the advice for balances_do_not_run_on is one text for both countries, but India has one of its own
-  where both lines are in one file (_INDIA_BREAK_IN_ONE_FILE); there the place is right, so leave that one. ISS-0110 names a better place in one kind of case and does not make this sentence
-  true. Not side by side with ISS-0102 or ISS-0107 (the same section of README).
+  TEAM 2 (2026-12-31, main ebe822e): 1 tried again through the API: unknown, unknown, ok. For 2, the advice for balances_do_not_run_on is one text for both countries, with one of its own
+  where both lines are in one file (_BREAK_IN_ONE_FILE, for both countries since ISS-0107); there the place is right, so leave that one. ISS-0110 names a better place in one kind of case and does not make this sentence
+  true.
+
+  TEAM 2 (2027-01-01, main 8b0525d): both are as described: 1 tried again through the API (unknown, unknown, ok), the sentence of 2 is README :310. ISS-0102 and ISS-0107 are on main, so nothing stands in the way: READY.
+  3. LEFT BY ISS-0102, for the same change: README asks for statements that hold whole days; the advice in app/reconcile/statement_findings.py does not. A clause in _BEST is enough ("one that holds whole days, for the
+     whole period, ..."): files that begin or end within a day are what most often brings repeat_not_settled about.

@@ -1,0 +1,26 @@
+id: ISS-0129
+title: 'The file name in the content type of an upload is stored and shown unmasked, while the file name beside it is masked'
+kind: bug
+milestone: M2
+failing_tests:
+- unit/test_documents.py::test_the_content_type_of_an_upload_brings_no_file_name
+expected: |
+  CLAUDE.md, "Data protection", and the comment at this place in app/api.py: identifiers in the name "are masked here, once, so no listing, task payload or log can show them".
+actual: |
+  On 8b0525d through the API: a file named "Sales of ZZZ Kaveri Rao ZZZPK1234Q.csv" is listed with the PAN masked. With Content-Type: text/csv; name="Sales of ZZZ Kaveri Rao ZZZPK1234Q.csv" the content_type
+  of the upload, and of every listing after it, has the whole name with the PAN. It is also in documents.content_type and in the payload of Intake's task.
+suspected_root_cause: |
+  app/api.py (:682): content_type=upload.content_type or "application/octet-stream". The line above it masks the name.
+related:
+- ISS-0070
+- ISS-0094
+severity: low
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  Found by a reviewer of ISS-0070 (2026-12-31, BR-7), reproduced by Team 2 (2027-01-01). Not a duplicate.
+  SEVERITY low: browsers send no name there. Mail programs do, so this has to be done before an intake by e-mail is built.
+
+  ROUTE: a fixer. READY, Team 1 need write nothing; the id is NOT YET WRITTEN (unit/, rename freely, then update this list).
+  FOR THE FIXER, tried by the reviewer: keep what stands before the first ";" and mask it. What is stored already stays as it is; say so in the resolution.

@@ -63,3 +63,19 @@ notes: |
   UNIT TESTS: three new ones in unit/test_return_missing.py; none changed.
   SUITES, for all three branches: unit 3,279 passed, on PostgreSQL 209. Acceptance 1,205 passed / 30 failed, the same tests on SQLite and on PostgreSQL. All 30 fail
   on 4cadaba too: they belong to open issues, two of them (Table 3.1 and credit notes to customers) to ISS-0038. All 16 failing_tests of the three issues pass.
+resolved_on: 2027-01-01
+resolved_by_commit: f9397f831f639aaf5abe2a782c1af394c1e9903e
+resolution: |
+  Fixed in f9397f8 (fixer-76); the canary is Team 1's.
+
+  TEAM 2 (2027-01-01): full runs on 8b0525d: acceptance 1,283 passed / 42 failed on SQLite and on PostgreSQL, the same tests: 2 of ISS-0038 and 40 of the rules accepted on 2027-01-01 that are not built yet
+  (ISS-0113 to ISS-0116); unit 3,633 passed, PostgreSQL unit 223 passed. The id of failing_tests passes on both databases; it goes through the API, with the TFN in each of the four codes.
+  CHECKED through the API besides (SQLite): "PAN ABCPE1234F TFN 876 543 210 Aadhaar 2345 6789 0124" as a file name, the note of an entry by hand, the reason of a reopening and of a withdrawal and a token's label
+  comes back masked everywhere, and no table holds it. A user's name and the facts of a client's profile are stored and answered as typed; no contract says otherwise.
+  WHAT IT MEANS: a return no longer stores or shows an identifier in the names of what it lacks.
+
+  WHERE THE REST WENT:
+  - BankTransactionID, the one place left, which goes into lineage, version and export: ISS-0128.
+  - The kind of file that an uploader names is stored and shown as sent: ISS-0129.
+  - A return stored before shows the identifier until its next edit or draft: nothing to do, its rows cannot be changed.
+  LEFT: nothing.

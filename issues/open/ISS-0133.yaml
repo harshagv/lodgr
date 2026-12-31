@@ -1,0 +1,37 @@
+id: ISS-0133
+title: 'Audit log: opening an exported return, and verify, take longer the longer the log is; by the time that verify takes, a firm can tell how much the other firms do'
+kind: bug
+milestone: M6
+failing_tests:
+- unit/test_returns.py::test_an_exported_return_finds_its_events_by_an_index
+- unit/test_anchors.py::test_verify_takes_no_time_that_depends_on_other_firms
+expected: |
+  A return opens in a time that does not grow with the firm's log. What a firm may learn from verify does not depend on the other firms (FirmChainReport in app/audit.py: "Nothing that depends on another firm's
+  events ... is in it", ISS-0034).
+actual: |
+  On 8b0525d through the API, medians in milliseconds (SQLite / PostgreSQL), one firm asking:
+    the log                                          GET /api/returns/{id}, exported      GET /api/audit/verify
+    66 events                                        3.2 / 5.8                            2.1 / 4.0
+    300 more, of another firm                                                             4.4 / 5.8
+    3,000 more, of another firm                                                           24.9 / 26.8
+    40,000 more, of the firm itself                  7.6 / 10.8                           383 / 401
+  "events" in the answer stays 49 for the firm all the while; the time says the rest.
+suspected_root_cause: |
+  app/returns/service.py _audit_hashes() (:608) looks for the events of a return by tenant_id, subject and action, and only tenant_id has an index. app/audit.py verify() reads the whole log of all firms for
+  each question, as it is one chain.
+related:
+- ISS-0034
+- ISS-0096
+severity: low
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  Found by fixer-79 (2027-01-01), measured again by Team 2 (2027-01-01). Not a duplicate: ISS-0096 ended the memory that verify took; the time is as it was.
+  SEVERITY low: some milliseconds for the return. The time of verify tells how busy all other firms are together, about 10 microseconds for each event, and neither who nor what.
+
+  ROUTE: a fixer. READY, Team 1 need write nothing for the first. The ids are NOT YET WRITTEN (unit/, rename freely, then update this list).
+  FOR THE FIXER:
+  - The index: (tenant_id, subject). init_db() (app/db.py) makes tables and guards that are missing, no index on a table that is there, so a database that exists needs a step of its own. On PostgreSQL
+    making an index keeps writers waiting, and every task and request writes to this table: measure it on a long log.
+  - verify: cheapest is that the worker checks at fixed times and the route gives the last result with its time. That changes what the route answers, so Team 1 rules it first. Until then the first part alone.

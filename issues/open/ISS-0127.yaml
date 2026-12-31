@@ -1,0 +1,38 @@
+id: ISS-0127
+title: 'GSTR-2B: half of a character, a NUL or a number with a huge exponent in the file gets through, and the match and the draft end as failed, or cannot be opened, in place of naming the file'
+kind: bug
+milestone: M2
+failing_tests:
+- unit/test_reconcile_gstr2b_itc.py::test_a_gstr2b_that_cannot_be_stored_or_counted_is_unreadable
+- unit/test_queue_state.py::test_a_result_that_no_answer_can_carry_fails_with_its_place
+expected: |
+  The file cannot be read: match and draft are unknown with document:<id>, as with 1e999 in the same place today. And whatever an agent brings: a result that no answer can carry is never stored as done.
+actual: |
+  On 8b0525d through the API, golden in-gstr3b-2026-09 with one value of gstr2b_092026.json changed, the same on SQLite and PostgreSQL:
+    in the file                                                match                         draft
+    1e999 as a taxable value                                   unknown, names the file       unknown, names the file
+    1e1000000000000000000 as a taxable value                   failed: InvalidOperation      failed: InvalidOperation
+    half of a character in the number of a credit note         failed: UnicodeEncodeError    failed: UnicodeEncodeError
+    half of a character in the number of an invoice            done, but opening it is 500   ok
+    a NUL in the number of a credit note                       unknown, names the number     unknown, names the number
+  With the NUL, PostgreSQL then refuses a query by hand on the audit log for all firms ("\u0000 cannot be converted to text"), for good, as the log is append-only.
+suspected_root_cause: |
+  app/reconcile/gstr2b_documents.py: _number() (:175) checks the length only; read_gstr2b() (:266) catches ValueError and RecursionError, and decimal.InvalidOperation is an ArithmeticError.
+  app/queue.py complete() (:128) stores any result; the check of ISS-0067 and ISS-0070 (app/storable.py) looks at requests only.
+related:
+- ISS-0067
+- ISS-0070
+- ISS-0128
+severity: low
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  Found by two reviewers of ISS-0067 and ISS-0070 (2026-12-31, their BR-1 and BR-5) and by fixer-79; reproduced by Team 2 (2027-01-01). Older than those fixes. Not a duplicate: they are about the body of a
+  request.
+  SEVERITY low: the portal writes no such file, no figure is wrong, and the way out works (withdraw the file, upload a good one, run again).
+
+  ROUTE: a fixer. READY, Team 1 need write nothing. The two ids are NOT YET WRITTEN: the fixer adds them in unit/ (rename freely, then update this list).
+  FOR THE FIXER, tried by the reviewers: storable.unfit() in _number(), then UnreadableDocument; ArithmeticError in read_gstr2b(). In complete(), half of a character in a result makes the task fail with its
+  place ("data.results.0.registration_status: ..."). A NUL is not refused there: results are JSON, where it is escaped, and today nothing breaks by it.
+  Shares app/reconcile/gstr2b_documents.py with ISS-0113 and ISS-0122: after them.

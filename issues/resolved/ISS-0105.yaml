@@ -252,3 +252,32 @@ notes: |
   - Many registers can be made faster: the total of a set is added up again for every date. A trial that keeps it takes 7.8 s for the 60 registers instead of 63 s and said the
     same of the 168,000 firms above that it was given. But it is a larger change, ordinary firms with sixty or more small registers take up to 0.2 s longer, and the 180 registers
     still take 36 s.
+resolved_on: 2027-01-01
+resolved_by_commit: 709c69cbfa9838e25e04f76d57df2e120e1c8d55
+resolution: |
+  Fixed in e1a1dcf, c347975, 2decf55, ae0cca9 and 709c69c (fixer-78). That registers are added up, that some months stay empty and that equal totals leave the table empty are the user's decisions of
+  2026-12-31 and 2027-01-01; the contract and the tests are Team 1's. REVISIONS["GSTR-3B"] is 2, so older drafts are flagged.
+
+  TEAM 2 (2027-01-01): full runs on 8b0525d: acceptance 1,283 passed / 42 failed on SQLite and on PostgreSQL, the same tests: 2 of ISS-0038 and 40 of the rules accepted on 2027-01-01 that are not built yet
+  (ISS-0113 to ISS-0116); unit 3,633 passed, PostgreSQL unit 223 passed. All ids of failing_tests pass on both databases.
+  CHECKED through the API (SQLite), the three cases of "actual":
+    the register and the same with CRLF       ok, 3.1(a) 489,237.68 / 33,390.09 / 27,336.35 / 27,336.35, a note repeated_documents
+    lines 2 to 5, and 6 to 11 in another      ok, the same figures
+    lines 2 to 5, and later the whole         unknown as before, by item 5 of the contract; now the task names the lines that only one of them has (not_on_every_register) and says which one to withdraw
+  WHAT IT MEANS: a firm can upload a register for each branch or half-month. Where two may hold the same sales, Table 3.1 stays empty and says why.
+
+  WHERE THE REST WENT:
+  - Whether the number of registers gets a limit, and the faster comparison that fixer-78 tried: ISS-0124, for the owner.
+  - A finding for each document, 16 MB for two registers of 20,000 lines; not_on_every_register does not name the documents in common: ISS-0134. The same fault in the advice on purchase registers: ISS-0115.
+  - A stray quotation mark that swallows lines: ISS-0122. A client's own GSTIN, and a register of a quarter, taken for one of another shop: ISS-0123. Which registers a figure was made from: ISS-0126.
+  - Item 4b adds a credit note where 6 d and e take it off; a branch's tax under another State's place of supply: notes in ISS-0038.
+  - Three points of ISS-0069 without an acceptance case: written since, in test_itc_match_in.py (test_document_awaiting_a_ruling_in_small_letters_in_gstr2b, test_row_written_as_in_gstr2b_is_matched_first).
+  - "The case that is not decided" (two registers that each lack documents of the other): decided by the user, item 5 of the contract.
+  KNOWN, and nothing to do:
+  - With ten registers or more, a copy that was left out can be withdrawn without a flag; if that leaves nine, every set of the others is looked at (item 6 d7), and a new draft can find a sign that the first one did
+    not. The first figure was made of the same sales.
+  - The same sales can still count twice in the kinds that NOT COVERED of the contract lists. The last wording lets through 65 of 16,000 made-up firms that it stopped before, most of them damaged on purpose, and
+    stops 10 others. Three more kinds were added to that list after fixer-78: a line for each of fewer than four days, or a cash line dated neither on the last bill's day nor at a month's end, each
+    with other sales to people beside it; and a list by customer beside only some of its shops.
+  - The same file uploaded twice has to be withdrawn twice; README says so.
+  LEFT: nothing.

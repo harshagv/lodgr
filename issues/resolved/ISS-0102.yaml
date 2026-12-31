@@ -64,3 +64,17 @@ notes: |
   what an ok run can then have, without a finding. The unit test has the name listed above. No code changes.
   In the same section, once for both countries, what an opening or closing balance row does since ISS-0107 and ISS-0108; the sentences that stood under India only are gone there.
   LEFT: the advice in the findings (app/reconcile/statement_findings.py) does not speak of whole days; that is ISS-0103's text.
+resolved_on: 2027-01-01
+resolved_by_commit: 8bc23975d80d93c2407859ac3181499edb15c9d3
+resolution: |
+  Fixed in 8bc2397 (fixer-75): README; the sentence of the contract is Team 1's. No code changes, as proposed: what an ok run can have is said, not prevented.
+
+  TEAM 2 (2027-01-01): full runs on 8b0525d: acceptance 1,283 passed / 42 failed on SQLite and on PostgreSQL, the same tests: 2 of ISS-0038 and 40 of the rules accepted on 2027-01-01 that are not built yet
+  (ISS-0113 to ISS-0116); unit 3,633 passed, PostgreSQL unit 223 passed. The id of failing_tests passes.
+  CHECKED through the API (SQLite): the second example, in India: ok with 13 lines, net -105.00 and closing 895.00, as before, while the bank has 10, -155.00 and 845.00. The same ten lines in files of whole days: 10
+  lines, -155.00, 845.00. 80,000 made-up accounts for each country, files of whole days, copies among them, all uploaded: no ok run has a wrong line or balance.
+  WHAT IT MEANS: README and the contract ask for statements that hold whole days, and say what can be wrong without them.
+
+  WHERE THE REST WENT:
+  - "The advice in the findings does not speak of whole days": a note in ISS-0103, whose text it is.
+  LEFT: nothing.

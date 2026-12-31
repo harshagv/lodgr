@@ -51,3 +51,14 @@ notes: |
   CHECKED: 40,000 made-up accounts (a statement, a copy sorted otherwise, sometimes a third file), every upload order. Before, the result of 414 depended on the order, now of none. Each of the
   414 now has, in every order, a result that one order gave before; nothing else changes. Mostly a balance is given that was null; in 27 results of an order a hidden break is
   named and the run is unknown, in 26 a balance that came from the wrong reading is another one or null. Without the line all three cases of the unit test fail.
+resolved_on: 2027-01-01
+resolved_by_commit: 3c2650dd150c4d32f70f2716fc5ce8c7e7280fa9
+resolution: |
+  Fixed in 3c2650d (fixer-75).
+
+  TEAM 2 (2027-01-01): full runs on 8b0525d: acceptance 1,283 passed / 42 failed on SQLite and on PostgreSQL, the same tests: 2 of ISS-0038 and 40 of the rules accepted on 2027-01-01 that are not built yet
+  (ISS-0113 to ISS-0116); unit 3,633 passed, PostgreSQL unit 223 passed. The id of failing_tests passes.
+  CHECKED through the API (SQLite), both examples in both upload orders: the first is ok, 1,000.00 -> 937.60, either way; in the second June and July are unknown either way with the break between 110.00 and
+  100.00 named, and July alone opens at 100.00 either way.
+  WHAT IT MEANS: which of two copies was uploaded first no longer decides a balance or an outcome.
+  LEFT: nothing.

@@ -1,0 +1,54 @@
+id: ISS-0117
+title: 'The answer to an invalid request has no limit: one client user, whose request is refused anyway, holds up every firm on the server with a few wrong client profiles, and one small request can take all its memory'
+kind: bug
+milestone: M3
+failing_tests:
+- unit/test_storable.py::test_the_answer_to_an_invalid_request_has_a_limit
+- unit/test_storable.py::test_a_lodged_period_is_written_in_the_digits_0_to_9
+expected: |
+  1. The time, the memory and the answer of an invalid request are in proportion to what is useful to say, whatever is sent, on every route with a body. Who made an ordinary mistake still reads
+     where it is and why, and the answer says so when there are more errors than it names.
+  2. Another firm's requests are answered meanwhile as if the invalid one were not there ("A request of another firm sent during the burst is answered (200 for GET /api/me) within a bound that
+     does not depend on the burst's size", ISS-0051).
+  3. A lodged period is written in the digits 0 to 9; in other digits it is refused like any other wrong text, and the text is not repeated ("without what was sent", app/storable.py refused()).
+actual: |
+  On 8b0525d, a real server with PostgreSQL, PUT /api/clients/{client_id}/profile from a client user, who may not change profiles at all (a valid one is answered 403).
+  1. MANY WRONG VALUES: 100 facts, each a list of 1,000 times {"a":1}, 800 KB. Each is answered with 600,300 errors, 80 MB. Eight at once: GET /api/me of a partner of ANOTHER firm takes 13.6 s (0.01 s
+     before), /healthz 7.1 s, the server is at 5.4 GB. In small: 3 KB get 319 KB back.
+  2. ONE LONG NAME: every error repeats the name of the fact it is about. One request with one fact, its value a list of 1,000 times {"a":1}:
+       letters in the name       sent       answer     server at most
+                 20,000         28 KB       121 MB             594 MB
+                 50,000         58 KB       301 MB           1,439 MB
+                100,000        108 KB       601 MB           2,580 MB
+     It grows with the length, and a body may have 1 MiB, so one request can ask for some 5 GB of answer and over 20 GB of memory. That last line is worked out, not tried.
+  3. UNKNOWN NAMES: 1 MiB of them gets 9.9 MB back, on 11 of the 12 routes with a JSON body.
+  4. A lodged period in Devanagari digits is 422, and the message has the text: "Invalid isoformat string: '...'".
+suspected_root_cause: |
+  app/schemas.py: ProfileValue (:169 to :171) is a union of two lists of up to 1,000 items; each wrong item is an error in every member of the union, and ClientProfileUpdate allows 100 of them.
+  LodgedItem.period (:158) has \d, which is any script's digits. app/storable.py refused() (:143) answers with all errors, and with loc as it is, which holds the names that were sent.
+  In all routes but one the body is checked before the role: the role is asked in the function itself (app/api.py put_client_profile(), :1095). Only withdrawing a document has it as a dependency.
+related:
+- ISS-0051
+- ISS-0053
+- ISS-0054
+- ISS-0067
+- ISS-0070
+severity: high
+needs_human: true
+claimed_by: null
+attempts: []
+notes: |
+  1, 3 and 4 by two reviewers of ISS-0067 and ISS-0070 (2026-12-31, their BR-2 and BR-9), measured again by Team 2 (2027-01-01), who found 2. All older than those fixes. Not a duplicate: ISS-0051 and
+  ISS-0053 limit how many requests run at once, ISS-0054 how large a body is; here the ANSWER is large.
+  SEVERITY high, like ISS-0051, which the user ranked high for the same reason (any signed-in user can stall every firm, near a filing deadline too), and ISS-0053 and ISS-0054 after it. needs_human is true because
+  agents/team2.md asks for it with every high finding on security. Nothing is left to decide, so it holds no fixer up.
+
+  ROUTE: a fixer. READY; Team 1 need write nothing (tests/canaries/test_malformed_text.py stays as it is). The two failing_tests ids are NOT YET WRITTEN: the fixer adds them in unit/ (rename freely, then
+  update this list). Sizes and counts prove it, no seconds.
+  FOR THE FIXER:
+  - A limit on the NUMBER of errors alone does not hold: a hundred errors with a name of 1 MB each are 100 MB. The parts of loc need a limit in length too, or the answer as a whole.
+  - Tried by the reviewers: Field(max_length=1000, fail_fast=True) on both lists of ProfileValue. 1 then takes 0.4 s and 270 MB, and the other firm waits 0.3 s at most; 4,000 random profiles were
+    accepted, refused and stored as before. Its cost: of a list only the first wrong item is named. Tried by Team 2 on top: 2 is then 10 MB for 1 MB sent, 3 is as it was.
+  - The memory is taken before the answer is written: the errors are made by the check of the body. So the limit has to be where they arise, not only in refused().
+  - The role before the body is right as well, as for withdrawing a document, and not enough alone: a partner's own mistake must not cost this either.
+  - Look for a worse case than these three: a list in a list, a union in a union, a route added later.

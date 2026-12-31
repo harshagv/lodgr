@@ -44,3 +44,5 @@ notes: |
   (with_for_update(key_share=True)), still by id. Lockers then queue: 0.16 s with 8 returns. Steps on returns
   that share a document come one after another, as they mostly do already for the audit chain. The docstrings of
   the module (Locks) and of lock_documents say why it cannot deadlock and have to say it for this lock.
+
+  TEAM 2 (2027-01-01, main 8b0525d): the line references are right. Not side by side with ISS-0114 (app/withdrawals.py).

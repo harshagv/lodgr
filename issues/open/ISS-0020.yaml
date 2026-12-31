@@ -1,5 +1,5 @@
 id: ISS-0020
-title: 'ITC treatment awaiting a CA ruling: itcavl "N" excluded from eligible ITC, and an unmatched credit note can make itc_on_hold negative'
+title: 'ITC treatment awaiting a CA ruling: itcavl "N", a credit note that only the books or only GSTR-2B have, the month of an invoice that is reported late, and numbers that differ only in upper and lower case'
 kind: feature
 milestone: M2
 failing_tests:
@@ -19,13 +19,14 @@ actual: |
   register_itc - eligible_itc per head, so an unmatched register credit note with all invoices
   matched makes itc_on_hold negative.
 suspected_root_cause: |
-  Unruled tax treatment, not a code defect yet: app/reconcile/gstr2b_itc.py totals() (:415)
-  and itc_total() (:400). The golden in-reco-2026q2 has no case that exercises either choice.
+  Unruled tax treatment, not a code defect yet: app/reconcile/gstr2b_itc.py totals() (:484)
+  and itc_total() (:469). The golden in-reco-2026q2 has no case that exercises either choice.
 related:
 - ISS-0011
 - ISS-0013
 - ISS-0069
 - ISS-0104
+- ISS-0116
 severity: high
 claimed_by: team1
 attempts: []
@@ -51,3 +52,18 @@ notes: |
     Are two document numbers that differ only in upper and lower case one document, for the purchase register and for GSTR-2B? RECOMMENDED: yes. GSTR-1 ignores case, by GSTN's
     advisory of 4 April 2025 (https://www.gst.gov.in/newsandupdates/read/592, read by Team 1). COST if a CA says no: ISS-0069 has to be undone, and README says until
     then that it is not confirmed. With a yes that sentence of README goes.
+
+  TEAM 2 (2027-01-01, main 8b0525d): line references updated. ALL ITC QUESTIONS FOR THE CA THAT HAVE NO ISSUE OF THEIR OWN ARE HERE NOW, so that they are asked together (with a to h of ISS-0013 and those of
+  ISS-0038). None of them is answered. For the four below the user has decided what Lodgr gives until then.
+  FROM ISS-0104 (resolved), a supplier's credit note that is in GSTR-2B and not matched with the books. Until then, the user's decision of 2026-12-31: "No figure, with reason", so the match and Table 4(A)(5)
+  are unknown.
+    1. Does a credit note in GSTR-2B reduce 4(A)(5) of that month even if the books do not have it? RECOMMENDED: yes, as GSTN's own net basis does (FAQs on Form GSTR-2B,
+       https://tutorial.gst.gov.in/userguide/returns/FAQ_gstr2b.htm, named by Team 1). It says nothing of notes that the recipient has not booked.
+    2. If the books have it with other values, which values count? RECOMMENDED: those of GSTR-2B.
+    3. And if the credit of the invoice it belongs to was not taken, or is itself on hold? A document of cdnr does not name its invoice in the layout that Lodgr reads, so Lodgr cannot tell. RECOMMENDED: the
+       same rule; it errs towards less credit.
+    With a yes to all three the month gets a figure again, with the note taken off. That changes a tax figure: Team 1 writes the cases, then a fixer, and REVISIONS["gstr2b_itc"] goes up.
+  FROM ISS-0116, an invoice that the supplier reports in a later month than the books have it. Until then, the user's decision of 2026-12-31: "asking a CA before changing any figure"; the return names the
+  invoice and the credit that is not in its figure.
+    4. In which month does Table 4(A)(5) take this credit? RECOMMENDED by Team 2: in the month whose GSTR-2B has it, once the books have it with any earlier date, as rule 36(4)(b) of the CGST Rules allows no
+       credit before that. COST if it stays open: the credit is in no return unless somebody enters it by hand, so the figure is too low, never too high.

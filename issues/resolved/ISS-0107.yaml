@@ -77,3 +77,18 @@ notes: |
     fit both orders. The date of the 0.00 row used to show the direction. Without the rows such files were unknown before too. In 8 a row does not run on in its own file, in 1 a file is missing.
   WRONG BUILDS: twelve, each caught by a unit test.
   LEFT, as ruled: rows that fit both orders of a one-day statement show and state nothing.
+resolved_on: 2027-01-01
+resolved_by_commit: 4069a89c1904c665f1ba81989393924ae6b27148
+resolution: |
+  Fixed in 4069a89 (fixer-75), on top of ISS-0108; the ruling and the tests are Team 1's. REVISIONS["ledger_vs_feed"] is 7.
+
+  TEAM 2 (2027-01-01): full runs on 8b0525d: acceptance 1,283 passed / 42 failed on SQLite and on PostgreSQL, the same tests: 2 of ISS-0038 and 40 of the rules accepted on 2027-01-01 that are not built yet
+  (ISS-0113 to ISS-0116); unit 3,633 passed, PostgreSQL unit 223 passed. All ids of failing_tests pass on both databases.
+  CHECKED through the API (SQLite), the four cases of "actual": an opening or a closing row without an amount is read, 1,000.00 -> 970.00; the row with 0.00 is no line any more (two lines, no mismatch of 0.00);
+  August with an opening row only is unknown, no_line_in_period; the statement of 30 June to 3 July beside July's own with a row of 0.00 is ok, repeated_lines, 1,000.00 -> 970.00.
+  WHAT IT MEANS: the statements that Australian banks give with such rows can be used, and a month that has nothing but such a row is not called reconciled.
+
+  WHERE THE REST WENT:
+  - "Rows that fit both orders of a one-day statement show and state nothing": ISS-0136, which asks Team 1 whether they may state the balances, with an example where a gap goes unnamed because of it.
+  - Two copies without balances, listed in the two directions, are repeat_not_settled though the rows tell that there is one set of lines: ISS-0136, third example.
+  LEFT: nothing.

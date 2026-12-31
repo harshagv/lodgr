@@ -1,0 +1,46 @@
+id: ISS-0116
+title: 'GSTR-2B ITC match: the credit of an invoice that the supplier reports a month late is in no return, no return says so, and the advice for the earlier month promises that it will come'
+kind: bug
+milestone: M2
+failing_tests:
+- tests/scenarios/in/test_late_invoice_in.py::test_september_names_the_invoice_and_the_credit_that_is_not_in_its_figure
+- tests/scenarios/in/test_late_invoice_in.py::test_august_does_not_promise_the_credit
+- tests/scenarios/in/test_late_invoice_in.py::test_which_documents_are_named
+- tests/scenarios/in/test_late_invoice_in.py::test_advice_where_booking_does_not_bring_the_credit
+expected: |
+  The month whose GSTR-2B has the invoice names it, with the month it is booked in and the credit that is not in the figure: a finding booked_in_another_month in the match and a note on the GSTR-3B
+  draft. The advice for the earlier month says that Lodgr takes the credit by itself in neither (docstring of tests/scenarios/in/test_late_invoice_in.py, rules 1 to 6). No figure, outcome
+  or missing changes.
+actual: |
+  On 8b0525d through the API, golden in-gstr3b-2026-09. SS/26-27/0451 (CGST and SGST 9,000.00 each) is dated 28 August in the books and in GSTR-2B, and the supplier reports it in September:
+               4(A)(5) IGST / CGST / SGST          the match on it                                      the draft says
+    August     0.00 / 0.00 / 0.00                  missing_in_gstr2b, 18,000.00 on hold                 nothing
+    September  46,400.00 / -900.00 / -900.00       missing_in_register, 18,000.00                       nothing
+  With the credit, CGST and SGST of September would be 8,100.00 each. The credit of 18,000.00 is in neither month.
+  THE ADVICE for August: "it stays out of eligible ITC until it appears in GSTR-2B and agrees with the register". It appears and agrees in September, and still stays out.
+suspected_root_cause: |
+  app/reconcile/gstr2b_itc.py: _register_rows() (:622) keeps only rows dated in the period, while _gstr2b_rows() takes the documents of the month's statement whatever their date. So an invoice that is
+  reported late has its two sides in two months. The advice is SUGGESTED_FIX (:101 to :109).
+related:
+- ISS-0020
+- ISS-0104
+- ISS-0106
+- ISS-0115
+severity: medium
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  Found by Team 1 with ISS-0104, reproduced by the orchestrator (2026-12-31) and by Team 2 (2027-01-01). Not a duplicate: ISS-0104 is about credit notes, and it leaves the month without a figure.
+  SEVERITY medium, by agents/team2.md: the advice leads a firm to wait for a credit that never comes. The figure itself is too low, never too high, and which month takes it is not ruled.
+
+  DECIDED BY THE USER on 2026-12-31, for the time until a practising CA has answered: "asking a CA before changing any figure. Until then: the September return names the invoice and the missing credit;
+  the August advice is corrected." They were told the cost: the figure stays too low until the CA answers. Shown it in short on 2027-01-01, with the cost "It's a note, not a flag, so it can be
+  overlooked", and asked "Accept all nine rules as I recommend them?", they answered: "Yes, accept all". The rules in detail and the tests are Team 1's.
+  THE QUESTION FOR THE CA, in which month Table 4(A)(5) takes this credit, is in ISS-0020 with the others for the same CA. This issue does not wait for it.
+
+  ROUTE: a fixer, the one of ISS-0115 and after it. READY.
+  FOR THE FIXER:
+  - A finding, a note and advice only. REVISIONS stays for it; ISS-0115 raises gstr2b_itc, and only by that do drafts from before ask to be made again and get the note.
+  - The note has a key of its own, documents, beside code, message, fields and lineage. A number in it is masked as in missing (ISS-0094).
+  - A purchase register is read whole already, so the rows of other months are there without another read.

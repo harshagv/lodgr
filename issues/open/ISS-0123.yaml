@@ -1,0 +1,34 @@
+id: ISS-0123
+title: 'Two shops can still pass for one sales register, so the sales of one are not counted: when both write the client''s own GSTIN beside a cash line, and in a quarter when their weekly bills are alike'
+kind: bug
+milestone: M3
+failing_tests:
+- tests/scenarios/in/test_sales_registers_in.py::test_the_own_gstin_is_no_customer
+- tests/scenarios/in/test_sales_registers_in.py::test_equal_weekly_bills_of_a_quarter_prove_nothing
+expected: |
+  Two registers count as one only if what they have in common proves it (item 4 of the contract in tests/scenarios/in/test_sales_registers_in.py). Two things that are taken for a proof are none:
+  - the client's own GSTIN in the column Customer GSTIN, a filler for cash sales, names no customer (4a);
+  - six different day totals prove a month, as no weekday comes more than five times in it (4b); in a quarter a weekday comes 13 or 14 times.
+actual: |
+  On 8b0525d through the API:
+  1. Two registers, each with one line and nothing else: cash sales, number C/09, 30 September 2026, 20,000.00, the client's own GSTIN as the customer. 3.1(a) is 20,000.00 with CGST and SGST of 1,800.00
+     each; two shops are 40,000.00 with 3,600.00 each. The note says repeated_documents. Without the GSTIN, or with other customers beside it, there is no figure and both files are named: right.
+  2. July to September 2026, two registers of cash sales, bills no. 1 to 13, one each Saturday, the same amounts in both. 3.1(a) is 22,100.00 in place of 44,200.00, with the same note. For September alone the
+     same two registers give no figure.
+suspected_root_cause: |
+  app/returns/sales_registers.py prove_one_register() (:57): registered_customer (app/returns/sales_register.py) does not know the client's registration, and DAY_TOTALS (:41) is 6 whatever the period is.
+related:
+- ISS-0038
+- ISS-0105
+severity: low
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  1 by Team 1 and a reviewer of ISS-0105, 2 by fixer-78 (2026-12-31); both reproduced by Team 2 (2027-01-01). One issue, because it is one function and one question: what proves that two files are one
+  register. Not a duplicate: ISS-0105 left both open.
+  SEVERITY low by how often it can happen, although the tax is too low: 1 needs two shops with the same number and the same amount and no other sale, 2 needs the same bills in two shops week by week. In both
+  the note says that documents were counted once.
+
+  ROUTE: Team 1 first; it is at work on both rules (2027-01-01). THE USER SEES THEM BEFORE A MERGE, as they take figures away. The ids are NOT YET WRITTEN: they get Team 1's names. Then a fixer.
+  FOR TEAM 1: refusing a period longer than a month is no way out of 2. Firms under QRMP file GSTR-3B for a quarter (packs/in/gst/gstr3b_qrmp_22.yaml and _24.yaml).

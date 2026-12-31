@@ -1,0 +1,38 @@
+id: ISS-0122
+title: 'Sales and purchase registers: two stray quotation marks, such as ditto marks typed as names, take all lines between them out of the return without a word, so the tax is too low'
+kind: bug
+milestone: M3
+failing_tests:
+- tests/scenarios/in/test_sales_registers_in.py::test_stray_quotation_marks_do_not_take_lines_out
+- tests/scenarios/in/test_itc_match_in.py::test_stray_quotation_marks_do_not_take_lines_out
+expected: |
+  No line of a register is lost in silence. A register in which a quotation mark has swallowed lines is a file that cannot be read, with the line named, as any other that is broken (item 1 of the contract in
+  tests/scenarios/in/test_sales_registers_in.py). A name or an address that has a line break or a comma in proper quotation marks is read as before.
+actual: |
+  On 8b0525d through the API, September 2026. The registers come from a program that writes no quotation marks; the clerk typed " as Customer or Supplier Name ("the same as above").
+  1. SALES. Four bills of 50,000.00, 2,000.00, 300,000.00 and 10,000.00, all with 9% CGST and 9% SGST, " as the name on the second and the fourth. 3.1(a) is 60,000.00 with CGST and SGST of 5,400.00 each,
+     in place of 362,000.00 with 32,580.00 each. No flag, no note, missing says nothing of it.
+  2. PURCHASES. The golden register with " as the name on two lines that follow each other. 4(A)(5) is, in place of IGST 46,400.00, CGST 8,100.00 and SGST 8,100.00, each time ok and without a word:
+       on the file's lines 2 and 3         IGST  1,400.00     CGST and SGST  -900.00 each
+       on the file's lines 3 and 4         IGST  1,400.00     CGST and SGST 8,100.00 each
+       on the file's lines 4 and 5         IGST 45,000.00     CGST and SGST 8,100.00 each
+suspected_root_cause: |
+  Python's csv reader takes a cell that begins with a quotation mark to its end at the next one, over commas and line breaks. The row that comes out has the right number of columns, so
+  read_sales_register() (app/returns/sales_register.py, :80) and read_purchase_register() (app/reconcile/gstr2b_documents.py, :205) see nothing wrong; both skip the name without looking at it.
+related:
+- ISS-0105
+- ISS-0113
+- ISS-0115
+severity: medium
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  Found by a reviewer of ISS-0105 (2027-01-01, their S2), reproduced by Team 2 (2027-01-01), also for purchases. As old as the two readers. Not a duplicate.
+  SEVERITY medium. A wrong tax figure in silence is high by the list; but it takes two marks that open a cell and close none, from a program that never quotes (a spreadsheet writes them so that they are read
+  rightly).
+
+  ROUTE: Team 1 first; it is at work on the rule (2027-01-01). THE USER SEES THE RULE BEFORE A MERGE, as it takes a figure away that is given today: a register like that gives none until it is put right.
+  The two failing_tests ids are NOT YET WRITTEN: they get Team 1's names. Then a fixer.
+  FOR THE FIXER: the reviewer tried "a row in which one cell holds a line break and twelve or more commas makes the file unreadable". Shares app/returns/sales_register.py and
+  app/reconcile/gstr2b_documents.py with ISS-0113.

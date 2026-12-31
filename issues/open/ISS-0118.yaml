@@ -1,0 +1,44 @@
+id: ISS-0118
+title: 'Tally: an export that has one of the words Tally reserves ("&#4; Not Applicable", "&#4; Primary") is "not a Tally XML export", so nothing that rests on the books can be made for that client'
+kind: bug
+milestone: M2
+failing_tests:
+- unit/test_document_formats.py::test_a_tally_export_with_the_words_tally_reserves_is_read
+expected: |
+  An export that Tally wrote is read. Tally puts the character with the code 4 before the names it reserves, as a reference (&#4;). XML 1.0 does not allow that character, not even so
+  (https://www.w3.org/TR/xml/#charsets), but Tally writes it and other programs that read Tally take it out. Nothing else in a broken file is repaired: a file that is cut off, a DTD or an entity stays
+  "unknown", and the stored bytes and their hash stay what was uploaded.
+actual: |
+  On 8b0525d through the API, golden in-reco-2026q2, the day book with one more element in its first voucher:
+    added                                                        doc_type          bank reconciliation of July 2026
+    nothing, or <VCHGSTCLASS>Not Applicable</VCHGSTCLASS>        ledger_export     ok, 3 matched
+    <VCHGSTCLASS>&#4; Not Applicable</VCHGSTCLASS>               unknown           unknown, missing document.ledger_export
+    the same with the character itself                           unknown           unknown, missing document.ledger_export
+  THE BOOKS IN TWO FILES, and only the second has such a word: the reconciliation is ok and says that three payments are missing in the books, two of which are in the second file (ISS-0121).
+  HOW OFTEN (the orchestrator, public samples on GitHub, 2027-01-01, only counted): the words are in 24 of 24 files looked at, in the masters (PARENT) and in vouchers (VCHGSTCLASS, GSTCLASS,
+  STATENAME, GSTOVRDNISREVCHARGEAPPL and others). Of 67 files with vouchers 29 have them. Lodgr recognises 30 of the 67 as they are, and 16 more once the character is taken out.
+suspected_root_cause: |
+  app/document_formats.py Content.xml (:102): the parser refuses the whole file at the first such reference, Content.xml is None, and is_tally_xml() (:126) and bank_vouchers() in
+  app/reconcile/tally.py (:57) see no export.
+related:
+- ISS-0009
+- ISS-0010
+- ISS-0119
+- ISS-0120
+- ISS-0121
+severity: high
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  Found by a reviewer of ISS-0070 (2026-12-31, BR-3), decided by the orchestrator with the samples (2027-01-01), tried by Team 2 (2027-01-01). Not a duplicate.
+  SEVERITY high is the orchestrator's: an Indian firm's books cannot be read at all if they have GST fields, and with them the bank reconciliation falls away. By the list in agents/team2.md it would be
+  medium, as no figure is wrong; but where the books come in several files the run is ok and wrong.
+
+  ROUTE: Team 1 first (one line in item 4 of tests/m2_support.py, and a golden export with the words in UTF-8 and in UTF-16), then a fixer. No question for the user: no figure of a return changes.
+  FOR TEAM 1:
+  - What stands in place of the character. "&#4; Primary" and "Primary" are two names in Tally, the first is the reserved one, so they must not become equal. RECOMMENDED: U+FFFD.
+  - Which characters: all that XML 1.0 does not have, as references (decimal, hexadecimal, with leading zeros) and as they are.
+  FOR THE FIXER, in Content.xml only: replace before the file is parsed, in one pass, so that no reference comes into being by it ("&#&#4;4;"). Measure a file with millions of them.
+  Not side by side with ISS-0113, ISS-0119 or ISS-0120 (app/document_formats.py).
+  NOT VERIFIED: with an export of a firm. One real, anonymised voucher export would still be the best test there is.

@@ -10,7 +10,7 @@ failing_tests:
 - tests/scenarios/in/test_unmatched_credit_note_in.py::test_month_with_an_unmatched_credit_note_has_no_eligible_itc[reported-late]
 - tests/scenarios/in/test_unmatched_credit_note_in.py::test_every_unmatched_credit_note_is_named
 - tests/scenarios/in/test_unmatched_credit_note_in.py::test_figure_comes_back_when_the_credit_note_is_booked_as_reported
-- tests/scenarios/test_results_of_older_logic.py::test_a_ruled_change_of_a_figure_raises_the_number
+- tests/scenarios/test_results_of_older_logic.py::test_a_ruled_change_of_a_figure_raises_the_number[credit-note-not-matched]
 expected: |
   Lodgr never gives more input tax credit than the documents support. What holds a document back must not raise the figure: for an invoice "held until both
   agree" means less credit, for a credit note it means more.
@@ -112,3 +112,25 @@ notes: |
   SUITES: unit 3,261 passed. The gate and PostgreSQL ran on the last of the three stacked branches: see ISS-0094.
 
   WHAT IS LEFT: the three questions for a practising CA. needs_human stays true.
+resolved_on: 2027-01-01
+resolved_by_commit: ce241f735c017d57f1c29daba453c8e6df6ee9c3
+resolution: |
+  Fixed in ce241f7 (fixer-76), for the time until a practising CA has ruled; that decision is the user's of 2026-12-31 ("No figure, with reason"), the rule and the tests are Team 1's.
+  REVISIONS["gstr2b_itc"] is 3, so older matches and drafts are flagged.
+
+  TEAM 2 (2027-01-01): full runs on 8b0525d: acceptance 1,283 passed / 42 failed on SQLite and on PostgreSQL, the same tests: 2 of ISS-0038 and 40 of the rules accepted on 2027-01-01 that are not built yet
+  (ISS-0113 to ISS-0116); unit 3,633 passed, PostgreSQL unit 223 passed. All ids of failing_tests pass on both databases.
+  The last of them had no case named; [credit-note-not-matched] is the one meant. A second case was added to that test on 2027-01-01 and fails: it belongs to ISS-0115.
+  CHECKED through the API (SQLite), the five rows of "actual":
+    booked as in GSTR-2B                                                      match ok, eligible 62,600.00; 4(A)(5) 46,400.00 / 8,100.00 / 8,100.00 / 0.00
+    not in the register; dated in October; half the amounts; another GSTIN    match and draft unknown, 4(A)(5) without a figure, missing names match.gstr2b_credit_note:<GSTIN>/SS/CN/0032
+  WHAT IT MEANS: Table 4(A)(5) is no longer too high because of a supplier's credit note that the books do not have. The month has no figure until the note is booked as reported, or somebody enters it by hand.
+
+  WHERE THE REST WENT:
+  - THE THREE QUESTIONS FOR A PRACTISING CA are in ISS-0020 now, in the same words, with one from ISS-0116. Resolved all the same, because what this issue asked for is built and nothing here waits for a fixer or a
+    test; the answers change a figure again and need cases of their own. Nobody has to look for them in a second place: it is the same CA, and ISS-0020 has the other side of the same rule.
+  - A credit note that the books have in several lines (one for each tax rate) is not recognised and leaves the month without a figure: ISS-0137.
+  - The CHOICES for Team 1: a note that GSTR-2B lists twice is one note, and a note whose number is also that of a document set aside is named beside the ruling: nothing to do, both err towards no figure. A late
+    note with other amounts gets the advice for a late one (enter it by hand): left as it is, as fixer-76 and the orchestrator recommend; what it advises leads to a right figure.
+  - A number of 9 or 12 digits that passes for a TFN or an Aadhaar number is masked in missing: nothing to do. The match shows it whole.
+  LEFT: nothing.

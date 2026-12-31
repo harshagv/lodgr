@@ -1,0 +1,32 @@
+id: ISS-0119
+title: 'Tally: what Tally itself answers over HTTP is "not a Tally XML export", because its header has VERSION and STATUS and no TALLYREQUEST; only Lodgr''s own simulator sends that'
+kind: bug
+milestone: M2
+failing_tests:
+- unit/test_document_formats.py::test_a_tally_answer_without_tallyrequest_is_an_export
+expected: |
+  An ENVELOPE with vouchers in it is an export of Tally, whatever its header says. An answer with STATUS 0 is a failure that Tally reports, so the result is unknown with connector.tally, never an export
+  without vouchers. A request (TALLYREQUEST and no voucher) stays unknown.
+  Source: Tally's help, "XML Message Formats" (https://help.tallysolutions.com/xml-message-formats/, read by the orchestrator on 2027-01-01): a response has VERSION and STATUS in its header, 1 for success and
+  0 for failure; TALLYREQUEST belongs to requests.
+actual: |
+  On 8b0525d through the API, golden in-reco-2026q2 with <HEADER><VERSION>1</VERSION><STATUS>1</STATUS></HEADER> in the day book: doc_type is unknown, and the bank reconciliation of July 2026 is unknown with
+  missing document.ledger_export. With the header of the golden file the same vouchers are ok, 3 matched. 4 of 67 public voucher files are such answers.
+suspected_root_cause: |
+  app/document_formats.py is_tally_xml() (:126) asks for HEADER/TALLYREQUEST. bank_vouchers() in app/reconcile/tally.py (:57) asks it too, also for what the connector brings (fetch_export(), :78). The
+  simulator's answer (tests/golden/in-reco-2026q2/sim/tally.json) has a TALLYREQUEST, so no test can see it.
+related:
+- ISS-0009
+- ISS-0010
+- ISS-0118
+- ISS-0120
+severity: medium
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  Found by the orchestrator when it looked up ISS-0118 (2027-01-01), tried by Team 2 (2027-01-01). Not a duplicate: ISS-0118 is about a character that stops the parser, here the file is parsed and refused.
+  SEVERITY medium: no figure is wrong, but the live Tally connector would refuse every answer of a real Tally. It is marked as not verified and refuses in production, so nobody is hit by it today.
+
+  ROUTE: Team 1 first (item 4 of tests/m2_support.py, and the simulator's answer as Tally writes it), then the fixer of ISS-0118: same file, same function. No question for the user.
+  NOT VERIFIED: with a real Tally. That stays what docs and README say of the connector.

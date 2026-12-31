@@ -1,0 +1,32 @@
+id: ISS-0128
+title: 'What a connector sends as an id or a word is shown as it comes: an identifier in a Xero id is readable on the BAS, one in a GST status in the Health Check, and half of a character makes the result 500'
+kind: bug
+milestone: M3
+failing_tests:
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_an_id_that_xero_cannot_have_made_is_no_source
+- unit/test_health_check.py::test_a_status_that_no_register_has_is_not_repeated
+expected: |
+  CLAUDE.md, "Data protection": identifiers are masked in the UI. An id is not masked, as a masked one leads nowhere: what cannot be an id of Xero makes the source unreadable, and the result is unknown with
+  connector.xero. A status that the register does not publish is unknown, and what was sent is not repeated.
+actual: |
+  On 8b0525d through the API, golden data, one value in the answer of the simulator changed:
+  1. One BankTransactionID is "TFN 876 543 210". The BAS is ok, and GET /api/returns/{id} has "BankTransactions/TFN 876 543 210/LineItems/0" in the lineage of two figures. The dry run does not have it.
+  2. The status of a GSTIN is "ABCPE1234F", or 200,000 letters, or a list. The Health Check is unknown for it, right, and shows the value as it came as registration_status.
+  3. Half of a character in that status, or in a StatementLineID, BankTransactionID, TaxType or AccountCode of Xero: the task is done, and opening it is 500, for staff and for the client.
+suspected_root_cause: |
+  app/reconcile/ledger_vs_feed_sources.py takes any text that is not empty as an id; app/returns/bas.py and app/reconcile/ledger_vs_feed.py put it into the lineage. app/agents/health_check.py check_one()
+  puts record.get(scheme.status_field) into its result whatever it is.
+related:
+- ISS-0094
+- ISS-0127
+severity: low
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  1 by fixer-76 (in ISS-0094), 3 by a reviewer of ISS-0070 (2026-12-31), 2 by Team 2 (2027-01-01); all reproduced by Team 2 (2027-01-01). Not a duplicate: ISS-0094 is about what a return lacks.
+  SEVERITY low, as ISS-0094: Xero makes these ids itself, and the registers have a few fixed words. It takes a broken or a hostile source.
+
+  ROUTE: Team 1 first, for one sentence: what an id of Xero may be. RECOMMENDED: a GUID for BankTransactionID, as all 31 of the golden data are; anything else is a malformed source. StatementLineID needs a
+  shape of its own, as the golden ones are sl-0001 and so on. Cost: unit tests with short ids have to change. Then a fixer. Both ids of failing_tests are NOT YET WRITTEN. The half of a character also falls
+  to the check in queue.complete() of ISS-0127.

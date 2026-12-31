@@ -1,0 +1,26 @@
+id: ISS-0120
+title: 'Intake: an XML file that names an encoding Python does not know ends the task as failed, and the document never gets a type'
+kind: bug
+milestone: M2
+failing_tests:
+- unit/test_document_formats.py::test_an_unknown_encoding_makes_a_file_unknown
+expected: |
+  A file that cannot be read has the type unknown, and Intake's result names it (item 4 of tests/m2_support.py).
+actual: |
+  On 8b0525d through the API: the golden day book with <?xml version="1.0" encoding="x-tally-1"?> as its first line. Intake's task ends as failed after its attempts with "LookupError: unknown encoding:
+  x-tally-1", and doc_type stays null, as if nobody had looked at the file yet. With windows-1252 it is read.
+suspected_root_cause: |
+  app/document_formats.py Content.xml (:102) catches ParseError, DefusedXmlException, ValueError and RecursionError. An encoding that Python has no codec for is a LookupError.
+related:
+- ISS-0114
+- ISS-0118
+- ISS-0119
+severity: low
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  Found by a reviewer of ISS-0070 (2026-12-31, BR-6), tried by Team 2 (2027-01-01). Not a duplicate.
+  SEVERITY low: no real export with such a name is known, the task says failed, and once ISS-0114 is built every return of the client names the file (test_file_intake_has_not_looked_at_yet_is_flagged_too).
+
+  ROUTE: Team 1 rules it with ISS-0118 (item 4 of tests/m2_support.py), the same fixer builds it: one more exception in the same place.

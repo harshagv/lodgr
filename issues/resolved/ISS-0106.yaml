@@ -80,3 +80,18 @@ notes: |
   SUITES: unit 3,276 passed. The gate and PostgreSQL ran on the last of the three stacked branches: see ISS-0094.
 
   WHAT IS LEFT: the notes are in the API only; there is no page that shows a return yet. An approval does not say whether the approver saw them, as ruled.
+resolved_on: 2027-01-01
+resolved_by_commit: 869a9b4e5b653b0ff3d3d1e0173650e214524ea8
+resolution: |
+  Fixed in 869a9b4 (fixer-76), on top of ISS-0104; the rule and the tests are Team 1's.
+
+  TEAM 2 (2027-01-01): full runs on 8b0525d: acceptance 1,283 passed / 42 failed on SQLite and on PostgreSQL, the same tests: 2 of ISS-0038 and 40 of the rules accepted on 2027-01-01 that are not built yet
+  (ISS-0113 to ISS-0116); unit 3,633 passed, PostgreSQL unit 223 passed. All ids of failing_tests pass on both databases.
+  CHECKED through the API (SQLite), the case of "actual": the draft is ok, 4(A)(5) as before, and the return has the two notes repeated_documents and number_written_differently.
+  WHAT IT MEANS: who reviews or approves a GSTR-3B reads on the return what the match behind 4(A)(5) had to put together, as the user asked for in ISS-0069.
+
+  WHERE THE REST WENT:
+  - The notes are in the API only: nothing to do now. The web interface of M6 is the page that shows them; ISS-0135 says the same of the draft's task.
+  - An approval does not say whether the approver saw the notes: as ruled.
+  - A copy that was not counted is not "used" by the return, so withdrawing it flags nothing (fixer-76's choice): confirmed by item 11 of the contract of ISS-0105, which has the same rule for sales registers.
+  LEFT: nothing.

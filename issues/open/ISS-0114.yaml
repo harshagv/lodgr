@@ -1,0 +1,61 @@
+id: ISS-0114
+title: 'A return does not say that a file of the client was not read, nor, once the amounts are typed in, that the client''s registers contradict each other: the approver sees nothing of either'
+kind: bug
+milestone: M3
+failing_tests:
+- tests/scenarios/test_documents_not_read.py::test_unknown_file_is_a_red_flag_the_approver_acknowledges
+- tests/scenarios/test_documents_not_read.py::test_flag_stands_beside_another_flag_of_the_first_figure
+- tests/scenarios/test_documents_not_read.py::test_purchases_in_a_file_lodgr_cannot_read_are_not_missing_in_silence
+- tests/scenarios/test_documents_not_read.py::test_flag_stands_on_a_figure_that_is_unknown_or_set_by_hand
+- tests/scenarios/test_documents_not_read.py::test_file_that_is_recognised_but_cannot_be_read_is_flagged_too
+- tests/scenarios/test_documents_not_read.py::test_file_intake_has_not_looked_at_yet_is_flagged_too
+- tests/scenarios/test_documents_not_read.py::test_which_uploads_the_flag_is_about
+- tests/scenarios/test_documents_not_read.py::test_register_stored_as_unknown_by_an_older_lodgr
+- tests/scenarios/test_documents_not_read.py::test_unknown_file_withdrawn_during_the_sign_off_stops_nothing
+- tests/scenarios/in/test_documents_that_do_not_fit_in.py::test_registers_that_do_not_fit_are_a_red_flag_the_approver_acknowledges
+- tests/scenarios/in/test_documents_that_do_not_fit_in.py::test_the_flag_is_about_files_that_contradict_each_other_and_no_others
+- tests/scenarios/in/test_documents_that_do_not_fit_in.py::test_the_flag_does_not_depend_on_why_files_do_not_fit
+- tests/scenarios/test_flagged_return_refusals.py::test_figures_the_document_only_made_unknown_can_be_entered_by_hand[registers-that-do-not-fit]
+- tests/scenarios/test_flagged_return_refusals.py::test_figures_the_document_only_made_unknown_can_be_entered_by_hand[gstr2bs-that-do-not-fit]
+- tests/scenarios/test_flagged_return_refusals.py::test_figures_the_document_only_made_unknown_can_be_entered_by_hand[register-that-is-not-read]
+expected: |
+  Two red flags that the approver has to acknowledge:
+  - document_not_read, one on the first figure of every return of a client that has a file which Lodgr could not read, with these files (tests/scenarios/test_documents_not_read.py);
+  - documents_do_not_fit, one on the first figure of each table that is empty because files of the client contradict each other, with these files. It stays when the amounts are typed in, and goes with
+    the first draft in which the files fit (tests/scenarios/in/test_documents_that_do_not_fit_in.py).
+  No figure, outcome, missing or note changes.
+actual: |
+  On 8b0525d through the API, golden in-gstr3b-2026-09, September 2026.
+  1. A FILE THAT IS NOT READ. The purchases come in two files, and the second (YD/26/3344, IGST 1,400.00) has one column more, "Cancelled". 4(A)(5) IGST is 45,000.00 in place of 46,400.00, the draft is
+     ok, missing is empty, no flag, no note, nothing in the summary. The same with a letter beside the golden files, and with one beside a BAS.
+  2. REGISTERS THAT CONTRADICT EACH OTHER. Two shops, and Peenya's register has the number HSR/0101 where PNY/0101 is meant. Table 3.1 has no figure, and missing names both registers: right. Then the
+     amounts of Hosur Road alone are typed in, 2,20,000.00 / 20,000.00 / 7,200.00 / 7,200.00 in place of 3,12,345.60 / 20,000.00 / 15,511.10 / 15,511.10. missing is empty from then on, and each of the 20
+     figures says only untraced, "entered by hand". The return is approved and exported, and neither it nor the file says that two registers of the client do not fit.
+suspected_root_cause: |
+  app/returns/content.py: Figure.unknown() (:188) and Figure.cleared() (:237) make a figure without flags, so a draft cannot put one on a figure that it does not know. app/returns/drafting.py draft() (:49)
+  does not look for files that were not read. app/withdrawals.py named_documents() (:159) counts every document_id in the content as used, so a file that only a flag cites would count too.
+related:
+- ISS-0062
+- ISS-0065
+- ISS-0105
+- ISS-0113
+- ISS-0115
+severity: high
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  Found by Team 1 with ISS-0105, reproduced by the orchestrator (2026-12-31) and by Team 2 (2027-01-01). One issue, because both flags need the same thing, a flag that the draft puts on a figure whether
+  or not it is known. Not a duplicate.
+  SEVERITY high, by agents/team2.md: a partner signs a tax figure that is too low, and nothing on the return tells them.
+
+  DECIDED BY THE USER. On 2026-12-31: "For any other file Lodgr can't read, show a red flag on the return that the approver must acknowledge", with the cost that a stray letter raises it until someone
+  withdraws it; and of a month that is there in two sets of registers: "Yes, keep the table empty in that case (with a flag?)". On 2027-01-01 they were shown both flags in short with their cost, also that
+  the second one covers two different GSTR-2Bs for one month, were asked "Accept all nine rules as I recommend them?", and answered: "Yes, accept all". The rules in detail and the tests are Team 1's.
+
+  ROUTE: a fixer. ORDER: after Team 1's tests for the rules 7 to 9, accepted on the same day, which put flags on the same figures. Its tests do not need ISS-0113 or ISS-0115.
+  FOR THE FIXER:
+  - REVISIONS: GSTR-3B goes to 3 and BAS to 2, as a red flag stands on a figure that did not carry it.
+  - A file that only a flag cites was not used: withdrawing it stops no return and flags no past result.
+  - Make a reason for such a flag one entry: the rules 7 and 9 bring more of them.
+  - Shares app/returns/gstr3b.py, app/returns/content.py and app/computations.py with ISS-0038 and ISS-0116, app/returns/bas.py with ISS-0039. Not side by side.

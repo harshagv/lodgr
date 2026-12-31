@@ -23,8 +23,8 @@ actual: |
   CAN IT HAPPEN TODAY: hardly. 1: no agent calls the adapter. 2: every summary of today's agents is a sentence of
   their own with counts and dates, and no way for a client to make a result invalid is known. 3: see ISS-0073.
 suspected_root_cause: |
-  1: the order of the two steps. 2: app/orchestrator.py _in_short (:189), _run_agent (:364), _check_emits (:394) and
-  _read_classification (:93), and app/returns/service.py:165 put the text of a ValidationError into the error, and the
+  1: the order of the two steps. 2: app/orchestrator.py _in_short (:193), _run_agent (:368), _check_emits (:401) and
+  _read_classification (:93), and app/returns/service.py:169 put the text of a ValidationError into the error, and the
   traceback in the log has it too; app.masking gets it when it is cut already.
 related:
 - ISS-0068
@@ -42,9 +42,9 @@ notes: |
   guardrails"), whose error then quotes them. DO IT BEFORE THAT AGENT.
 
   SEARCHED: every slice, split and shortening format in app/, scripts/ and sim/ (web/ has no code yet). RIGHT AS IT IS:
-  app/queue.py fail masks, then cuts to 4,000; app/api.py:616 masks a file name before its length is looked at;
+  app/queue.py fail masks, then cuts to 4,000; app/api.py:681 masks a file name before its length is looked at;
   _in_short keeps the first line of a database error, and a line break is never inside a number for the masker;
-  the log is masked record by record, with its traceback. scripts/gate.py:122 cuts lines of test code.
+  the log is masked record by record, with its traceback. scripts/gate.py:123 cuts lines of test code.
 
   ROUTE: fixer. The failing_tests ids are NOT YET WRITTEN: the fixer adds them in unit/ (rename freely, then update
   this list).
@@ -56,3 +56,5 @@ notes: |
     model's text would keep it so.
   - 3: nothing here. ISS-0073 takes the row out of PostgreSQL's log only; Lodgr's own still has it. Leaving DETAIL out of
     what is logged would lose the reason of a refused row. Decide there.
+
+  TEAM 2 (2027-01-01, main 8b0525d): line references updated; read again, nothing else has changed, and no agent calls the adapter yet. Not side by side with ISS-0114 (app/returns/content.py, service.py).

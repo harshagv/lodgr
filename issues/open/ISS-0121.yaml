@@ -1,0 +1,30 @@
+id: ISS-0121
+title: 'A reconciliation is ok and says nothing when one of the client''s files was not read: it then reports booked payments as missing in the books, or a closing balance that is not the bank''s'
+kind: bug
+milestone: M2
+failing_tests:
+- unit/test_reconcile_dispatch.py::test_a_result_names_the_files_that_were_not_read
+expected: |
+  Who reads the result of a reconciliation sees that the client has files which Lodgr could not read, and which. Lodgr cannot know what is in them, so the result need not be unknown for it: a letter among the
+  uploads must not stop a reconciliation. To be ruled by Team 1.
+actual: |
+  On 8b0525d through the API, golden data. In each case the second file is not read (doc_type unknown); outcome ok, missing empty, and no word of that file in the summary or the data.
+    bank, July 2026, the bank's lines in two files, the second (31 July, charge of 590.00) with a column "Branch": closing balance 520,579.50 in place of 519,989.50, unexplained difference 0.00.
+    bank, July 2026, the books in two files, the second with a word that Tally reserves (ISS-0118): 30,000.00 and 22,420.50 are missing_in_books, though both are booked, beside the charge of 590.00 that is not.
+    gstr2b_itc, September 2026, the purchases in two files, the second (YD/26/3344) with a column "Cancelled": missing_in_register 1,400.00 and eligible ITC 61,200.00 in place of 62,600.00.
+suspected_root_cause: |
+  The kinds of app/reconcile/ take the documents of the type they need. A file with doc_type unknown, or without one, is of no type, and nothing looks for it.
+related:
+- ISS-0113
+- ISS-0114
+- ISS-0118
+severity: medium
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  Found by Team 2 (2027-01-01). Not a duplicate: ISS-0114 is the same for a return and leaves this out on purpose ("NOT COVERED: a match on its own", tests/scenarios/test_documents_not_read.py).
+  SEVERITY medium: no figure of a return comes from it (from ISS-0114 on, the return has its flag), but a preparer who trusts an ok result books a payment twice. ISS-0113, ISS-0118 and ISS-0119 make it rarer.
+
+  ROUTE: Team 1 first. PROPOSED: the list of files that ISS-0114 makes for a return, in data.unread_documents, and one sentence in the summary; outcome and totals stay as they are. That needs no word of the
+  user: it is information, and no figure changes. Then a fixer, after ISS-0114, whose code finds the files.

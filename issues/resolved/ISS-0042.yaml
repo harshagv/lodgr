@@ -150,3 +150,25 @@ notes: |
   LEFT. Three docstrings in app/returns/workflow.py still say that refused steps leave no trace; that file was another fixer's at the time, and
   the wording is in the report. An event is lost if the server is killed between the rollback and the event's commit; then there is no answer
   either.
+resolved_on: 2027-01-01
+resolved_by_commit: 9c3ffe2b5df2c0cd491f7857cac766b238cc99b6
+resolution: |
+  Fixed in 9c3ffe2 (fixer-77); the decision is the user's of 2026-12-11, the contract and the tests are Team 1's.
+
+  TEAM 2 (2027-01-01): full runs on 8b0525d: acceptance 1,283 passed / 42 failed on SQLite and on PostgreSQL, the same tests: 2 of ISS-0038 and 40 of the rules accepted on 2027-01-01 that are not built yet
+  (ISS-0113 to ISS-0116); unit 3,633 passed, PostgreSQL unit 223 passed. All ids of failing_tests pass on both databases.
+  CHECKED through the API (SQLite), a GSTR-3B in review; each answer is what it was, and the return is unchanged after all of them:
+    a preparer approves                             403    return.approval_refused with the user, the return, the version asked for and the reason
+    an old version is approved                      409    the same
+    an export without an approval                   409    return.export_refused
+    a return that does not exist                    404    in the firm of who asked
+    "PAN-ABCPE1234F" in place of a return's id      404    subject "unknown", so the text is not in the log
+    no token; a body that is no approval            401; 422    no event
+  WHAT IT MEANS: a peer reviewer sees in the audit log who tried to sign off what they could not, and why it was refused.
+
+  WHERE THE REST WENT:
+  - "Three docstrings in app/returns/workflow.py still say that refused steps leave no trace": corrected with ISS-0096 (d0ed282).
+  - The memory that GET /api/audit/verify takes: ended with ISS-0096. The time it takes: ISS-0133.
+  - An event is lost if the server is killed between the rollback and the event's commit: nothing to do, there is no answer then either.
+  - Many refusals fill the log (some 18 GB a day at the fastest): known. The user decided "No rate limit in the log for now", and README says that there is none.
+  LEFT: nothing.

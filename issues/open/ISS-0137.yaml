@@ -1,0 +1,41 @@
+id: ISS-0137
+title: 'GSTR-2B ITC match: a document that the books have in several lines, one for each tax rate, never matches, so its credit is in no return, and the advice says that the supplier did not report it'
+kind: bug
+milestone: M2
+failing_tests:
+- tests/scenarios/in/test_itc_match_in.py::test_a_document_booked_in_several_lines_is_matched_by_their_sum
+expected: |
+  A document whose lines in one register come to exactly what GSTR-2B has for it is matched with it, and all its lines are cited. The sales register is read like that already: "HSR/0102 has two lines, for two
+  rates" (tests/scenarios/in/test_sales_registers_in.py). What a mismatch tells the preparer is true.
+actual: |
+  On 8b0525d through the API, golden in-gstr3b-2026-09, September 2026; GSTR-2B as it is, each document once, with its totals. In the books:
+    one line changed into two that come to the same                4(A)(5) of the draft
+    nothing (golden)                                               ok, IGST 46,400.00, CGST and SGST 8,100.00 each
+    MT-7781 (45,000.00) as 27,000.00 and 18,000.00                 ok, IGST 1,400.00
+    SS/26-27/0451 (9,000.00 each) as two equal halves              ok, CGST and SGST -900.00 each
+    the credit note SS/CN/0032 as two lines                        unknown, match.gstr2b_credit_note:29ZZZCS1001A1ZG/SS/CN/0032
+  The return has no flag and no note in the first two cases. In the match each line is missing_in_gstr2b, "The supplier has not reported this document in GSTR-2B for the period. Ask the supplier to report it",
+  and the document of GSTR-2B is missing_in_register. It is one document, and both sides have it.
+  For the credit note the advice is to "book it as reported" and run again. It is booked as reported, so nothing but an entry by hand leads out.
+suspected_root_cause: |
+  app/reconcile/gstr2b_itc.py match() (:247) pairs one row with one document of the same key. Two rows of one key and one document are neither equal nor the only pair left of that key, so all three stay
+  alone. The contract has a rule for equal rows only ("Rows of one register are never merged ... that register does book the document twice"); an invoice with two rates is not mentioned.
+related:
+- ISS-0063
+- ISS-0104
+- ISS-0116
+severity: high
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  Found by Team 2 (2027-01-01). As old as the match (ISS-0011); the credit note's case is new with ISS-0104. Not a duplicate: ISS-0063 is about several registers, ISS-0116 about the month.
+  SEVERITY high: a wrong tax figure, by the whole credit of the document, and nothing on the return says so. The error is always towards less credit. Invoices with goods of two rates are everyday ones, and
+  an export with a line for each rate is a usual form of a purchase register; how often firms will upload one is not known.
+
+  ROUTE: Team 1 first. THE USER SEES THE RULE BEFORE A MERGE, as it changes a tax figure.
+  RECOMMENDED: the lines of one register with the same supplier GSTIN, number, type and date are compared as a sum, and only if that is exactly GSTR-2B's document, taxable value and each tax. Then no
+  figure can come out that both sides do not have. Two equal lines stay "booked twice" where one of them is the document, as today.
+  Cost: none found. It would be wrong only if a document were booked twice by mistake and the two lines still came to exactly what GSTR-2B has.
+  Where the sum differs, one amount_mismatch with the sum would say more than three entries do.
+  The id of failing_tests is NOT YET WRITTEN. Then a fixer, after ISS-0115 and ISS-0116 (same file). It changes a figure: REVISIONS goes up for "gstr2b_itc" and "GSTR-3B".

@@ -18,7 +18,7 @@ actual: |
   Nothing is lost by a kill: what a start has begun is rolled back (ISS-0075).
 suspected_root_cause: |
   app/__main__.py _serve() (:68) gives uvicorn the name of create_app. uvicorn takes over both signals first, only notes them, and then calls create_app, which
-  runs init_db (app/api.py :143) in the same thread. Nobody looks at the note until that is through. The worker calls init_db before it sets its handlers.
+  runs init_db (app/api.py :154) in the same thread. Nobody looks at the note until that is through. The worker calls init_db before it sets its handlers.
 related:
 - ISS-0072
 - ISS-0075
@@ -48,3 +48,5 @@ notes: |
   keeps an upgrade waiting for as long as it lasts. No human has decided this; nothing waits for an answer.
   ALSO, one sentence for README "Upgrading": if the log says "cannot set up the tables while others use them", something still has the database open (an old
   Lodgr, a psql session, a backup); Lodgr goes on by itself once it is closed.
+
+  TEAM 2 (2027-01-01, main 8b0525d): the line of init_db updated; app/__main__.py and the start are as they were. READY. app/__main__.py is on nobody else's list.

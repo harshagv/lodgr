@@ -16,13 +16,14 @@ actual: |
   The lease is ten minutes (app/orchestrator.py LEASE), and no run is known to take that long but a made-up one (ISS-0090), which
   a limit ends since 277c0d5.
 suspected_root_cause: |
-  Not built. app/queue.py claim() sets locked_at once and nothing renews it; requeue_stale() (:200) goes by it alone.
+  Not built. app/queue.py claim() sets locked_at once and nothing renews it; requeue_stale() (:206) goes by it alone.
 related:
 - ISS-0072
 - ISS-0076
 - ISS-0079
 - ISS-0090
 - ISS-0111
+- ISS-0139
 severity: low
 needs_human: false
 claimed_by: null
@@ -43,3 +44,5 @@ notes: |
     still this attempt's, and in a transaction that touches nothing else: the task's row comes before every other lock (docstring of held()).
   - A run that never ends would then hold its task for ever. Today a second worker ends that; keep a limit, or say who ends it.
   - A worker that stands still (SIGSTOP, a machine asleep) renews nothing and loses its task, as today. That is right.
+
+  TEAM 2 (2027-01-01, main 8b0525d): the line reference is updated. ISS-0139 is the other half, a task whose worker is gone, and needs no second worker.
