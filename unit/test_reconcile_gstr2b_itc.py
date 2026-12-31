@@ -9,8 +9,9 @@ from __future__ import annotations
 import ast
 import hashlib
 import json
+from collections import Counter
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -31,7 +32,16 @@ from app.reconcile.gstr2b_documents import (
     read_gstr2b,
     read_purchase_register,
 )
-from app.reconcile.gstr2b_itc import match, months, reconcile, totals
+from app.reconcile.gstr2b_itc import (
+    CREDIT_NOTE_FIX,
+    LATE_CREDIT_NOTE_FIX,
+    SUGGESTED_FIX,
+    credit_notes_in_doubt,
+    match,
+    months,
+    reconcile,
+    totals,
+)
 from app.task_types import ReconcileRequested
 from app.tenant_data import ClientFacts, DocumentInfo
 
@@ -1081,6 +1091,7 @@ def test_nothing_but_what_is_shown_reads_a_number_as_written() -> None:
         "gstr2b_documents.gstr2b_documents",  # of a Section: under which name the file has it
         "gstr2b_itc._registers_disagree",
         "gstr2b_itc._same_amounts",
+        "gstr2b_itc.credit_notes_in_doubt",
         "gstr2b_itc.entry",
         "gstr2b_itc.view",
         "gstr2b_itc.written_differently",
@@ -1233,8 +1244,176 @@ def test_the_same_run_with_every_number_in_capitals_has_the_same_figures_and_no_
         ]
         reported = [(row, random.choice("NNNY")) for row in books if random.random() < 0.8]
         mixed, capitals = (run(settings, client(books, reported, write)) for write in (any_case, str))
-        assert (mixed.outcome, mixed.missing) == (capitals.outcome, capitals.missing)
+        # A credit note in doubt is named as GSTR-2B writes it (ISS-0104).
+        assert (mixed.outcome, [m.upper() for m in mixed.missing]) == (
+            capitals.outcome,
+            [m.upper() for m in capitals.missing],
+        )
         assert mixed.data["totals"] == capitals.data["totals"]
         assert written(capitals) == []
         noted += bool(written(mixed))
     assert noted > 150
+
+
+# -- ISS-0104: a supplier's credit note that is not matched ----------------------------------------
+
+DOUBT = "match.gstr2b_credit_note:"
+OTHER_A = "27ZZZCS1001A1ZK"  # another GSTIN of supplier A
+
+
+@pytest.mark.parametrize("kind", ["credit_note", "debit_note", "invoice"])
+@pytest.mark.parametrize("available", [True, False])
+@pytest.mark.parametrize(
+    ("register", "category", "taxed"),
+    [
+        ([{}], "matched", False),
+        ([], "missing_in_register", True),
+        ([{"cgst": "50.00"}], "amount_mismatch", True),
+        ([{"gstin": OTHER_A}], "gstin_mismatch", True),
+        ([{"number": "N2"}], "missing_in_register", True),
+        (
+            [{"cgst": "50.00"}, {"cgst": "50.00"}],
+            "missing_in_register",
+            True,
+        ),  # which of the two is not guessed
+    ],
+)
+def test_a_credit_note_of_gstr2b_is_in_doubt_unless_it_is_matched(
+    register: list[dict[str, str]], category: str, taxed: bool, available: bool, kind: str
+) -> None:
+    rows = [doc(**{"number": "N1", "kind": kind} | row) for row in register]  # type: ignore[arg-type]
+    pairs = match(rows, [doc("N1", kind=kind, itc_available=available)])
+    (own,) = [p for p in pairs if p.gstr2b is not None]
+    assert own.category == category
+    in_doubt = kind == "credit_note" and available and taxed
+    assert (own.credit_note_in_doubt is own.gstr2b) is in_doubt
+    assert credit_notes_in_doubt(pairs) == [f"{DOUBT}{A}/N1"] * in_doubt
+
+
+@pytest.mark.parametrize("head", ["igst", "cgst", "sgst", "cess"])
+@pytest.mark.parametrize("side", ["register", "gstr2b", "neither"])
+def test_tax_of_any_head_on_either_side_makes_the_doubt(head: str, side: str) -> None:
+    none = Amounts(Decimal(5), *[Decimal("0.00")] * 4)
+    tax = {head: Decimal("0.01")}
+    books, reported = (
+        replace(doc("N1", kind="credit_note"), amounts=replace(none, **more))
+        for more in (
+            tax if side == "register" else {},
+            {"taxable_value": Decimal(6)} | (tax if side == "gstr2b" else {}),
+        )
+    )
+    (pair,) = match([books], [reported])
+    assert pair.category == "amount_mismatch"
+    assert (pair.credit_note_in_doubt is None) is (side == "neither")
+    (alone,) = match([], [reported])
+    assert (alone.credit_note_in_doubt is None) is (side != "gstr2b")
+
+
+def test_each_credit_note_in_doubt_is_named_once_beside_the_rulings_and_no_amount_reads_as_the_result(
+    settings: Settings,
+) -> None:
+    raw = statement(
+        b2b=b2b(inv("I1"), inv("N8", rev="Y")),
+        cdnr=[
+            *cdnr(note("C1"), note("c2"), note("C2"), note("C3"), note("C4", itcavl="N"), note("D1", "D")),
+            *cdnr(note("C1"), gstin=B),
+        ],
+    )
+    rows = [booked("I1"), booked("C1", "Credit Note", taxable="900.00"), booked("C3", "Credit Note")]
+    result = run(settings, one_register(raw, *rows))
+    assert result.outcome == "unknown"
+    assert result.missing == [RCM, f"{DOUBT}{A}/C1", f"{DOUBT}{A}/c2", f"{DOUBT}{B}/C1"]
+    assert matched(result) == [("invoice", "I1"), ("credit_note", "C3")]
+    assert itc(result) == ("-180.00", "-540.00", "0.00", "-180.00")  # by the rules there were before
+    assert " 3 supplier's credit note(s) in GSTR-2B are not matched" in result.summary
+    assert "Eligible ITC" not in result.summary and "INR" not in result.summary
+    assert A not in result.summary and "C1" not in result.summary
+
+
+def test_what_to_do_about_a_mismatch_is_for_a_credit_note_only_if_it_is_in_doubt(settings: Settings) -> None:
+    late = {"dt": "28-08-2026"}
+    reported = [note("C1"), note("C2", **late), note("C3", **late), note("C4", itcavl="N"), note("D1", "D")]
+    rows = [booked("C3", "Credit Note", taxable="900.00"), booked("C5", "Credit Note"), booked("I1")]
+    result = run(settings, one_register(statement(b2b=b2b(inv("I2")), cdnr=cdnr(*reported)), *rows))
+    assert {m["document_number"]: m["suggested_fix"] for m in result.data["mismatches"]} == {
+        "C1": CREDIT_NOTE_FIX,
+        "C2": LATE_CREDIT_NOTE_FIX,
+        "C3": LATE_CREDIT_NOTE_FIX,  # booked in September with other amounts
+        "C4": SUGGESTED_FIX["missing_in_register"],
+        "D1": SUGGESTED_FIX["missing_in_register"],
+        "I2": SUGGESTED_FIX["missing_in_register"],
+        "C5": SUGGESTED_FIX["missing_in_gstr2b"],
+        "I1": SUGGESTED_FIX["missing_in_gstr2b"],
+    }
+    assert result.missing == [f"{DOUBT}{A}/{number}" for number in ("C3", "C1", "C2")]
+
+
+@pytest.mark.parametrize(
+    ("day", "end", "late"),
+    [
+        ("31-08-2026", "2026-09-30", True),
+        ("01-09-2026", "2026-09-30", False),
+        ("30-09-2026", "2026-09-30", False),
+        ("01-10-2026", "2026-09-30", True),
+        ("01-10-2026", "2026-10-31", False),  # reported in September, in a run for both months
+    ],
+)
+def test_a_note_dated_in_the_period_can_be_booked_and_one_outside_cannot(
+    settings: Settings, day: str, end: str, late: bool
+) -> None:
+    docs = [
+        *one_register(statement(cdnr=cdnr(note("C1", dt=day))), booked("I1")),
+        stored("o", "gstr2b", statement("102026")),
+    ]
+    result = run(settings, docs, end=end)
+    advice = {m["document_number"]: m["suggested_fix"] for m in result.data["mismatches"]}
+    assert advice["C1"] == (LATE_CREDIT_NOTE_FIX if late else CREDIT_NOTE_FIX)
+    as_reported = booked("C1", "Credit Note").replace("05-09-2026", day)
+    docs[0] = stored("r", "purchase_register", register_csv(booked("I1"), as_reported))
+    assert (run(settings, docs, end=end).outcome == "unknown") is late  # the advice is right
+
+
+def test_a_credit_note_like_a_set_aside_one_is_a_reason_of_its_own(settings: Settings) -> None:
+    """The note and its amendment have one number, and the register's row could be either's (module docstring)."""
+    raw = statement(cdnr=cdnr(note("N1")), cdnra=cdnr(note("N1", ontnum="N1")))
+    result = run(settings, one_register(raw, booked("N1", "Credit Note")))
+    assert result.missing == [AMENDED, f"{DOUBT}{A}/N1"]
+    (own,) = result.data["mismatches"]
+    assert own["suggested_fix"].startswith(CREDIT_NOTE_FIX) and SEE in own["suggested_fix"]
+
+
+def test_what_is_in_doubt_is_what_the_register_does_not_have_as_reported() -> None:
+    """2,000 random months of a few documents with few numbers, so that they meet. Which credit notes are in doubt is
+    counted here from the documents alone: a register row settles one that has all it has, but for the case of the
+    number, and the first in the statement."""
+    random = Random(104)  # noqa: S311 - not a secret
+
+    def some(taxes: tuple[str, ...], available: tuple[bool, ...]) -> list[TaxDocument]:
+        return [
+            doc(
+                random.choice(("N1", "n1", "N2")),
+                gstin=random.choice((A, B)),
+                cgst=random.choice(taxes),
+                kind=random.choice(("credit_note", "credit_note", "invoice", "debit_note")),
+                itc_available=random.choice(available),
+            )
+            for _ in range(random.randint(0, 4))
+        ]
+
+    seen = Counter[bool]()
+    for _ in range(2000):
+        register, gstr2b = (
+            some(("0.00", "9.00", "9.01"), (True,)),
+            some(("9.00", "9.01"), (True, True, False)),
+        )
+        left = Counter((d.gstin, d.number.upper(), d.document_type, d.amounts) for d in register)
+        expected = set()
+        for d in gstr2b:
+            as_reported = (d.gstin, d.number.upper(), d.document_type, d.amounts)
+            left[as_reported] -= 1
+            if left[as_reported] < 0 and d.document_type == "credit_note" and d.itc_available:
+                expected.add(f"{DOUBT}{d.gstin}/{d.number.upper()}")
+        named = credit_notes_in_doubt(match(register, gstr2b))
+        assert sorted(name.replace("/n", "/N") for name in named) == sorted(expected)
+        seen[bool(named)] += 1
+    assert min(seen.values()) > 500

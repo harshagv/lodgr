@@ -5,6 +5,7 @@ was a record. The PostgreSQL races are in test_return_missing_postgres.py."""
 
 from __future__ import annotations
 
+import dataclasses
 from collections.abc import Iterator
 from decimal import Decimal
 from typing import Any
@@ -75,6 +76,21 @@ def _upgraded(firm: Firm) -> TestClient:  # noqa: F811
     with _engine(firm.factory).begin() as conn:
         conn.execute(text("DROP TABLE return_missing"))
     return TestClient(create_app(firm.settings))
+
+
+def test_the_summary_of_a_draft_has_what_the_form_adds_to_it(
+    firm: Firm,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """ISS-0104: how a person learns from the task what to do about a supplier's credit note."""
+    form = Gaps()
+    monkeypatch.setitem(
+        drafting.COMPUTATIONS,
+        ("in", "GSTR-3B"),
+        lambda request: dataclasses.replace(form(request), remark=" One note is not matched."),
+    )
+    said = "2 figures (0 unknown); 1 rows not prepared in this pass. One note is not matched. Recorded as"
+    assert said in firm.draft()["summary"]
 
 
 # -- what is recorded -----------------------------------------------------------------------------

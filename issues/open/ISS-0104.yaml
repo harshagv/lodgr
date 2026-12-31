@@ -82,3 +82,33 @@ notes: |
     test_an_attempt_that_fails_leaves_no_record_and_the_one_that_succeeds_leaves_one and test_of_two_workers_that_complete_one_task_the_last_decides[newer].
   - README needs the new code in missing. Not side by side with ISS-0038, ISS-0105 or ISS-0106.
   Four more cases are guards and pass today.
+
+  FIXER-76 (2026-12-31, branch fix/ISS-0104-credit-note-not-matched from 4cadaba): built to the rule above.
+  - app/reconcile/gstr2b_itc.py: Pair.credit_note_in_doubt says which note it is; credit_notes_in_doubt() names them for missing, beside the rulings, so the match is
+    unknown, and the GSTR-3B draft with it. Pairs and totals are as before. A note in doubt has advice of its own, and another one if it is dated outside the period.
+    In both summaries one sentence (credit_note_summary) says how many there are and both ways on; the match's gives no amount then.
+  - FormDraft.remark (app/returns/computation.py) is how a form adds a sentence to the summary of its draft's task.
+  - REVISIONS["gstr2b_itc"] is 3. README has a section of its own.
+  CHOICES where the contract leaves room, for Team 1:
+  - A note that GSTR-2B lists twice, also once in small letters, is one note in missing and in the count (ISS-0069).
+  - A note dated outside the period that the register has in the period with other amounts gets the advice for a late one. To correct only the amounts would match it
+    as well, as dates are not compared; the advice does not say so.
+  - A note whose number is also that of a document set aside (its own amendment, say) is named beside the ruling, as it is in mismatches.
+  SEEN: a number of 9 or 12 digits alone whose check digit makes it pass for a TFN or an Aadhaar number is masked in missing of the task, like everything there
+  (about 1 in 50 of 9 to 16 random digits). The match shows it whole in mismatches.
+  UNIT TESTS CHANGED, because they hold the old rule or number: the six that Team 1 names, and in test_computations_postgres.py
+  test_a_postgresql_installation_upgrades_by_starting (revision 2 is 3).
+
+  MEASURED (scripts not committed):
+  - 30,000 random months through the match and the draft, old code against new: notes that match, do not match, have no tax, are of two suppliers with one number, in
+    small letters, amended, under reverse charge, without available ITC, dated in August, registers uploaded twice. Which month has a doubt was counted from the
+    documents without a pair. No ok match has a credit note with available ITC, and tax on either side, that is not matched. 12,961 months have a doubt, 7,944 of them were ok before;
+    each of the others is the same as before, word for word. In those with a doubt only outcome, missing, summary, advice and 4(A)(5) differ.
+  - Through the API, for each of the five ways in which the books do not have the note: booked as reported and uploaded again (the old register withdrawn where it
+    has the note with other values) gives the golden figure and goes to review; the one dated in August stays unknown, as the rule says. Entered by hand, 4(A)(5) is
+    flagged untraced, and the approval is refused (409) until all four flags are acknowledged.
+  - The code broken in 14 ways: the unit tests catch all (one of them only since a test was added for it), the acceptance cases all but three (tax only on the
+    register's side, the number in capitals in missing, the advice for a late note).
+  SUITES: unit 3,261 passed. The gate and PostgreSQL ran on the last of the three stacked branches: see ISS-0094.
+
+  WHAT IS LEFT: the three questions for a practising CA. needs_human stays true.

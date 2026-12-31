@@ -266,5 +266,5 @@ def test_a_postgresql_installation_upgrades_by_starting(pg: PG, team: dict[str, 
         assert set(TABLES) <= set(guarded)
     with pg.factory() as s:
         assert [r.revisions for r in s.scalars(select(ReturnComputations))] == [
-            {"GSTR-3B": 1, "gstr2b_itc": 2}
+            {"GSTR-3B": 1, "gstr2b_itc": 3}
         ]

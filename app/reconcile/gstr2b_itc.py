@@ -34,6 +34,12 @@ match is given as always. Where the contract leaves room, the reading without a 
 - A row is listed once, with the first document it belongs to. The register has no type for an ISD document
   or a bill of entry, so a row of any type with its supplier and number is its row.
 
+**Credit notes in doubt** (ISS-0104; the user's decision of 2026-12-31, until a CA has ruled). An invoice that is
+held means less ITC, a supplier's credit note that is held means more. So while GSTR-2B has a credit note that would
+reduce the ITC and is not matched (``Pair.credit_note_in_doubt``), the match does not give the period's ITC: the run
+is ``unknown``, ``missing`` names each such note, and Table 4(A)(5) of the GSTR-3B has no figure. Pairs and totals
+stay as they are; no figure becomes another one.
+
 Matching, in this order, each document used at most once:
 
 1. Same key (supplier GSTIN, document number, document type): identical taxable value and taxes
@@ -47,7 +53,7 @@ Wherever a pairing would be a guess (several candidates), the documents stay unp
 CGST + SGST + cess; a credit note counts negative, a debit note counts like an invoice (CGST Act
 s.16(2)(a)). Eligible ITC is only what the register and an ``itcavl`` "Y" GSTR-2B document agree on
 exactly (CGST Rules rule 36(4)(b)); amount and GSTIN mismatches are held in full for the preparer, never
-resolved by picking one side's figure.
+resolved by picking one side's figure. It is the period's only while no credit note is in doubt (above).
 """
 
 from __future__ import annotations
@@ -104,6 +110,21 @@ SUGGESTED_FIX: dict[Category, str] = {
     ),
 }
 
+# Instead of those, for a credit note in doubt: what they say is right where nothing is claimed while one waits.
+_REDUCES_ITC = (
+    "This is a supplier's credit note in GSTR-2B. It reduces the ITC, and it is not matched with the purchase "
+    "register, so no ITC figure is given for the period. "
+)
+CREDIT_NOTE_FIX = _REDUCES_ITC + (
+    "Check the supplier's document. If it is reported right, book it as reported (supplier GSTIN, number, date and "
+    "amounts), upload the register again and run the match again; a partner or manager withdraws the old register "
+    "if that one has the note otherwise. If not, or until then, enter Table 4(A)(5) of the GSTR-3B by hand."
+)
+LATE_CREDIT_NOTE_FIX = _REDUCES_ITC + (
+    "Its date is outside the period, and only register rows dated in the period are compared, so booking it as "
+    "reported does not settle this: enter Table 4(A)(5) of the GSTR-3B by hand."
+)
+
 SEE_NOT_MATCHED = (
     " GSTR-2B also has a document with this number that is set aside for a person to decide, with any "
     "register row of the same supplier, number and type (see not_matched). Check first whether it is this one."
@@ -116,6 +137,9 @@ RULINGS: dict[SetAsideReason, tuple[str, str]] = {
     "isd": ("ruling.gstr2b_isd", "ISD credits"),
     "import_of_goods": ("ruling.gstr2b_imports", "imports of goods"),
 }
+
+# ``missing`` names a credit note in doubt as this and "<supplier GSTIN>/<number>".
+CREDIT_NOTE = "match.gstr2b_credit_note:"
 
 RegisterFinding = Literal[
     "repeated_documents", "number_written_differently", "document_differs", "not_on_later_register"
@@ -171,6 +195,16 @@ class Pair:
         if self.category == "amount_mismatch" and self.register and self.gstr2b:
             return self.gstr2b.signed_itc - self.register.signed_itc
         return self.document.signed_itc
+
+    @property
+    def credit_note_in_doubt(self) -> TaxDocument | None:
+        """The GSTR-2B document if it is a credit note with ``itcavl`` "Y" that is not matched, and there is tax on
+        it or on the register row beside it: without it the eligible ITC is too high. Else None."""
+        doc = self.gstr2b
+        if doc is None or self.category == "matched" or doc.document_type != "credit_note":
+            return None
+        taxed = any(side.amounts.itc for side in (doc, self.register) if side is not None)
+        return doc if taxed and doc.itc_available else None
 
 
 def _group(
@@ -309,6 +343,31 @@ def _left_out_note(not_matched: Collection[NotMatched]) -> str:
     return f"The matches and totals leave them and their {rows} register row(s) out. "
 
 
+# -- Credit notes in doubt ------------------------------------------------------------------------
+
+
+def credit_notes_in_doubt(pairs: Iterable[Pair]) -> list[str]:
+    """What ``missing`` names for them, each once: the supplier, as two can use one number, and the number as
+    GSTR-2B writes it."""
+    notes: dict[tuple[str, str], str] = {}
+    for pair in pairs:
+        if (doc := pair.credit_note_in_doubt) is not None:
+            notes.setdefault((doc.gstin, doc.compared_number), f"{CREDIT_NOTE}{doc.gstin}/{doc.number}")
+    return list(notes.values())
+
+
+def credit_note_summary(missing: Iterable[str]) -> str:
+    """What the summary of a match or a draft says of the credit notes that its ``missing`` names."""
+    count = sum(reason.startswith(CREDIT_NOTE) for reason in missing)
+    if not count:
+        return ""
+    return (
+        f" {count} supplier's credit note(s) in GSTR-2B are not matched with the purchase register. They reduce "
+        "the ITC, so no eligible ITC is given for the period. Book them as reported and upload the register again, "
+        "or enter Table 4(A)(5) of the GSTR-3B by hand (the only way for one dated outside the period)."
+    )
+
+
 # -- Numbers written differently -------------------------------------------------------------------
 
 
@@ -371,9 +430,19 @@ def _side(doc: TaxDocument | None) -> dict[str, str] | None:
     return {"gstin": doc.gstin, "taxable_value": money(doc.amounts.taxable_value)} | heads
 
 
-def entry(pair: Pair, set_aside_numbers: Collection[str] = ()) -> dict[str, Any]:
-    """The pair as a result shows it. ``set_aside_numbers``: a mismatch with one of these document numbers
-    (``compared_number``) says that a set-aside document has it too."""
+def suggested_fix(pair: Pair, first: date, last: date) -> str:
+    """What to do about a mismatch in the period from ``first`` to ``last``."""
+    note = pair.credit_note_in_doubt
+    if note is None:
+        return SUGGESTED_FIX[pair.category]
+    return CREDIT_NOTE_FIX if first <= note.date <= last else LATE_CREDIT_NOTE_FIX
+
+
+def entry(
+    pair: Pair, set_aside_numbers: Collection[str] = (), first: date = date.min, last: date = date.max
+) -> dict[str, Any]:
+    """The pair as a result for the period from ``first`` to ``last`` shows it. ``set_aside_numbers``: a mismatch
+    with one of these document numbers (``compared_number``) says that a set-aside document has it too."""
     doc = pair.document
     out: dict[str, Any] = {
         "category": pair.category,
@@ -388,7 +457,7 @@ def entry(pair: Pair, set_aside_numbers: Collection[str] = ()) -> dict[str, Any]
     }
     if pair.category != "matched":
         seen = SEE_NOT_MATCHED if doc.compared_number in set_aside_numbers else ""
-        out["suggested_fix"] = SUGGESTED_FIX[pair.category] + seen
+        out["suggested_fix"] = suggested_fix(pair, first, last) + seen
     return out
 
 
@@ -610,8 +679,8 @@ def _gstr2b_rows(data: TenantReader, client_id: str, gstin: str | None, start: d
 @dataclass(frozen=True)
 class PeriodMatch:
     """The ITC match of one client's period: both sides and how they paired, without the documents set
-    aside. While there are any (``missing`` then names the rulings), the match does not give the period's
-    ITC."""
+    aside. While there are any, or a credit note is in doubt, ``missing`` says so and the match does not give
+    the period's ITC."""
 
     register: list[TaxDocument]
     gstr2b: list[TaxDocument]
@@ -624,7 +693,7 @@ class PeriodMatch:
 
     @property
     def missing(self) -> list[str]:
-        return rulings(self.not_matched)
+        return [*rulings(self.not_matched), *credit_notes_in_doubt(self.pairs)]
 
 
 def _not_own_note(count: int) -> str:
@@ -700,12 +769,13 @@ def _prepare(ctx: AgentContext, payload: ReconcileRequested) -> AgentResult:
     client = ctx.data.client(payload.client_id)
     if client is None:
         raise MatchUnknown("This firm has no client with that id, so nothing was reconciled.", ["client"])
-    found = match_period(ctx.data, client, payload.period_start, payload.period_end)
+    first, last = payload.period_start, payload.period_end
+    found = match_period(ctx.data, client, first, last)
     register, gstr2b, pairs = found.register, found.gstr2b, found.pairs
     not_matched = [n.view() for n in found.not_matched]
     set_aside_numbers = {n.document.compared_number for n in found.not_matched}
     matched = [entry(p) for p in pairs if p.category == "matched"]
-    mismatches = [entry(p, set_aside_numbers) for p in pairs if p.category != "matched"]
+    mismatches = [entry(p, set_aside_numbers, first, last) for p in pairs if p.category != "matched"]
     total = totals(register, gstr2b, pairs)
     register_findings = []
     if found.repeated:
@@ -720,16 +790,20 @@ def _prepare(ctx: AgentContext, payload: ReconcileRequested) -> AgentResult:
         summary=(
             _set_aside_note(found.not_matched)
             + _left_out_note(found.not_matched)
-            + f"Matched {len(matched)} documents; {len(mismatches)} mismatches held for the preparer. "
-            f"Eligible ITC INR {total['eligible_itc']['total']} of INR {total['register_itc']['total']} "
-            f"in the register; INR {total['itc_on_hold']['total']} on hold. Prepared for review, not filed."
+            + f"Matched {len(matched)} documents; {len(mismatches)} mismatches held for the preparer."
+            + (
+                credit_note_summary(found.missing)
+                or f" Eligible ITC INR {total['eligible_itc']['total']} of INR {total['register_itc']['total']} "
+                f"in the register; INR {total['itc_on_hold']['total']} on hold."
+            )
+            + " Prepared for review, not filed."
             + _repeated_note(len(found.repeated))
             + _written_note(len(found.written_differently))
             + _not_own_note(found.not_own_gstr2b)
         ),
         data={
             "kind": payload.kind,
-            "period": f"{payload.period_start.isoformat()}/{payload.period_end.isoformat()}",
+            "period": f"{first.isoformat()}/{last.isoformat()}",
             "currency": "INR",
             "matched": matched,
             "matched_count": len(matched),

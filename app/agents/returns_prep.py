@@ -86,7 +86,7 @@ class ReturnsPrepAgent(Agent):
         summary = (
             f"Drafted {form} for {period_text(payload.period_start, payload.period_end)}: "
             f"{len(draft.content.figures)} figures ({unknown} unknown); "
-            f"{len(draft.content.not_prepared)} rows not prepared in this pass."
+            f"{len(draft.content.not_prepared)} rows not prepared in this pass.{draft.remark}"
         )
         return AgentResult(
             outcome=draft.outcome,

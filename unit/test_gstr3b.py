@@ -526,6 +526,23 @@ def test_table_4_a_5_is_unknown_while_the_match_awaits_a_ruling(
     assert result.documents == ("g", "p", "s")
 
 
+def test_table_4_a_5_is_unknown_while_a_suppliers_credit_note_is_not_matched(settings: Settings) -> None:
+    """ISS-0104: C1 (18.00) is not booked. Table 3.1 stays, and the summary says what to do, of this note only."""
+    without = b"".join(row for row in PURCHASES.splitlines(keepends=True) if b",C1," not in row)
+    docs = [ALL[0], stored("p", "purchase_register", without), ALL[2]]
+    result, figs = draft(settings, docs)
+    assert result.missing == (f"match.gstr2b_credit_note:{A}/C1",)
+    assert unknown_rows(figs) == {"4(A)(5)"} and amounts(figs, "4(A)(5)") == [None] * 4
+    assert result.remark.startswith(" 1 supplier's credit note(s) in GSTR-2B are not matched")
+    assert "Book them as reported" in result.remark and "by hand" in result.remark
+    assert result.documents == ("g", "p", "s")
+    again, figs = draft(
+        settings, [*docs, stored("p2", "purchase_register", PURCHASES)]
+    )  # booked, uploaded again
+    assert (again.missing, again.remark) == ((), "")
+    assert amounts(figs, "4(A)(5)") == ["0.00", "81.00", "81.00", "0.00"]
+
+
 def test_a_draft_names_every_ruling_and_every_source_it_lacks(settings: Settings) -> None:
     raw = statement(isd=[{"ctin": A, "doclist": [{"docnum": "X1"}]}], impg=[{"boenum": "X2"}])
     rulings = ("ruling.gstr2b_isd", "ruling.gstr2b_imports")

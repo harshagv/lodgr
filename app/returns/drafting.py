@@ -36,6 +36,7 @@ class Draft:
     missing: tuple[str, ...]
     documents: tuple[str, ...] | None  # ``FormDraft.documents``; not part of the content
     documents_by_figure: dict[str, tuple[str, ...]] | None  # the same of ``FormDraft``
+    remark: str  # ``FormDraft.remark``
 
 
 class IncompleteDraft(ValueError):
@@ -66,4 +67,5 @@ def draft(request: DraftRequest, compute: Compute) -> Draft:
         missing=missing,
         documents=result.documents,
         documents_by_figure=result.documents_by_figure,
+        remark=result.remark,
     )

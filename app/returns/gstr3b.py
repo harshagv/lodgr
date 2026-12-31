@@ -29,6 +29,7 @@ from app.reconcile.gstr2b_itc import (
     MatchUnknown,
     PeriodMatch,
     classified_documents,
+    credit_note_summary,
     document_bytes,
     eligible_pairs,
     itc_total,
@@ -174,7 +175,8 @@ class Sources:
     @cached_property
     def itc_match(self) -> PeriodMatch | Gap:
         """The M2 GSTR-2B ITC match for the period (app.reconcile.gstr2b_itc), unchanged; a gap when it is
-        unknown, also when it is so only because documents of the GSTR-2B await a CA's ruling (ISS-0013)."""
+        unknown, also when it is so only because documents of the GSTR-2B await a CA's ruling (ISS-0013) or a
+        supplier's credit note is not matched (ISS-0104)."""
         r = self._request
         try:
             found = match_period(r.data, r.client, r.period_start, r.period_end)
@@ -298,4 +300,5 @@ def compute(request: DraftRequest) -> FormDraft:
         missing=tuple(dict.fromkeys(missing)),
         documents=tuple(sorted({document_id for ids in behind.values() for document_id in ids})),
         documents_by_figure=behind,
+        remark=credit_note_summary(missing),
     )

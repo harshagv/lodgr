@@ -307,7 +307,7 @@ or inner spaces is another document.
 |---|---|---|
 | have no document in common (branches, half-months) | `ok`; every row counts | none |
 | repeat each other: the later one has everything the earlier one has, with the same dates and amounts | `ok`; each document counts once, plus what the later one adds | `repeated_documents` |
-| or GSTR-2B write a document's number differently, but only in upper and lower case | `ok`, or `unknown` only for documents set aside (next section) | `number_written_differently` |
+| or GSTR-2B write a document's number differently, but only in upper and lower case | `ok`, or `unknown` only for a reason of the next two sections | `number_written_differently` |
 | give a document different dates or amounts, or book it a different number of times | `unknown` | `document_differs` |
 | share documents, but the later one lacks some of the earlier one's | `unknown` | `not_on_later_register` |
 
@@ -352,6 +352,28 @@ them:
   ITC, in the match and in Table 4(A)(5). Lodgr flags them and stops such a return until it is redrafted (see
   "Results of an older computation"). It does not look for the months concerned: if a GSTR-3B was already filed
   for a month whose GSTR-2B has an invoice or note with `rev` "Y", check its ITC with the CA.
+
+**A supplier's credit note that is not matched (India).** An invoice that GSTR-2B and the purchase register do not
+agree on is left out, so the ITC is too low at worst. A credit note reduces the ITC, so leaving one out would make it
+too high. While GSTR-2B has a credit note with ITC available (`itcavl` "Y") that the register does not have as the
+supplier reported it, and there is tax on it in GSTR-2B or in the register, Lodgr gives no ITC for the period:
+
+- **What you see.** The `gstr2b_itc` run and the four figures of Table 4(A)(5) of the GSTR-3B draft are `unknown`. `missing`
+  of both names each such note as `match.gstr2b_credit_note:<supplier GSTIN>/<number>`, the number as GSTR-2B writes it.
+  The run lists the note in `mismatches`, with both sides' amounts and what to do. The totals there are those of the
+  documents that match, so `eligible_itc` is not the period's.
+- **Way on 1: book it as reported.** Correct the books so that the register has the note with the supplier GSTIN, number,
+  date and amounts of GSTR-2B, upload the register again, and run or draft again. If the old register has the note
+  otherwise, a partner or manager withdraws it (see "Withdrawing a document").
+- **Way on 2: enter Table 4(A)(5) by hand.** It is flagged as untraced, and the approver has to acknowledge that. This is
+  the only way for a note dated outside the period, because only register rows dated in the period are compared.
+- **Not affected:** a debit note or an invoice that does not match (its ITC is held), a credit note without tax on
+  either side, one with `itcavl` "N" and one that only the register has. How the last two count is still a CA's to rule.
+- **For now.** Whether such a note reduces the ITC all the same, and whose amounts count if the two sides differ, is for
+  a practising CA to rule. Until then there is no figure.
+- **Results from before this was added (December 2026)** left such a note out without a word on the return, so their
+  Table 4(A)(5) can be too high. Lodgr flags them and stops such a return until it is redrafted (see "Results of an
+  older computation"). If a GSTR-3B was already filed from one, run the match for that month and look for the note.
 
 **BAS draft (Australia).** Lodgr drafts three labels from the client's Xero bank transactions: G1, 1A and
 1B. `content.not_prepared` names the labels it does not draft; they have no figure, never zero, and a person

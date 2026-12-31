@@ -27,7 +27,7 @@ from app.returns import drafting
 from app.schemas import AgentResult, Outcome
 from app.task_types import Payload
 
-BOTH = {"GSTR-3B": 1, "gstr2b_itc": 2}
+BOTH = {"GSTR-3B": 1, "gstr2b_itc": 3}
 MATCH = {k: v for k, v in PAYLOAD.items() if k not in ("form", "jurisdiction")} | {"kind": "gstr2b_itc"}
 
 
@@ -163,7 +163,7 @@ def test_what_made_a_return_follows_it_through_edits_redrafts_and_exports(
     assert _recorded(firm) == then
 
     again = firm.draft()  # the very same version, by today's computation
-    today = {"GSTR-3B": 1, "gstr2b_itc": 3}
+    today = {"GSTR-3B": 1, "gstr2b_itc": 4}
     assert again["result"]["data"]["new_version"] is False
     assert (firm.ret()["version"], firm.ret()["older_computation"]) == (drafted, False)
     assert firm.edit(other="12.00")["version"] == edited  # exported before, by the older one
@@ -235,7 +235,7 @@ def test_of_two_workers_that_complete_one_task_the_last_decides(
     ISS-0076 stores its result all the same, and the result that stays is the one stored last."""
     with firm.factory.begin() as s:
         task_id = _enqueue(s, "reconcile.requested", MATCH)
-    for revision in (2, 3) if last == "newer" else (3, 2):
+    for revision in (3, 4) if last == "newer" else (4, 3):
         with monkeypatch.context() as worker, firm.factory.begin() as s:
             worker.setitem(REVISIONS, "gstr2b_itc", revision)
             answer = AgentResult(outcome=Outcome.OK, summary=f"by {revision}")
@@ -243,7 +243,7 @@ def test_of_two_workers_that_complete_one_task_the_last_decides(
     _raise(monkeypatch, "gstr2b_itc")
     task = firm.task(task_id)
     assert (task["summary"], task["older_computation"]) == (
-        ("by 3", False) if last == "newer" else ("by 2", True)
+        ("by 4", False) if last == "newer" else ("by 3", True)
     )
 
 
