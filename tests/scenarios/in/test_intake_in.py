@@ -170,12 +170,20 @@ def _not_tally_xml() -> bytes:
     return b'<?xml version="1.0"?><invoice><number>INV-1</number><total>1180.00</total></invoice>\n'
 
 
+def _tally_xml_in(encoding: str) -> bytes:
+    """The golden export with a first line that names this encoding."""
+    export = document_bytes(DATASET, "tally_daybook_2026q2.xml")
+    return f'<?xml version="1.0" encoding="{encoding}"?>\n'.encode() + export
+
+
 UNRECOGNISED: dict[str, tuple[str, bytes]] = {
     "binary": ("scan.csv", bytes(range(256)) * 4),
     "truncated_gstr2b_json": ("gstr2b_092026.json", _truncated_gstr2b()),
     "unknown_csv_header": ("bank.csv", b"Name,Age,City\nAsha,34,Mysuru\n"),
     "xml_not_tally": ("daybook.xml", _not_tally_xml()),
     "json_without_gstr2b_shape": ("gstr2b.json", json.dumps({"data": {"note": "empty"}}).encode()),
+    "xml_in_an_encoding_nobody_knows": ("daybook.xml", _tally_xml_in("x-tally")),
+    "xml_in_a_name_that_is_no_encoding": ("daybook.xml", _tally_xml_in("hex")),
 }
 
 
@@ -183,7 +191,8 @@ UNRECOGNISED: dict[str, tuple[str, bytes]] = {
 def test_unreadable_or_unrecognised_file_is_unknown_never_guessed(harness: Harness, case: str) -> None:
     """Source: CLAUDE.md non-negotiable 5 ("if a document is missing or unreadable, say so; never
     guess a value"). Intake reports doc_type ``unknown`` (outcome ``unknown``, ``missing`` naming
-    the document), emits nothing, and the document's metadata says ``unknown``."""
+    the document), emits nothing, and the document's metadata says ``unknown``. So it does with an XML file in an
+    encoding that it does not know (golden: in-reco-2026q2, the export with such a first line): the task does not fail."""
     filename, content = UNRECOGNISED[case]
     tenant_id, client_id = seed_reco_firm(harness, DATASET)
     out = classify(harness, tenant_id, client_id, filename, content)

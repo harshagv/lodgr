@@ -16,6 +16,14 @@
       "doc_type": "ledger_export",
       "format": "tally_xml"
     },
+    "tally_daybook_2026q2_reserved_words.xml": {
+      "doc_type": "ledger_export",
+      "format": "tally_xml"
+    },
+    "tally_daybook_2026q2_reserved_words_utf16.xml": {
+      "doc_type": "ledger_export",
+      "format": "tally_xml"
+    },
     "purchase_register_2026-09.csv": {
       "doc_type": "purchase_register",
       "format": "purchase_register_csv"

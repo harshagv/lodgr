@@ -48,7 +48,7 @@ Interfaces (defined by Team 1 for M2; Team 3 builds them):
    | format | doc_type | recognised by |
    |---|---|---|
    | ``bank_csv`` | ``bank_statement`` | CSV whose header row is ``Date,Narration,Chq./Ref.No.,Value Dt,Withdrawal Amt.,Deposit Amt.,Closing Balance`` (India layout) or ``Date,Description,Debit,Credit,Balance`` (Australia layout) |
-   | ``tally_xml`` | ``ledger_export`` | XML ``ENVELOPE`` with ``HEADER/TALLYREQUEST`` and ``VOUCHER`` elements (Tally's XML format) |
+   | ``tally_xml`` | ``ledger_export`` | XML ``ENVELOPE`` with at least one ``VOUCHER``, unless its header has a ``STATUS`` other than 1 (Tally's XML format; below) |
    | ``purchase_register_csv`` | ``purchase_register`` | CSV with the columns ``Supplier GSTIN,Supplier Name,Document Type,Document Number,Document Date,Place of Supply,Taxable Value,IGST,CGST,SGST,Cess,Total``, in any order (below) |
    | ``gstr2b_json`` | ``gstr2b`` | JSON object with ``data.rtnprd`` and ``data.docdata`` (GSTR-2B download) |
    | ``xero_bank_transactions_json`` | ``ledger_export`` | JSON object with a top-level ``BankTransactions`` list (Xero Accounting API shape) |
@@ -56,7 +56,7 @@ Interfaces (defined by Team 1 for M2; Team 3 builds them):
    ``gstr2b`` and ``purchase_register`` are new ``DocType`` values. Result: outcome ``ok``,
    ``data = {"document_id", "doc_type", "format"}`` and ``emits = [document.classified {client_id,
    document_id, doc_type}]``. Anything unreadable or unrecognised (binary, truncated JSON, an
-   unknown CSV header, XML that is not a Tally export): outcome ``unknown``, ``data.doc_type =
+   unknown CSV header, XML that is not a Tally export, an encoding that Lodgr does not know): outcome ``unknown``, ``data.doc_type =
    "unknown"``, ``data.format = null``, ``missing`` names the document id, nothing emitted, and
    the document's metadata shows ``doc_type: "unknown"``. A ``document.received`` whose document is
    not stored is also ``unknown`` (never guessed). Text inside a document never changes any of this.
@@ -79,6 +79,38 @@ Interfaces (defined by Team 1 for M2; Team 3 builds them):
      the end, has to take it out first. It is told so: a file that is not recognised is a red flag on the client's
      returns (tests/scenarios/test_documents_not_read.py).
    - As before, a file in which a line has more or fewer cells than the header is not recognised.
+
+   **What Tally really writes** (Team 1's ruling, 2027-01-01; cases: tests/scenarios/in/test_tally_exports_in.py; golden
+   in-reco-2026q2, README section 6). What comes out of Tally itself differs from the examples in Tally's help, and Lodgr could not
+   read it. The rules below change no figure: a file that was read is read as before.
+
+   - **Characters that XML does not have.** Tally writes the reference ``&#4;`` before the words that it reserves. The top of all its
+     groups is ``&#4; Primary``, and a GST field that nobody filled in says ``&#4; Not Applicable``. XML 1.0 has no such character, not
+     even as a reference (https://www.w3.org/TR/xml/#charsets, https://www.w3.org/TR/xml/#sec-references), so a parser refuses the whole
+     file. Before a file is read as XML, **one U+FFFD is put in the place of each** character that XML 1.0 does not have. That holds for
+     every reference to one, decimal or hexadecimal, with leading zeros and of any length (also for a number past the last character), and
+     for every one that stands in the file as itself. The encoding makes no difference: a file that is read without such
+     characters is read with them.
+   - **They are replaced, not taken out.** ``&#4; Primary`` and ``Primary`` are two names in Tally: the first is Tally's own, the second one
+     that the firm made up. They stay two wherever Lodgr compares names: the bank's ledger (``profile.tally_bank_ledger``), and the party
+     and narration of two equal payments. Without the character, or with a space for it, another ledger could pass for the bank's. The same
+     character written in two ways is the same, and every other reference (``&amp;``, ``&#8377;``, ``&#10;``) is read as before, so
+     the firm's own names are what they were.
+   - **Nothing else is repaired.** As before, all of these are ``unknown``: a file that is cut off, a tag that is not closed, a bare ``&``, a
+     DTD or an entity, bytes that its encoding does not have, such a character inside a tag, and a reference that would only come into
+     being if something were taken out (``&#&#4;65;``). The stored bytes, their ``size`` and their ``sha256`` are those of the upload.
+   - **Which envelope is an export.** One with at least one ``VOUCHER``, whatever its header says. The file that a person exports has
+     ``TALLYREQUEST`` there; the answer that Tally gives to a program has ``VERSION`` and ``STATUS`` and no ``TALLYREQUEST``
+     (https://help.tallysolutions.com/xml-integration/). If ``HEADER/STATUS`` is there, it has to be 1. Anything else (0; Tally's help also
+     names -1) is Tally's word that the request failed, and then it is no export even with vouchers in it, as they may be only a
+     part. Without a voucher, a request, a list of masters and an answer about a time without entries look alike: ``unknown``.
+   - **An encoding that Lodgr does not know** makes a file unreadable like any other fault: ``unknown``, with the document named. The task
+     does not fail.
+   - An export that an older Lodgr stored as ``unknown`` stays so until it is uploaded again (tests/scenarios/test_documents_not_read.py
+     item 7).
+
+   NOT COVERED: two names that differ only in which of these characters they have; half of a character that stands as itself in a file
+   in UTF-16.
 
 5. Reconcile (``document.classified`` is accepted with outcome ``ok``; the reconciliation itself runs
    on ``reconcile.requested {client_id, kind, period_start, period_end}``) using the client's
@@ -126,7 +158,8 @@ Interfaces (defined by Team 1 for M2; Team 3 builds them):
    ``document.bank_statement`` also when the uploaded statements do not form one continuous record of
    the account, ISS-0056, ISS-0057),
    ``profile.<key>``, ``client.<field>`` for a fact of the client record itself (e.g.
-   ``client.registration_id``), ``connector.<name>`` when the connector cannot be reached, or
+   ``client.registration_id``), ``connector.<name>`` when the connector cannot be reached or, with ``tally``, its answer is
+   no export (item 4), or
    ``ruling.<topic>`` when the input is present but its treatment awaits a practising CA's or
    CPA's ruling that Lodgr does not make (e.g. ``ruling.gstr2b_reverse_charge``; ISS-0013), or
    ``match.gstr2b_credit_note:<supplier GSTIN>/<number>`` when GSTR-2B has a credit note that the

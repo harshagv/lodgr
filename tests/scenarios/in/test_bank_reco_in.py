@@ -33,7 +33,11 @@ rules, lineage and money format in tests/m2_support.py item 5):
   ``"0.00"`` when the mismatch list explains the whole difference.
 - Books via the Tally connector (no uploaded export, ``profile.tally_company`` set): the simulator
   serves ``GET /tally/companies/{company}/ledgers`` -> ``{"export_xml": "<the Tally XML>"}``;
-  book-side lineage is then ``{"connector": "tally", "locator": "voucher:<n>"}``.
+  book-side lineage is then ``{"connector": "tally", "locator": "voucher:<n>"}``. What comes back is read by the rules for an
+  uploaded export (tests/m2_support.py item 4, "What Tally really writes"; cases: tests/scenarios/in/test_tally_exports_in.py).
+  Tally's own answer has VERSION and STATUS in its header. An answer that is no export, because STATUS is not 1, it has no
+  voucher or it cannot be read, makes the run ``unknown`` with ``missing: ["connector.tally"]``. It is never taken for books
+  without an entry: that would make every line of the bank statements ``missing_in_books``.
 
 The bank statements (Team 1 rulings for ISS-0057 and ISS-0108, 2026-12-31; golden in-reco-2026q2 README section 5).
 The rules of tests/scenarios/au/test_ledger_vs_feed_au.py, "The bank statements", hold for India as they

@@ -18,7 +18,8 @@ Q2 of FY 2026-27 (July-September 2026):
 2. **GSTR-2B vs purchase register ITC match** (kind `gstr2b_itc`, 2026-09-01..2026-09-30): the
    September 2026 purchase register (CSV) against the September 2026 GSTR-2B (JSON).
 3. **Tally sync**: `sim/tally.json` serves the same Tally export through the simulator
-   (`GET /tally/companies/narmada-hardware/ledgers` -> `{"export_xml": ...}`).
+   (`GET /tally/companies/narmada-hardware/ledgers` -> `{"export_xml": ...}`), and under
+   `narmada-hardware-as-tally-answers` the same vouchers in the form in which Tally itself answers (section 6).
 
 All identifiers are synthetic: GSTINs use the `ZZZ` PAN prefix with a valid GSTN check character;
 no PAN, Aadhaar or bank account number appears in the documents (the canary tests add fake ones to
@@ -33,6 +34,7 @@ that is the bank account).
 |---|---|---|
 | `documents/bank_2026-0{7,8,9}.csv` | Net-banking statement CSV: `Date,Narration,Chq./Ref.No.,Value Dt,Withdrawal Amt.,Deposit Amt.,Closing Balance`, dates DD/MM/YYYY | Lodgr's chosen layout (modelled on common Indian bank exports; banks publish no standard). Bank parsers per bank come later |
 | `documents/tally_daybook_2026q2.xml` | Tally XML: `ENVELOPE/HEADER (VERSION 1, TALLYREQUEST Import, TYPE Data, ID Vouchers)/BODY/DESC/DATA/TALLYMESSAGE/VOUCHER`, `DATE` as YYYYMMDD, `VOUCHERTYPENAME`, `VOUCHERNUMBER`, `PARTYLEDGERNAME`, `NARRATION`, ledger lines with `LEDGERNAME`, `ISDEEMEDPOSITIVE`, `AMOUNT` | https://help.tallysolutions.com/sample-xml/ ("Sales Transaction – As Voucher": the party ledger is `ISDEEMEDPOSITIVE Yes` with a negative `AMOUNT`, the other side `No` with a positive one; `DATE` 20160401). Export of transactions: https://help.tallysolutions.com/tally-prime/data-management/export-data-in-tally/ |
+| `documents/tally_daybook_2026q2_reserved_words.xml`, `..._utf16.xml` | The same vouchers with the words that Tally reserves, in UTF-8 and in UTF-16 with its byte order mark (section 6) | https://help.tallysolutions.com/xml-integration/ ("Basic Template": `HEADER/TALLYREQUEST` "Import Data", `BODY/IMPORTDATA/REQUESTDESC` and `REQUESTDATA/TALLYMESSAGE`); encodings: https://help.tallysolutions.com/pre-requisites-for-integrations/. That Tally writes `&#4;` before these words is not in its help: section 6 |
 | `documents/purchase_register_2026-09.csv` | Lodgr's purchase register layout: `Supplier GSTIN,...,Taxable Value,IGST,CGST,SGST,Cess,Total`; Document Type `Invoice`, `Credit Note` or `Debit Note` (ISS-0013), values positive | Lodgr's chosen layout (the books side; no statutory format) |
 | `documents/gstr2b_092026.json` | GSTR-2B JSON as downloaded from the GST portal: `data.{gstin, rtnprd, version, gendt, docdata.{b2b[].inv[], cdnr[].nt[]}}`; supplier `ctin`, `trdnm`, `supfildt`, `supprd`; document `inum`/`ntnum`, `dt` (DD-MM-YYYY), `val`, `pos`, `rev`, `itcavl`, `txval`, `igst`, `cgst`, `sgst`, `cess` | Tables and JSON download: https://tutorial.gst.gov.in/userguide/returns/Manual_gstr2b.htm and https://tutorial.gst.gov.in/userguide/returns/FAQ_gstr2b.htm. **Field names not verified against an official schema**: GSTN's API specification (developer.gst.gov.in) did not render as an HTML page Team 1 could read, so the field names follow the portal download as Team 1 knows it. A CA should compare it with a real GSTR-2B download. `itcsumm` (the portal's summary) is deliberately omitted so the match must be computed from documents |
 
@@ -270,6 +272,37 @@ it runs. 5q is Team 1's ruling: what may be the balance of another time settles 
 
 For a CA to confirm: that a run with a break beside the period is still a result (5i), with the finding, and
 not refused.
+
+## 6. What Tally really writes (added 2027-01-01, for bank reconciliation only)
+
+The rules are in `tests/m2_support.py` item 4, the cases in `tests/scenarios/in/test_tally_exports_in.py`. The vouchers are those of
+section 1, so `expected/bank_reco.json` holds for each of these files as it stands, with the same `voucher:<n>`.
+
+**Where it comes from.** Tally's help does not mention it. On 2027-01-01 public exports on GitHub were looked at; they were
+only counted, and nothing of them is copied here. All 24 files looked at for it have the reference `&#4;` before words that Tally
+reserves. Of 67 files with vouchers 29 have it, and Lodgr could read none of those. XML 1.0 forbids the character, also as a reference:
+https://www.w3.org/TR/xml/#charsets, https://www.w3.org/TR/xml/#sec-references ("Legal Character").
+
+| File | Header | What else |
+|---|---|---|
+| `documents/tally_daybook_2026q2_reserved_words.xml` | `TALLYREQUEST` "Import Data", as in a file that a person exports | two masters before the vouchers; 115 references `&#4;` |
+| `documents/tally_daybook_2026q2_reserved_words_utf16.xml` | the same | the same text in UTF-16, little end first, with its mark and CRLF line endings |
+| `sim/tally.json`, `narmada-hardware-as-tally-answers` | `VERSION` 1, `STATUS` 1, no `TALLYREQUEST`, as Tally's help shows an answer | no masters; 112 references `&#4;` |
+
+The reserved words stand in the elements in which the public exports have them: `VCHGSTCLASS` and `STATENAME` of a voucher;
+`GSTCLASS`, `GSTOVRDNINELIGIBLEITC` and `GSTOVRDNISREVCHARGEAPPL` of a ledger line; `PARENT`, `PRIMARYGRPPARENT` and `TAXUNITNAME` of the
+masters. Lodgr reads none of these elements. **Not verified:** the files were not made with Tally. In which object exactly each element stands, and
+what else a real export has, only a real one can show.
+
+What the tests change, and what comes of it (rupees, dates of section 1):
+
+| Change | Expected |
+|---|---|
+| the bank's ledger of v3, v4, v7 and v10 is `&#4; ZZZ Bank Current Account`, the same without the space, with `&#4;` for the first space, or with the character at its end | four other ledgers: -45,000.00, -30,000.00, +2,36,000.00 and -8,765.43 are missing in books; four pairs are left |
+| the party of v9 is `&#4; Cauvery Electricals` | another party than v8's: no duplicate; -25,000.00 is missing in bank |
+| the bank's ledger is `ZZZ Bank – S&P (₹)`, written with references in three ways; v8 and v9 have one party and one narration, each written in two ways | section 1 exactly |
+| v3 has `4&#4;5000.00` on the bank's ledger | **unknown**, the export named |
+| the answer has STATUS 0, no voucher, is cut in half or names an unknown encoding | **unknown**, `connector.tally` |
 
 ## Expected outputs
 
