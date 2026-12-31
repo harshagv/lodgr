@@ -131,7 +131,8 @@ in the record of each export of a return, which covers the entry of that export 
   newest anchor you kept can still be gone, changed or made up.
 - **`ok` false, `anchor_found` true:** some entry was changed, added or taken out, before or after that export.
 - **`anchor_found` false:** that export's entry was taken out or altered, alone or with others, by hand or because an
-  older backup was put back. Or the hash was copied wrongly or is another firm's.
+  older backup was put back. Or the hash is not that of an export of your firm: copied wrongly, another firm's, or
+  another entry's.
 
 Every refused approval and every refused export is in the log too (since December 2026), whatever the reason: the
 role, the four-eyes rule, an old version, red flags that were not acknowledged, a withdrawn document, an older

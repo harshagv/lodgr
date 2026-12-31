@@ -69,15 +69,17 @@ prepare -> **dry run** -> **review** -> **approve** -> **execute = export**.
 
 Audit: ``return.edited``, ``return.dry_run``, ``return.review_requested``, ``return.approved``,
 ``return.reopened``, ``return.exported``; the actor is the user id; the data names versions, fields,
-hashes and ids, never a note, a flag message, a reopen reason (free text may hold an identifier) or
-exported content. A refused step writes nothing here. A refused approval or export is recorded once its
-transaction has rolled back (app.api ``_session``, ISS-0042).
+hashes and ids, and for an export a random ``salt`` (app.audit), never a note, a flag message, a reopen
+reason (free text may hold an identifier) or exported content. A refused step writes nothing here. A
+refused approval or export is recorded once its transaction has rolled back (app.api ``_session``,
+ISS-0042).
 """
 
 from __future__ import annotations
 
 import hashlib
 import re
+import secrets
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Literal
@@ -621,6 +623,7 @@ def export(
             "format": row.format,
             "sha256": row.sha256,
             "export_sha256": run.export_sha256,
+            "salt": secrets.token_hex(16),  # shown nowhere, as this event's hash is shown (app.audit)
         },
     )
     return row

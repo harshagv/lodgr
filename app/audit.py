@@ -10,6 +10,12 @@ before it. The record of each export of a return has that of its own event (``au
 The record has the hash that the log has when it is read. So an anchor vouches for the time since it
 was copied out of Lodgr, not since the export, and only for the events up to its own: later ones can be
 gone, changed or made up.
+
+It is one chain for all firms, so an event's hash also depends on the event before it, whoever's that is.
+A firm that is shown the hash, and knows all of its own event, could test guesses about the one before
+(ISS-0034). So the event of an export has a random ``salt`` that is shown nowhere (older ones have none),
+and ``verify_for_firm`` finds no other event: a yes is as good as being shown the hash. Whoever shows
+another event's hash has to give that event a salt as well.
 """
 
 from __future__ import annotations
@@ -120,9 +126,9 @@ def verify(session: Session) -> ChainReport:
 @dataclass(frozen=True)
 class FirmChainReport:
     """What one firm may learn about the chain: whether it verifies, how many of the events in it are
-    the firm's own, and whether the anchor it gave (None: it gave none) is one of those. Nothing that
-    depends on another firm's events (their count, the chain head, a failure's position or cause) is
-    in it."""
+    the firm's own, and whether the anchor it gave (None: it gave none) is that of one of its exports.
+    Nothing that depends on another firm's events (their count, the chain head, a failure's position or
+    cause) is in it."""
 
     ok: bool
     events: int
@@ -134,8 +140,9 @@ def verify_for_firm(session: Session, tenant_id: str, anchor: str | None = None)
     as every link before them) and report it in firm terms. ``events`` is the firm's own total,
     counted separately so a failure does not reveal where in the log it happened.
 
-    With ``anchor``, the hash of an event that the firm kept (ISS-0096), it is ``ok`` only if the firm
-    still has that event too. Another firm's hash is one that nobody has."""
+    With ``anchor``, the ``audit_hash`` of an export that the firm kept (ISS-0096), it is ``ok`` only if
+    the log still has the event of that export too. Any other hash is one that nobody has: another firm's,
+    and that of another event of the firm, as a yes would confirm a guess (module docstring)."""
     ok = verify(session).ok
     events = (
         session.scalar(select(func.count()).select_from(AuditEvent).where(AuditEvent.tenant_id == tenant_id))
@@ -143,6 +150,8 @@ def verify_for_firm(session: Session, tenant_id: str, anchor: str | None = None)
     )
     if anchor is None:
         return FirmChainReport(ok=ok, events=events)
-    kept = select(AuditEvent.seq).where(AuditEvent.tenant_id == tenant_id, AuditEvent.hash == anchor)
+    kept = select(AuditEvent.seq).where(
+        AuditEvent.tenant_id == tenant_id, AuditEvent.action == "return.exported", AuditEvent.hash == anchor
+    )
     found = session.scalar(kept) is not None
     return FirmChainReport(ok=ok and found, events=events, anchor_found=found)

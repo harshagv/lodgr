@@ -95,3 +95,10 @@ notes: |
     written down, one of them with text that is not ASCII. HOW THE HASH IS COMPUTED IS A PROMISE NOW: in another way, every log and every anchor from before would
     look tampered with. It is the same since the first commit.
   CHECKED: the hash broken in 19 ways, the two tests catch all, those from before two. README's sentences against 923 logs changed by hand at random, on both databases.
+
+  FIXER-79 (2026-12-31, one more commit): AN ANCHOR TOLD A FIRM WHAT OTHER FIRMS DID (ISS-0034). The log is one chain for all firms, and a firm knew all of its own
+  event return.exported, the time to within some ten thousand microseconds. So it could compute the hash of its second export from that of its first and see whether
+  another firm had written to the log in between, and test a guess what.
+  - The event now has a random salt that is in no answer and no log line. The refusals keep exactly version and reason.
+  - verify?anchor= finds the exports of the firm and no other event, against what the first note says: with a yes for any event, 500 to 3,000 requests told the same.
+  - Exports from before have no salt. Their anchors verify and are found, and what was between two of them can still be tested, for good.

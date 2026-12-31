@@ -63,7 +63,7 @@ def _long_log(factory: sessionmaker[Session], events: int) -> None:
             "tenant_id": "firm-a",
             "at": f"t{i}",
             "actor": "u",
-            "action": "x",
+            "action": "return.exported",
             "subject": "s",
         }
         hash_ = audit.compute_hash(prev, **said, data={"n": i})
@@ -87,6 +87,34 @@ def test_each_export_has_the_hash_of_its_own_event(
     assert flow.get()["exports"] == records
 
 
+def test_two_exports_do_not_tell_what_was_between_them(
+    flow: Flow,  # noqa: F811
+    factory: sessionmaker[Session],
+    approved: Approved,  # noqa: F811
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The log is one chain for all firms. If the answers said all that is in the second export's event, a firm could
+    compute that event's hash from the first one's. If it fits, nobody wrote to the log in between; otherwise another
+    firm did, and a guess what can be tested in the same way (ISS-0034)."""
+    caplog.set_level("DEBUG")
+    first, second = (
+        _export(flow, approved.manager, approved.version, approved.run, f) for f in ("json", "csv")
+    )
+    with factory() as s:
+        exported = select(AuditEvent).where(AuditEvent.action == "return.exported").order_by(AuditEvent.seq)
+        before, event = s.scalars(exported)
+    assert (before.hash, event.hash) == (first.json()["audit_hash"], second.json()["audit_hash"])
+    assert event.prev_hash == before.hash  # as nobody did
+    said = first.text + second.text + json.dumps(flow.get()) + caplog.text
+    known = {name: value for name, value in event.data.items() if value in said}
+    # The time to the microsecond as well: a firm that knows it only roughly tries some ten thousand.
+    same = {k: getattr(event, k) for k in ("tenant_id", "at", "actor", "action", "subject")}
+    assert audit.compute_hash(before.hash, **same, data=event.data) == event.hash
+    assert audit.compute_hash(before.hash, **same, data=known) != event.hash
+    assert event.data.keys() - known.keys() == {"salt"}
+    assert len(event.data["salt"]) == 32 and event.data["salt"] != before.data["salt"]
+
+
 def test_an_export_whose_event_is_gone_has_no_hash(
     flow: Flow,  # noqa: F811
     factory: sessionmaker[Session],
@@ -101,13 +129,17 @@ def test_an_export_whose_event_is_gone_has_no_hash(
     assert [r["audit_hash"] for r in flow.get()["exports"]] == [first["audit_hash"], None]
 
 
-def test_an_anchor_is_any_event_of_the_firm_itself(api: TestClient, factory: sessionmaker[Session]) -> None:
+def test_only_the_firms_own_exports_are_anchors(api: TestClient, factory: sessionmaker[Session]) -> None:
+    """The hash of another event of the firm is shown nowhere. A yes would confirm a guess of it, and with it a guess
+    of the event before, which may be another firm's."""
     with factory.begin() as s:
-        own = audit.append(s, tenant_id="firm-a", actor="u", action="x", subject="s").hash
-        other = audit.append(s, tenant_id="firm-b", actor="u", action="x", subject="s").hash
-    plain = {"ok": True, "events": 1}
+        own = audit.append(s, tenant_id="firm-a", actor="u", action="return.exported", subject="s").hash
+        other = audit.append(s, tenant_id="firm-b", actor="u", action="return.exported", subject="s").hash
+        guess = audit.append(s, tenant_id="firm-a", actor="u", action="token.issued", subject="s").hash
+    plain = {"ok": True, "events": 2}
     assert api.get(VERIFY, headers=A).json() == plain
-    for anchor, found in ((own, True), (own.upper(), True), (other, False), ("0" * 64, False)):
+    anchors = {own: True, own.upper(): True, other: False, guess: False, "0" * 64: False}
+    for anchor, found in anchors.items():
         r = api.get(VERIFY, headers=A, params={"anchor": anchor})
         assert r.json() == plain | {"ok": found, "anchor_found": found}
     for no_hash in ("", own[:-1], own + "0", own + "\n", " " + own, "g" * 64, "\x00" * 64):
@@ -189,8 +221,10 @@ def test_a_hash_covers_every_field(log: sessionmaker[Session]) -> None:
     assert {*changes, "seq", "prev_hash", "hash"} == set(AuditEvent.__table__.columns.keys())
     with log.begin() as s:
         _unlock(s)
-        said: dict[str, Any] = {"actor": "u", "action": "x", "subject": "s", "data": {"flags": ["f"]}}
-        _, entry, last = [audit.append(s, tenant_id="firm-a", **said) for _ in range(3)]
+        said: dict[str, Any] = {"actor": "u", "subject": "s", "data": {"flags": ["f"]}}
+        _, entry, last = [
+            audit.append(s, tenant_id="firm-a", action="return.exported", **said) for _ in range(3)
+        ]
         seq, anchor = entry.seq, last.hash
     for field, value in changes.items():
         with log() as s:  # never committed, so each change is the only one

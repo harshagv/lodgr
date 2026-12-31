@@ -1251,6 +1251,7 @@ def test_the_export_is_the_dry_runs_bytes_recorded_and_never_a_submission(
         "format": "json",
         "sha256": record["sha256"],
         "export_sha256": approved.export_sha256,
+        "salt": event.data["salt"],  # random, and in no answer (unit/test_anchors.py)
     }
 
     # CSV from the same builder: its own hash, the dry run's JSON hash still checked.

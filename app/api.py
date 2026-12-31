@@ -1230,7 +1230,8 @@ def _routes(app: FastAPI) -> None:
         says whether the log still has that event, and ``ok`` is true only if it has: no event up to it was
         changed or taken out since the hash was copied. Events after it can be gone, changed or made up all
         the same, and without an anchor any can, if somebody with access to the database computed the hashes
-        from there on anew.
+        from there on anew. Any other hash, another firm's or that of an event that is no export, is answered
+        like one that nobody has.
         """
         _require_role(caller.user, AUDIT_VERIFY_ROLES, "verify the audit trail")
         report = audit.verify_for_firm(session, caller.tenant_id, anchor.lower() if anchor else None)
