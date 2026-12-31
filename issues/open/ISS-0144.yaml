@@ -1,0 +1,33 @@
+id: ISS-0144
+title: 'Amounts typed in for a table that Lodgr left empty say only "entered by hand": whoever approves does not see why there was no figure, such as a supplier''s credit note that is not in the books'
+kind: bug
+milestone: M3
+failing_tests:
+- tests/scenarios/test_drafted_without_figure.py::test_a_credit_note_that_is_not_matched_is_still_told_once_the_amounts_are_entered
+- tests/scenarios/test_drafted_without_figure.py::test_the_flag_says_each_reason
+- tests/scenarios/test_drafted_without_figure.py::test_a_bas_without_figures_says_why
+expected: |
+  A red flag, drafted_without_figure, on the first figure that a table, or a BAS, has none for, with every reason in words and the lines it is about. It stays when the amounts are typed in, and goes with the
+  first draft that has the figures. Not where ISS-0114's flags say it already (tests/scenarios/test_drafted_without_figure.py).
+actual: |
+  Golden in-gstr3b-2026-09 without the credit note SS/CN/0032 in the books (CGST and SGST 900.00 each): 4(A)(5) has no figure, and missing says why. Then 46,400.00 / 9,000.00 / 9,000.00 is typed in, 1,800.00
+  too much. missing is empty from then on, the four figures say untraced, and the return is approved and exported without a word of the credit note.
+suspected_root_cause: |
+  app/returns/gstr3b.py and app/returns/bas.py make an unknown figure without a flag, and Figure.unknown() and Figure.cleared() in app/returns/content.py keep none.
+related:
+- ISS-0065
+- ISS-0104
+- ISS-0114
+- ISS-0142
+severity: medium
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  Found by Team 1 with the rules for ISS-0114 (2027-01-01). Filed by the orchestrator from Team 1's text. Not a duplicate: ISS-0114 is about files that are not read or do not fit.
+  SEVERITY medium: a person typed the amounts and signs for them, and the approver sees that they were typed in, but not what Lodgr had found.
+
+  DECIDED BY THE USER on 2027-01-01, as one of nine rules: they were shown it in short with its cost, were asked "Accept all nine rules as I recommend them?", and answered: "Yes, accept all". The rule in
+  detail and the tests are Team 1's; the contract says where it goes further or less far than those words.
+
+  ROUTE: a fixer, in one change with ISS-0114 and ISS-0142.

@@ -1,0 +1,43 @@
+id: ISS-0143
+title: 'A register that arrives after the draft is mentioned nowhere on the return: it is reviewed, approved and exported without the sales of the second shop, and nothing says that they came'
+kind: bug
+milestone: M3
+failing_tests:
+- tests/scenarios/test_documents_after_the_draft.py::test_a_register_that_came_after_the_draft_is_listed_until_the_return_is_drafted_again
+- tests/scenarios/test_documents_after_the_draft.py::test_which_files_are_listed
+- tests/scenarios/test_documents_after_the_draft.py::test_a_late_register_of_other_months_is_listed_if_it_may_have_been_cut_short
+- tests/scenarios/test_documents_after_the_draft.py::test_a_bas_lists_only_files_nobody_can_read
+- tests/scenarios/test_documents_after_the_draft.py::test_a_file_is_read_or_flagged_or_listed_and_never_two_of_these
+- tests/scenarios/test_documents_after_the_draft.py::test_what_takes_a_file_off_the_list_and_what_does_not
+- tests/scenarios/test_documents_after_the_draft.py::test_a_return_drafted_before_the_list_was_kept_says_so[draft]
+- tests/scenarios/test_documents_after_the_draft.py::test_a_return_drafted_before_the_list_was_kept_says_so[exported]
+expected: |
+  A return lists the files of the client that came after its draft and that a new draft would read or flag (later_documents, beside missing and notes), in every state. It is no flag, stops nothing and is in
+  no version, approval or export. Every file is in one place and never in two: read, flagged or listed (tests/scenarios/test_documents_after_the_draft.py).
+actual: |
+  Golden in-gstr3b-2026-09, two shops. September is drafted from Hosur Road's register, and Peenya's comes a day later. The return stays at 2,20,000.00 / 20,000.00 / 7,200.00 / 7,200.00 in place of
+  3,12,345.60 / 20,000.00 / 15,511.10 / 15,511.10, 16,622.20 of tax too little, and is approved and exported without a word of it.
+suspected_root_cause: |
+  return_view() in app/returns/service.py compares nothing with later uploads. app/tenant_data.py documents() asks the database again at every call, so a draft has no one list of what was there.
+related:
+- ISS-0105
+- ISS-0114
+- ISS-0126
+- ISS-0142
+severity: medium
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  Found by Team 1 with ISS-0105 (2026-12-31). Filed by the orchestrator from Team 1's text (2027-01-01). Not a duplicate: ISS-0126 is about what a draft did use.
+  SEVERITY medium: the figure is right for what was there, but whoever signs cannot see that more has come.
+
+  DECIDED BY THE USER on 2027-01-01, as one of nine rules: they were shown it in short with its cost, were asked "Accept all nine rules as I recommend them?", and answered: "Yes, accept all". The rule in
+  detail and the tests are Team 1's; the contract says where it goes further or less far than those words.
+
+  ROUTE: a fixer. It can be built alone: 6 of the 8 cases pass then. test_a_late_register_of_other_months_is_listed_if_it_may_have_been_cut_short needs ISS-0142 as well, and
+  test_a_file_is_read_or_flagged_or_listed_and_never_two_of_these needs ISS-0114.
+  FOR THE FIXER:
+  - What months a file has something of is found out once, when Intake looks at it, not each time a return is opened: a return is opened often, and a register can have 20 MiB.
+  - app/orchestrator.py _run_agent() builds the result anew and drops what it does not know: pass the list on.
+  - README, "Run it", says "The return does not say that a register came after the draft": change it.
