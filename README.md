@@ -351,8 +351,9 @@ documents of another register, `missing` names its last upload: withdraw that on
 right, or the other register if this one is.
 
 **Several sales registers for a month (India).** Table 3.1 of the GSTR-3B draft reads every sales register the client
-uploaded and puts together those with lines dated in the period: one for each branch or half-month, an export that was
-saved again, or parts of the month beside the whole. A document is one type and number, whatever the upper and lower case.
+uploaded and puts together those with lines dated in the period: one for each branch under the client's GSTIN or for each
+half-month, an export that was saved again, or parts of the month beside the whole. (A branch in another State has a GSTIN
+of its own and is another client.) A document is one type and number, whatever the upper and lower case.
 Two registers say the same of it if it has the same lines on both, with the same date, customer GSTIN, place of supply,
 supply type and amounts. Every two registers must fit in one of the first three ways:
 
@@ -380,19 +381,28 @@ supply type and amounts. Every two registers must fit in one of the first three 
 those. The summary of the draft's task (`GET /api/tasks/{task_id}`) says how many they are, and `data.register_findings` which
 lines are the reason and what to do:
 
-- One register is a copy, out of date or wrong: a partner or manager withdraws it (see "Withdrawing a document").
-- One is a part of the month and the others are missing: upload the other parts, or withdraw the part or the whole.
-- They are different sales that only look alike: upload one register with the lines of all of them, and withdraw those it
-  replaces.
+- **One is the whole month and the other a part of it:** withdraw the part if all its sales are on the whole, or upload the
+  other parts. Never withdraw the whole while a part is missing.
+- **All sales of a register are on one that stays:** withdraw it. That is so for a copy, and for every part of the month beside
+  the whole.
+- **Documents were added or cancelled since:** withdraw the older register.
+- **Only some sales of a register are on another one too:** that register is the one to correct. Take them out of it.
+- **These are different sales:** upload one register that has each sale of these registers once, and then withdraw those it
+  replaces: all lines of one register are counted.
 
-Then draft the return again.
+A partner or manager can withdraw a register, with a reason. Once a register is withdrawn, none of its sales count, in any
+month. So withdraw one only if every sale on it that is right is also on a register that stays. If not, correct it and upload
+it again first, and then withdraw the old one. Then draft the return again. See also "Withdrawing a document".
 
-**What the files do not show.** The draft's summary says how many registers were put together: compare that with what the
-client sent. A register that is missing altogether is not noticed. Two shops whose bills to consumers are alike in every line,
-with six different day totals or more, count as one. A sale counts twice if an old export has other numbers and other amounts
-than the new one, or if two registers have the same cash sales under two names and with two totals. A practising CA still has
-to confirm these rules. GSTR-3B drafts from before this was added (December 2026) are flagged (see "Results of an older
-computation"): two different registers left their Table 3.1 empty.
+**What the files do not show.** The summary of the draft's task says how many registers Table 3.1 was put together from, also
+if it is only one: compare that with what the client sent. A register that is missing altogether is not noticed. Two kinds of
+upload are not counted there and not mentioned: a register without a line dated in the month, and the same file as another
+one, if it counts once. The return does not say that a register came after the draft: draft again. Two shops whose bills to
+consumers are alike in every line, with six different day totals or more, count as one. A sale counts twice if an old export
+has other numbers and other amounts than the new one, or if two registers have the same cash sales under two names and with
+two totals. A register whose documents were all cancelled or issued again since is added to the newer one. A practising CA
+still has to confirm these rules. GSTR-3B drafts from before this was added (December 2026) are flagged (see "Results of an
+older computation"): two different registers left their Table 3.1 empty.
 
 **GSTR-2B documents Lodgr does not decide (India).** The `gstr2b_itc` match covers B2B invoices, credit notes
 and debit notes. Four kinds of document are set aside until a practising CA has ruled how Lodgr should treat

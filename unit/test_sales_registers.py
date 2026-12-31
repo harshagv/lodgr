@@ -484,6 +484,11 @@ def test_the_findings_say_which_lines_and_what_to_do() -> None:
         ("r1", "line:2"),
     ]
     assert " 3 sales registers." in remark(found) and " 3 document(s) are on more than one " in remark(found)
+    # Lines without a number are one document, so the lines are said too.
+    cash = [bill("", f"{n}.00", n) for n in range(1, 7)]
+    assert "1 document(s) are on more than one of them and were counted once; 6 line(s)" in remark(
+        of(cash, cash)
+    )
 
     found = together("A b n", "a b2", "o", "o")
     differs, lacks, doubt = register_findings(found)
@@ -505,10 +510,11 @@ def test_the_findings_say_which_lines_and_what_to_do() -> None:
     assert ": 4 sales registers " in remark(found) and "withdraw" in remark(found)
 
 
-def test_a_separate_register_is_nothing_to_report() -> None:
-    found = together("a", "b")
-    assert register_findings(found) == ()
-    assert remark(found) == " Table 3.1 was put together from 2 sales registers."
+def test_a_separate_register_is_nothing_to_report_but_how_many_there_were() -> None:
+    """Also of one: a firm sees only here that the other one it was sent is not there."""
+    for found, said in ((together("a", "b"), "2 sales registers"), (together("a a"), "1 sales register")):
+        assert register_findings(found) == ()
+        assert remark(found) == f" Table 3.1 was put together from {said}."
 
 
 def test_a_document_that_differs_is_named_as_the_first_upload_writes_it() -> None:
@@ -523,7 +529,7 @@ def test_the_advice_names_the_way_out_and_a_note_fits_the_return() -> None:
         assert "withdraw" in fix, name
         assert ("Table 3.1 has no figure" in fix) is (name not in NOTES)
     for name, text in NOTES.items():
-        note = Note(code=name, message=text.format(123_456), fields=("x",), lineage=())
+        note = Note(code=name, message=text.format(123_456, 123_456), fields=("x",), lineage=())
         assert "123456 document(s)" in note.message and "Nothing to do if" in note.message
         assert "raft the return again" in note.message
 

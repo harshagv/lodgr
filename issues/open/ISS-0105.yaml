@@ -130,3 +130,18 @@ notes: |
   - A document_differs for every document, as the contract says: two registers of 20,000 lines that write the place of supply in two ways ("29" and "29-Karnataka") give 20,000
     findings, a task of 16 MB. Nothing breaks.
   - An upload of the same file has to be withdrawn as often as it was uploaded; README says so under "Withdrawing a document".
+
+  FIXER-78, SECOND COMMIT (2026-12-31): the advice, after the review. No figure changes. Followed to the letter, the first texts led to a tax that is too low: a register withdrawn
+  as "wrong" takes its right sales with it, in every month, and nothing says so.
+  - FIX, NOTES, the summary (remark) and README share the same sentences: a register is withdrawn only if every right sale on it is also on one that stays; if not, the corrected
+    one is uploaded first. Never the whole month while a part is missing. Different sales: one register that has each sale once, not "the lines of all of them".
+  - not_on_every_register says why the two were taken for one register, and what to do if a document in common is there by mistake or is two sales.
+  - The summary says how many registers there were, also if it was one, and beside the documents counted once how many lines were left out.
+  - README: a branch is one under the client's GSTIN; and what is not noticed: a register of another month, the same file again, one that came after the draft, and one whose
+    documents were all cancelled or issued again since, which is added to the newer one.
+  - UNIT TESTS CHANGED: test_gstr3b.py (2) and test_sales_registers.py (1) held that nothing is said of one register, and test_sales_registers.py (1) that a note has one number.
+    New: test_sales_register_advice.py. Firms that do what each advice says get the sales there were, and no text advises what is not followed there. 28 texts turned round: all caught.
+  - CHECKED through the API: 33 situations, each to a right Table 3.1 for every month concerned and to the export. 2,908 drafts of random firms are the same as before this commit in
+    figures, lines, notes and findings. Unit 3,485 passed; of the acceptance files on sales registers, notes, GSTR-3B drafts and withdrawal, only the two of ISS-0038 fail.
+  - The case "not decided" above was decided by the user on 2026-12-31: the table stays empty (item 5 of the contract), as built.
+  - LEFT: not_on_every_register does not name the documents in common; the contract says which lines it cites. The advice on purchase registers has the same fault and is not touched.

@@ -269,56 +269,65 @@ Finding = Literal[
     "perhaps_one_sale",
 ]
 
-_THEN = "Then draft the return again; until then Table 3.1 has no figure."
-_TWO_SALES = (
-    "If they are different sales, upload one register that has the lines of all of them, and have a partner or manager "
-    "withdraw the registers it replaces: all lines of one register are counted."
+# How a register is withdrawn: word for word in every text below, in the summary and in README. A firm that withdraws a
+# register whose sales are on no other gets a tax that is too low, and nothing says so.
+WITHDRAWING = (
+    "A partner or manager can withdraw a register, with a reason. Once a register is withdrawn, none of its sales count, in "
+    "any month. So withdraw one only if every sale on it that is right is also on a register that stays. If not, correct it "
+    "and upload it again first, and then withdraw the old one."
 )
+_ONE_REGISTER = (
+    "upload one register that has each sale of these registers once, and then withdraw those it replaces: all lines of one "
+    "register are counted."
+)
+_DIFFERENT_SALES = f"If these are different sales, {_ONE_REGISTER}"
+_AGAIN = "Then draft the return again."
+_UNTIL_THEN = "Then draft the return again; until then Table 3.1 has no figure."
 FIX: dict[Finding, str] = {
     "repeated_documents": (
         "These lines repeat documents of a sales register uploaded earlier, with the same values, and were not counted "
         "again. Nothing to do if a register was saved or exported again, or parts of the month were uploaded beside the "
-        "whole. " + _TWO_SALES
+        f"whole. {_DIFFERENT_SALES} {WITHDRAWING} {_AGAIN}"
     ),
     "number_written_differently": (
         "The number of each of these documents is not written alike on every sales register, but only upper and lower "
-        "case differ. That is ignored, so it was counted as one document. Nothing to do if that is right. If two of the "
-        "numbers belong to different documents, correct the wrong one in the books and upload the register again; a "
-        "partner or manager withdraws the old one, with a reason. Then draft the return again."
+        "case differ. That is ignored, so it was counted as one document. Nothing to do if that is right. "
+        f"If the numbers belong to different sales, correct the wrong one, {_ONE_REGISTER} {WITHDRAWING} {_AGAIN}"
     ),
     "document_differs": (
         "The sales registers do not say the same of this document: its date, customer GSTIN, place of supply, supply type "
-        "or amounts differ, or it has more lines on one of them. Check the document. If one register is wrong or out of "
-        "date, a partner or manager can withdraw it, with a reason. " + _TWO_SALES + " " + _THEN
+        "or amounts differ, or it has more lines on one of them. Check the document: every register that is wrong or out "
+        f"of date has to be corrected or withdrawn. {WITHDRAWING} {_DIFFERENT_SALES} {_UNTIL_THEN}"
     ),
     "not_on_every_register": (
-        "These documents are not on a sales register that repeats others of the same register. It can be an earlier or a "
-        "partial export, or the documents were cancelled since; the files do not show which. A partner or manager can "
-        "withdraw the register that is not complete or is out of date, with a reason. If it is one part of the month, "
-        "beside the whole, uploading the other parts settles it too. " + _THEN
+        "These documents are on only one of two sales registers that were taken for one, because they have other documents "
+        "in common. If one is the whole month and the other a part of it, withdraw the part if all its sales are on the "
+        "whole, or upload the other parts. Never withdraw the whole while a part is missing. If documents were added or "
+        "cancelled since, withdraw the older register. If documents in common are on one of them by mistake, or because two "
+        "parts of the month overlap, that register is the one to correct. Take them out of it. If a document in common is "
+        f"two different sales, {_ONE_REGISTER} {WITHDRAWING} {_UNTIL_THEN}"
     ),
     "perhaps_one_sale": (
-        "These lines can be the same sales on two sales registers or different sales that only look alike; the files do "
-        "not show which. If a register is a copy, or lists the same sales in another way, a partner or manager can "
-        "withdraw it, with a reason. " + _TWO_SALES + " " + _THEN
+        "These lines can be the same sales on two sales registers, or different sales that only look alike; the files do "
+        "not show which. If all sales of a register are on one that stays, withdraw it. That is so for a copy, and for "
+        "every part of the month beside the whole. If only some sales of a register are on another one too, that register "
+        f"is the one to correct. Take them out of it. {WITHDRAWING} {_DIFFERENT_SALES} {_UNTIL_THEN}"
     ),
 }
 
-# The same two of a table that is given, for whoever signs the return: with how many documents.
+# The same two of a table that is given, for whoever signs the return: with how many documents they are, and how many lines
+# were left out, as all lines without a number are one document.
 NOTES: dict[Finding, str] = {
     "repeated_documents": (
-        "{} document(s) are on more than one sales register, with the same values, and were counted once. Nothing to do if "
-        "a register was saved or exported again, or parts of the month were uploaded beside the whole. "
-        + _TWO_SALES
-        + " "
-        "Then draft the return again."
+        "{} document(s) are on more than one sales register, with the same values, and were counted once; {} line(s) that "
+        "repeat them were left out. Nothing to do if a register was saved or exported again, or parts of the month were "
+        f"uploaded beside the whole. {_DIFFERENT_SALES} {WITHDRAWING} {_AGAIN}"
     ),
     "number_written_differently": (
         "{} document(s) are on more than one sales register only because upper and lower case is ignored in a document "
         "number, and each was counted as one document. Nothing to do if that is right; the task of the draft shows how "
-        "each number is written (register_findings). If the numbers really belong to two documents, correct the wrong one "
-        "in the books and upload the register again; a partner or manager can withdraw the old one, with a reason. Then "
-        "draft the return again."
+        "each number is written (register_findings). If the numbers belong to different sales, correct the wrong one, "
+        f"{_ONE_REGISTER} {WITHDRAWING} {_AGAIN}"
     ),
 }
 
@@ -358,16 +367,19 @@ def register_findings(found: CombinedRegisters) -> tuple[dict[str, Any], ...]:
 
 
 def remark(found: CombinedRegisters) -> str:
-    """What the summary of the draft's task says of several registers, with a space before it."""
+    """What the summary of the draft's task says of the registers, with a space before it. It says how many there were, also
+    of one: only the firm knows how many the client sent."""
     if found.concerned:
         return (
             f" Table 3.1 has no figure: {len(found.concerned)} sales registers for the period do not fit together. See "
-            "register_findings for the lines and what to do; a partner or manager can withdraw a wrong register, with a "
-            "reason."
+            f"register_findings for the lines and what to do. {WITHDRAWING}"
         )
-    said = f" Table 3.1 was put together from {found.registers} sales registers."
+    said = f" Table 3.1 was put together from {found.registers} sales register{'s' if found.registers > 1 else ''}."
     if found.repeated:
-        said += f" {found.counted_once} document(s) are on more than one of them and were counted once."
+        said += (
+            f" {found.counted_once} document(s) are on more than one of them and were counted once; "
+            f"{len(found.repeated)} line(s) that repeat them were left out."
+        )
     if found.recased:
         said += (
             f" {len(found.recased)} document(s) were recognised only because upper and lower case is ignored in a "

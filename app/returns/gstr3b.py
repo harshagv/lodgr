@@ -227,11 +227,14 @@ def match_notes(found: PeriodMatch) -> tuple[Noted, ...]:
 
 def sales_notes(found: CombinedRegisters, findings: Iterable[dict[str, Any]]) -> tuple[Noted, ...]:
     """The ``findings`` of sales registers that fit, for whoever signs the return."""
-    about = {"repeated_documents": found.counted_once, "number_written_differently": len(found.recased)}
+    about = {
+        "repeated_documents": (found.counted_once, len(found.repeated)),
+        "number_written_differently": (len(found.recased),),
+    }
     return tuple(
         Noted(
             code=finding["finding"],
-            message=NOTES[finding["finding"]].format(about[finding["finding"]]),
+            message=NOTES[finding["finding"]].format(*about[finding["finding"]]),
             lineage=tuple(DocumentLine(**line) for line in finding["lineage"]),
         )
         for finding in findings
@@ -266,8 +269,6 @@ class Sources:
                 settled.add(doc.sha256)
         if not registers:
             return Gap(("document.sales_register",))
-        if len(registers) == 1:
-            return Sales(registers[0])
         found = combine(registers)
         findings = sales_register_findings(found)
         told = Told(findings, sales_registers_remark(found))

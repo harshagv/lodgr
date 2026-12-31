@@ -624,7 +624,8 @@ def test_the_notes_of_table_3_1_stand_beside_those_of_the_match(settings: Settin
     ]
     assert result.notes[0].message.startswith("1 document(s) ")
     assert locators(result.notes[0]) == [f"s2@line:{n}" for n in range(2, 7)]
-    assert (plain.notes, plain.register_findings, plain.remark) == ((), (), "")
+    assert (plain.notes, plain.register_findings) == ((), ())
+    assert plain.remark == " Table 3.1 was put together from 1 sales register."
 
 
 def test_registers_that_do_not_fit_leave_table_3_1_unknown_and_have_no_note(settings: Settings) -> None:
@@ -745,16 +746,17 @@ def test_table_4_a_5_is_unknown_while_a_suppliers_credit_note_is_not_matched(set
     """ISS-0104: C1 (18.00) is not booked. Table 3.1 stays, and the summary says what to do, of this note only."""
     without = b"".join(row for row in PURCHASES.splitlines(keepends=True) if b",C1," not in row)
     docs = [ALL[0], stored("p", "purchase_register", without), ALL[2]]
+    registers = " Table 3.1 was put together from 1 sales register."
     result, figs = draft(settings, docs)
     assert result.missing == (f"match.gstr2b_credit_note:{A}/C1",)
     assert unknown_rows(figs) == {"4(A)(5)"} and amounts(figs, "4(A)(5)") == [None] * 4
-    assert result.remark.startswith(" 1 supplier's credit note(s) in GSTR-2B are not matched")
+    assert result.remark.startswith(f"{registers} 1 supplier's credit note(s) in GSTR-2B are not matched")
     assert "Book them as reported" in result.remark and "by hand" in result.remark
     assert result.documents == ("g", "p", "s")
     again, figs = draft(
         settings, [*docs, stored("p2", "purchase_register", PURCHASES)]
     )  # booked, uploaded again
-    assert (again.missing, again.remark) == ((), "")
+    assert (again.missing, again.remark) == ((), registers)
     assert amounts(figs, "4(A)(5)") == ["0.00", "81.00", "81.00", "0.00"]
 
 
