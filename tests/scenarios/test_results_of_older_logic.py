@@ -477,22 +477,23 @@ def test_a_new_red_flag_raises_the_number() -> None:
 
 # Item 1, a figure or whether there is one: what Team 1 has ruled to change, and the number its computations have once
 # it is built, as in FLAG_CODES. Whoever raises that number for another reason first asks Team 1 to raise the line.
+# Each is a case of its own, so that a new line fails by itself until it is built.
 RULED_CHANGES: dict[str, dict[str, int]] = {
-    "ISS-0104: no eligible ITC while a credit note of GSTR-2B is not matched": {"gstr2b_itc": 3},
+    # ISS-0104: no eligible ITC while a credit note of GSTR-2B is not matched.
+    "credit-note-not-matched": {"gstr2b_itc": 3},
+    # The user's decision of 2026-12-31: no ITC figure while purchase registers do not fit, whatever the upload order.
+    "purchase-registers-that-do-not-fit": {"gstr2b_itc": 4},
 }
 
 
-def test_a_ruled_change_of_a_figure_raises_the_number() -> None:
+@pytest.mark.parametrize("change", RULED_CHANGES)
+def test_a_ruled_change_of_a_figure_raises_the_number(change: str) -> None:
     """Source: the user's decision of 2026-12-25 (ISS-0081: a result made by an older computation is flagged). Item 1. No
     test can tell that a figure was meant to change, but where it was ruled beforehand the number can be. Without
     it a match and a Table 4(A)(5) that are too high look like new ones, and the return goes on."""
     from app.computations import REVISIONS
 
-    not_raised = {
-        change: {name: number for name, number in numbers.items() if REVISIONS[name] < number}
-        for change, numbers in RULED_CHANGES.items()
-    }
-    assert {change: names for change, names in not_raised.items() if names} == {}, (
+    assert {name: n for name, n in RULED_CHANGES[change].items() if REVISIONS[name] < n} == {}, (
         "raise these in app.computations.REVISIONS, in the commit that builds the change"
     )
 

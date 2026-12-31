@@ -81,8 +81,8 @@ asked what Table 4(A)(5) should show then: "No figure, with reason".
   of what is matched, not that of the period: it is too high by whatever the note takes off. So the ``summary`` does not
   give that amount. It says how many such notes there are and what a person can do.
 - **The way on,** in the note's ``suggested_fix`` and in the summary: book it as the supplier reported it (GSTIN,
-  number, date, amounts), upload the register again and run again (a partner or manager withdraws the register it
-  replaces if that one has the note otherwise); or enter 4(A)(5) by hand, which is flagged ``untraced`` and has to be
+  number, date, amounts), upload the register again, have a partner or manager withdraw the one it replaces (the two
+  differ, "Several purchase registers" below) and run again; or enter 4(A)(5) by hand, which is flagged ``untraced`` and has to be
   acknowledged, as ever. The advice says that a credit note reduces the credit, and never what is right for an invoice
   only, that its ITC is held or not taken until both agree. A note dated outside the period (reported late by the
   supplier) cannot be matched by booking it, as only register rows dated in the period are compared: its advice is to
@@ -91,9 +91,15 @@ asked what Table 4(A)(5) should show then: "No figure, with reason".
 - It gives no other figure than before, only none. Whether the note reduces the credit all the same, and whose values
   count, is for the CA; then this section is replaced.
 
-Several purchase registers (Team 1 ruling for ISS-0063, 2026-12-23; golden in-reco-2026q2 README
-section 4). A client may upload more than one register with rows in the period: the same one saved
+Several purchase registers (Team 1 rulings for ISS-0063, 2026-12-23, and of 2026-12-31; golden in-reco-2026q2
+README section 4). A client may upload more than one register with rows in the period: the same one saved
 again, a corrected one, a later export with more bookings, or one per branch or half-month.
+
+**Decided by the user on 2026-12-31**, about an old register uploaded after the corrected one: "the rule you approved
+today for sales registers: if two registers differ, the figure stays empty until the wrong one is withdrawn, whatever the
+upload order." They were told the cost: "if a firm uploads a fuller register later in the month, it has to withdraw the
+earlier one. Today the fuller one simply counts." So no register is "the later one" any more. Before this, the corrected
+register followed by the old one gave the credit of a document that had been taken out, and said nothing.
 
 - **What identifies a document.** Supplier GSTIN, Document Type, Document Number and the financial
   year (April to March) of the Document Date: a supplier's number is "unique for a financial year"
@@ -115,28 +121,33 @@ again, a corrected one, a later export with more bookings, or one per branch or 
   register has the document. Rows of one register are not merged for it either, and that alone gives no note:
   one is matched and the other stays on hold, as when a document is booked twice. Other leading zeros or inner
   spaces still make another document: no source was found that they are the same.
-- **Registers with no document in common** are separate registers: every row of each counts.
-- **Registers with a document in common** are two exports of one register. When the later uploaded one
-  has every document of the earlier one, with the same values, each document counts once: the first
-  uploaded copy is matched and cited, and what the later one adds counts too. Otherwise the run is
-  ``unknown`` and a person decides: which of two values is right, or whether a document the later
-  register no longer has was removed on purpose, is not for Lodgr to say. ``missing`` is then
-  ``document:<id>`` of each register concerned (as for two different GSTR-2B files of one month), and
-  ``data`` has ``register_findings`` but no ``matched``, ``mismatches`` or ``totals``.
-- **A file uploaded once more counts as the later one** (Team 1 ruling for ISS-0069, 2026-12-31): whoever
-  uploads an older register again may mean that it is right. Register A, then B (A with one more booking),
-  then A's file again is ``unknown``, like an older export uploaded last. ``missing`` then names the **last**
-  upload of A, because only that one makes A the later register: withdrawn, B counts; with B withdrawn, A
-  does. Every other register concerned is named by its first upload, also one that was uploaded twice and
-  differs in a value, where the order says nothing. Uploading a file again never settles a question: B,
-  then A, then B's file again stays ``unknown``, as A is still later than the first B. In an ok run the first
-  upload is the one that is matched and cited.
+- **Every two registers must fit, in one of three ways.** The order in which they were uploaded never matters.
+
+  | the two registers | then |
+  |---|---|
+  | **Separate:** no document in common (branches, half-months) | every row of each counts |
+  | **The same:** the same documents, each with the same values, each as often | each document counts once |
+  | **A part and the whole:** documents in common have the same values, and one of them lacks documents of the other, each of which is on a third register that has none in common with the one that lacks it (two branches and the month of both) | each document counts once |
+
+  Two that **each** lack documents of the other never fit, also when all of these are on third registers: the month by branch
+  and once more by half-month, in four files, where none of the four is the whole (as for sales registers, for which the user
+  said on 2026-12-31: "Yes, keep the table empty in that case (with a flag?)").
+  If any two do not fit, the run is ``unknown`` and a person decides: which of two values is right, or whether a document
+  that one of them lacks was taken out on purpose or booked later, is not for Lodgr to say. ``missing`` is then
+  ``document:<id>`` of each register that does not fit with another, in upload order and of no other (as for two different
+  GSTR-2B files of one month), and ``data`` has ``register_findings`` but no ``matched``, ``mismatches`` or ``totals``. A partner
+  or manager withdraws the wrong register, and the next run has the figure.
+- **Which copy counts.** Of a document on several registers the rows of the first uploaded one are matched and cited. That is
+  all the upload order decides.
+- **The same file twice,** byte for byte, is one register, whenever it is uploaded, and is not mentioned. ``missing`` names its
+  first upload. So uploading a register once more settles nothing and unsettles nothing. A register that is wrong has to be
+  withdrawn as often as it was uploaded.
 - **Rows of one register are never merged**, not even equal ones: that register does book the document
   twice. One row is matched and the other stays on hold. A document's rows on two registers are
   compared together.
 - ``data.register_findings`` says what was found, as ``{finding, lineage, suggested_fix, ...}``
   (``suggested_fix`` non-empty; the list is empty or absent when there is nothing to say; a run that is
-  unknown because registers disagree gives only the findings that caused it; one that is unknown only
+  unknown because registers do not fit gives only the findings that caused it; one that is unknown only
   because documents await a ruling has the two findings of an ok run, like its matches and totals):
 
   | finding | outcome | when; lineage |
@@ -144,9 +155,7 @@ again, a corrected one, a later export with more bookings, or one per branch or 
   | ``repeated_documents`` | ok | rows counted once. One finding; lineage: the copies set aside |
   | ``number_written_differently`` | ok | documents that were recognised only because upper and lower case is ignored: a register row and the GSTR-2B document it is paired with (``matched``, ``amount_mismatch`` or ``gstin_mismatch``) or set aside with (``not_matched``), or the copies of a document on several registers. One finding for the run; lineage: the rows and the GSTR-2B documents of these documents, also those that are written alike. Extra key ``documents``, below |
   | ``document_differs`` | unknown | one finding for each document two registers give different values. Lineage: its rows on them. Extra keys: ``gstin``, ``document_type``, ``document_number`` |
-  | ``not_on_later_register`` | unknown | documents missing from a later register that has others of the same register. One finding; lineage: their rows |
-
-  The same file uploaded twice byte for byte is one document and is not mentioned.
+  | ``not_on_every_register`` | unknown | documents that one register lacks, of two that have others in common and do not fit for it. One finding; lineage: their rows, on whichever of the registers they are. Its ``suggested_fix`` says what to do in each of three cases: withdraw the register that is out of date or not complete; upload the other parts where one part is beside the whole; and where the same month is there in two sets of registers, withdraw all of one set. For the last it has the words "one set" |
 - **What ``number_written_differently`` says**, so that nobody has to open a file to see it. ``documents`` has one
   entry for each of these documents: ``{gstin, document_type, register, gstr2b}``. ``register`` is the list of the
   ways the registers write the number, each once, the first uploaded register's first; ``gstr2b`` is the
@@ -158,20 +167,33 @@ again, a corrected one, a later export with more bookings, or one per branch or 
   ``register_findings``; without the finding it has no such sentence.
 - A GSTR-3B draft follows the match: 4(A)(5) is what it was with one register when the documents count
   once, and ``unknown`` with the same ``missing`` when the match is.
-- **Why GSTR-2B files and sales registers differ.** Two different GSTR-2B files of one GSTIN and month
-  are always unknown, because the portal generates one statement for them, so one of the two is not
-  it. The rules above are not for sales registers, which have their own (ISS-0105,
-  tests/scenarios/in/test_sales_registers_in.py): there a rule that counts too little would understate the
-  tax a firm owes, so the order of the uploads decides nothing, and one that lacks documents of another
-  leaves Table 3.1 unknown.
+- **The rules for sales registers** (ISS-0105, tests/scenarios/in/test_sales_registers_in.py), one by one. Those of its items 1,
+  5, 7, 9 and 10 hold here as they are written there. The others, and why they differ:
+
+  - Item 2, what a document is: the supplier's GSTIN is part of it, because the numbers are the supplier's, not the
+    client's. The financial year is too. A blank GSTIN or number cannot be there: such a register cannot be read
+    (``document:<id>``), with one register as with several.
+  - Item 3, what the same values are: not the place of supply, which the match does not read.
+  - Item 4, what proves that two registers are one: any one document in common does. Every line names a registered
+    supplier, so rule 46(b) speaks for each. The rule of six days is for bills to consumers, and there are none here.
+  - Item 6, signs of one sale under two numbers: not looked for. A document of GSTR-2B gives its credit once, whatever the
+    books say, and a number that GSTR-2B does not have gives none: it stays on hold and the match lists it.
+  - Item 8, the same file twice: always one register. The exception there is for files of cash lines.
+  - Item 11, figures and lineage: as above under "Which copy counts". Which withdrawn registers flag a return is in
+    tests/scenarios/test_document_withdrawal.py items 5 and 6, as before.
+  - Item 12, what a firm is told: the findings above. There is no ``perhaps_one_sale``.
+- **Two different GSTR-2B files** of one GSTIN and month are always unknown, because the portal generates one statement for
+  them, so one of the two is not it.
 """
 
 from __future__ import annotations
 
 import json
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from dataclasses import replace
 from decimal import Decimal
+from itertools import permutations
 from typing import Any
 
 import pytest
@@ -192,7 +214,21 @@ from tests.m2_support import (
     upload_ok,
 )
 from tests.m2_support import normalise as norm
-from tests.m3_support import PEOPLE_IN, put_documents, reconciled, seed_firm, withdraw_ok
+from tests.m3_support import (
+    IN_DATASET,
+    PEOPLE_IN,
+    SALES_REGISTER,
+    Firm,
+    figures,
+    get_return,
+    in_document,
+    put_documents,
+    reconciled,
+    request_draft,
+    return_id_of,
+    seed_firm,
+    withdraw_ok,
+)
 
 DATASET = "in-reco-2026q2"
 REGISTER = "purchase_register_2026-09.csv"
@@ -668,26 +704,22 @@ def test_purchase_register_uploaded_again_is_not_counted_twice(harness: Harness,
     assert _findings(task, files) == _repeated("again.csv", *range(2, 9))
 
 
-def test_later_register_with_one_more_document(harness: Harness) -> None:
-    """Golden: in-reco-2026q2 README section 4b. The register is exported again after VL/889 (15 Sep,
-    8,000.00, CGST 720.00 + SGST 720.00) was booked. The later one has everything the earlier one
-    has, so nothing is in doubt: seven documents counted once, and VL/889, now in both the books and
-    GSTR-2B, matched. Register ITC 82,822.21 + 1,440.00 = 84,262.21; eligible 62,600.00 + 1,440.00 =
-    64,040.00; on hold unchanged. Source: CGST Rules rule 36(4)(b)."""
-    registers = {"first.csv": _register(SEPTEMBER), "later.csv": _register([*SEPTEMBER, VL_889])}
-    task, files = _run_registers(harness, registers)
-    assert task["outcome"] == "ok", task["summary"]
-    assert totals(task) == {
-        "register_itc": _heads("59422.21", "12420.00", "12420.00", "84262.21"),
-        "gstr2b_itc": GOLDEN_TOTALS["gstr2b_itc"],
-        "eligible_itc": _heads("46400.00", "8820.00", "8820.00", "64040.00"),
-        "itc_on_hold": GOLDEN_TOTALS["itc_on_hold"],
-    }
-    added = [m for m in _entries(task, "matched", files) if m["document_number"] == "VL/889"]
-    assert [m["lineage"] for m in added] == [
-        sorted([*_at("later.csv", 9), {"file": GSTR2B, "locator": "/data/docdata/b2b/3/inv/0"}], key=str)
-    ]
-    assert _findings(task, files) == _repeated("later.csv", *range(2, 9))
+def _id_of(files: dict[str, str], name: str) -> str:
+    return next(document_id for document_id, n in files.items() if n == name)
+
+
+def _in_every_order(
+    h: Harness, registers: dict[str, bytes]
+) -> Iterator[tuple[tuple[str, ...], dict[str, Any], dict[str, str]]]:
+    """September's match of one client for each order in which the registers can be uploaded, with the names by id."""
+    firm = seed_firm(h, DATASET, PEOPLE_IN)
+    for n, order in enumerate(permutations(registers)):
+        client_id = f"in-reco-order-{n}"
+        h.seed_client(firm.tenant_id, client_id, "ZZZ Narmada", "in", "29ZZZFN4321K1ZH")
+        client = replace(firm, client_id=client_id, files={})
+        uploads = {name: registers[name] for name in order} | {GSTR2B: document_bytes(DATASET, GSTR2B)}
+        put_documents(h, client, uploads)
+        yield order, reconciled(h, client, "gstr2b_itc", ("2026-09-01", "2026-09-30")), client.files
 
 
 @pytest.mark.parametrize(
@@ -723,77 +755,143 @@ def test_registers_that_differ_on_a_document_are_unknown(
 
 
 @pytest.mark.parametrize(
-    ("first", "again", "left_out"),
+    ("one", "other", "lacking"),
     [
-        (SEPTEMBER, [ROW[n] for n in (2, 3, 4, 6, 7, 8)], [5]),
-        ([*SEPTEMBER, VL_889], SEPTEMBER, [9]),
-        ([ROW[n] for n in (2, 3, 4, 5, 6)], [ROW[n] for n in (5, 6, 7, 8)], [2, 3, 4]),
-        (SEPTEMBER, [ROW[n].replace("27ZZZCM2002B1ZL", "29ZZZCM2002B1ZH") if n == 7 else ROW[n] for n in ROW], [7]),
+        (SEPTEMBER, [ROW[n] for n in (2, 3, 4, 6, 7, 8)], {"one.csv": [5]}),
+        (SEPTEMBER, [*SEPTEMBER, VL_889], {"other.csv": [9]}),
+        ([ROW[n] for n in (2, 3, 4)], SEPTEMBER, {"other.csv": [5, 6, 7, 8]}),
+        ([ROW[n] for n in (2, 3, 4, 5, 6)], [ROW[n] for n in (5, 6, 7, 8)], {"one.csv": [2, 3, 4], "other.csv": [4, 5]}),
+        (
+            SEPTEMBER,
+            [ROW[n].replace("27ZZZCM2002B1ZL", "29ZZZCM2002B1ZH") if n == 7 else ROW[n] for n in ROW],
+            {"one.csv": [7], "other.csv": [7]},
+        ),
     ],
-    ids=["removed", "older-export-last", "partial-overlap", "supplier-gstin-corrected"],
+    ids=["one-less", "one-more", "half-and-month", "partial-overlap", "supplier-gstin-corrected"],
 )  # fmt: skip
-def test_document_missing_from_a_later_register_is_unknown(
-    harness: Harness, first: list[str], again: list[str], left_out: list[int]
+def test_register_that_lacks_a_document_of_another_is_unknown(
+    harness: Harness, one: list[str], other: list[str], lacking: dict[str, list[int]]
 ) -> None:
-    """Golden: in-reco-2026q2 README section 4d. The later register has documents of the earlier one
-    but not all of them. YD/26/3344 (IGST 1,400.00, matched in GSTR-2B) may have been taken out because
-    the goods never came, and counting it would claim its credit; or the later file may be an old or
-    partial export, and leaving it out would lose the credit. Nothing in the files says which:
-    unknown, naming both registers and the rows in question. Sources: CLAUDE.md non-negotiable 5;
-    CGST Act s.16(2)(b) (no credit unless the goods or services were received),
+    """Golden: in-reco-2026q2 README section 4d. Two registers have documents in common, and one lacks some of the
+    other's. YD/26/3344 (IGST 1,400.00, matched in GSTR-2B) may have been taken out because the goods never came, and
+    counting it would claim its credit; or the shorter file is an older or partial export, and leaving it out would lose
+    the credit. Nothing in the files says which, and the upload order does not either: unknown in both, naming both
+    registers and the rows in question. Sources: the user's decision of 2026-12-31; CLAUDE.md non-negotiable 5; CGST Act
+    s.16(2)(b) (no credit unless the goods or services were received),
     https://taxinformation.cbic.gov.in/content/html/tax_repository/gst/acts/2017_CGST_act/documents/Central_Goods_and_Services_Tax_Act__2017_28-September-2022.html"""
-    task, files = _run_registers(harness, {"first.csv": _register(first), "again.csv": _register(again)})
-    want = [_finding("not_on_later_register", _at("first.csv", *left_out))]
-    _assert_undecided(task, files, ["first.csv", "again.csv"], want)
+    registers = {"one.csv": _register(one), "other.csv": _register(other)}
+    want = [
+        _finding(
+            "not_on_every_register", [ref for name, lines in lacking.items() for ref in _at(name, *lines)]
+        )
+    ]
+    for order, task, files in _in_every_order(harness, registers):
+        assert task["outcome"] == "unknown", f"{order}: decided without a person: {task['summary']}"
+        assert task["result"]["missing"] == [f"document:{_id_of(files, name)}" for name in order]
+        _assert_undecided(task, files, list(registers), want)
 
 
-def test_older_register_uploaded_once_more(harness: Harness) -> None:
-    """Golden: in-reco-2026q2 README section 4i. The September register (A), the same with VL/889 (B), then A's
-    file again. That may be a mistake or mean that VL/889 was taken out: unknown, naming B and the upload
-    of A that raises the question, the last one. Either answer takes one withdrawal: without the last A
-    the register is B (84,262.21, eligible 64,040.00); with A uploaded a third time and B withdrawn it is
-    A, the golden match. Sources: CLAUDE.md non-negotiable 5; ISS-0062 (withdrawing a document)."""
+def test_only_registers_that_do_not_fit_are_named(harness: Harness) -> None:
+    """Golden: in-reco-2026q2 README section 4t. Peenya's register (lines 3, 5, 6, 8) is beside two of Hosur Road's: an older one
+    without MT-7802, and the full one (lines 2, 4, 7). MT-7802 is not on Peenya's either, so nothing says whether it belongs to
+    the month: unknown in all six orders, naming Hosur Road's two and not Peenya's. Source: the user's decision of 2026-12-31."""
+    hosur = BRANCHES["hosur-road.csv"]
+    registers = {
+        "hosur-old.csv": _register(hosur[:2]),
+        "hosur.csv": _register(hosur),
+        "peenya.csv": _register(BRANCHES["peenya.csv"]),
+    }
+    want = [_finding("not_on_every_register", _at("hosur.csv", 4))]
+    for _, task, files in _in_every_order(harness, registers):
+        _assert_undecided(task, files, ["hosur-old.csv", "hosur.csv"], want)
+
+
+def test_longer_register_saved_again_does_not_outvote_the_shorter(harness: Harness) -> None:
+    """Golden: in-reco-2026q2 README section 4u. The register without YD/26/3344 (line 5), the full one, and the full one saved again
+    with other line endings. Two files have the document, but the second has documents in common with the shorter register, so it is
+    no other part of the month: unknown in all six orders, naming all three. Source: the user's decision of 2026-12-31."""
+    registers = {
+        "shorter.csv": _register([ROW[n] for n in ROW if n != 5]),
+        "full.csv": _register(SEPTEMBER),
+        "full-again.csv": _register(SEPTEMBER, "\r\n"),
+    }
+    want = [_finding("not_on_every_register", [*_at("full.csv", 5), *_at("full-again.csv", 5)])]
+    for _, task, files in _in_every_order(harness, registers):
+        _assert_undecided(task, files, list(registers), want)
+
+
+def test_register_uploaded_once_more_settles_nothing(harness: Harness) -> None:
+    """Golden: in-reco-2026q2 README sections 4b, 4i and 4j. The September register (A), the same with VL/889 (B), then A's file
+    again: unknown before and after the third upload, naming the first upload of A and B. With both uploads of A withdrawn
+    the register is B: 82,822.21 + 1,440.00 = 84,262.21, eligible 62,600.00 + 1,440.00 = 64,040.00, on hold unchanged. A
+    uploaded once more brings the question back, and with B withdrawn it is A: the golden match. Sources: the user's
+    decision of 2026-12-31; CGST Rules rule 36(4)(b); ISS-0062 (withdrawing a document)."""
     firm = seed_firm(harness, DATASET, PEOPLE_IN)
     a, b = _register(SEPTEMBER), _register([*SEPTEMBER, VL_889])
+    gone = [_finding("not_on_every_register", _at("b.csv", 9))]
     ids = put_documents(harness, firm, {"a.csv": a, "b.csv": b, GSTR2B: document_bytes(DATASET, GSTR2B)})
-    period = ("2026-09-01", "2026-09-30")
-    gone = _finding("not_on_later_register", _at("b.csv", 9))
 
+    def match() -> dict[str, Any]:
+        return reconciled(harness, firm, "gstr2b_itc", ("2026-09-01", "2026-09-30"))
+
+    _assert_undecided(match(), firm.files, ["a.csv", "b.csv"], gone)
     ids |= put_documents(harness, firm, {"a-again.csv": a})
-    _assert_undecided(
-        reconciled(harness, firm, "gstr2b_itc", period), firm.files, ["a-again.csv", "b.csv"], [gone]
-    )
-    withdraw_ok(harness, firm.manager, firm.client_id, ids["a-again.csv"], "Uploaded by mistake")
-    task = reconciled(harness, firm, "gstr2b_itc", period)
+    _assert_undecided(match(), firm.files, ["a.csv", "b.csv"], gone)
+    withdraw_ok(harness, firm.manager, firm.client_id, ids["a.csv"], "Not the final one")
+    _assert_undecided(match(), firm.files, ["a-again.csv", "b.csv"], gone)
+    withdraw_ok(harness, firm.manager, firm.client_id, ids["a-again.csv"], "Not the final one")
+    task = match()
     assert task["outcome"] == "ok", task["summary"]
-    assert [totals(task)[k]["total"] for k in ("register_itc", "eligible_itc")] == ["84262.21", "64040.00"]
+    assert totals(task) == {
+        "register_itc": _heads("59422.21", "12420.00", "12420.00", "84262.21"),
+        "gstr2b_itc": GOLDEN_TOTALS["gstr2b_itc"],
+        "eligible_itc": _heads("46400.00", "8820.00", "8820.00", "64040.00"),
+        "itc_on_hold": GOLDEN_TOTALS["itc_on_hold"],
+    }
+    added = [m for m in _entries(task, "matched", firm.files) if m["document_number"] == "VL/889"]
+    assert [m["lineage"] for m in added] == [
+        sorted([*_at("b.csv", 9), {"file": GSTR2B, "locator": "/data/docdata/b2b/3/inv/0"}], key=str)
+    ]
 
     ids |= put_documents(harness, firm, {"a-third.csv": a})
-    _assert_undecided(
-        reconciled(harness, firm, "gstr2b_itc", period), firm.files, ["a-third.csv", "b.csv"], [gone]
-    )
+    _assert_undecided(match(), firm.files, ["b.csv", "a-third.csv"], gone)
     withdraw_ok(harness, firm.manager, firm.client_id, ids["b.csv"], "VL/889 was not received")
-    _assert_golden_match(
-        reconciled(harness, firm, "gstr2b_itc", period), firm.files, {n: _at("a.csv", n)[0] for n in ROW}
-    )
+    _assert_golden_match(match(), firm.files, {n: _at("a-third.csv", n)[0] for n in ROW})
 
 
-def test_uploading_a_register_again_does_not_settle_the_question(harness: Harness) -> None:
-    """Golden: in-reco-2026q2 README section 4j. The register with VL/889 (B), the one without it (A), then
-    B's file again. Whether VL/889 was taken out on purpose is still open: unknown, naming A and the first
-    upload of B, the one that A is later than. With that upload withdrawn the last register is B: 84,262.21,
-    eligible 64,040.00. Source: CLAUDE.md non-negotiable 5."""
-    firm = seed_firm(harness, DATASET, PEOPLE_IN)
-    a, b = _register(SEPTEMBER), _register([*SEPTEMBER, VL_889])
-    files = {"b.csv": b, "a.csv": a, "b-again.csv": b, GSTR2B: document_bytes(DATASET, GSTR2B)}
-    ids = put_documents(harness, firm, files)
-    period = ("2026-09-01", "2026-09-30")
-    gone = _finding("not_on_later_register", _at("b.csv", 9))
-    _assert_undecided(reconciled(harness, firm, "gstr2b_itc", period), firm.files, ["a.csv", "b.csv"], [gone])
-    withdraw_ok(harness, firm.manager, firm.client_id, ids["b.csv"], "Uploaded twice")
-    task = reconciled(harness, firm, "gstr2b_itc", period)
-    assert task["outcome"] == "ok", task["summary"]
-    assert [totals(task)[k]["total"] for k in ("register_itc", "eligible_itc")] == ["84262.21", "64040.00"]
+def test_old_register_beside_the_corrected_one_leaves_table_4_empty(harness: Harness) -> None:
+    """Golden: in-gstr3b-2026-09 README "Files that do not fit" 11. YD/26/3344 (IGST 1,400.00) was taken out of the corrected register.
+    Whichever of the two was uploaded first, Table 4(A)(5) of the GSTR-3B has no figure and the draft names both; Table 3.1 is the
+    golden one. With the old register withdrawn IGST is 46,400.00 - 1,400.00 = 45,000.00, with the corrected one withdrawn it
+    is 46,400.00. Before this rule the old one uploaded last gave 46,400.00 and nothing was missing. Source: the user's
+    decision of 2026-12-31."""
+    firm = seed_firm(harness, IN_DATASET, PEOPLE_IN)
+    registers = {
+        "old.csv": _register(SEPTEMBER),
+        "corrected.csv": _register([ROW[n] for n in ROW if n != 5]),
+    }
+    golden = {f["field"]: f["amount"] for f in expected(IN_DATASET, "gstr3b_draft.json")["figures"]}
+    heads = ("integrated_tax", "central_tax", "state_ut_tax", "cess")
+    either = (["old.csv", "corrected.csv"], ["corrected.csv", "old.csv"])
+    cases = [(order, "old.csv", "45000.00") for order in either] + [(either[1], "corrected.csv", "46400.00")]
+    for n, (order, wrong, igst) in enumerate(cases):
+        harness.seed_client(firm.tenant_id, f"in-ret-{n}", "ZZZ Narmada", "in", "29ZZZFN4321K1ZH")
+        client = replace(firm, client_id=f"in-ret-{n}", files={})
+        others = {name: in_document(name) for name in (SALES_REGISTER, GSTR2B)}
+        ids = put_documents(harness, client, {name: registers[name] for name in order} | others)
+
+        def draft(client: Firm = client) -> dict[str, Any]:
+            task = request_draft(harness, client.preparer, client, "GSTR-3B", "2026-09-01", "2026-09-30")
+            return get_return(harness, client.preparer, return_id_of(task))
+
+        ret = draft()
+        amounts = {field: f["amount"] for field, f in figures(ret).items()}
+        assert amounts == golden | {f"4(A)(5).{head}": None for head in heads}, order
+        assert ret["missing"] == [f"document:{ids[name]}" for name in order]
+        withdraw_ok(harness, client.manager, client.client_id, ids[wrong], "Not the right one")
+        ret = draft()
+        amounts = {field: f["amount"] for field, f in figures(ret).items()}
+        assert (amounts, ret["missing"]) == (golden | {"4(A)(5).integrated_tax": igst}, []), order
 
 
 def test_number_with_other_zeros_or_spaces_is_another_document(harness: Harness) -> None:
@@ -1081,7 +1179,8 @@ def test_separate_registers_for_one_month_are_added(
     """Golden: in-reco-2026q2 README section 4e. The month's seven documents on two registers with
     none in common, by half-month or by branch (ZZZ Steel Traders and ZZZ Machine Tools supply both
     branches): together they are the golden register, golden match and totals, nothing to report. A
-    register of the whole month uploaded after them has every document of both, so it adds nothing."""
+    register of the whole month uploaded after them has every document of both, so it adds nothing. (Uploaded before
+    or between them: test_month_and_its_halves_in_every_order.)"""
     registers = {name: _register(rows) for name, rows in parts.items()}
     if whole:
         registers["month.csv"] = _register(SEPTEMBER)
@@ -1092,6 +1191,50 @@ def test_separate_registers_for_one_month_are_added(
     }
     _assert_golden_match(task, files, place)
     assert _findings(task, files) == (_repeated("month.csv", *range(2, 9)) if whole else [])
+
+
+def test_month_and_its_halves_in_every_order(harness: Harness) -> None:
+    """Golden: in-reco-2026q2 README section 4e. The register of the whole month and its two halves, in all six orders: what the
+    month has more than one half is on the other, so nothing is in doubt. The golden match and totals each time, each
+    document cited from the first uploaded register that has it, and its other copy reported as counted once. Source:
+    the user's decision of 2026-12-31 ("whatever the upload order")."""
+    held = {**HALVES, "month.csv": SEPTEMBER}
+    for order, task, files in _in_every_order(
+        harness, {name: _register(rows) for name, rows in held.items()}
+    ):
+        copies = {
+            n: [_at(name, held[name].index(row) + 2)[0] for name in order if row in held[name]]
+            for n, row in ROW.items()
+        }
+        _assert_golden_match(task, files, {n: at[0] for n, at in copies.items()})
+        again = [at for _, *others in copies.values() for at in others]
+        assert _findings(task, files) == [_finding("repeated_documents", again)], order
+
+
+def test_month_in_two_sets_of_registers_is_unknown(harness: Harness) -> None:
+    """Golden: in-reco-2026q2 README section 4v. The month by half and once more by branch. Every document is on two of the four
+    files, but none of them has all that another has: unknown, all four named, with their 14 rows. No file is an old export or
+    a part beside the whole, so the advice also says to withdraw one set. With the half-months withdrawn, or the branches, it is
+    the golden match. Source: the user's decision of 2026-12-31."""
+    firm = seed_firm(harness, DATASET, PEOPLE_IN)
+    line_of = {row: n for n, row in ROW.items()}
+    for n, (kept, withdrawn) in enumerate(((HALVES, BRANCHES), (BRANCHES, HALVES))):
+        harness.seed_client(firm.tenant_id, f"in-reco-sets-{n}", "ZZZ Narmada", "in", "29ZZZFN4321K1ZH")
+        client = replace(firm, client_id=f"in-reco-sets-{n}", files={})
+        held = {**kept, **withdrawn}
+        uploads = {name: _register(rows) for name, rows in held.items()}
+        ids = put_documents(harness, client, uploads | {GSTR2B: document_bytes(DATASET, GSTR2B)})
+        task = reconciled(harness, client, "gstr2b_itc", ("2026-09-01", "2026-09-30"))
+        rows = [ref for name, lines in held.items() for ref in _at(name, *range(2, len(lines) + 2))]
+        _assert_undecided(task, client.files, list(held), [_finding("not_on_every_register", rows)])
+        assert "one set" in task["result"]["data"]["register_findings"][0]["suggested_fix"]
+        for name in withdrawn:
+            withdraw_ok(harness, client.manager, client.client_id, ids[name], "The other two have it all")
+        task = reconciled(harness, client, "gstr2b_itc", ("2026-09-01", "2026-09-30"))
+        place = {
+            line_of[row]: _at(name, i)[0] for name, rows in kept.items() for i, row in enumerate(rows, 2)
+        }
+        _assert_golden_match(task, client.files, place)
 
 
 @pytest.mark.parametrize("saved_again", [False, True], ids=["one-register", "saved-again"])

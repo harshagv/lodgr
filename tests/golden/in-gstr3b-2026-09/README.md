@@ -301,6 +301,14 @@ and the approver has to acknowledge it. No figure changes because of it.
 | 9 | the sales register, stored as unknown by an older Lodgr; then the same file uploaded again | no figure in Table 3.1, and the flag; then the golden draft, no flag | the same bytes are now read, so nothing is missing |
 | 10 | the golden documents, with `25OOOO.OO` (letters for zeros) as the taxable value of MT-7781 on the purchase register | 4(A)(5) has **no figure** and the register is named, as before; Table 3.1 as ever, with the flag on its first figure. The four amounts entered by hand: nothing is missing any more, and the flag is still there | Lodgr knows that the file is a purchase register, but could not read it. Once amounts are entered, only the flag says so |
 
+**An old purchase register beside the corrected one** (rules: `tests/scenarios/in/test_itc_match_in.py`, "Several purchase registers"; more
+examples: `../in-reco-2026q2/README.md` section 4). The user decided on 2026-12-31 that purchase registers follow the rule for
+sales registers: "if two registers differ, the figure stays empty until the wrong one is withdrawn, whatever the upload order."
+
+| | Uploaded | Draft | Why |
+|---|---|---|---|
+| 11 | the golden purchase register ("old"), and the same without YD/26/3344, IGST 1,400.00 ("corrected"), in either order; with the golden sales register and GSTR-2B | 4(A)(5) has **no figure**, both registers named; Table 3.1 as ever. The old one withdrawn: IGST 46,400.00 - 1,400.00 = **45,000.00**. The corrected one withdrawn: **46,400.00** | the files do not say whether YD/26/3344 was taken out or booked later. Before this rule, the old one uploaded last gave 46,400.00 and nothing was missing |
+
 ## Judgements a CA must confirm
 
 1. 4(A)(5) claims only ITC on which the books and GSTR-2B agree exactly; the portal would

@@ -177,15 +177,15 @@ and `rule53_v1.00.html` beside it, both read 2026-12-23). Rules: `tests/scenario
 | Variant | Registers | Expected |
 |---|---|---|
 | 4a saved again | the register, then the same rows with CRLF line endings, in reverse order, or with a byte order mark, quoted cells and `100000` for `100000.00` | section 2 exactly (register ITC **82,822.21**, on hold **20,222.21**); lines 2-8 of the second reported as set aside |
-| 4b one more booking | the register, then the same with VL/889 added at line 9 (15 Sep, taxable 8,000.00, CGST 720.00, SGST 720.00, as in GSTR-2B `b2b/3/inv/0`) | VL/889 matched. Register 59,422.21 / 12,420.00 / 12,420.00 / 0.00 / **84,262.21** (82,822.21 + 1,440.00); eligible 46,400.00 / 8,820.00 / 8,820.00 / 0.00 / **64,040.00** (62,600.00 + 1,440.00); on hold 84,262.21 - 64,040.00 = **20,222.21**, unchanged; GSTR-2B unchanged |
+| 4b one more booking | the register and the same with VL/889 added at line 9 (15 Sep, taxable 8,000.00, CGST 720.00, SGST 720.00, as in GSTR-2B `b2b/3/inv/0`) | **unknown** in either order since 2026-12-31 (4d). With the shorter one withdrawn VL/889 is matched: register 59,422.21 / 12,420.00 / 12,420.00 / 0.00 / **84,262.21** (82,822.21 + 1,440.00); eligible 46,400.00 / 8,820.00 / 8,820.00 / 0.00 / **64,040.00** (62,600.00 + 1,440.00); on hold 84,262.21 - 64,040.00 = **20,222.21**, unchanged; GSTR-2B unchanged |
 | 4c other values | the second gives KP/0915 13,245.60 and IGST 2,384.21; or dates HF-2026-118 29 Sep; or has KP/0915 twice | **unknown**, both registers named, no figure |
-| 4d a document gone | the second lacks YD/26/3344; or is the older export without VL/889; or has lines 5-8 where the first has 2-6; or books MT-7802 under 29ZZZCM2002B1ZH | **unknown**, both registers named, the missing documents' rows listed, no figure |
-| 4e separate registers | lines 2-4 and 5-8 (half-months), or lines 2, 4, 7 and 3, 5, 6, 8 (branches); alone, or followed by the whole month | section 2 exactly; the whole month's lines 2-8 reported as set aside |
+| 4d a document on one only | one lacks YD/26/3344; or lacks VL/889, which the other has; or has lines 2-4 of the other's 2-8; or has lines 5-8 where the other has 2-6; or books MT-7802 under 29ZZZCM2002B1ZH | **unknown** in either order, both registers named, the rows that one of them lacks listed, no figure |
+| 4e separate registers | lines 2-4 and 5-8 (half-months), or lines 2, 4, 7 and 3, 5, 6, 8 (branches); alone, or with the whole month uploaded before, between or after them | section 2 exactly; the later copy of each document reported as set aside |
 | 4f booked twice in one register | the register with line 2 (SS/26-27/0451) again at line 9; alone, or saved again | register 59,422.21 / 20,700.00 / 20,700.00 / 0.00 / **1,00,822.21** (82,822.21 + 18,000.00); eligible **62,600.00**; on hold 13,022.21 / 12,600.00 / 12,600.00 / 0.00 / **38,222.21** (20,222.21 + 18,000.00); line 9 is missing_in_gstr2b 18,000.00 |
 | 4g other months | the register plus two August invoices, then a quarterly one with one of them at another amount, September unchanged and an October invoice | section 2 exactly |
 | 4h two financial years | SS/0001 of 31 Mar 2026 (1,000.00, CGST 90.00, SGST 90.00) and SS/0001 of 1 Apr 2026 (2,000.00, CGST 180.00, SGST 180.00), one register and one GSTR-2B each, matched for March and April together | two invoices, both matched: register = eligible = 0.00 / 270.00 / 270.00 / 0.00 / **540.00** (180.00 + 360.00) |
-| 4i the older file once more (ISS-0069) | the register, 4b's, then the first file again | **unknown**: line 9 of 4b's (VL/889) is not on the last upload; named are 4b's register and the **last** upload of the first file. That upload withdrawn: 4b exactly. The first file uploaded a third time and 4b's withdrawn: section 2 exactly |
-| 4j the later file once more (ISS-0069) | 4b's register, the first, then 4b's file again | **unknown** all the same: line 9 of the first upload is not on the register after it; those two are named. That first upload withdrawn: 4b exactly |
+| 4i a file once more (ISS-0069; changed 2026-12-31) | the register (A), 4b's (B), then A's file again | **unknown** before and after the third upload: line 9 of B (VL/889) is not on A; named are B and the first upload of A. Both uploads of A withdrawn: 4b's figures. A uploaded once more and B withdrawn: section 2 exactly |
+| 4j (ISS-0069; changed 2026-12-31) | the same files in another order | as 4i: the upload order decides nothing |
 | 4k zeros and spaces (ISS-0069) | the register with KP/915 and "YD/26/ 3344" for KP/0915 and YD/26/3344 | four entries missing on the other side; eligible 45,000.00 / 8,100.00 / 8,100.00 / 0.00 / **61,200.00** (62,600.00 - 1,400.00); on hold 14,422.21 / 3,600.00 / 3,600.00 / 0.00 / **21,622.21** |
 | 4l small letters (ISS-0069) | the register with every number in lower case, or only the credit note ss/cn/0032 | section 2 exactly, numbers shown as the register writes them. Note for the **six** documents of lines 2-7, which GSTR-2B has too (not hf-2026-118 of line 8), or for the credit note alone. Compared as written: eligible 0.00, on hold **82,822.21**; or, for the credit note, eligible 62,600.00 + 1,800.00 = **64,400.00** and on hold 82,822.21 - 64,400.00 = 18,422.21 |
 | 4m a copy in small letters (ISS-0069) | the register, then a copy with every number, or yd/26/3344 alone, in lower case; or three registers: ss/cn/0032 in the first, all as in section 1 in the second, ss/cn/0032 and yd/26/3344 in the third | section 2 exactly, numbers shown as the first writes them; lines 2-8 of each later one reported as set aside. Note for all **seven** documents, HF-2026-118 with no number of GSTR-2B; for the **one**; or for the **two**. It cites the row on every register and the GSTR-2B document, and gives each way to write the number once |
@@ -195,6 +195,13 @@ and `rule53_v1.00.html` beside it, both read 2026-12-23). Rules: `tests/scenario
 | 4q both in one register (ISS-0069) | the register with ss/26-27/0451 (line 2 in small letters) again at line 9 | as 4f: register **1,00,822.21**, eligible **62,600.00**, on hold **38,222.21**, line 9 missing_in_gstr2b 18,000.00; no note |
 | 4r set aside, small letters in GSTR-2B (ISS-0069) | the register with VL/889 at line 9, and Vl/889 at line 10 from ZZZ Hosur Fasteners, against 3c's GSTR-2B with vl/889 | line 9 is set aside with its document, with a note; line 10 is missing_in_gstr2b, +1,440.00: register ITC **84,262.21** (82,822.21 + 1,440.00), eligible **62,600.00**, on hold **21,662.21** (20,222.21 + 1,440.00); its advice points at the document that is set aside |
 | 4s both in one register, small letters first (ISS-0069) | the register with ss/26-27/0451 at line 2 and SS/26-27/0451 at line 9 | the figures of 4q; line 9, written as in GSTR-2B, is matched and line 2 is missing_in_gstr2b; no note |
+| 4t one branch twice (2026-12-31) | lines 2, 4; lines 2, 4, 7 (one branch, older and full); lines 3, 5, 6, 8 (the other) | **unknown** in all six orders: MT-7802 (line 7) is not on the first and not on the third either; only the first two are named |
+| 4u the longer one saved again (2026-12-31) | the register without line 5 (YD/26/3344); the register; the same with CRLF line endings | **unknown** in all six orders, all three named: two copies of one register are not two witnesses |
+| 4v the month in two sets (2026-12-31) | by half-month, lines 2-4 and 5-8; by branch, lines 2, 4, 7 and 3, 5, 6, 8 | **unknown**, all four named with their 14 rows: every document is on two of the files, but no file has all that another has. With either set withdrawn: section 2 exactly |
+
+4b, 4d, 4e, 4i, 4j, 4t, 4u and 4v follow the user's decision of 2026-12-31: "the rule you approved today for sales registers: if two
+registers differ, the figure stays empty until the wrong one is withdrawn, whatever the upload order." Before, the register
+uploaded last counted when it had everything the earlier one had.
 
 4l-4s follow the user's decision of 2026-12-31 on ISS-0069: one document, with a note. The note is the finding
 `number_written_differently`: for each such document, how the registers and GSTR-2B write its number.
@@ -203,8 +210,8 @@ Source for 4l-4s: GSTN, "Advisory on Case Insensitivity in IRN Generation", 4 Ap
 https://www.gst.gov.in/newsandupdates/read/592 (read 2026-12-31): from 1 June 2025 document numbers are turned
 into upper case before the IRN is made, in line with GSTR-1, which already ignores case.
 
-For a CA to confirm: that a document the later register no longer has must be decided by a person (4d),
-rather than taken as removed; and that two document numbers of one supplier, type and year that differ only in
+For a CA to confirm: that a document which only one of two registers has must be decided by a person (4d),
+rather than counted or left out; and that two document numbers of one supplier, type and year that differ only in
 upper and lower case are one document (4l-4s).
 
 ## 5. Bank statements that overlap, are exported again or do not run on (ISS-0057, ISS-0108, added 2026-12-31, awaiting CA sign-off)

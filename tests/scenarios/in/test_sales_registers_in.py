@@ -148,8 +148,8 @@ figure and the files are named.
    rules as I recommend them?", of which this is the first, they answered: "Yes, accept all".
 7. **Why a shorter export beside the full one is unknown.** One register has all of the other and more. The shorter one may
    be an earlier export; or an invoice was cancelled and the longer one is out of date. The files look the same in both
-   cases, and the upload order proves nothing, as files are often uploaded together. (For purchase registers the later upload
-   counts: tests/scenarios/in/test_itc_match_in.py.) So no register is ever "the later one" here, and uploading an old one
+   cases, and the upload order proves nothing, as files are often uploaded together. (Purchase registers follow the same rule since the
+   user's decision of 2026-12-31: tests/scenarios/in/test_itc_match_in.py.) So no register is ever "the later one" here, and uploading an old one
    once more changes nothing.
 8. **The same file twice,** byte for byte, is one register, as ever, and is not mentioned; ``missing`` names its first upload.
    Unless the whole file, of whatever dates, does not prove one register (item 4): two shops can have the same file of one
@@ -222,9 +222,10 @@ NOT COVERED, because no file shows it:
   GSTIN in place of a customer's, which passes for one;
 - a document whose date moved over the end of the month, on an older and a newer register: counted in both months, as with
   one register for each;
-- two shops whose bills to consumers have the same numbers and are alike in every line on six days or more: counted once;
-- a register that Intake does not recognise, for example with its columns in another order: not used, and nothing on the
-  return says so.
+- two shops whose bills to consumers have the same numbers and are alike in every line on six days or more: counted once.
+
+(A register with its columns in another order is read: tests/scenarios/in/test_register_columns_in.py. One that Lodgr does not
+recognise is a red flag on the return: tests/scenarios/test_documents_not_read.py. Both were decided on 2026-12-31.)
 """
 
 from __future__ import annotations

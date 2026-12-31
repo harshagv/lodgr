@@ -41,6 +41,7 @@ from tests.m3_support import (
     return_id_of,
     seed_firm,
     to_review,
+    withdraw_ok,
 )
 
 SEPTEMBER = ("2026-09-01", "2026-09-30")
@@ -235,9 +236,10 @@ def test_every_unmatched_credit_note_is_named(harness: Harness) -> None:
 
 def test_figure_comes_back_when_the_credit_note_is_booked_as_reported(harness: Harness) -> None:
     """Golden: in-gstr3b-2026-09. The register lacks the credit note, so the draft has no Table 4(A)(5) and cannot be sent
-    for review. The note is booked as the supplier reported it and the register uploaded again: the match is ok, the
-    redraft is the golden one (46,400.00 / 8,100.00 / 8,100.00 / 0.00), lacks nothing and goes to review. Source: the
-    user's decision of 2026-12-31 (unknown until it is settled, not for ever)."""
+    for review. The note is booked as the supplier reported it, the register uploaded again and the one it replaces
+    withdrawn, as the two differ (test_itc_match_in.py, "Several purchase registers"): the match is ok, the redraft is the
+    golden one (46,400.00 / 8,100.00 / 8,100.00 / 0.00), lacks nothing and goes to review. Source: the user's decision of
+    2026-12-31 (unknown until it is settled, not for ever)."""
     firm = _september(harness, _register(), in_document(GSTR2B))
     match, draft, ret = _match_and_draft(harness, firm)
     _has_no_itc(match, draft, ret, [NOT_MATCHED])
@@ -245,7 +247,9 @@ def test_figure_comes_back_when_the_credit_note_is_booked_as_reported(harness: H
     step = {"version": ret["version"], "dry_run_id": run["dry_run_id"]}
     assert post(harness, firm.preparer, ret["return_id"], "request-review", step).status_code == 409
 
+    (replaced,) = [document_id for document_id, name in firm.files.items() if name == PURCHASE_REGISTER]
     put_documents(harness, firm, {"booked.csv": _register(NOTE)})
+    withdraw_ok(harness, firm.manager, firm.client_id, replaced, "Without the credit note")
     match, _, ret = _match_and_draft(harness, firm)
     assert (match["outcome"], ret["missing"]) == ("ok", [])
     assert _amounts(ret) == GOLDEN_FIGURES
