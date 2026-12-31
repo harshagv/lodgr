@@ -189,6 +189,24 @@ that two files are one register when their days come to six or more different to
 | 23-09 | 1,000.00 + 250.00 | 1,250.00 |
 | | nine bills | **4,350.00**, CGST = SGST **391.50** |
 
+**What the firm does then** (added 2026-12-31; `tests/scenarios/in/test_sales_registers_in.py` item 12). A register with a mistake is
+corrected and uploaded again first, and only then is the old one withdrawn. A register is withdrawn without a new one only if
+every sale on it that counts is also on a register that stays. "Withdraw the wrong one" alone is not enough: in the first example
+it leaves Hosur Road's sales only, 2,20,000.00 with CGST = SGST 7,200.00, and 2 x 8,311.10 = 16,622.20 of tax is missing.
+
+| Uploaded | What the firm does | Table 3.1 |
+|---|---|---|
+| Hosur Road, and Peenya with HSR/0101 typed for PNY/0101 | uploads Peenya corrected, then withdraws the wrong one | **both**; October, from the corrected register's last line: 3.1(a) taxable **7,000.00**, CGST = SGST **630.00** |
+| Hosur Road with 60,000.01 for 60,000.00, an old export; and Hosur Road | withdraws the old one: each of its sales is on the other | **Hosur Road** |
+| Hosur Road and Peenya, both with CASH/09 for the cash sales | uploads one register with each sale of the two once, then withdraws the two | **both** |
+| Hosur Road, and Peenya with HSR/0101 on it as well, or the same invoice as PNY/0103 | uploads Peenya without it, then withdraws the wrong one | **both** |
+| the month to 18 September, and from the 18th (HSR/0103 is on both) | uploads the second part from the 19th, then withdraws the wrong one | **both** |
+| Hosur Road and the month of both | withdraws Hosur Road: each of its sales is on the month | **both** |
+| Hosur Road, and the same exported once more after HSR/0103 was cancelled | withdraws the first one: what only it has does not count | **Hosur Road**, but 3.1(b) **0.00** |
+| HSR/0101 and four bills of 1,000.00 to 4,000.00; PNY/0101 and one line of 10,000.00 for the four | uploads the second without that line, then withdraws the wrong one | 3.1(a) taxable 60,000.00 + 10,000.00 + 50,000.00 = **1,20,000.00**; CGST = SGST 5,400.00 + 900.00 + 4,500.00 = **10,800.00** |
+| the four bills alone; PNY/0101 and the line for the four | withdraws the bills: they are all in that line | 50,000.00 + 10,000.00 = **60,000.00**; 4,500.00 + 900.00 = **5,400.00** |
+| HSR/0101 on one copy of Hosur Road and hsr/0101 on the other, counted once, but really two sales of 60,000.00 | numbers the second HSR/0104, uploads one register with each sale once, then withdraws the two | 2,20,000.00 + 60,000.00 = **2,80,000.00**; 7,200.00 + 5,400.00 = **12,600.00** |
+
 Table 4(A)(5) does not depend on any of this. The golden register split into two files (its lines 2-5 and 6-11) gives
 `expected/gstr3b_draft.json` unchanged.
 

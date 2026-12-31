@@ -100,6 +100,14 @@ figure and the files are named.
     (tests/m3_support.py item 6; ISS-0106): ``code`` the finding, ``fields`` the twenty of Table 3.1, ``lineage`` the finding's. The
     others are not, as ``missing`` says why a figure is unknown.
 
+    **What is said of withdrawing.** "The wrong one can be withdrawn", followed to the letter, takes a shop's sales out of the return, and
+    nothing says so. So every text that speaks of withdrawing a register, the ``summary`` and the notes too, has each of these
+    in a sentence of its own:
+    a. a register with a mistake is corrected and uploaded again **first**, and only then is the old one withdrawn;
+    b. a register is withdrawn without a new one **only if every** sale on it that counts is also on a register that **stays**;
+    c. a withdrawal takes out the file's lines of **every month**, not only those of this return.
+    Where a text says to put sales into one register, it says that each of them is there **once**: item 9 counts all its lines.
+
 NOT COVERED, because no file shows it:
 - cash sales only, under two names and with two totals (the first half of the month in one file, the whole month in the
   other): counted twice;
@@ -143,6 +151,7 @@ from tests.m3_support import (
     put_documents,
     request_draft,
     return_id_of,
+    says_how_to_withdraw,
     seed_firm,
     sorted_refs,
     take_step,
@@ -280,6 +289,11 @@ class Clients:
                     self.h, d.firm.manager, d.firm.client_id, document_id, "These sales are on others too"
                 )
         return self._drafted({name: raw for name, raw in d.files.items() if name not in names}, d.firm)
+
+    def also(self, d: Drafted, files: dict[str, bytes]) -> Drafted:
+        """The return of ``d``, drafted again after these files were uploaded as well."""
+        put_documents(self.h, d.firm, files)
+        return self._drafted({**d.files, **files}, d.firm)
 
     def every_order(self, files: dict[str, bytes]) -> list[Drafted]:
         return [self.draft({name: files[name] for name in order}) for order in permutations(files)]
@@ -917,3 +931,149 @@ def test_drafts_from_before_registers_were_added_up_are_older() -> None:
     from app.computations import REVISIONS
 
     assert REVISIONS["GSTR-3B"] >= 2, "raise it in app.computations, in the commit that adds registers up"
+
+
+# -- what the advice says, done to its end (item 12) -------------------------------------------------
+
+
+@dataclass(frozen=True)
+class WayOut:
+    """What a firm has uploaded, and what the advice makes of it."""
+
+    files: dict[str, Lines]
+    withdrawn: list[str]
+    table: dict[str, list[str]]  # of the sales that there really are
+    first: dict[str, Lines] | None = None  # uploaded before anything is withdrawn (item 12 a)
+
+
+def _table(row_a: str, **others: list[str]) -> dict[str, list[str]]:
+    """Table 3.1 with these amounts in 3.1(a), and 0.00 in the other rows."""
+    zero = ["0.00"] * 5
+    return {"3.1(a)": row_a.split(), "3.1(b)": zero, "3.1(c)": zero, "3.1(e)": zero, **others}
+
+
+_IN_SEPTEMBER = [line for line in BOTH if "-09-2026" in line]
+_CASH_09 = (_change(HOSUR, ("HSR/CASH/09", "CASH/09")), _change(PEENYA, ("PNY/CASH/09", "CASH/09")))
+_BOTH, _HOSUR = TABLES["both-branches"], TABLES["hosur-road"]
+WAYS_OUT = {
+    "document_differs": [
+        # Peenya's PNY/0101 was typed as HSR/0101; its register has a line of October too
+        WayOut(
+            {"hosur.csv": HOSUR, "peenya.csv": _change(PEENYA, ("PNY/0101", "HSR/0101"))},
+            ["peenya.csv"],
+            _BOTH,
+            {"peenya-corrected.csv": PEENYA},
+        ),
+        # an old export with another amount: all of its sales are on the new one
+        WayOut(
+            {"old.csv": _change(HOSUR, CLASHES["taxable-value"]), "hosur.csv": HOSUR},
+            ["old.csv"],
+            _HOSUR,
+        ),
+        # two shops that both write CASH/09: different sales, so one register with each of them once
+        WayOut(
+            {"hosur.csv": _CASH_09[0], "peenya.csv": _CASH_09[1]},
+            ["hosur.csv", "peenya.csv"],
+            _BOTH,
+            {"both.csv": [*_CASH_09[0], *_CASH_09[1]]},
+        ),
+    ],
+    "not_on_every_register": [
+        # Hosur Road's HSR/0101 was booked in Peenya's register as well
+        WayOut(
+            {"hosur.csv": HOSUR, "peenya.csv": [*PEENYA, HOSUR[0]]},
+            ["peenya.csv"],
+            _BOTH,
+            {"peenya-corrected.csv": PEENYA},
+        ),
+        # two parts of the month that both have the 18th
+        WayOut(
+            {
+                "to-18.csv": [x for x in _IN_SEPTEMBER if x.split(",")[4] <= "18-09-2026"],
+                "from-18.csv": [x for x in _IN_SEPTEMBER if x.split(",")[4] >= "18-09-2026"],
+            },
+            ["from-18.csv"],
+            _BOTH,
+            {"from-19.csv": [x for x in _IN_SEPTEMBER if x.split(",")[4] > "18-09-2026"]},
+        ),
+        # a part beside the whole: all of its sales are on the whole
+        WayOut({"hosur.csv": HOSUR, "month.csv": BOTH}, ["hosur.csv"], _BOTH),
+        # HSR/0103 was cancelled after the first export, so it does not count
+        WayOut(
+            {"before.csv": HOSUR, "since.csv": [x for x in HOSUR if "HSR/0103" not in x]},
+            ["before.csv"],
+            {**_HOSUR, "3.1(b)": ["0.00"] * 5},
+        ),
+    ],
+    "perhaps_one_sale": [
+        # Hosur Road's HSR/0101 was booked in Peenya's register as PNY/0103
+        WayOut(
+            {"hosur.csv": HOSUR, "peenya.csv": [*PEENYA, _SAME_SALE]},
+            ["peenya.csv"],
+            _BOTH,
+            {"peenya-corrected.csv": PEENYA},
+        ),
+        # four bills on one register, their total on the other, each beside an invoice of its own
+        WayOut(
+            {"one.csv": [HOSUR[0], *BILLS], "other.csv": [PEENYA[0], _cash("COUNTER/09", 30, 10000)]},
+            ["other.csv"],
+            _table("120000.00 0.00 10800.00 10800.00 0.00"),
+            {"other-corrected.csv": [PEENYA[0]]},
+        ),
+        # the same four bills alone: all of them are in the other register's line
+        WayOut(
+            {"bills.csv": BILLS, "books.csv": [PEENYA[0], _cash("COUNTER/09", 30, 10000)]},
+            ["bills.csv"],
+            _table("60000.00 0.00 5400.00 5400.00 0.00"),
+        ),
+    ],
+}
+
+
+@pytest.mark.parametrize("finding", list(WAYS_OUT))
+def test_the_advice_followed_to_its_end_gives_the_right_table(clients: Clients, finding: str) -> None:
+    """Golden: README "What the firm does then". For each finding that leaves Table 3.1 without a figure, some ways in which a firm
+    comes to it. The advice and the summary say the three things of item 12, and the firm does them: it uploads the corrected
+    register first, and there is no figure as long as the wrong one is there too; then it withdraws the wrong one. Or it withdraws
+    one whose sales are all on another. Each time the table has the sales that there really are. Peenya's register has a
+    line of October as well, 7,000.00 and 630.00 each: the corrected one has it too, so October is right. Sources: item 12 a
+    to c; CLAUDE.md non-negotiable 5."""
+    for way in WAYS_OUT[finding]:
+        d = clients.draft({name: _file(lines) for name, lines in way.files.items()})
+        _is_unknown(d, d.files)
+        assert {f["finding"] for f in d.findings()} == {finding}
+        for said in (
+            d.task["summary"],
+            *(f["suggested_fix"] for f in d.task["result"]["data"]["register_findings"]),
+        ):
+            says_how_to_withdraw(said)
+        if way.first:
+            d = clients.also(d, {name: _file(lines) for name, lines in way.first.items()})
+            assert {f["amount"] for f in d.table().values()} == {None}, "the wrong register is still there"
+        d = clients.without(d, way.withdrawn)
+        _is_table(d, way.table)
+        if "peenya-corrected.csv" in d.files:
+            task = request_draft(clients.h, d.firm.preparer, d.firm, "GSTR-3B", "2026-10-01", "2026-10-31")
+            october = get_return(clients.h, d.firm.preparer, return_id_of(task))
+            assert _amounts(october)["3.1(a)"] == ["7000.00", "0.00", "630.00", "630.00", "0.00"]
+
+
+def test_two_sales_that_were_counted_once_both_count_when_the_advice_is_followed(clients: Clients) -> None:
+    """Golden: README "What the firm does then". HSR/0101 on one register and hsr/0101 on another are taken for one invoice, with two
+    findings and two notes (ISS-0069). Here they are two sales of 60,000.00 to one customer on one day. What the texts say of
+    withdrawing is what item 12 says, also in the notes, which whoever signs the return reads. The firm gives the second sale a
+    number of its own, HSR/0104, uploads one register that has each sale once, and then withdraws the two: 3.1(a)
+    2,20,000.00 + 60,000.00 = 2,80,000.00, CGST = SGST 7,200.00 + 5,400.00 = 12,600.00. (To correct the number on its own
+    register is not enough: the two are then one register in two states.) Sources: items 9 and 12."""
+    d = clients.draft({"one.csv": _file(HOSUR), "other.csv": _file(_change(HOSUR, ("HSR/0101", "hsr/0101")))})
+    _is_table(d, _HOSUR)
+    found = d.task["result"]["data"]["register_findings"]
+    assert sorted(f["finding"] for f in found) == ["number_written_differently", "repeated_documents"]
+    assert len(d.ret["notes"]) == 2
+    said = [*(f["suggested_fix"] for f in found), *(note["message"] for note in d.ret["notes"])]
+    assert all("withdraw" in text.lower() for text in said)
+    for text in said:
+        says_how_to_withdraw(text)
+    both = [*HOSUR, HOSUR[0].replace("HSR/0101", "HSR/0104")]
+    d = clients.without(clients.also(d, {"both.csv": _file(both)}), ["one.csv", "other.csv"])
+    _is_table(d, {**_HOSUR, "3.1(a)": ["280000.00", "20000.00", "12600.00", "12600.00", "0.00"]})

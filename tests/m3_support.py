@@ -988,6 +988,33 @@ class September:
         assert [withdrawn_ids(entry) for entry in r.json()] == [withdrawn_ids(ret)]
 
 
+# What each text says that speaks of withdrawing a register (tests/scenarios/in/test_sales_registers_in.py item 12), found by the
+# words without which it would say something else. The rest of a text is free.
+_OF_WITHDRAWING = {
+    "a register with a mistake is corrected and uploaded again first, and only then is the old one withdrawn": (
+        r"^(?=.*\bcorrect).*\bupload.*\b(first|then|before)\b.*\bwithdr|\bwithdr.*\bonly (after|once|when)\b.*\bupload"
+    ),
+    "a register is withdrawn without a new one only if everything on it that counts is also on one that stays": (
+        r"\bwithdr.*\bonly (if|when|once)\b.*\b(every|each|all)\b.*\b(stays?|remains?)\b"
+    ),
+    "a withdrawal counts for every month of the file": (
+        r"^(?=.*\bwithdr).*\b(every|each|any|all|other)( other)? months?\b"
+    ),
+}
+
+
+def says_how_to_withdraw(text: str) -> None:
+    """``text`` has each of the three, in one sentence; and where it speaks of one register for several, that each sale or
+    purchase is on it once."""
+    sentences = re.split(r"(?<=\.)\s+", " ".join(text.lower().split()))
+    lacking = [
+        rule for rule, words in _OF_WITHDRAWING.items() if not any(re.search(words, x) for x in sentences)
+    ]
+    assert lacking == [], f"{text!r} does not say that {'; or that '.join(lacking)}"
+    joined = [x for x in sentences if re.search(r"\bupload\w* one register\b", x)]
+    assert all(re.search(r"\b(each|every)\b.*\bonce\b", x) for x in joined), joined
+
+
 def unknown_fields(ret: dict[str, Any]) -> list[str]:
     return [field for field, f in figures(ret).items() if f["status"] == "unknown"]
 
