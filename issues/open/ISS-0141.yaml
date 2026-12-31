@@ -1,0 +1,26 @@
+id: ISS-0141
+title: 'Intake: a register with one column too many, one missing or one under another name is only "unknown": nothing says which column it is'
+kind: feature
+milestone: M3
+failing_tests:
+- tests/scenarios/in/test_register_columns_in.py::test_intake_says_which_column_keeps_a_file_from_being_a_register
+expected: |
+  The summary of the Intake task says what keeps the file from being a register: which of Lodgr's columns are not there, by Lodgr's names, and which columns are none of its, by their places. It repeats no
+  text from the file.
+actual: |
+  Golden in-gstr3b-2026-09, on 8b0525d and with ISS-0113 built: the sales register with a column "Remarks" at the end, and the same with "Taxable Amount" for "Taxable Value". Both times the summary is "The
+  document is unreadable or its structure matches no supported format (or more than one), so its type is unknown. A person needs to look at it." The draft only says that document.sales_register is missing.
+suspected_root_cause: |
+  app/agents/intake.py has one sentence for every file that it does not recognise, and classify() in app/document_formats.py gives no reason.
+related:
+- ISS-0113
+- ISS-0114
+severity: low
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  Proposed by fixer-80 with ISS-0113, reproduced by Team 2, also with a column missing (2027-01-01). Not a duplicate.
+  SEVERITY low: no figure is wrong. It is the cost of the rule that a file with an extra column is not read (ISS-0113): the firm has to search. README says what a register has to look like.
+
+  ROUTE: Team 1 first: from when on a file is nearly a register. The id of failing_tests is NOT YET WRITTEN. Then a fixer.

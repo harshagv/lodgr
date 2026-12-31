@@ -28,7 +28,7 @@ related:
 - ISS-0114
 severity: high
 needs_human: false
-claimed_by: null
+claimed_by: fixer-80
 attempts: []
 notes: |
   Found by Team 1 with ISS-0105, reproduced by the orchestrator (2026-12-31) and by Team 2 (2027-01-01). Not a duplicate: ISS-0105 adds up registers that were read.
@@ -44,3 +44,28 @@ notes: |
   - A file stored as "unknown" stays so until it is uploaded again (tests/scenarios/test_documents_not_read.py rule 7).
   - REVISIONS: Team 1 says that no number rises for it. Check it: the same documents have the same doc_type as before, so a stored result says what it would say today.
   - Shares app/document_formats.py with ISS-0118, and app/returns/sales_register.py and app/reconcile/gstr2b_documents.py with every issue about what a register line may be. Not side by side with those.
+
+  FIXER-80 (2027-01-01, branch fix/ISS-0113-columns-in-any-order): a register is known by its columns, in any order, and read as if they stood in Lodgr's.
+  - app/document_formats.py, cells_in_order(): the one place that says whether a header is a register's and where each cell stands. Intake asks it for both registers, and both readers take the
+    cells of a line with it. Capitals: lower(), not casefold(), to which "Ceß" is "Cess" too. The number of columns is compared first, so that a file of millions of columns costs no time.
+  - Bank statements, Tally, GSTR-2B and Xero: not touched.
+  - README, new: what a purchase or sales register has to look like. Nothing said so before. unit/test_register_columns.py is new; no other test changed.
+  - NO NUMBER IN REVISIONS RISES. A computation reads only uploads that Intake stored as a register. Intake and the readers have always made the same check (looked up in every version of
+    these files), so no stored register was ever refused for its header, and one in another order is stored as "unknown" and stays so. Checked with a database of the code before: six clients,
+    among them registers with all and with half of their lines in another order, drafted and matched again with this code: the same version hash and the same match, and nothing is older. Only
+    when the file is uploaded again, or document.received is sent for the old one, do its lines count, and then the draft is the golden one.
+
+  CHECKED (scripts not committed):
+  - 370,000 random files in two minutes, with an oracle written from the contract alone, beside the code before: 92,502 registers with shuffled columns, other capitals and spaces, byte order
+    mark, quotation marks, blank lines, each with the lines, amounts and locators that the code before reads in the ordered one, or refused with the same words. With a column more, fewer, twice,
+    renamed, of both layouts, or a ragged line: never recognised, and no reader reads it. No file that was recognised is another format now, or none, and what only this code recognises is a
+    register by the contract.
+  - TIME, 300,000 lines, processor: purchases 0.18 s to recognise and 1.42 s to read in another order, 0.18 and 1.45 in Lodgr's; sales 0.19 and 1.59, 0.19 and 1.53. Before: 0.18 and 1.41, 0.19
+    and 1.55.
+  - 26 wrong builds, each caught by a unit test. The acceptance cases see 15 of them.
+  SUITES: unit 3,646 passed, and the 223 for PostgreSQL. Acceptance 1,285 passed and 40 failed, on PostgreSQL the same; before 1,283 and 42. The two cases of this issue pass, and nothing fails
+  that passed. The 40 are two of ISS-0038 and 38 for rules that nobody has built yet. Gate: PASS on 49bc215 against 8b0525d.
+
+  WHAT IS LEFT:
+  - A return that is too low today because of such a register is not flagged by this change. ISS-0114 is to do that: its red flag raises the number of GSTR-3B. Until then only the list
+    of the client's documents shows it, and README says so ("a return that has another register for the month does not say so"): whoever builds ISS-0114 has to change that sentence.

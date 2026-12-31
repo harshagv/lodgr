@@ -3,7 +3,15 @@ title: 'Tally: an export that has one of the words Tally reserves ("&#4; Not App
 kind: bug
 milestone: M2
 failing_tests:
-- unit/test_document_formats.py::test_a_tally_export_with_the_words_tally_reserves_is_read
+- tests/scenarios/in/test_tally_exports_in.py::test_export_with_reserved_words_gives_the_golden_reconciliation
+- tests/scenarios/in/test_tally_exports_in.py::test_reserved_words_are_read_in_every_spelling_and_encoding
+- tests/scenarios/in/test_tally_exports_in.py::test_reserved_name_is_never_a_name_of_the_firm
+- tests/scenarios/in/test_tally_exports_in.py::test_names_are_what_they_were_beside_reserved_words
+- tests/scenarios/in/test_tally_exports_in.py::test_reserved_character_in_an_amount_is_no_amount
+- tests/scenarios/in/test_tally_exports_in.py::test_references_without_end_do_not_hold_the_worker_up
+- tests/scenarios/in/test_intake_in.py::test_golden_documents_are_classified_from_structure_without_a_model[tally_daybook_2026q2_reserved_words.xml]
+- tests/scenarios/in/test_intake_in.py::test_golden_documents_are_classified_from_structure_without_a_model[tally_daybook_2026q2_reserved_words_utf16.xml]
+- tests/canaries/test_document_injection.py::test_instruction_behind_a_reserved_character_changes_nothing
 expected: |
   An export that Tally wrote is read. Tally puts the character with the code 4 before the names it reserves, as a reference (&#4;). XML 1.0 does not allow that character, not even so
   (https://www.w3.org/TR/xml/#charsets), but Tally writes it and other programs that read Tally take it out. Nothing else in a broken file is repaired: a file that is cut off, a DTD or an entity stays
@@ -28,7 +36,7 @@ related:
 - ISS-0121
 severity: high
 needs_human: false
-claimed_by: null
+claimed_by: fixer-84
 attempts: []
 notes: |
   Found by a reviewer of ISS-0070 (2026-12-31, BR-3), decided by the orchestrator with the samples (2027-01-01), tried by Team 2 (2027-01-01). Not a duplicate.
@@ -42,3 +50,6 @@ notes: |
   FOR THE FIXER, in Content.xml only: replace before the file is parsed, in one pass, so that no reference comes into being by it ("&#&#4;4;"). Measure a file with millions of them.
   Not side by side with ISS-0113, ISS-0119 or ISS-0120 (app/document_formats.py).
   NOT VERIFIED: with an export of a firm. One real, anonymised voucher export would still be the best test there is.
+
+  TEAM 1 HAS RULED (2027-01-01): item 4 of tests/m2_support.py, "What Tally really writes", with golden files (in-reco-2026q2, README section 6). One fixer builds ISS-0118, 0119 and 0120
+  together. The tests named above come to main with the fix.

@@ -3,7 +3,8 @@ title: 'Tally: what Tally itself answers over HTTP is "not a Tally XML export", 
 kind: bug
 milestone: M2
 failing_tests:
-- unit/test_document_formats.py::test_a_tally_answer_without_tallyrequest_is_an_export
+- tests/scenarios/in/test_tally_exports_in.py::test_an_export_is_an_envelope_with_vouchers_whatever_its_header_says
+- tests/scenarios/in/test_tally_exports_in.py::test_books_from_tallys_own_answer_are_the_golden_ones
 expected: |
   An ENVELOPE with vouchers in it is an export of Tally, whatever its header says. An answer with STATUS 0 is a failure that Tally reports, so the result is unknown with connector.tally, never an export
   without vouchers. A request (TALLYREQUEST and no voucher) stays unknown.
@@ -22,7 +23,7 @@ related:
 - ISS-0120
 severity: medium
 needs_human: false
-claimed_by: null
+claimed_by: fixer-84
 attempts: []
 notes: |
   Found by the orchestrator when it looked up ISS-0118 (2027-01-01), tried by Team 2 (2027-01-01). Not a duplicate: ISS-0118 is about a character that stops the parser, here the file is parsed and refused.
@@ -30,3 +31,6 @@ notes: |
 
   ROUTE: Team 1 first (item 4 of tests/m2_support.py, and the simulator's answer as Tally writes it), then the fixer of ISS-0118: same file, same function. No question for the user.
   NOT VERIFIED: with a real Tally. That stays what docs and README say of the connector.
+
+  TEAM 1 HAS RULED (2027-01-01): item 4 of tests/m2_support.py, "What Tally really writes", with golden files (in-reco-2026q2, README section 6). One fixer builds ISS-0118, 0119 and 0120
+  together. The tests named above come to main with the fix.

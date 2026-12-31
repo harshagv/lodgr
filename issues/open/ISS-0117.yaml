@@ -35,7 +35,7 @@ related:
 - ISS-0070
 severity: high
 needs_human: true
-claimed_by: null
+claimed_by: fixer-83
 attempts: []
 notes: |
   1, 3 and 4 by two reviewers of ISS-0067 and ISS-0070 (2026-12-31, their BR-2 and BR-9), measured again by Team 2 (2027-01-01), who found 2. All older than those fixes. Not a duplicate: ISS-0051 and
