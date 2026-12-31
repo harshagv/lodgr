@@ -141,7 +141,11 @@ figure and the files are named.
    totals?", they answered: "Yes, stricter check". The wording above is of 2027-01-01. It goes further than what they were
    told in some points and less far in others: the limits of *the same* (3), the days (1), the customers (8), how many are
    looked at (7), a whole till (iii), and e.
-   TODO-USER: their answer on this wording, in their words and with its date.
+   **The user's decision of 2027-01-01,** on this wording. They were shown, from firms made up for it, how often a correct
+   return has an empty table under the first wording and under this one (the same fees on the 15th and the 30th: always
+   and never; landlords and subscriptions that bill people at round prices: 78 to 85% and 65 to 69%), which other firms
+   still get one in some months, and what still counts twice, of which the README has the whole list. Asked "Accept all nine
+   rules as I recommend them?", of which this is the first, they answered: "Yes, accept all".
 7. **Why a shorter export beside the full one is unknown.** One register has all of the other and more. The shorter one may
    be an earlier export; or an invoice was cancelled and the longer one is out of date. The files look the same in both
    cases, and the upload order proves nothing, as files are often uploaded together. (For purchase registers the later upload
