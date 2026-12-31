@@ -44,6 +44,7 @@ from sqlalchemy.orm import Session
 from app import audit, computations, withdrawals
 from app.db import is_postgres
 from app.identity import PREPARING_ROLES
+from app.masking import mask_text
 from app.models import (
     Client,
     Return,
@@ -304,12 +305,14 @@ def store_version(
     """Make ``content`` the return's current version, adding an immutable ``ReturnVersion`` row
     unless one with that hash exists, and add ``created_by`` to ``prepared_by``. Returns the version
     and whether its row is new. ``task_id`` is null for a user's edit (app.returns.workflow). ``missing`` is
-    recorded each time (``missing_of``); a row that exists keeps what it said the first time.
+    recorded each time (``missing_of``); a row that exists keeps what it said the first time. It is masked here, once
+    for a draft and for an edit, as app.queue.complete masks that of the task: a source's own text can be in it (ISS-0094).
     ``documents`` are those it rests on beside the ones its content cites, recorded for app.withdrawals; None
     when that is not known, and then nothing is recorded. What ``missing`` names is not added to them: an edit
     carries on the whole list of its draft, also for figures entered since. ``documents_by_figure`` says which are
     behind each figure; None when that is not known. ``revisions`` are those of the computations that made it
     (app.computations), today's for a draft. For an edit both are those of the version it changed."""
+    missing = tuple(mask_text(entry) for entry in missing)
     data = content.as_json()
     text, version = canonical_json(data), version_of(data)
     new_version = version_row(session, ret.tenant_id, ret.id, version) is None

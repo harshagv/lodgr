@@ -217,6 +217,64 @@ def test_a_record_of_another_firm_return_or_version_says_nothing_of_this_one(
     assert [r["missing"] for r in found] == [["document:one"], [], ["document:one"]]
 
 
+# -- ISS-0094: a source's own text in it is masked, as in the task ---------------------------------
+
+RAW = "876 543 210"  # a TFN with a valid check digit; a source may have it where a code belongs
+TAX_TYPE, CURRENCY = f"mapping.xero:RECEIVE/TFN {RAW}", f"mapping.xero:CurrencyCode/TFN {RAW}"
+MASKED = [entry.replace(RAW, "••••••210") for entry in (TAX_TYPE, CURRENCY)]
+
+
+def _stored(firm: Firm) -> str:  # noqa: F811
+    """Everything both tables hold of what the return lacked."""
+    with firm.factory() as s:
+        columns = (ReturnMissing.missing, ReturnVersion.missing, ReturnVersion.content)
+        return str([list(s.scalars(select(column))) for column in columns])
+
+
+def test_what_a_return_lacks_is_masked_where_it_is_stored(firm: Firm, gaps: Gaps) -> None:  # noqa: F811
+    """After a draft, after edits and in the second draft of one version. The draft's version is that of its figures, so it
+    does not depend on this."""
+    gaps.lacking = {KNOWN: TAX_TYPE, OTHER: CURRENCY}
+    task, ret = firm.draft(), firm.ret()
+    assert ret["missing"] == task["result"]["missing"] == MASKED
+    assert firm.edit(known="1.00")["missing"] == MASKED  # an edit repeats all, as the entries name no figure
+    assert firm.edit(known=None) == ret
+    again = firm.draft()
+    assert (again["result"]["data"]["version"], firm.ret()["missing"]) == (ret["version"], MASKED)
+    assert len(_records(firm)) == 4 and RAW not in _stored(firm)
+
+
+def test_an_edit_does_not_repeat_what_was_stored_unmasked_before(
+    firm: Firm,  # noqa: F811
+    gaps: Gaps,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The rows of the code before cannot be changed, so the return says what they do until its next edit or draft."""
+    gaps.lacking = {KNOWN: TAX_TYPE, OTHER: CURRENCY}
+    with monkeypatch.context() as m:
+        m.setattr(service, "mask_text", lambda text: text)
+        firm.draft()
+    assert firm.ret()["missing"] == [TAX_TYPE, CURRENCY]
+    assert firm.edit(known="1.00")["missing"] == MASKED
+    assert firm.edit(known=None)["missing"] == MASKED
+
+
+def test_a_reason_without_an_identifier_stays_word_for_word(firm: Firm, gaps: Gaps) -> None:  # noqa: F811
+    """Nor does masking change which upload an entry names, which the flag for a withdrawn document reads."""
+    document = firm.upload(b"one")
+    for entry in (
+        f"document:{document}",
+        "document.sales_register",
+        "ruling.gstr2b_reverse_charge",
+        "mapping.sales_register:Credit Note/Regular",
+        "mapping.xero:RECEIVE/TAX001",
+        "mapping.xero:LineAmountTypes/(none)",
+        "match.gstr2b_credit_note:29ZZZCS1001A1ZG/SS/CN/0032",
+        "rule.in.gst.gstr3b.table_4_a_5",
+    ):
+        assert _draft(firm, gaps, {OTHER: entry})["missing"] == [entry]
+
+
 # -- returns from before --------------------------------------------------------------------------
 
 

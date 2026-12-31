@@ -43,3 +43,23 @@ notes: |
   - missing also names documents by id, and app/withdrawals.py reads them from it. None of 2,075,323 random ids is changed by the masker.
 
   TEAM 1 (2026-12-31): the canary has the four codes of Xero that the issue names, on the return, after an edit, and in the database.
+
+  FIXER-76 (2026-12-31, branch fix/ISS-0094-masked-reasons, on top of ISS-0106): app/returns/service.py store_version() masks each entry of missing with mask_text
+  before anything is stored, for a draft and for an edit. So the return, both tables and the task say the same. No second masker; content and version are as before.
+  A RETURN STORED BEFORE shows the identifier until its next edit or draft: its rows cannot be changed. What an edit carries on from such a row is masked.
+
+  OTHER TEXT OF A RETURN: "TFN 876 543 210" put into each kind of text that the simulator gives for a bank transaction, account and statement line, one at a time,
+  and the BAS drafted.
+  - The four codes of this issue are masked now. One place is left: BankTransactionID. Lodgr takes any text as the id and puts it into the lineage
+    (content.figures[].lineage[].locator:
+    BankTransactions/<id>/LineItems/0), so into the version, the dry run and the export. It is not masked here: content is what is hashed, and a masked id would no
+    longer lead to the transaction. Xero gives ids of its own there, so the question is whether an id of another shape should be refused when it is read. An issue of
+    its own; text in my report.
+  - What people type is masked where it is stored: the note of an entry by hand and the reason for a reopening (app/returns/workflow.py). The notes of ISS-0106 quote
+    no document.
+
+  CHECKED: a database written by 4cadaba with the identifier in both tables, on SQLite and on PostgreSQL: shown as it was, masked after an edit and after a new
+  draft. The code broken in 5 ways: the unit tests catch all, the canary four (an edit that repeats an old unmasked row needs a row from before).
+  UNIT TESTS: three new ones in unit/test_return_missing.py; none changed.
+  SUITES, for all three branches: unit 3,279 passed, on PostgreSQL 209. Acceptance 1,205 passed / 30 failed, the same tests on SQLite and on PostgreSQL. All 30 fail
+  on 4cadaba too: they belong to open issues, two of them (Table 3.1 and credit notes to customers) to ISS-0038. All 16 failing_tests of the three issues pass.
