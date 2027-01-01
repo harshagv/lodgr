@@ -41,6 +41,23 @@ that is the bank account).
 Lineage locators: `line:<n>` (CSV, header = line 1), `voucher:<n>` (n-th `VOUCHER` in the XML),
 RFC 6901 JSON Pointers into the GSTR-2B.
 
+## How much a JSON file can hold (ISS-0159, added 2027-01-02)
+
+The rule is in `tests/m2_support.py` item 4, the cases in `tests/scenarios/in/test_intake_in.py`. The limits are 1,000,000 lists and objects (`[` and `{`),
+3,000,000 commas and 1,000 different names of keys. Counted with a script of Team 1's own, not with Lodgr, in the files as they stand here,
+then written on one line without spaces, as a portal may send them, and for 25 MB (26,214,400 bytes), the most that an upload may have:
+
+| File | Bytes on one line | Lists and objects | Commas | Names | In 25 MB: lists and objects | In 25 MB: commas |
+|---|---|---|---|---|---|---|
+| `documents/gstr2b_092026.json` | 2,400 | 26 | 152 | 34 | 283,989 | 1,660,245 |
+| `documents/gstr2b_092026_debit_note.json` | 2,622 | 27 | 170 | 34 | 269,942 | 1,699,636 |
+| `documents/gstr2b_092026_impgsez.json` | 2,628 | 30 | 163 | 42 | 299,251 | 1,625,931 |
+| `au-reco-2026q1`, `documents/xero_bank_transactions.json` | 5,300 | 42 | 191 | 27 | 207,736 | 944,707 |
+
+The densest that could be made with these names have short invoice numbers, no amount of more than one digit and 50 rate lines (`items`) in each invoice:
+412,581 lists and objects and 2,871,495 commas with all four taxes, 697,499 and 2,843,033 with IGST alone. A long supplier name makes a file less dense, also
+with five commas in it. **Not verified:** how dense a real download is, and whether the portal still writes rate lines.
+
 ## 1. Bank reconciliation (`expected/bank_reco.json`)
 
 Signed amounts: + into the bank, - out. Tally bank-ledger line: signed = -AMOUNT.

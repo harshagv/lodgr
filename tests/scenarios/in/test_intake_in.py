@@ -316,3 +316,69 @@ def test_document_received_for_a_document_it_does_not_match_is_unknown(harness: 
     assert (task["result"] or {}).get("emits", []) in ([], None)
     meta = harness.api.get(f"/api/clients/{client_id}/documents/{doc_id}", headers=harness.headers(tenant_id))
     assert meta.json()["doc_type"] == "bank_statement"
+
+
+# -- ISS-0159: how much a JSON or a CSV file may hold ----------------------------------------------
+
+
+def _doc_types(h: Harness, files: dict[str, bytes]) -> dict[str, Any]:
+    """What Intake says each of these uploads of one client is. Each task ends, and its outcome says the same."""
+    tenant_id, client_id = seed_reco_firm(h, DATASET)
+    uploads = {name: upload_ok(h, tenant_id, client_id, name, raw) for name, raw in files.items()}
+    h.drain()
+    tasks = {name: _intake_result(h, tenant_id, body) for name, body in uploads.items()}
+    found = {name: (task["result"] or {}).get("data", {}).get("doc_type") for name, task in tasks.items()}
+    assert {name: task["outcome"] == "unknown" for name, task in tasks.items()} == {
+        name: doc_type == "unknown" for name, doc_type in found.items()
+    }
+    return found
+
+
+def _list(*values: tuple[bytes, int]) -> bytes:
+    """A JSON list with each of ``values`` as often as it says."""
+    return b"[" + b",".join(value + (b"," + value) * (often - 1) for value, often in values) + b"]"
+
+
+def _names(how_many: int) -> bytes:
+    return json.dumps({f"n{n}": 0 for n in range(how_many)}).encode()
+
+
+def test_a_json_file_with_more_values_than_any_export_is_unknown(harness: Harness) -> None:
+    """Golden: in-reco-2026q2 (gstr2b_092026.json; README "How much a JSON file can hold"). Source: tests/m2_support.py item 4, "How much a
+    JSON or a CSV file may hold" (ISS-0159); CLAUDE.md "Data protection": an upload is untrusted. Each file is the golden GSTR-2B on one
+    line with one more key, which nobody reads, and has no other fault: 1,200,000 lists and objects, half of each; 3,300,000 numbers; 1,100
+    different names. What is a little under all three limits at once is the GSTR-2B as before: 880,000 lists and objects, 2,700,000
+    commas, and 850 names beside one that stands there 2,000 times."""
+    golden_file = json.loads(document_bytes(DATASET, "gstr2b_092026.json"))
+    statement = json.dumps(golden_file, separators=(",", ":")).encode()
+    many = {
+        "lists-and-objects": _list((b"[],{}", 600_000)),
+        "numbers": _list((b"0", 3_300_000)),
+        "names": _names(1_100),
+        "a-little-under": _list(
+            (b"[],{}", 439_000), (b'{"n":0}', 2_000), (b'""', 1_819_000), (_names(850), 1)
+        ),
+    }
+    files = {f"{name}.json": statement[:-1] + b',"more":' + more + b"}" for name, more in many.items()}
+    want = dict.fromkeys(files, "unknown") | {"a-little-under.json": "gstr2b"}
+    assert _doc_types(harness, files) == want
+
+
+def test_a_csv_line_with_more_fields_than_any_register_has_is_unknown(harness: Harness) -> None:
+    """Golden: in-reco-2026q2 (purchase_register_2026-09.csv). Source: tests/m2_support.py item 4, "How much a JSON or a CSV file may hold"
+    (ISS-0159). 1,100 fields on a line are no register, whether the line is the first or the last of the file, or runs over 1,100 lines
+    of the file because each field has a line break in quotation marks. They never were one; what the limit is for is a worker's memory, which
+    no test here measures. What it may not do is refuse a register for the commas inside one cell: there are 1,300 of them between two stray
+    quotation marks that are 120 lines apart, and the file is still a purchase register."""
+    register = document_bytes(DATASET, "purchase_register_2026-09.csv").splitlines(keepends=True)
+    line = register[1]
+    typed = line.replace(b"ZZZ Steel Traders", b'"', 1)
+    assert typed != line
+    files = {
+        "one-line.csv": b"," * 1_099,
+        "one-line-over-many.csv": b'"\n",' * 1_099 + b'"\n"',
+        "a-register-and-a-long-line.csv": b"".join(register) + b"," * 1_099 + b"\n",
+        "a-register-with-marks.csv": b"".join([register[0], typed, *[line] * 119, typed]),
+    }
+    want = dict.fromkeys(files, "unknown") | {"a-register-with-marks.csv": "purchase_register"}
+    assert _doc_types(harness, files) == want

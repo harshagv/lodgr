@@ -118,6 +118,24 @@ Interfaces (defined by Team 1 for M2; Team 3 builds them):
    NOT COVERED: two names that differ only in which of these characters they have; half of a character that stands as itself in a file
    in UTF-16.
 
+   **How much a JSON or a CSV file may hold** (ISS-0159; Team 1, 2027-01-02; cases: tests/scenarios/in/test_intake_in.py; the counts: golden
+   in-reco-2026q2, README "How much a JSON file can hold"). With more it is ``unknown`` like any other file that cannot be read. Without a
+   limit one upload takes 1.3 to 1.6 GB of a worker's memory. Every register, statement and export of 25 MB that Team 1 could make is
+   still read; no figure changes.
+
+   - **JSON:** at most **1,000,000 lists and objects** together, **3,000,000 commas** and **1,000 different names** of keys. 25 MB, the most that
+     an upload may have, hold about 280,000, 1,700,000 and 34 as the golden GSTR-2B, and at most 700,000 and 2,900,000 in the densest that
+     Team 1 could make. They are three numbers because each costs by itself: an object with one value in it, a number (Lodgr reads the
+     file a second time, and then exactly), and a name that stands there only once. Brackets and commas inside a text may be counted or not.
+   - **CSV:** at most **1,000 fields on a line**, where a register has 13. A line is what CSV means by it: with line breaks inside quotation marks
+     it runs over many lines of the file. A comma inside a cell makes no field, so a register with stray quotation marks stays a
+     register that cannot be read (tests/scenarios/in/test_register_quotes_in.py). Every file is first looked at as a CSV: a GSTR-2B that stands
+     on one line is none, and is read as before.
+   - As with XML, reading has to stop at the limit, as a count of what was read comes too late, and whoever lets larger files in raises the
+     numbers. They hold wherever Lodgr reads such a file, also for a match or a return.
+
+   NOT COVERED: how much all the files that one run reads may hold together (ISS-0161); these limits, and those for XML, are for one file.
+
 5. Reconcile (``document.classified`` is accepted with outcome ``ok``; the reconciliation itself runs
    on ``reconcile.requested {client_id, kind, period_start, period_end}``) using the client's
    classified documents and, where the kind needs one, a connector:
