@@ -269,6 +269,30 @@ def test_what_the_mapping_does_not_cover_is_a_gap_never_a_guess(extra: dict[str,
     assert gaps == [gap]
 
 
+@pytest.mark.parametrize(
+    ("extra", "gap"),
+    [
+        (txn("x", "2026-08-01", "RECEIVE", item("200", "A\0B", 10, 0)), "mapping.xero:RECEIVE/A\ufffdB"),
+        (
+            txn("x", "2026-08-01", "RECEIVE\0", item("200", "INPUT", 10, 1)),
+            "mapping.xero:RECEIVE\ufffd/INPUT",
+        ),
+        (
+            txn("x", "2026-08-01", "RECEIVE", item("200", "OUTPUT", 11, 1), currency="AU\0"),
+            "mapping.xero:CurrencyCode/AU\ufffd",
+        ),
+        (
+            txn("x", "2026-08-01", "RECEIVE", item("200", "OUTPUT", 11, 1), amounts="\0"),
+            "mapping.xero:LineAmountTypes/\ufffd",
+        ),
+    ],
+)
+def test_a_gap_is_named_without_the_nul_that_xero_sent(extra: dict[str, Any], gap: str) -> None:
+    """``missing`` gets into the audit log for good, where a NUL breaks every query by hand on PostgreSQL (ISS-0127)."""
+    _, gaps = bas.tally(parse_xero(body(*SALES_AND_PURCHASES, extra)), START, END, mappings(), True)
+    assert gaps == [gap]
+
+
 def test_lines_outside_the_period_are_not_read() -> None:
     late = txn("x", "2026-10-01", "RECEIVE", item("200", "EXEMPTEXPORT", 10, 0), currency="NZD")
     elsewhere = txn("y", "2026-06-30", "SPEND", item("310", "INPUT", 11, 1), account={"AccountID": "acc-2"})

@@ -140,8 +140,9 @@ def round_down(exact: Decimal, quantum: Decimal) -> Decimal | None:
 
 
 def unmapped(what: str, value: str | None) -> str:
-    """The ``missing`` entry for Xero data no rule maps (``mapping.xero:<what>/<value>``)."""
-    return f"mapping.xero:{what}/{value if value is not None else '(none)'}"
+    """The ``missing`` entry for Xero data no rule maps (``mapping.xero:<what>/<value>``), with U+FFFD for a NUL (see
+    app/storable.py)."""
+    return f"mapping.xero:{what}/{value if value is not None else '(none)'}".replace("\x00", "\ufffd")
 
 
 def _rounding_quantum(lookup: RuleLookup) -> Decimal | None:

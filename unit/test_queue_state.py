@@ -1,29 +1,35 @@
 """What a firm sees of its own tasks (ISS-0079, ``queue.state``), where the acceptance cases
 (tests/scenarios/test_waiting_tasks.py) cannot look without waiting ten minutes: a lease that ended. Also that what
-it calls waiting is what a worker would take or give back, on SQLite and on PostgreSQL.
+it calls waiting is what a worker would take or give back, on SQLite and on PostgreSQL. And that a task is never done
+with a result that nobody could open (ISS-0127).
 
 The PostgreSQL cases run only with ``-m postgres`` and LODGR_TEST_DATABASE_URL set (CI's postgres-queue job).
 """
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterator
 from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
 from conftest import make_settings
 from fastapi.testclient import TestClient
+from payloads import VALID_PAYLOADS
 from sqlalchemy import Engine, event, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app import identity, queue
+from app.agents import AGENTS, Agent, AgentContext
 from app.db import Base, init_db, make_engine, make_session_factory
 from app.identity import Role
-from app.models import Task, Tenant, utcnow
-from app.orchestrator import LEASE
+from app.models import AuditEvent, Task, Tenant, utcnow
+from app.orchestrator import LEASE, Orchestrator
+from app.schemas import AgentResult, Outcome
+from app.task_types import Payload
 
 NOW = datetime(2026, 9, 30, 12, 0)
 SECOND, MINUTE, TICK = timedelta(seconds=1), timedelta(minutes=1), timedelta(microseconds=1)
@@ -181,3 +187,94 @@ def test_the_api_goes_by_the_workers_lease(api: TestClient, factory: sessionmake
 def test_the_tenant_header_alone_is_not_enough(api: TestClient) -> None:
     """Demo and test modes accept it where they always did, and nowhere else."""
     assert api.get("/api/queue", headers={"X-Lodgr-Tenant": "firm-a"}).status_code == 401
+
+
+# -- A result that nobody could open (ISS-0127) -----------------------------------------------------
+
+HALF = "SECRET\ud83d"  # with the first half of an emoji
+
+
+class _Answers(Agent):
+    info: ClassVar = AGENTS["watchdog"].info
+
+    def __init__(self, **result: Any) -> None:
+        self.result = {"outcome": Outcome.OK, "summary": "a digest"} | result
+
+    def handle(self, ctx: AgentContext, payload: Payload) -> AgentResult:
+        return AgentResult(**self.result)
+
+
+def _after(db: sessionmaker[Session], tmp_path: Path, **result: Any) -> tuple[Task, list[str]]:
+    """A task, at its last attempt, whose agent returned ``result``; and what the audit log has of it."""
+    task = _task("queued", due=utcnow(), payload=VALID_PAYLOADS["digest.requested"], max_attempts=1)
+    _add(db, task)
+    Orchestrator(db, make_settings(tmp_path), agents={**AGENTS, "watchdog": _Answers(**result)}).run_once()
+    with db() as s:
+        events = select(AuditEvent.action).where(AuditEvent.subject == task.id).order_by(AuditEvent.seq)
+        return s.get_one(Task, task.id), list(s.scalars(events))
+
+
+def _deep(levels: int) -> Any:
+    value: Any = "x"
+    for _ in range(levels):
+        value = {"a": value}
+    return value
+
+
+NOT_SENDABLE: dict[str, tuple[dict[str, Any], str]] = {
+    "missing": ({"missing": ["client", HALF]}, "missing.1: the text holds half of a character"),
+    "data": ({"data": {"results": [{"status": HALF}]}}, "data.results.0.status: the text holds half of a"),
+    "a text only in JSON": ({"data": {"a": Path(HALF)}}, "data.a: the text holds half of a character"),
+    # So deep that it could be stored, and not be opened.
+    "nested": ({"data": _deep(254)}, "data: lists and objects are nested more than 100 deep"),
+}
+
+
+@pytest.mark.parametrize(
+    ("result", "said"),
+    [
+        *((result, f"UnsendableResult: {where}") for result, where in NOT_SENDABLE.values()),
+        ({"data": {"a": {HALF: 1}}}, "UnsendableResult: data.a: the name of a key holds half of a character"),
+        # The name of a key can be anything. The error has nothing of it that PostgreSQL cannot store.
+        (
+            {"data": {"a\0b": ({"n" * 9000: HALF},)}},
+            f"UnsendableResult: data.a\ufffdb.0.{'n' * 100}…: the text holds half of a character",
+        ),
+        ({"summary": HALF}, "ValidationError: 1 validation error for AgentResult\nsummary\n"),
+    ],
+    ids=[*NOT_SENDABLE, "the name of a key", "odd names around it", "summary"],
+)
+def test_a_result_that_no_answer_can_carry_fails_with_its_place(
+    db: sessionmaker[Session], tmp_path: Path, result: dict[str, Any], said: str
+) -> None:
+    task, events = _after(db, tmp_path, **result)
+    assert (task.status, task.outcome, task.summary, task.result) == ("failed", None, None, None)
+    assert task.error is not None and task.error.startswith(said) and "SECRET" not in task.error
+    assert events == ["task.claimed", "task.failed"]
+
+
+@pytest.mark.parametrize("result", [result for result, _ in NOT_SENDABLE.values()], ids=NOT_SENDABLE)
+def test_whoever_completes_a_task_stores_no_such_result(
+    db: sessionmaker[Session], result: dict[str, Any]
+) -> None:
+    task = _task("running", locked=NOW)
+    _add(db, task)
+    answer = AgentResult(outcome=Outcome.OK, summary="a digest", **result)
+    with db() as s:
+        with pytest.raises(queue.UnsendableResult):
+            queue.complete(s, s.get_one(Task, task.id), answer, actor="test")
+        s.commit()  # even then
+        assert (s.get_one(Task, task.id).status, s.scalars(select(AuditEvent)).all()) == ("running", [])
+
+
+def test_an_odd_result_that_can_be_opened_is_stored_as_ever(
+    db: sessionmaker[Session], tmp_path: Path
+) -> None:
+    """A request may have none of these (app/storable.py), but a task with them is fine."""
+    data = {"nul": "a\0b", "not a number": float("nan"), "n" * 101: {5: _deep(95)}, "many": [0] * 100_001}
+    listed = {"one after the other": (n for n in "ab")}
+    task, events = _after(db, tmp_path, data=data | listed, missing=["a \U0001f600 that is whole"])
+    assert (task.status, task.outcome, events) == ("done", "ok", ["task.claimed", "task.completed"])
+    assert task.result is not None and json.dumps(task.result, ensure_ascii=False).encode()
+    as_json = {"not a number": None, "n" * 101: {"5": _deep(95)}, "one after the other": ["a", "b"]}
+    assert task.result["data"] == data | as_json

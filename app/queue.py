@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import ValidationError
 from sqlalchemy import ColumnElement, and_, func, select
@@ -20,6 +20,7 @@ from app.db import is_postgres
 from app.masking import mask_text
 from app.models import Task, TaskRequester, Tenant, utcnow
 from app.schemas import AgentResult
+from app.storable import unsendable
 from app.task_types import spec_for
 
 RETRY_DELAY = timedelta(seconds=30)
@@ -34,6 +35,10 @@ class InvalidPayload(ValueError):
 
 class UnknownTenant(LookupError):
     pass
+
+
+class UnsendableResult(ValueError):
+    """No answer can carry the result, so nobody could open it. Says where in it and why, and does not quote it."""
 
 
 def _due(now: datetime) -> ColumnElement[bool]:
@@ -132,13 +137,16 @@ def complete(session: Session, task: Task, result: AgentResult, *, actor: str) -
     ``data`` and ``emits`` are stored as returned: whether structured data may carry identifiers
     is a pending human decision. The documents the result used are recorded beside it (app.withdrawals), and
     so are the computations that made it (app.computations).
+
+    Raises UnsendableResult, before anything is stored, for a result that nobody could open.
     """
     summary = mask_text(result.summary)
     stored = result.model_copy(update={"summary": summary, "missing": [mask_text(m) for m in result.missing]})
+    as_json = sendable(stored, "json")
     task.status = "done"
     task.outcome = result.outcome.value
     task.summary = summary
-    task.result = stored.model_dump(mode="json")
+    task.result = as_json
     task.error = None
     task.locked_by = None
     task.locked_at = None
@@ -153,6 +161,16 @@ def complete(session: Session, task: Task, result: AgentResult, *, actor: str) -
         subject=task.id,
         data={"outcome": result.outcome.value, "summary": result.summary, "missing": result.missing},
     )
+
+
+def sendable(result: AgentResult, form: Literal["python", "json"]) -> dict[str, Any]:
+    """The result in this form, which is JSON for what is stored. Raises UnsendableResult if nobody could open it. A
+    worker asks for the other one first: pydantic makes no JSON of the name of a key with half of a character in it, and
+    does not say where that is."""
+    dumped = result.model_dump(mode=form)
+    if found := unsendable(dumped):
+        raise UnsendableResult(str(found))
+    return dumped
 
 
 def held(session: Session, claimed: Task) -> Task | None:

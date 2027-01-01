@@ -84,6 +84,36 @@ def test_what_cannot_be_is_found_where_it_is(value: Any, kind: str, where: tuple
     assert (found.kind, found.where) == (kind, where)
 
 
+@pytest.mark.parametrize(
+    ("result", "said"),
+    [
+        ({"a": [1, ("b", "c" + HALF)]}, "a.1.1: the text holds half of a character"),
+        ({"a": [{"b": {HALF: 1}}]}, "a.0.b: the name of a key holds half of a character"),
+        ({5: {"a\0b": {"n" * 101: HALF}}}, f"5.a\ufffdb.{'n' * 100}…: the text holds half of a character"),
+        ({"a": {"b": _nested(storable.MAX_DEPTH)}}, "a: lists and objects are nested more than 100 deep"),
+    ],
+)
+def test_what_no_answer_can_carry_is_said_with_its_place(result: Any, said: str) -> None:
+    found = storable.unsendable(result)
+    assert found is not None and str(found).startswith(said)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "a\0b",
+        {"a\0b": float("nan"), "n" * 101: 10**5000, 5: None},
+        {f"{i}": i for i in range(20_001)},
+        [[0] * 999] * 101,
+        _nested(storable.MAX_DEPTH),
+    ],
+    ids=["a NUL", "names and numbers", "many keys", "many items", "nested"],
+)
+def test_a_result_may_be_what_a_request_may_not(value: Any) -> None:
+    """All but the last: ``unfit`` refuses them."""
+    assert storable.unsendable(value) is None
+
+
 def test_every_route_of_the_api_is_one_that_checks(api: TestClient) -> None:
     assert isinstance(api.app, FastAPI)
     routes = [route for route in api.app.routes if isinstance(route, APIRoute)]

@@ -244,3 +244,26 @@ def test_a_refused_proposal_fails_the_task_and_rolls_back_its_transaction(
     assert [e.subject for e in _events(factory, "task.retry_scheduled")] == [task_id]
     with factory() as s:
         assert [d.doc_type for d in s.scalars(select(Document))] == [None, None]
+
+
+def test_a_draft_that_nobody_could_open_fails_before_it_is_written_down(
+    factory: sessionmaker[Session], settings: Settings
+) -> None:
+    """Writing it down would fail as well, and not say where the half of a character is (ISS-0127)."""
+
+    class HalfACharacter(_Drafter):
+        def handle(self, ctx: AgentContext, payload: Payload) -> AgentResult:
+            return super().handle(ctx, payload).model_copy(update={"missing": ["mapping.xero:SPEND/\ud83d"]})
+
+    preparer = _preparer(factory)
+    asked: dict[str, Any] = {"tenant_id": "firm-a", "task_type": "return.draft_requested", "payload": DRAFT}
+    with factory.begin() as s:
+        task_id = queue.enqueue(s, **asked, actor=preparer, requested_by=preparer).id
+    agents = {**AGENTS, "returns_prep": HalfACharacter()}
+    Orchestrator(factory, settings, agents=agents, worker_id="w").run_once()
+    error = _task(factory, task_id).error
+    assert error is not None and error.startswith(
+        "UnsendableResult: missing.0: the text holds half of a char"
+    )
+    with factory() as s:
+        assert s.scalars(select(Return)).all() == []

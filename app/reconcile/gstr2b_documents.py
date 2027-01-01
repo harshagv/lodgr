@@ -32,12 +32,13 @@ import re
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Any, Literal
 
 from app.document_formats import PURCHASE_REGISTER_HEADER, cells_in_order
 from app.documents import MAX_DOCUMENT_BYTES
 from app.reconcile.shared import CENT, Lineage, document_ref, line_locator, read_amount, to_cents
+from app.storable import unfit, unsendable
 
 DocumentType = Literal["invoice", "credit_note", "debit_note"]
 SetAsideReason = Literal["reverse_charge", "amendment", "isd", "import_of_goods"]
@@ -279,6 +280,8 @@ def read_gstr2b(raw: bytes) -> Gstr2b:
         value = json.loads(raw, parse_float=Decimal, parse_int=Decimal, parse_constant=_reject_constant)
     except (ValueError, RecursionError):  # JSONDecodeError and UnicodeDecodeError are ValueErrors
         raise UnreadableDocument("the file is not valid JSON") from None
+    except InvalidOperation:  # no Decimal has an exponent of 1e18
+        raise UnreadableDocument("a number in the file has an exponent that cannot be read") from None
     data = value.get("data") if isinstance(value, dict) else None
     rtnprd = data.get("rtnprd") if isinstance(data, dict) else None
     found = RTNPRD.match(rtnprd) if isinstance(rtnprd, str) else None
@@ -308,6 +311,15 @@ def _json_list(container: dict[str, Any], key: str, where: str) -> list[Any]:
     return value
 
 
+def _document_number(item: dict[str, Any], key: str, where: str, *, credit_note: bool = False) -> str:
+    """The document's number. It gets into the result, which nobody could open with half of a character in it. A credit
+    note's can get into ``missing`` too, and so into the audit log for good: no NUL in that one (ISS-0127)."""
+    number = _number(item.get(key), f"{where}/{key}")
+    if found := (unfit if credit_note else unsendable)(number):
+        raise UnreadableDocument(f"{where}/{key}: {found.why}")
+    return number
+
+
 def _types(item: dict[str, Any], section: Section, where: str) -> tuple[DocumentType, ...]:
     """The register's Document Type for the document; every one when the register has none for it."""
     if section.type == "any":
@@ -334,7 +346,7 @@ def _tax_document(
     money = [_json_money(item, key, where) for key in ("txval", *TAX_HEADS)]
     return TaxDocument(
         gstin=gstin,
-        number=_number(item.get(number_key), f"{where}/{number_key}"),
+        number=_document_number(item, number_key, where, credit_note=document_type == "credit_note"),
         document_type=document_type,
         date=parse_dmy(item.get("dt"), f"{where}/dt"),
         amounts=Amounts(*money),
@@ -399,7 +411,7 @@ def gstr2b_documents(statement: Gstr2b, document_id: str) -> StatementDocuments:
                     found.to_match.append(document)
                     continue
                 reason = "reverse_charge"
-            number = _number(item.get(section.number), f"{where}/{section.number}")
+            number = _document_number(item, section.number, where)
             found.set_aside.append(
                 SetAside(reason, section.name, number, gstin, types, document_id, locator=where)
             )

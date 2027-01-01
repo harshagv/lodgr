@@ -37,9 +37,10 @@ class EmittedTask(BaseModel):
 
 
 class AgentResult(BaseModel):
-    """What every agent returns: structured data plus a summary a human can read."""
+    """What every agent returns: structured data plus a summary a human can read. An invalid one fails its task, whose
+    error says where it is wrong and does not quote it."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
 
     outcome: Outcome
     summary: str = Field(min_length=1, max_length=4000)

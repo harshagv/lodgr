@@ -17,6 +17,11 @@ added has all of this:
 An upload is no JSON: its route asks ``unfit`` about the file's name and kind. The answer does not repeat what was
 refused (``refused``), and the log has only the line of the request.
 
+What Lodgr reads elsewhere can bring such a text too (ISS-0127). No result of a task is stored that nobody could open
+then (``unsendable``, app.queue). A NUL does no harm in a result. But ``missing`` and the summary get into the audit log
+for good, and PostgreSQL refuses every query by hand that meets one there. So whoever puts a text from outside into them
+sees to that (app.reconcile.gstr2b_documents, app.returns.bas).
+
 What an invalid body may cost (ISS-0117): no more than the largest valid one. pydantic makes every error of a body
 before anyone can count them, on the server's one event loop, and each repeats the name of every key it stands under.
 800 KB of wrong values were 600,000 errors and an answer of 80 MB, 28 KB under a name of 20,000 characters 121 MB, and
@@ -71,6 +76,12 @@ class Unfit:
         why = f"{self.why}; the rest of the body was not checked"
         return RequestValidationError([{"type": self.kind, "loc": ("body", *self.where), "msg": why}])
 
+    def __str__(self) -> str:
+        """``data.results.0.status: the text holds ...``, for the error of a task. The name of a key can be any text, so
+        it is cut, and has U+FFFD for a NUL, which no text in the database can hold."""
+        place = ".".join(_cut(str(name), MAX_KEY_LENGTH) for name in self.where)
+        return f"{place}: {self.why}".replace("\x00", "\ufffd")
+
 
 _TOO_DEEP = Unfit("nested_too_deep", f"lists and objects are nested more than {MAX_DEPTH} deep")
 _TOO_MANY_KEYS = Unfit("too_many_keys", f"the object has more than {MAX_KEYS} keys")
@@ -122,14 +133,41 @@ def unfit(value: Any, depth: int = 0, so_far: _SoFar | None = None) -> Unfit | N
                 return replace(_KEY_TOO_LONG, where=(key,))
     for name, item in value.items() if isinstance(value, dict) else enumerate(value):
         if found := unfit(item, depth + 1, so_far):
-            # Of what is too deep only the outermost name is said: the rest is what was refused.
-            return replace(found, where=(name,) if found.kind == _TOO_DEEP.kind else (name, *found.where))
+            return _inside(name, found)
     return None
+
+
+def unsendable(value: Any, depth: int = 0) -> Unfit | None:
+    """The first thing in ``value`` (a task's result) that no answer can carry, or None. ``unfit`` finds more: in JSON a
+    NUL is ``\\u0000``, pydantic makes null of NaN, and a result may be as large as it has to be."""
+    if isinstance(value, str):
+        return _half_of_a_character(value, "the text")
+    if not isinstance(value, (dict, list, tuple)):
+        return None
+    if depth == MAX_DEPTH:
+        return _TOO_DEEP
+    for key in value if isinstance(value, dict) else ():
+        if isinstance(key, str) and (found := _half_of_a_character(key, "the name of a key")):
+            return found
+    for name, item in value.items() if isinstance(value, dict) else enumerate(value):
+        if found := unsendable(item, depth + 1):
+            return _inside(name, found)
+    return None
+
+
+def _inside(name: str | int, found: Unfit) -> Unfit:
+    """``found`` as seen from around ``name``. Of what is too deep only the outermost name is said: the rest is what was
+    refused."""
+    return replace(found, where=(name,) if found.kind == _TOO_DEEP.kind else (name, *found.where))
 
 
 def _unfit_text(text: str, what: str) -> Unfit | None:
     if "\x00" in text:
         return Unfit("text_with_nul", f"{what} holds a NUL character, which cannot be stored")
+    return _half_of_a_character(text, what)
+
+
+def _half_of_a_character(text: str, what: str) -> Unfit | None:
     try:
         text.encode()
     except UnicodeEncodeError:
