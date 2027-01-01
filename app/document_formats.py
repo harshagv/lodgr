@@ -181,11 +181,12 @@ class Format:
 
 FORMATS: tuple[Format, ...] = (
     Format("bank_csv", "bank_statement", is_bank_csv),
-    Format("tally_xml", "ledger_export", is_tally_xml),
     Format("purchase_register_csv", "purchase_register", is_purchase_register_csv),
     Format("sales_register_csv", "sales_register", is_sales_register_csv),
     Format("gstr2b_json", "gstr2b", is_gstr2b_json),
     Format("xero_bank_transactions_json", "ledger_export", is_xero_bank_transactions_json),
+    # The last, as the elements stay in memory: 300 MB of them for a file that holds as many as it may (ISS-0148).
+    Format("tally_xml", "ledger_export", is_tally_xml),
 )
 
 

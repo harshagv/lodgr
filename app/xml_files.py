@@ -11,18 +11,38 @@ never touched. And as nothing is taken out, no tag, name or reference comes into
 judges the rest of the file as before.
 
 **The file is untrusted** and may have 25 MB. DTDs, and with them all entities, are forbidden (defusedxml). What is done
-here beside parsing takes linear time and a few times the memory of the file, whatever is in it. The parser's tree can
-take far more (six million tiny elements), so that of a file which it refused is gone before the next one is built.
+here beside parsing takes linear time and a few times the memory of the file, whatever is in it. The elements can take far
+more. So the parser stops where a file holds more than any export does ("How much a file may hold" in the same rules,
+ISS-0148), and then the file cannot be read, like one with a fault. And the elements of a file that it refused for a
+character are gone before it gets the file once more.
 """
 
 from __future__ import annotations
 
 import re
 from codecs import BOM_UTF8, BOM_UTF16_BE, BOM_UTF16_LE
+from functools import lru_cache
 from xml.etree.ElementTree import Element, ParseError, TreeBuilder
 from xml.parsers.expat import errors
 
 from defusedxml.ElementTree import DefusedXMLParser  # type: ignore[import-untyped]
+
+from app.documents import MAX_DOCUMENT_BYTES
+
+# How much a file may hold by the rules. An ordinary export of 25 MB has 600,000 elements and attributes together and is 8 deep.
+MAX_ELEMENTS_AND_ATTRIBUTES = 1_000_000
+MAX_DEPTH = 100
+# The parser hands over a tag, a comment or an instruction only when it has all of it, and nobody can count in it before. So
+# reading ends when one has not ended for longer than this, as the rules allow.
+_LONGEST_TAG = 1024 * 1024
+# In front of each name the parser writes that of its namespace. With a long one a short file becomes very long, so there are two
+# limits more. An export, whose only namespace is "TallyUDF", is far below both.
+# The letters of all names of elements and attributes together, each as often as it is written:
+_MAX_LETTERS_OF_NAMES = MAX_DOCUMENT_BYTES
+# What the parser takes for itself, beside the elements. A million different names are 90 MB.
+_MAX_FOR_THE_PARSER = 96 * 1024 * 1024
+
+_PIECE = 1024 * 1024  # what the parser gets at a time
 
 # What the parser says at a character that XML does not have, if it stands there as itself, and if as a reference. It says
 # the first of other faults as well.
@@ -63,16 +83,20 @@ class _Attempt:
     at_a_character = False  # whether it stopped at what may be a character that XML does not have
 
     def __init__(self, file: bytes | bytearray, encoding: str | None = None) -> None:
-        parser = DefusedXMLParser(target=TreeBuilder(), encoding=encoding, forbid_dtd=True)
+        parser = DefusedXMLParser(target=_Elements(), encoding=encoding, forbid_dtd=True)
         parser.parser.XmlDeclHandler = self._first_line
+        parser.parser.DefaultHandlerExpand = None  # not for what _Elements passes over: it would cut the text
+        if hasattr(parser.parser, "SetAllocTrackerActivationThreshold"):  # expat 2.7.2 and later
+            parser.parser.SetAllocTrackerActivationThreshold(_MAX_FOR_THE_PARSER)
+            parser.parser.SetAllocTrackerMaximumAmplification(1.0)
         try:
-            parser.feed(file)
+            _feed(parser, file)
             self.root = parser.close()
         except ParseError as fault:
             # A file that ends for it at the first character (behind a byte order mark: the second) is no XML, but JSON, say.
             self.at_a_character = fault.code in _AT_A_CHARACTER and fault.position > (1, 1)
         except (LookupError, ValueError, RecursionError):
-            pass  # an encoding that Python does not have, or the parser cannot use; a DTD (defusedxml: a ValueError)
+            pass  # an encoding that Python does not have, or the parser cannot use; a DTD (defusedxml: a ValueError); too much
         finally:
             # The library holds the tree of a file that it refused in a circle of references. Without this it would lie
             # beside the tree of the next attempt until Python looks for circles.
@@ -82,6 +106,54 @@ class _Attempt:
         if encoding is not None and len(encoding) > _LONGEST_NAME:
             raise LookupError("no encoding has a name of this length")
         self.encoding = encoding
+
+
+class _Elements:
+    """Builds the elements as the library does, and raises ValueError where the file holds too much.
+
+    It has no methods for comments and instructions, as they are no elements. The library's own ``TreeBuilder`` drops them too, but
+    at each it adds the text before it to what came earlier. With three million of them that takes minutes."""
+
+    def __init__(self) -> None:
+        builder = TreeBuilder()
+        self._start, self._end = builder.start, builder.end
+        self.data, self.close = builder.data, builder.close
+        self._held = self._depth = self._letters = 0
+
+    def start_ns(self, prefix: str, uri: str) -> None:
+        self._held += 1  # a namespace is declared as an attribute, but ``start`` does not get it among them
+
+    def start(self, tag: str, attributes: dict[str, str]) -> None:
+        self._held += 1 + len(attributes)
+        self._depth += 1
+        self._letters += len(tag) + sum(map(len, attributes))
+        if (
+            self._held > MAX_ELEMENTS_AND_ATTRIBUTES
+            or self._depth > MAX_DEPTH
+            or self._letters > _MAX_LETTERS_OF_NAMES
+        ):
+            raise ValueError("more than any export holds")
+        self._start(tag, attributes)
+
+    def end(self, tag: str) -> None:
+        self._depth -= 1
+        self._end(tag)
+
+
+def _feed(parser: DefusedXMLParser, file: bytes | bytearray) -> None:
+    """Gives the parser the file piece by piece. Raises ValueError at a tag, a comment or an instruction that is too long."""
+    view, began = memoryview(file), 0
+    for start in range(0, len(file), _PIECE):
+        piece = view[start : start + _PIECE]
+        parser.feed(piece)
+        # Where that begins whose end it waits for. -1 if it did not look at the piece, as there is little new in it.
+        began = max(began, parser.parser.CurrentByteIndex)
+        # A reference may be of any length, as it is one character. Its "&" is one of two bytes in UTF-16.
+        if start + len(piece) - began > _LONGEST_TAG and b"&" not in file[began : began + 2]:
+            raise ValueError("a tag, a comment or an instruction without an end")
+        # Every name is remembered here as well, which a million of them would make 60 MB.
+        parser._names.clear()
+        parser.parser.intern.clear()
 
 
 def _in_utf8(raw: bytes, named: str | None) -> bytes:
@@ -130,6 +202,7 @@ def _replaced(text: bytes) -> bytearray | None:
     return None if changed == text else changed
 
 
+@lru_cache  # a file can have six million references, and they are mostly to one character
 def _xml_has(number: bytes) -> bool:
     """Whether XML 1.0 has the character with this number, written as in a reference: ``8377`` or ``x20B9``."""
     digits, base = (number[1:], 16) if number.startswith(b"x") else (number, 10)
