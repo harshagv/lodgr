@@ -144,7 +144,7 @@ notes: |
 
   TEAM 2 (2027-01-01, main 8b0525d): ISS-0104, ISS-0105 and ISS-0106 are on main, so what stood in the way is gone. Both tests still fail, on both databases. The line references in actual and
   suspected_root_cause are updated.
-  - REVISIONS["GSTR-3B"] is 2 since ISS-0105 and becomes 3 with ISS-0114; FLAG_CODES expects 4 with this flag. FOR TEAM 1: the docstring at tests/scenarios/in/test_sales_registers_in.py:1663 still says 3.
+  - FLAG_CODES expects GSTR-3B 8 with this flag since 2027-01-01: 5 is for ISS-0122 and 0123, 6 for ISS-0124, 7 for ISS-0145, all built before it. If the order changes, ask Team 1 first.
   - NOT SIDE BY SIDE with ISS-0114 or ISS-0115 (app/returns/gstr3b.py).
   FROM ISS-0105, for whoever builds this:
   - Several registers of one month are put together now (app/returns/sales_registers.py). Item 6 d and e of its contract take a credit note off, but the day totals of item 4b (prove_one_register(), :57) still add it.

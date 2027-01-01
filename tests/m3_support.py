@@ -33,7 +33,9 @@ Interfaces (defined by Team 1 for M3; Team 3 builds them)
      (absent or null -> **422**, unless the user already is a client user, whose ``client_id`` is
      then kept; unknown or another firm's client -> **404**); this is also how a partner moves a
      client user to another client. Changing a client user to a staff role sets ``client_id`` to
-     null; a non-null ``client_id`` with a staff role -> **422**. A refused request changes
+     null; a non-null ``client_id`` with a staff role -> **422**. A change that takes the role of
+     partner from the firm's last partner -> **409**, whatever the new role, until somebody else has
+     been made a partner (the user's decision of 2026-12-11, ISS-0036). A refused request changes
      nothing (role and ``client_id`` as before, no ``user.role_changed`` audit event).
    - ``GET /api/users`` -> 200 list of all the firm's users, for a staff caller; what it says of each
      depends on the caller's role now (the user's decision of 2026-12-11, ISS-0033):
@@ -98,7 +100,8 @@ Interfaces (defined by Team 1 for M3; Team 3 builds them)
    <ICAI|CPA|TPB> --membership-number <n>`` (settings from the environment as for every command).
    Exit 0 and **one JSON object on stdout** ``{"tenant_id", "user_id", "token_id", "token"}``.
    Refused (non-zero exit, nothing created, no token printed) when the firm does not exist or
-   **already has a partner**. Audited as ``user.bootstrapped`` (no token in the audit data).
+   **has ever had a partner**, also if it has none now (the user's decision of 2026-12-11,
+   ISS-0036). Audited as ``user.bootstrapped`` (no token in the audit data).
 
 4. Compatibility with the M0-M2 tests (test-mode rule; no existing test changes its expectations):
    - On the pre-M3 endpoints (``/api/tasks*``, ``/api/clients/*``), a request **with**

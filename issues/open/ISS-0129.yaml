@@ -3,7 +3,12 @@ title: 'The file name in the content type of an upload is stored and shown unmas
 kind: bug
 milestone: M2
 failing_tests:
-- unit/test_documents.py::test_the_content_type_of_an_upload_brings_no_file_name
+- unit/test_documents.py::test_the_content_type_of_an_upload_brings_no_file_name[quoted]
+- unit/test_documents.py::test_the_content_type_of_an_upload_brings_no_file_name[bare]
+- unit/test_documents.py::test_the_content_type_of_an_upload_brings_no_file_name[percent-encoded]
+- unit/test_documents.py::test_the_content_type_of_an_upload_brings_no_file_name[no type]
+- unit/test_documents.py::test_the_content_type_of_an_upload_brings_no_file_name[in the type]
+- unit/test_documents.py::test_the_content_type_of_an_upload_brings_no_file_name[a long type and a name]
 expected: |
   CLAUDE.md, "Data protection", and the comment at this place in app/api.py: identifiers in the name "are masked here, once, so no listing, task payload or log can show them".
 actual: |
@@ -26,3 +31,9 @@ notes: |
   FOR THE FIXER, tried by the reviewer: keep what stands before the first ";" and mask it. What is stored already stays as it is; say so in the resolution.
 
   BUILT by fixer-90 (2027-01-01) in app/api.py: of the content type only what stands before the first ";" is kept, masked like the file name. Read by the orchestrator; what is stored already stays as it is.
+
+  FIXER-90 (2027-01-01, branch fix/ISS-0036-small-ones, 53b40f8): built. Only what stands before the first ";" is kept, masked like the name; application/octet-stream if nothing stands there. The answer, the list, Intake's task
+  and the audit log have that. Nothing in Lodgr reads the rest. A type that only the name made too long for its column is accepted now.
+  STORED ALREADY: stays as it is and is shown as before, in documents.content_type, in the payload of Intake's task and in the audit log. SELECT id FROM documents WHERE content_type LIKE '%;%' finds such uploads.
+  CHECKED: of 200,000 random types 193,163 were accepted before, and all of them are now; masking changes none of 106 real types. Ten wrong builds, each caught.
+  NOT PART OF IT: a document.received task queued by hand (POST /api/tasks) keeps file name and type as sent in its payload. No answer shows a payload. An intake by e-mail should go through the upload.

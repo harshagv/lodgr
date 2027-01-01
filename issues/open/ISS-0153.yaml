@@ -1,0 +1,24 @@
+id: ISS-0153
+title: 'A firm whose partners have no token that works has no way back into Lodgr: nobody can give them one, and the command line refuses because the firm has a partner'
+kind: feature
+milestone: M3
+failing_tests:
+- unit/test_identity.py::test_a_partner_without_a_token_gets_one_from_the_command_line
+expected: |
+  To be decided by the user. Proposed: a command on the host gives a partner whom it names a new token, printed once, and the audit log has it. It makes nobody a partner.
+actual: |
+  On 5a73d7e, a firm with one partner and one manager. The partner ends their last token (204). Then their requests are 401, the manager can neither issue a token for them nor change a role (403), and bootstrap-partner
+  says "already has a partner". The same if the token is lost, as it is shown only once. What is left is the database by hand. It was like this before ISS-0036.
+suspected_root_cause: |
+  Not built. app/identity.py issue_token() (:685) is called only by the API's token route and by bootstrap_partner().
+related:
+- ISS-0036
+- ISS-0130
+severity: low
+needs_human: true
+claimed_by: null
+attempts: []
+notes: |
+  Found by fixer-90 (2027-01-01) while looking for other ways to lose the last partner (ISS-0036). Two paths that Lodgr allows lead there: a partner steps down while the only other one has no token, and README's advice for one
+  person with two accounts (revoke the tokens of one).
+  needs_human: shall there be such a command? ADVICE: yes. Not advised: to refuse the end of a last token, because a stolen one must be revocable at once.

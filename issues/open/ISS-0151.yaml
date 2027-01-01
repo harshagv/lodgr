@@ -5,6 +5,10 @@ milestone: M3
 failing_tests:
 - tests/canaries/test_four_eyes.py::test_an_approval_by_who_holds_a_preparers_membership_lets_nothing_be_exported[False]
 - tests/canaries/test_four_eyes.py::test_an_approval_by_who_holds_a_preparers_membership_lets_nothing_be_exported[True]
+- unit/test_returns_workflow.py::test_an_approval_that_a_preparer_gave_before_an_update_lets_nothing_be_exported[another script-first export]
+- unit/test_returns_workflow.py::test_an_approval_that_a_preparer_gave_before_an_update_lets_nothing_be_exported[another script-exported before]
+- unit/test_returns_workflow.py::test_an_approval_stops_counting_once_one_membership_was_both_theirs[the approver]
+- unit/test_returns_workflow.py::test_an_approval_stops_counting_once_one_membership_was_both_theirs[a preparer]
 expected: |
   "The same body and number is the same person, however formatted" (CLAUDE.md, approval policy). What would be refused as an approval today does not let a return be exported.
 actual: |
@@ -31,3 +35,10 @@ notes: |
   THE TESTS do just that, for a return that was never exported and for one that was. What a second export answers then, 409, is in the contract too: tests/m3_support.py item 7, "Execute".
   A trial of the fix (three lines in export()) passes both, tests/scenarios/test_refused_sign_offs.py and unit/test_returns_workflow.py. ROUTE: fixer-90, with ISS-0036.
   The unit test should also cover what the API cannot make any more: an approval in the database by an account whose number is a preparer's in the digits of another script.
+
+  FIXER-90 (2027-01-01, branch fix/ISS-0036-small-ones, 5a73d7e): built as decided, directly after the valid approval is found and before documents, older computations and the dry run. 409, nothing exported, the state stays,
+  return.export_refused recorded; also for a further export. It holds in both directions: the approver is given a number that a preparer had, or a preparer the approver's. The approver's role today does not matter, nor who
+  else in the firm, or in another firm, has the number.
+  CHECKED: Team 1's two cases on both databases; a database made with 7c516e1, where one person prepared and approved with two accounts (exported by the base, 409 now, 201 after another manager's approval). 17 wrong builds,
+  each caught.
+  WHAT IS LEFT: the return still shows the approval as "valid" (not invalidated by a reopening). A membership changed in the very moment of the export is not seen: to lock the approver could end in a circle of three.

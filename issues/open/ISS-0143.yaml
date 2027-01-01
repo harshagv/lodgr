@@ -26,7 +26,7 @@ related:
 - ISS-0142
 severity: medium
 needs_human: false
-claimed_by: null
+claimed_by: fixer-87
 attempts: []
 notes: |
   Found by Team 1 with ISS-0105 (2026-12-31). Filed by the orchestrator from Team 1's text (2027-01-01). Not a duplicate: ISS-0126 is about what a draft did use.

@@ -32,7 +32,7 @@ related:
 - ISS-0143
 severity: medium
 needs_human: false
-claimed_by: null
+claimed_by: fixer-87
 attempts: []
 notes: |
   1 by two reviewers of ISS-0105 (2026-12-31), reproduced by Team 2, who added 2 (2027-01-01). Not a duplicate: ISS-0106 made the place for notes, ISS-0114 is about files that were not read.

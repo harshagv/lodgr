@@ -3,7 +3,15 @@ title: A partner can demote the firm's last partner, leaving no one to manage us
 kind: bug
 milestone: M3
 failing_tests:
-- unit/test_identity.py::test_the_last_partner_cannot_be_demoted
+- unit/test_identity.py::test_the_last_partner_cannot_be_demoted[sqlite]
+- unit/test_identity.py::test_a_partner_can_be_demoted_once_somebody_else_is_one[sqlite]
+- unit/test_identity.py::test_what_the_refusals_say_can_be_done_when_two_users_have_one_membership[sqlite-the last partner holds it]
+- unit/test_identity.py::test_what_the_refusals_say_can_be_done_when_two_users_have_one_membership[sqlite-the other one holds it]
+- unit/test_identity.py::test_a_firm_that_had_a_partner_gets_none_from_the_command_line[sqlite-command line]
+- unit/test_identity.py::test_a_firm_that_had_a_partner_gets_none_from_the_command_line[sqlite-added]
+- unit/test_identity.py::test_a_firm_that_had_a_partner_gets_none_from_the_command_line[sqlite-promoted]
+- unit/test_identity.py::test_a_firm_that_had_a_partner_gets_none_from_the_command_line[sqlite-an earlier version]
+- unit/test_identity_postgres.py::test_two_partners_who_step_down_at_the_same_moment_leave_one
 expected: |
   Policy to be decided by a human. The likely rule: PATCH /api/users/{id} that would leave the firm
   with no partner is refused (409, nothing changed, nothing audited as a role change), including
@@ -82,3 +90,11 @@ notes: |
 
   TEAM 2 (2027-01-01, main 8b0525d): the line of update_user in actual updated; the two of app/identity.py are right. Still READY for a fixer. app/identity.py is shared with ISS-0098 and ISS-0130, app/api.py with
   ISS-0117: not side by side with those.
+
+  FIXER-90 (2027-01-01, branch fix/ISS-0036-small-ones, 23dc7c4): built as decided on 2026-12-11.
+  - Taking the role from the last partner is 409, whoever asks and whatever the new role; nothing is changed or recorded. Two who step down at the same moment: the firm's row is locked after the user and before anything is
+    written, so the second sees what the first did. The docstring of app/identity.py has the order of the locks.
+  - bootstrap-partner refuses a firm that ever had a partner. No new column: every version has written the role a user begins with, and both roles of a change, into the audit log, in the same transaction.
+  CHECKED: a random check on PostgreSQL (60 s, 4,984 requests): no firm without a partner, no 500, nothing hangs; on the old code 23 times in 20 s. 17 wrong builds, each caught. The real command line on a firm that lost its
+  last partner with 7c516e1: refused; 7c516e1 itself made a new partner.
+  WHAT IS LEFT: a firm whose partners have no token that works has no way back (an issue of its own). A firm that lost its last partner earlier gets none from the command line: the cost of the decision.

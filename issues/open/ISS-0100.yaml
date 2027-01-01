@@ -4,6 +4,7 @@ kind: bug
 milestone: M1
 failing_tests:
 - unit/test_client_profile_postgres.py::test_two_first_profiles_at_the_same_moment_are_both_answered
+- unit/test_client_profile_postgres.py::test_a_profile_that_is_sent_again_while_another_replaces_it_stays
 expected: |
   PUT /api/clients/{client_id}/profile "replaces the whole profile" (README), so of two that come together the later one stays and both are 200, as on SQLite and as
   for a client that has a profile already.
@@ -36,3 +37,9 @@ notes: |
 
   TEAM 2 (2027-01-01, main 8b0525d): tried again on PostgreSQL with 25 clients: one of the two is 500 for 24 of them. The line reference is updated. READY. Not side by side with ISS-0117, ISS-0129 or ISS-0131
   (app/api.py).
+
+  FIXER-90 (2027-01-01, branch fix/ISS-0036-small-ones, 01503fd): built as Team 2 tried it. The client's row is locked before the profile is looked for; the second waits and replaces the first's.
+  MORE THAN THE ISSUE SAYS: a client that had a profile was not safe either. If one person replaced it while another sent what was stored before, the second found nothing to change: both 200, the log named the second as the
+  last, and the first one's profile stayed. 15 of 60 clients on the old code, none now.
+  CHECKED on PostgreSQL through a real server, 60 first profiles sent twice at once: 50 of 120 answers were 500, now all are 200. Eight wrong builds, each caught. A draft being recorded locks the client first too, so nobody
+  waits in a circle (a test). WHAT IS LEFT: nothing known.
