@@ -109,7 +109,7 @@ from app.models import (
     utcnow,
 )
 from app.returns import service
-from app.returns.content import FigureStatus, NotHandSet, PreparerEntry, ReturnContent
+from app.returns.content import FigureStatus, NotHandSet, PreparerEntry, ReturnContent, short_version
 from app.returns.export import ReturnExport, build_export
 from app.returns.service import ReturnState
 from app.schemas import FigureEdit, Outcome
@@ -568,7 +568,7 @@ _FILENAME_UNSAFE = re.compile(r"[^A-Za-z0-9._-]+")
 
 def export_filename(ret: Return, version: str, fmt: ExportFormat) -> str:
     """A download name made only of the form, period and version (no client name or identifier)."""
-    stem = f"{ret.form}_{ret.period_start.isoformat()}_{ret.period_end.isoformat()}_{version[:12]}"
+    stem = f"{ret.form}_{ret.period_start.isoformat()}_{ret.period_end.isoformat()}_{short_version(version)}"
     return f"{_FILENAME_UNSAFE.sub('-', stem)}.{fmt}"
 
 

@@ -55,6 +55,12 @@ def version_of(content: dict[str, Any]) -> str:
     return hashlib.sha256(canonical_json(content).encode("utf-8")).hexdigest()
 
 
+def short_version(version: str) -> str:
+    """The first twelve characters of ``version``, as a text or the name of a file shows them: joined to a "v". By themselves,
+    :mod:`app.masking` takes those of about one version in 3,500 for an Aadhaar number (ISS-0154)."""
+    return f"v{version[:12]}"
+
+
 class FigureStatus(StrEnum):
     COMPUTED = "computed"  # amount == computed_amount
     EDITED = "edited"  # a user changed a computed figure (ISS-0027)

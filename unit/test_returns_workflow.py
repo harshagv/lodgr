@@ -14,6 +14,7 @@ import json
 from collections.abc import Iterator
 from datetime import UTC, date, datetime
 from decimal import Decimal
+from itertools import count
 from typing import Any
 
 import httpx
@@ -26,6 +27,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from app import identity, queue
 from app.config import Settings
 from app.identity import MembershipBody, Role
+from app.masking import mask_text
 from app.models import (
     AuditEvent,
     Return,
@@ -304,6 +306,30 @@ def flow(api: TestClient, factory: sessionmaker[Session], settings: Settings, fo
 def _audit(factory: sessionmaker[Session], action: str) -> list[AuditEvent]:
     with factory() as s:
         return list(s.scalars(select(AuditEvent).where(AuditEvent.action == action).order_by(AuditEvent.seq)))
+
+
+def _cess_of_a_version_that_looks_like_a_number(content: dict[str, Any]) -> str:
+    """What the cess of ``content``, which is 1.00, has to be for a version whose first twelve characters are masked."""
+    text = canonical_json(content)
+    amounts = (f"{rupees}.00" for rupees in count(2))
+    drafts = ((a, hashlib.sha256(text.replace('"1.00"', f'"{a}"').encode()).hexdigest()) for a in amounts)
+    return next(amount for amount, version in drafts if mask_text(version[:12]) != version[:12])
+
+
+def test_the_short_version_of_a_return_is_never_masked(
+    flow: Flow, form: TwoFigureForm, factory: sessionmaker[Session], settings: Settings
+) -> None:
+    """One version in some 3,500 begins with twelve digits that pass for an Aadhaar number (ISS-0154). This is one."""
+    form.cess = "1.00"
+    _draft(factory, settings, flow.preparer)
+    form.cess = _cess_of_a_version_that_looks_like_a_number(flow.get()["content"])
+    summary = _draft(factory, settings, flow.preparer)["summary"]
+    version = flow.get()["version"]
+    assert mask_text(version[:12]) == f"{'•' * 8}{version[8:12]}"
+    assert summary.endswith(f" Recorded as a new version (v{version[:12]}).")
+    with factory() as s:
+        name = workflow.export_filename(s.scalars(select(Return)).one(), version, "json")
+    assert version[:12] in mask_text(f"Filed {name}, which has a wrong figure.")
 
 
 def test_an_edit_is_a_new_version_by_the_editor(flow: Flow, factory: sessionmaker[Session]) -> None:
@@ -1239,7 +1265,7 @@ def test_the_export_is_the_dry_runs_bytes_recorded_and_never_a_submission(
         "format": "json",
     }
     assert record["exported_by"] == manager_id
-    assert record["filename"] == f"GSTR-3B_2026-09-01_2026-09-30_{approved.version[:12]}.json"
+    assert record["filename"] == f"GSTR-3B_2026-09-01_2026-09-30_v{approved.version[:12]}.json"
     file = _content(flow, record["export_id"])
     assert file.status_code == 200 and file.content == built.json_bytes()
     assert json.loads(file.content)["submitted_to_portal"] is False

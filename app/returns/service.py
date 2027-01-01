@@ -74,6 +74,7 @@ from app.returns.content import (
     ReturnContent,
     canonical_json,
     period_text,
+    short_version,
     version_of,
 )
 from app.returns.later_documents import later_documents
@@ -298,7 +299,7 @@ def record_draft(session: Session, task: Task, draft: DraftReturn) -> AgentResul
     recorded = "a new return" if created else ("a new version" if new_version else "an unchanged version")
     return AgentResult(
         outcome=draft.outcome,
-        summary=f"{draft.summary} Recorded as {recorded} ({version[:12]}).",
+        summary=f"{draft.summary} Recorded as {recorded} ({short_version(version)}).",
         data={
             "return_id": ret.id,
             "version": version,
