@@ -17,7 +17,7 @@ related:
 - ISS-0082
 severity: low
 needs_human: false
-claimed_by: null
+claimed_by: fixer-94
 attempts: []
 notes: |
   Found by fixer-88 (2027-01-01) while trying ISS-0127, tried again by the orchestrator. SEVERITY low: wording, nothing is hidden that the data do not have.

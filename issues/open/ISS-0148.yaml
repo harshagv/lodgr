@@ -21,7 +21,7 @@ related:
 - ISS-0118
 severity: medium
 needs_human: false
-claimed_by: null
+claimed_by: fixer-95
 attempts: []
 notes: |
   Found by fixer-84 with ISS-0118 (2027-01-01), measured again by the orchestrator. Not a duplicate: ISS-0117 is about the API's bodies, ISS-0111 about many statements.

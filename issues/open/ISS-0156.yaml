@@ -19,7 +19,7 @@ related:
 - ISS-0146
 severity: low
 needs_human: false
-claimed_by: null
+claimed_by: fixer-95
 attempts: []
 notes: |
   Found by fixer-89 (2027-01-01) with ISS-0122, tried again by the orchestrator on the function: 125,057 characters between the marks is a sales register, 134,757 is none.

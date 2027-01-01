@@ -30,7 +30,7 @@ related:
 - ISS-0114
 severity: low
 needs_human: false
-claimed_by: null
+claimed_by: fixer-96
 attempts: []
 notes: |
   1 was named by fixer-57 in ISS-0039, 2 found by Team 2 (2026-12-25). Not a duplicate: no other issue is about the site.
