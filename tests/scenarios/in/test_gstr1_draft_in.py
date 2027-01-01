@@ -199,7 +199,7 @@ register does not show where a line belongs, the tables it may belong to have no
     | ``total_is_not_the_sum`` (test_register_totals_in.py) | has it, with the lines of the sales registers |
     | ``dates_look_wrong`` (test_register_dates_in.py) | has it, with the lines of the sales registers |
     | more than 200 sales registers (test_sales_registers_in.py item 13) | has no figure, ``missing`` is ``limit.sales_registers``, and the summary says how many there are and what to do |
-    | ``made_from`` (test_made_from_in.py) | has the key ``sales_register``, as the GSTR-3B has it, and no other |
+    | ``made_from`` (test_made_from_in.py) | has the key ``sales_register``, as the GSTR-3B has it, and no other; also while an unclear line leaves tables empty |
     | ``later_documents`` (tests/scenarios/test_documents_after_the_draft.py) | lists sales registers and files of no known kind, no purchase register and no GSTR-2B |
     | ``drafted_without_figure`` (tests/scenarios/test_drafted_without_figure.py) | never has it: nobody enters a figure here, so an empty table stops the return as long as it is empty, and ``missing`` says why |
 
@@ -932,8 +932,9 @@ def test_the_number_of_a_document(harness: Harness) -> None:
 
 def test_twelve_digits_that_begin_with_the_year(harness: Harness) -> None:
     """Item 7. Each of these numbers but one has the check digit of an Aadhaar number, by Verhoeff's method. 202609010007 is the number of
-    an invoice of September 2026, in the return and in the exported file as the register has it. With any other year, in groups or with
-    something before it, it is refused. In January 2027 the year is 2027, for a credit note too, whatever its invoice's number was.
+    an invoice of September 2026, in the return and in the exported file as the register has it. With any other year, with the year in the
+    middle, in groups, or with something before or behind it, it is refused. In January 2027 the year is 2027, for a credit note too,
+    whatever its invoice's number was.
 
     Source: the user's decision of 2027-01-02, point 2; CGST Rules, rule 46(b)."""
     filers, number = Filers(harness), "202609010007"
@@ -957,10 +958,12 @@ def test_twelve_digits_that_begin_with_the_year(harness: Harness) -> None:
         "202509010006",
         "202709010008",
         "234567890124",
+        "312026000121",  # shop 31, 2026, number 121
         "2026-0901-0007",
         "20260901-0007",
         "INV/202609010007",
         "A/C-202609010007",
+        "202609010007/A",
     )
     cases: dict[str, tuple[list[str], dict[str, str], list[str]]] = {
         text: ([sale(FIRM, text, "100.00", half="9.00")], {"document_number": "2"}, ["4A"])
@@ -1252,8 +1255,8 @@ def test_more_than_two_hundred_registers(harness: Harness) -> None:
 def test_gstr1_says_the_same_as_gstr3b(harness: Harness) -> None:
     """Items 2 and 10: both returns of a month, drafted from the same files, say the same. To the paisa where the registers
     fit; with the same names in ``missing``, the same findings and the same notes about registers where they do not fit, where
-    one cannot be read, and where there is none. What they say that they were made from is the same too (item 11). (Their red
-    flags are in test_gstr1_flags_in.py.)
+    one cannot be read, and where there is none. What they say that they were made from is the same too (item 11), also where a wrong
+    GSTIN of a customer leaves tables of the GSTR-1 empty. (Their red flags are in test_gstr1_flags_in.py.)
 
     Source: GSTN FAQs on GSTR-3B, question 6, as quoted in packs/in/gst/gstr3b_tables/table_3_1_a.yaml."""
     filers = Filers(harness)
@@ -1287,6 +1290,15 @@ def test_gstr1_says_the_same_as_gstr3b(harness: Harness) -> None:
         assert flagged_fields(one.ret) in ([], ["4A.taxable_value"]), name
         assert "rows" not in three.ret["content"], "only a GSTR-1 has rows"
     assert wrong == {}
+
+    unclear = {name: content.replace(b"29ZZZCB1010K1ZB", b"NA") for name, content in SHOPS.items()}
+    firm = filers.client(unclear)
+    one, three = (filers.drafted(firm, {}, form=form) for form in ("GSTR-1", "GSTR-3B"))
+    empty, taxed = one.empty_tables(), three.amounts["3.1(a).taxable_value"]
+    assert (empty, taxed) == (["4A", "5", "7A", "7B"], "312345.60")
+    registers = one.ret["made_from"]["sales_register"]
+    assert registers == three.ret["made_from"]["sales_register"]
+    assert [x["counted_on_another"] is not None for x in registers["files"]] == [False, False, True]
 
 
 def test_a_withdrawn_register(harness: Harness) -> None:

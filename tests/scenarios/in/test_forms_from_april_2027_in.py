@@ -27,7 +27,7 @@ Rules (Team 1, 2027-01-02)
    rows. Nothing is worked out by the rules that have ended, and no line of a register is named as wrong: there is nothing to correct.
 3. **The draft says why.** The summary of its task says in one sentence that it is for want of rules, and up to which month Lodgr has them; for a
    period before the first one, from which month on (April 2026). It says that the return has to be made on the GST portal. It does not tell to
-   upload, correct or withdraw a file, as that changes nothing.
+   upload, correct or withdraw a file, as that changes nothing. A return for which there are rules says nothing of it.
 4. **The due dates go on** (tests/rules/in/gstr1.yaml and gstr3b.yaml): these returns have to be filed all the same, so the calendar has them.
 
 What stays as it is: amounts can be entered by hand into an empty GSTR-3B (tests/m3_support.py item 7), with the red flag ``drafted_without_figure``
@@ -82,6 +82,13 @@ def says_why(summary: str, month: str) -> None:
     assert not re.search(r"\b(upload|correct|withdr)", summary, re.IGNORECASE), summary
 
 
+def says_nothing_of_it(summary: str) -> None:
+    """Rule 3, for a return with figures: no sentence has the rules and one of the two months."""
+    for text in re.split(r"(?<=\.)\s+", summary):
+        found = [re.search(words, text, re.IGNORECASE) for words in (r"\brules?\b", f"{ENDED}|{BEGAN}")]
+        assert not all(found), summary
+
+
 def test_a_gstr3b_has_figures_up_to_march_2027(harness: Harness) -> None:
     """Golden: in-gstr3b-2026-09, dated in 2027. Rules 1 and 2: in March 2027 all 24 figures are those of the golden draft. In April, and in the
     quarter from April to June, the same documents give none, and every table rule is missing."""
@@ -90,6 +97,7 @@ def test_a_gstr3b_has_figures_up_to_march_2027(harness: Harness) -> None:
     got = filers.drafted(filers.client(documents(3)), {}, "GSTR-3B", MARCH)
     assert got.amounts == {f["field"]: f["amount"] for f in expected["figures"]}
     assert (got.task["outcome"], got.ret["missing"]) == ("ok", [])
+    says_nothing_of_it(got.summary)
     april = filers.client(documents(4))
     for period in (APRIL, APRIL_TO_JUNE):
         got = filers.drafted(april, {}, "GSTR-3B", period)
@@ -123,6 +131,7 @@ def test_a_gstr1_has_figures_up_to_march_2027(harness: Harness) -> None:
         }
         for r in expected["rows"]
     ]
+    says_nothing_of_it(got.summary)
     wrong = sale("NA", "N/1", "100.00", half="9.00", day="05-04-2027") + "\n"
     april = filers.client({REGISTER: moved(golden_register(REGISTER), 4) + wrong.encode()})
     got = filers.drafted(april, {}, period=APRIL)

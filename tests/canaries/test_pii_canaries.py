@@ -169,8 +169,8 @@ def test_agent_summary_shown_through_the_api_is_masked_everywhere(canary: Harnes
     """Source: CLAUDE.md "Human-in-the-loop and safety", data protection (PAN, Aadhaar, TFN and bank
     numbers masked in the UI) and "Canary tests". An agent's summary quoting identifiers must not
     appear unmasked anywhere in GET /api/tasks/{id}, which is what the UI shows: neither in
-    ``summary`` nor in the stored result's copy, ``result.summary``. ``result.data`` is excluded:
-    whether structured data may carry identifiers is a pending human decision."""
+    ``summary`` nor in the stored result's copy, ``result.summary``. What holds for the details of a
+    task, ``result.data``, is in test_task_details.py (the user's decision of 2027-01-02)."""
     r = canary.submit(
         FIRM,
         "document.received",

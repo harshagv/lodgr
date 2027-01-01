@@ -28,8 +28,8 @@ tests/scenarios/in/test_itc_match_in.py), and ``register_findings`` of the draft
 (tests/scenarios/in/test_sales_registers_in.py; the GSTR-1 in test_gstr1_rows.py).
 
 What it costs: some numbers that are none are masked too. By their check digits one of ten numbers with twelve digits could be an Aadhaar number,
-and one of eleven with nine digits a TFN. No figure depends on it. That is so for twelve digits that begin with the year as well, though a GSTR-1
-takes them over (item 7 of tests/scenarios/in/test_gstr1_draft_in.py): there the form needs the number, here the line says which one it is.
+and one of eleven with nine digits a TFN. No figure depends on it. That is so for the twelve digits that a GSTR-1 takes over as well (item 7 of
+tests/scenarios/in/test_gstr1_draft_in.py): there the form needs the number, here the line says which one it is.
 
 NOT COVERED: a GSTIN, which has the PAN of its holder in it, is public and is how a supplier is found; it stays. Results that were stored before
 this was built: they keep what they have, and the match or the draft can be run again.
@@ -274,9 +274,8 @@ def test_an_identifier_on_registers_that_do_not_fit(harness: Harness, logged: io
             for firm, task in zip(firms, (plain, mine), strict=True)
         ]
         found[what] = list(numbers_shown(findings[1], findings[0]))
-        assert [x["finding"] for x in findings[1]] == ["document_differs"] and len(
-            findings[1][0]["lineage"]
-        ) == 2
+        (finding,) = findings[1]
+        assert (finding["finding"], len(finding["lineage"])) == ("document_differs", 2)
         assert leaks(task=mine) == {}
     assert found == {"match": [("document_number", "N-02")], "draft": [("document_number", "N-02")]}
     assert leaks(log=logged.getvalue(), audit_log=audit_text(harness)) == {}
@@ -288,20 +287,26 @@ def test_an_identifier_on_registers_that_do_not_fit(harness: Harness, logged: io
 def test_an_identifier_written_differently_on_two_sales_registers(
     harness: Harness, logged: io.StringIO
 ) -> None:
-    """A GSTR-3B from two registers that have the same documents, one with its numbers in small letters. The finding shows how each register
-    writes them, masked. A text that is longer than a number can be is cut short, and no part of an identity number is left where it is cut."""
+    """A GSTR-3B from two registers that have the same two documents, one with their numbers in small letters. The finding shows how each register
+    writes them, masked. Two other shops have a sale each, whose numbers look alike once they are masked: they are two, and both count. A text
+    that is longer than a number can be is cut short, and no part of an identity number is left where it is cut."""
     filers = Filers(harness)
-    lines = [sale(FIRM, number, "100.00", half="9.00") for number in ("N-09", "N-12")]
-    files = {
-        "one.csv": register(*lines),
-        "two.csv": register(*(line.replace("N-09", "n-09").replace("N-12", "n-12") for line in lines)),
-    }
+    one, two = (
+        register(*(sale(FIRM, number, "100.00", half="9.00") for number in numbers))
+        for numbers in (("N-09", "N-12"), ("n-09", "n-12"))
+    )
+    shops = [
+        register(sale(FIRM, "N-02", "300.00", half="27.00")),
+        register(sale(FIRM, "N-03", "400.00", half="36.00")),
+    ]
+    files = {"one.csv": one, "two.csv": two, "three.csv": shops[0], "four.csv": shops[1]}
     plain_firm, firm = filers.client(files), filers.client(with_identities(files))
     plain, mine = (filers.drafted(x, files, "GSTR-3B") for x in (plain_firm, firm))
     findings = [by_file(got.firm, got.task["result"]["data"]["register_findings"]) for got in (plain, mine)]
     shown = list(numbers_shown(findings[1], findings[0]))
     assert shown == [("documents.register", number) for number in ("N-09", "n-09", "N-12", "n-12")], findings
     assert (mine.task["outcome"], mine.amounts) == (plain.task["outcome"], plain.amounts)
+    assert mine.amounts["3.1(a).taxable_value"] == "900.00"
 
     long = [sale(FIRM, f"{letter * 55}-{AADHAAR}", "100.00", half="9.00") for letter in "Ll"]
     got = filers.drafted(
