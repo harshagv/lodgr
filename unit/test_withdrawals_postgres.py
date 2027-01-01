@@ -1,6 +1,7 @@
 """Withdrawing a document against everything that can run beside it, on real PostgreSQL (ISS-0062): a
 second withdrawal, a role change, a draft or a classification being recorded, and the steps it stops: a
-review, an approval, an export and another export (ISS-0064). Each pair overlaps for certain
+review, an approval, an export and another export (ISS-0064), which do not get past a withdrawal that waits
+(ISS-0074). Each pair overlaps for certain
 (test_returns_postgres's harness: the second waits for a lock the first holds), both orders are tried, and
 neither may deadlock, lose a flag or break the audit chain. Revocation and demotion against the real route
 are cases of test_identity_postgres.
@@ -16,6 +17,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select, text
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 from test_returns_postgres import (  # noqa: F401 - ``pg`` and ``team`` are fixtures
     CESS,
@@ -31,7 +33,7 @@ from test_returns_postgres import (  # noqa: F401 - ``pg`` and ``team`` are fixt
     pg,
     team,
 )
-from test_returns_workflow import OTHER, _auth
+from test_returns_workflow import OTHER, PAYLOAD, _auth
 from test_withdrawals import BANK, NEW_TABLES, before_iss_0062
 
 from app import identity, queue, withdrawals
@@ -196,7 +198,7 @@ def test_a_withdrawal_and_a_step_on_a_return_that_used_the_document_both_commit(
     pg.chain_ok()
 
 
-# -- the steps a withdrawal stops (workflow._require_no_withdrawn_document, FOR SHARE) -------------
+# -- the steps a withdrawal stops (workflow._require_no_withdrawn_document, FOR NO KEY UPDATE) -----
 
 _STEPS = {
     "review": "return.review_requested",
@@ -285,6 +287,73 @@ def test_a_withdrawal_and_a_step_it_stops_come_one_after_the_other(
     pg.chain_ok()
 
 
+@pytest.mark.parametrize("step", list(_STEPS))
+def test_a_waiting_withdrawal_is_not_overtaken_by_a_later_step(
+    pg: PG,  # noqa: F811
+    team: dict[str, str],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    step: str,
+) -> None:
+    """Two returns used the document (ISS-0074). A step on the first has it, the withdrawal waits, and only then comes
+    a step on the second. It waits behind the withdrawal and is refused. Were it let in, others could come before it
+    ends, and the withdrawal would wait for as long as they do."""
+    august = {**PAYLOAD, "period_start": "2026-08-01", "period_end": "2026-08-31"}
+    other_return = pg.draft(team["preparer"], august)
+    _store(pg)
+    act, later = (_step(pg, {**team, "return": ret}, step) for ret in (team["return"], other_return))
+    steps, signed = pg.actions(_STEPS[step]), _signed(pg)
+    state = pg.ret(other_return).state
+
+    _pause_after_asking(pg, monkeypatch)
+    pg.pauses.add("A:asked")
+    stepped = Racer("A", lambda: pg.tx(act))
+    pg.pauses.reached("A:asked")
+    withdrawal = Racer("W", _withdraw(pg, team["partner"]))
+    assert _waits_for_a_lock(pg.engine, withdrawal), OVERLAP
+    overtaking = Racer("B", lambda: pg.tx(later))
+    assert _waits_for_a_lock(pg.engine, overtaking, count=2), "the later step got past the withdrawal"
+    pg.pauses.go("A:asked")
+
+    assert stepped.done().error is None and withdrawal.done().error is None
+    refused = overtaking.done().error
+    assert isinstance(refused, workflow.Conflict) and f"withdrawn ({DOC})" in str(refused)
+    assert pg.actions(_STEPS[step], "document.withdrawn") == [*steps, _STEPS[step], "document.withdrawn"]
+    assert sum(_signed(pg)) == sum(signed) + (step != "review")
+    assert pg.ret(other_return).state == state
+    pg.chain_ok()
+
+
+@pytest.mark.parametrize("action", [*_STEPS, "withdraw"])
+def test_who_has_a_document_wants_nothing_that_a_draft_has(
+    pg: PG,  # noqa: F811
+    team: dict[str, str],  # noqa: F811
+    action: str,
+) -> None:
+    """A draft that waits for a return has its task and the client, and a step that has this return may wait for a
+    document. If whoever has the document then wanted one of the two, if only for a foreign key, the three would wait
+    in a circle. Here all is written and nothing is committed."""
+    _store(pg)
+    act: Callable[[], Any]
+    if action == "withdraw":
+        act = _withdraw(pg, team["manager"])
+    else:
+        step = _step(pg, team, action)
+
+        def act() -> Any:
+            return pg.tx(step)
+
+    pg.pauses.add("A:held")
+    acting = Racer("A", act)
+    pg.pauses.reached("A:held")
+    with pg.engine.connect() as draft:
+        for table in ("clients", "tasks"):
+            assert draft.execute(text(f"SELECT id FROM {table} FOR UPDATE NOWAIT")).all()  # noqa: S608
+        with pytest.raises(OperationalError, match="could not obtain lock"):  # and it does have the document
+            draft.execute(text("SELECT id FROM documents FOR UPDATE NOWAIT"))
+    pg.pauses.go("A:held")
+    assert acting.done().error is None
+
+
 def test_a_step_sees_a_withdrawal_committed_since_its_own_session_last_looked(
     pg: PG,  # noqa: F811
     team: dict[str, str],  # noqa: F811
@@ -304,8 +373,9 @@ def test_a_step_sees_a_withdrawal_committed_since_its_own_session_last_looked(
 def test_a_step_locks_the_documents_of_its_version_by_id(
     pg: PG,  # noqa: F811
     team: dict[str, str],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Stored the other way round. While the step waits for the first, the second is still free."""
+    """Stored the other way round. While the step waits for the first, the second is still free; then it has both."""
     second = _store(pg, "doc-2")
     _store(pg)
     act = _step(pg, team, "approve")
@@ -321,6 +391,13 @@ def test_a_step_locks_the_documents_of_its_version_by_id(
         assert _waits_for_a_lock(pg.engine, stepped), OVERLAP
         with pg.factory.begin() as s:
             s.execute(row(second).with_for_update(nowait=True)).one()
+        _pause_after_asking(pg, monkeypatch)
+        pg.pauses.add("A:asked")
+    pg.pauses.reached("A:asked")
+    with pg.factory.begin() as s:
+        free = select(Document.id).with_for_update(skip_locked=True)
+        assert s.scalars(free).all() == []
+    pg.pauses.go("A:asked")
     assert stepped.done().error is None
 
 

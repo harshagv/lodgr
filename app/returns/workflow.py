@@ -29,8 +29,9 @@ prepare -> **dry run** -> **review** -> **approve** -> **execute = export**.
   the document was only why figures are unknown, entering those by hand is enough (``withdrawals.after_edit``).
   Asked after who asks, which return, its state, version and approval, and before the dry run, unknown
   figures and red flags, which it would be no use to put right. The rows of the version's documents
-  are share-locked first (PostgreSQL ``FOR SHARE``), so a withdrawal at the same moment either came
-  before the step and is seen, or waits for it. Edits, dry runs and reopening are not refused.
+  are locked first (PostgreSQL ``FOR NO KEY UPDATE``), so a withdrawal at the same moment either came
+  before the step and is seen, or waits for it, but not for steps that come later (ISS-0074). Edits, dry
+  runs and reopening are not refused.
 - **Older computations** (ISS-0081; tests/scenarios/test_results_of_older_logic.py item 4): a return whose
   current version was made by a computation that has been corrected since, or by one that is not on record
   (``computations.return_is_older``, the flag every read shows), is refused the same steps. Asked next, so

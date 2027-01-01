@@ -14,14 +14,29 @@ the second line.
 
 **A return that used a withdrawn document goes no further** (ISS-0064): app.returns.workflow refuses its
 review, approval and export while :func:`check_return` finds one. Such a step locks the return, the
-user's row shared, the rows of all documents the version rests on shared (:func:`lock_documents`), then the
+user's row shared, the rows of all documents the version rests on (:func:`lock_documents`), then the
 audit chain. So it and a withdrawal of one of them come one after the other, and in that order in the log.
-No cycle is possible: of these locks, whoever holds a document's row waits only for a later document (a
-step; by id), for a user's row shared (a withdrawal) or for the audit chain (both, and Intake's
-classification, which updates the document's row). Whoever holds a user's row exclusively (a role change)
-or the audit chain never waits for a document or a return, and one who only waits for a user's row does not
-hold up those who share it. Edits, reopenings and drafts being recorded, which lock the return first too,
-touch no document's row.
+
+A step takes the lock of a withdrawal on them, FOR NO KEY UPDATE, though it only reads them (ISS-0074). So
+all who want a document queue for it, and a withdrawal waits for the steps that came before it, not for
+later ones (one that asks in the very moment when the row comes free may still pass). A shared lock is
+granted past a withdrawal that waits: while somebody exported four returns of one register without a pause,
+one of them always had it. The price is that steps on returns that share a document come one after the
+other. They did so before too, for the audit chain, which each holds to its end.
+
+No cycle is possible. Of these locks, whoever holds a document's row waits only for
+
+- a later document: a step takes all of its own in one go, by id. A withdrawal and Intake's classification,
+  which updates the document's row, take one and no other;
+- a user's row shared (a withdrawal);
+- the audit chain.
+
+Whoever holds the audit chain waits for none of them. Whoever holds a user's row exclusively (a role change)
+never waits for a document or a return, and one who only waits for a user's row does not hold up those who
+share it. Edits, reopenings and drafts being recorded, which lock the return first too, touch no document's
+row. But a draft holds its task and the client while it waits for a return, and who has that return may wait
+for a document. So what a step writes once it has its documents refers to neither: a foreign key would wait
+for the draft, and close a circle.
 
 **What a result used.** The documents a figure of it rests on, or that are the reason it has none:
 
@@ -399,13 +414,15 @@ def check_return(session: Session, ret: Return) -> SourceCheck:
 
 def lock_documents(session: Session, ret: Return) -> None:
     """PostgreSQL: keep every document the current version of ``ret`` rests on from being withdrawn until
-    the caller's transaction ends, waiting for a withdrawal under way. The caller holds the return's lock
-    and its user's row, and has not touched the audit chain (module docstring, Locks).
+    the caller's transaction ends, waiting for a withdrawal under way or one that waits itself. The caller
+    holds the return's lock and its user's row, and has not touched the audit chain (module docstring, Locks).
 
-    FOR SHARE, because FOR KEY SHARE lets a withdrawal's FOR NO KEY UPDATE pass. In id order, so that all
-    who lock several do it in one order. :func:`check_return` asked after this sees a withdrawal this waited
-    for: connections run at READ COMMITTED, where each statement sees what was committed before it began
-    (at REPEATABLE READ it would not), and it reads columns, never an object the session has cached.
+    FOR NO KEY UPDATE, as a withdrawal takes it, so that whoever comes later waits behind it: FOR SHARE is
+    granted past a withdrawal that waits (ISS-0074), and FOR KEY SHARE would let one pass that has the row.
+    In id order, so that all who lock several do it in one order, and of two steps with the same documents
+    only one waits for the other. :func:`check_return` asked after this sees a withdrawal this waited for:
+    connections run at READ COMMITTED, where each statement sees what was committed before it began (at
+    REPEATABLE READ it would not), and it reads columns, never an object the session has cached.
     SQLite needs no lock: BEGIN IMMEDIATE lets no other transaction write."""
     if not is_postgres(session):
         return
@@ -418,7 +435,7 @@ def lock_documents(session: Session, ret: Return) -> None:
             Document.client_id == ret.client_id,
         )
         .order_by(Document.id)
-        .with_for_update(read=True)
+        .with_for_update(key_share=True)
     ).all()
 
 
