@@ -127,7 +127,7 @@ def read_sales_register(raw: bytes, document_id: str, own_gstin: str | None = No
             )
     except (UnicodeDecodeError, csv.Error) as fault:
         if cell_too_long(fault):
-            refuse_long_cell(text, end + 1, reader.line_num)
+            refuse_long_cell(text, end + 1)
         raise UnreadableDocument("the file is not a well-formed UTF-8 CSV") from None
     for i in totals.off((line.document_type, line.customer, line.compared_number) for line in lines):
         lines[i] = replace(lines[i], total_off=True)

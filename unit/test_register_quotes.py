@@ -10,6 +10,7 @@ from __future__ import annotations
 import csv
 import io
 import re
+import tracemalloc
 import uuid
 from collections.abc import Callable, Sequence
 from datetime import date
@@ -323,10 +324,12 @@ def test_the_same_is_said_of_marks_that_are_just_near_enough(register: str) -> N
 @pytest.mark.parametrize("end", ENDS, ids=["lf", "crlf", "cr"])
 @pytest.mark.parametrize("register", HEADERS)
 def test_of_marks_far_apart_too_the_line_is_that_of_the_cell(register: str, end: str) -> None:
-    """An address over three lines stands before them in the row, or in a row before it, and an empty line before all."""
+    """An address over three lines stands before them in the row, or in a row before it, and an empty line before all. Or one
+    over 9,000 lines."""
     address, name = f'"ZZZ Kabini,{end}12, 4th Cross,{end}Peenya"', name_of(register)
     for cells, line in (
         ({(3, name): address}, 5),
+        ({(3, name): '"' + f"Peenya,{end}" * 9_000 + '"'}, 9_003),
         ({(2, name): address}, 5),
         ({(2, name): address, (3, name): address}, 7),
     ):
@@ -365,9 +368,28 @@ def test_a_cell_that_is_long_without_a_hidden_line(register: str) -> None:
         {(3, name): "x" * (LONGEST + 1)},
         {(3, name): lines},
         {(3, name): "ZZZ Kabini,\nPeenya", (3, "Total"): "1" * (LONGEST + 1)},
+        {(3, name): "ZZZ Kabini, Invoice, Peenya", (3, "Total"): "1" * (LONGEST + 1)},  # all on one line
     ):
         said = refused(register, as_it_should_be(typed(table, cells)))
         assert said == "line 3: a cell of the row that begins there is longer than Lodgr reads"
+
+
+def peak(what: Callable[[], object]) -> int:
+    """The most memory that it takes at a time."""
+    tracemalloc.start()
+    try:
+        what()
+        return tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+
+
+@pytest.mark.parametrize("register", HEADERS)
+def test_of_the_row_with_such_a_cell_only_the_beginning_is_read_again(register: str) -> None:
+    """Somebody can put millions of cells before it. Read again as a whole it takes 1.8 times the memory that Intake needs."""
+    row = '"1\n2",' + "xy," * 300_000 + '"' + "x\n" * LONGEST + '"\n'
+    raw = as_typed([list(HEADERS[register])]) + row.encode()
+    assert peak(lambda: refused(register, raw)) < 1.4 * peak(lambda: classify(raw))
 
 
 @pytest.mark.parametrize(

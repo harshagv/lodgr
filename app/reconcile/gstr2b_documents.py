@@ -234,14 +234,19 @@ def refuse_hidden_lines(row: list[str], line: int) -> None:
             line += len(inside) - 1
 
 
-def refuse_long_cell(text: io.StringIO, line: int, last: int) -> NoReturn:
-    """Refuse a register with a cell that is longer than ``csv`` reads (``cell_too_long``). Its row begins on ``line`` of the file
-    ``text``, and on line ``last`` the cell became too long.
+def refuse_long_cell(text: io.StringIO, line: int) -> NoReturn:
+    """Refuse a register with a cell that is longer than ``csv`` reads (``cell_too_long``), in the row that begins on ``line`` of
+    the file ``text``.
 
-    Mostly two stray quotation marks are that far apart. Then what was read of the row has hidden lines in it, and the line that
-    is named is the one that would be if the second mark were nearer. For any other cell it is that of the row."""
+    Mostly two stray quotation marks are that far apart. Then the row has lines hidden in it, and the line that is named is the
+    one that would be if the second mark were nearer. For any other cell it is that of the row. Only the beginning of the row is
+    read again, as much as one cell may have: that tells the line, and before the long cell there can be millions of others."""
     text.seek(0)
-    for row in csv.reader(islice(text, line - 1, last - 1)):
+    for _ in islice(text, line - 1):
+        pass
+    beginning = csv.reader(io.StringIO(text.read(csv.field_size_limit()), newline=""))
+    row = next(beginning)
+    if beginning.line_num > 1:
         refuse_hidden_lines(row, line)
     raise UnreadableDocument(f"line {line}: a cell of the row that begins there is longer than Lodgr reads")
 
@@ -294,7 +299,7 @@ def read_purchase_register(raw: bytes, document_id: str) -> list[TaxDocument]:
             )
     except (UnicodeDecodeError, csv.Error) as fault:
         if cell_too_long(fault):
-            refuse_long_cell(text, end + 1, reader.line_num)
+            refuse_long_cell(text, end + 1)
         raise UnreadableDocument("the file is not a well-formed UTF-8 CSV") from None
     for i in totals.off((row.document_type, row.gstin, row.compared_number) for row in rows):
         rows[i] = replace(rows[i], total_off=True)
