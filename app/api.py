@@ -683,9 +683,11 @@ async def _read_upload(request: Request, client_id: str) -> _Upload:
                 client_id=client_id,
                 source=source,  # validated: portal | email | whatsapp
                 # The filename is metadata only (never a path). Identifiers in it are masked here,
-                # once, so no listing, task payload or log can show them.
+                # once, so no listing, task payload or log can show them. Mail programs name the file in its
+                # content type too, behind a ";": only the type that stands before that is kept (ISS-0129).
                 filename=mask_text(upload.filename or ""),
-                content_type=upload.content_type or "application/octet-stream",
+                content_type=mask_text((upload.content_type or "").partition(";")[0].strip())
+                or "application/octet-stream",
                 sha256=hashlib.sha256(data).hexdigest(),
             )
         except ValidationError as exc:

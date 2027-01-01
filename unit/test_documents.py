@@ -7,6 +7,7 @@ import hashlib
 from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 import pytest
 from conftest import make_settings
@@ -295,6 +296,54 @@ def test_upload_audit_has_metadata_only_and_filename_is_masked(
     assert event.subject == body["document_id"]
     assert set(event.data) == {"client_id", "source", "content_type", "size", "sha256"}
     assert "SECRET-NARRATION-42" not in str(event.data)
+
+
+NAME = "Sales of ZZZ Kaveri Rao ZZZPK1234Q.csv"
+
+
+@pytest.mark.parametrize(
+    ("sent", "kept"),
+    [
+        (f'text/csv; name="{NAME}"', "text/csv"),
+        (f"Text/CSV ;charset=utf-8;name={NAME}", "Text/CSV"),
+        (f"text/csv; name*=UTF-8''{quote(NAME)}", "text/csv"),
+        (f'; name="{NAME}"', "application/octet-stream"),
+        ("x/ZZZPK1234Q", "x/••••••234Q"),
+        ("x" * 100, "x" * 100),
+        # Refused before: with the name it has no room in its column.
+        ("x" * 100 + f'; name="{NAME}"', "x" * 100),
+    ],
+    ids=[
+        "quoted",
+        "bare",
+        "percent-encoded",
+        "no type",
+        "in the type",
+        "a long type",
+        "a long type and a name",
+    ],
+)
+def test_the_content_type_of_an_upload_brings_no_file_name(
+    api: TestClient, factory: sessionmaker[Session], sent: str, kept: str
+) -> None:
+    """Mail programs name the file there too (ISS-0129). Nothing that is kept of an upload has more than the type."""
+    headers, base = {"X-Lodgr-Tenant": "firm-a"}, "/api/clients/a-client/documents"
+    r = api.post(base, headers=headers, files={"file": ("a.csv", CSV, sent)})
+    assert r.status_code == 201, r.text
+    answers = [r.json(), *api.get(base, headers=headers).json()]
+    answers.append(api.get(f"{base}/{r.json()['document_id']}", headers=headers).json())
+    with factory() as s:
+        stored = [s.scalars(select(Document)).one().content_type, s.scalars(select(Task)).one().payload]
+        events = [e.data for e in s.scalars(select(AuditEvent).order_by(AuditEvent.seq))]
+    assert [a["content_type"] for a in answers] == [kept] * 3
+    assert [stored[0], stored[1]["content_type"], events[0]["content_type"]] == [kept] * 3
+    assert not any(part in f"{answers} {stored} {events}" for part in ("Kaveri", "ZZZPK1234Q"))
+
+
+def test_a_content_type_that_is_too_long_is_refused(api: TestClient) -> None:
+    headers, file = {"X-Lodgr-Tenant": "firm-a"}, ("a.csv", CSV, "x" * 101 + "; charset=utf-8")
+    r = api.post("/api/clients/a-client/documents", headers=headers, files={"file": file})
+    assert (r.status_code, r.json()["detail"][0]["loc"]) == (422, ["content_type"])
 
 
 def test_tampered_document_is_not_served(api: TestClient, settings: Settings) -> None:
