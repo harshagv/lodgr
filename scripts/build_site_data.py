@@ -175,6 +175,7 @@ CAPABILITIES: tuple[Capability, ...] = (
                 "tests/scenarios/in/test_document_in_several_lines_in.py",
                 "tests/scenarios/in/test_documents_that_do_not_fit_in.py",
                 "tests/scenarios/in/test_draft_notes_in.py",
+                "tests/scenarios/in/test_forms_from_april_2027_in.py",
                 "tests/scenarios/in/test_late_invoice_in.py",
                 "tests/scenarios/in/test_made_from_in.py",
                 "tests/scenarios/in/test_register_columns_in.py",
@@ -198,7 +199,21 @@ CAPABILITIES: tuple[Capability, ...] = (
         },
         agent="returns_prep",
     ),
-    Capability("gstr1", "GSTR-1 draft", {}, not_applicable=("au",), agent="returns_prep"),
+    Capability(
+        "gstr1",
+        "GSTR-1 draft",
+        {
+            "in": (
+                "tests/scenarios/in/test_gstr1_draft_in.py",
+                "tests/scenarios/in/test_gstr1_flags_in.py",
+                "tests/scenarios/in/test_gstr1_made_up_firms_in.py",
+                "tests/scenarios/in/test_gstr1_sign_off_in.py",
+                "tests/canaries/test_gstr1_rows.py",
+            )
+        },
+        not_applicable=("au",),
+        agent="returns_prep",
+    ),
     Capability(
         "tds_returns",
         "TDS returns, Forms 138 / 140 (earlier 24Q / 26Q)",
@@ -236,12 +251,13 @@ CAPABILITIES: tuple[Capability, ...] = (
         "pii",
         "PII masking canaries",
         {
+            "in": ("tests/canaries/test_task_details.py",),
             BOTH: (
                 "tests/canaries/test_pii_canaries.py",
                 "tests/canaries/test_aadhaar_check_digit.py",
                 "tests/canaries/test_number_spellings.py",
                 "tests/canaries/test_server_log.py",
-            )
+            ),
         },
     ),
     Capability("contract", "Agent task contract", {BOTH: ("tests/scenarios/test_contract.py",)}),
