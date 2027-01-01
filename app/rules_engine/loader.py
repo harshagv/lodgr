@@ -159,7 +159,7 @@ def load_pack(packs_dir: Path, jurisdiction: str) -> RulePack:
         digest.update(rel.encode() + b"\0" + raw + b"\0")
         model = HolidayCalendar if path.relative_to(pack_dir).parts[0] == CALENDARS_DIR else Rule
         try:
-            item = model.model_validate(yaml.safe_load(raw))
+            item = model.model_validate(_read_yaml(raw))
         except (yaml.YAMLError, ValidationError) as exc:
             raise PackError(f"{rel}: {exc}") from exc
         if item.jurisdiction != jurisdiction:
@@ -174,6 +174,12 @@ def load_pack(packs_dir: Path, jurisdiction: str) -> RulePack:
     return RulePack(
         jurisdiction=jurisdiction, version=digest.hexdigest(), rules=tuple(rules), calendars=tuple(calendars)
     )
+
+
+def _read_yaml(raw: bytes) -> Any:
+    """The data of a file, as ``yaml.safe_load`` has it. Where PyYAML comes with libyaml, that parses the file, in about a
+    tenth of the time (ISS-0097)."""
+    return yaml.load(raw, Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader))  # noqa: S506 - both are safe
 
 
 def _check_overlaps(rules: list[Rule]) -> None:

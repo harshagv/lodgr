@@ -132,6 +132,48 @@ def test_bad_packs_are_refused(tmp_path: Path, files: dict[str, Any], message: s
         load_pack(tmp_path, "in")
 
 
+@pytest.mark.parametrize("jurisdiction", ["in", "au"])
+def test_a_pack_is_the_same_with_either_yaml_loader(
+    monkeypatch: pytest.MonkeyPatch, jurisdiction: str
+) -> None:
+    """Every value of the real packs, with its type. Not every PyYAML comes with libyaml (ISS-0097)."""
+    loaders: list[str] = []
+    load = yaml.load
+
+    def watched(raw: bytes, Loader: Any) -> Any:
+        loaders.append(Loader.__name__)
+        return load(raw, Loader=Loader)
+
+    monkeypatch.setattr(yaml, "load", watched)
+    packs = Path(__file__).parents[1] / "packs"
+    pack = load_pack(packs, jurisdiction)
+    monkeypatch.delattr(yaml, "CSafeLoader", raising=False)
+    assert repr(load_pack(packs, jurisdiction)) == repr(pack)
+    files = len(pack.rules) + len(pack.calendars)
+    fast = "CSafeLoader" if yaml.__with_libyaml__ else "SafeLoader"
+    assert files > 10 and loaders == [fast] * files + ["SafeLoader"] * files
+
+
+@pytest.mark.parametrize("libyaml", [True, False], ids=["libyaml", "without"])
+@pytest.mark.parametrize(
+    "raw",
+    [
+        *(b"id: [unclosed", b"id: a\n---\nid: b\n", b"id: *nothing\n", b"id: \x07\n", b"id: \xff\n"),
+        *(b"id: !unknown a\n", b"id: !!python/object/apply:os.getcwd []\n"),  # no file makes an object
+    ],
+)
+def test_a_broken_file_is_refused_by_either_yaml_loader(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, raw: bytes, libyaml: bool
+) -> None:
+    if not libyaml:
+        monkeypatch.delattr(yaml, "CSafeLoader", raising=False)
+    (tmp_path / "in").mkdir()
+    (tmp_path / "in/a.yaml").write_bytes(raw)
+    with pytest.raises(PackError, match=r"^in/a\.yaml: ") as refused:
+        load_pack(tmp_path, "in")
+    assert isinstance(refused.value.__cause__, yaml.YAMLError)
+
+
 def test_missing_pack_dir(tmp_path: Path) -> None:
     with pytest.raises(PackError, match="not found"):
         load_pack(tmp_path, "au")
