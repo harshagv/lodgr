@@ -15,6 +15,9 @@ The rule:
 2. **How a firm checks.** ``GET /api/audit/verify?anchor=<hash>`` answers as without it, and says ``anchor_found``: whether the
    log still has the event of an export of the firm with that hash. ``ok`` is then true only if the chain is sound **and** the
    anchor was found. Without ``anchor`` the answer is what it was, and has no such key. Anything but 64 hex digits is 422.
+   **It reads the whole log when it is asked** (ISS-0133; Team 1, 2027-01-02), and never gives the result of an earlier check. Whoever asks wants to know
+   about now, perhaps with an anchor copied an hour ago. An earlier result says nothing of a change since, nor of that anchor; and it would
+   be one more line in the same database, which whoever changes the log can change as well.
 3. **Any other hash,** another firm's or that of an event of the firm that is no export, gets the answer of one that nobody has. The
    log is one chain for all firms: a yes would confirm a guess of what another firm did just before that event (ISS-0034).
 4. **What it shows, and what not.** A record reads its hash from the log as the log is when somebody asks. So an anchor vouches
@@ -43,6 +46,10 @@ The rule:
    record, oldest first, ``{"export_id", "version", "format", "sha256", "audit_hash"}`` as the event says; ``[]`` if there is none. With the hash a firm can tell which
    of the files that it kept it was. An event that does not say these as Lodgr writes them is not listed: ``verify`` shows that it was changed.
    The return opens whatever an event says.
+
+NOT COVERED by 2 and 3: how long ``verify`` takes. That is about 7 microseconds for each event of any firm (measured on 2027-01-02). So where several
+firms share one Lodgr, a partner or manager who measures it often learns how many events all others have together, to about a hundred,
+and never whose they are or what they say. It is left at that (ISS-0133): to hide it would cost what rule 2 is for.
 
 NOT COVERED by 5 and 6: ``filename`` and ``exported_at`` of a record, which its event does not have; changes of the approval and the dry run that it names, and what
 a dry run says of the version exported last; and somebody who computes the chain anew from an event on, which only an anchor shows.
