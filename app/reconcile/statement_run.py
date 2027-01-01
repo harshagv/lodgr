@@ -1,5 +1,5 @@
 """One continuous run of bank statement lines out of a client's uploaded statements (ISS-0056, ISS-0058,
-ISS-0059, ISS-0061, ISS-0090, ISS-0091, ISS-0093, ISS-0108, ISS-0109).
+ISS-0059, ISS-0061, ISS-0090, ISS-0091, ISS-0093, ISS-0108, ISS-0109, ISS-0111).
 
 The contract is tests/scenarios/au/test_ledger_vs_feed_au.py, "The bank statements": put the lines in
 the bank's order, count a line that two statements share once, and check that every stated balance
@@ -36,20 +36,22 @@ follows from the stated balance before it. This module is pure: no I/O, no text 
 
 Nothing depends on the upload order except which copy of a shared line is kept: the first uploaded.
 
-Cost, for N lines on S statements: O(N log N) for sorting, and for each two statements with a day in common
-a look at where one may begin in the other. The balances of a statement run on, so all of them imply the same
-balance before its first line: if both state one, that leaves one place or a few, however often lines repeat,
-and whether one of them fits is one comparison. Else each place with a line like the first one is tried, by a
-linear scan of the days both cover (the Z algorithm) if they are many. Only where balances do not run on is each
-way checked line by line. More than MAX_WAYS ways to choose from, or MAX_LINKS and then MAX_AGAIN steps to look
-for other statements in between, are not tried: what they would settle is then unsettled.
+Cost, for N lines on S statements: O(N log N) for sorting, and for each two statements with a line in common
+(:func:`_near`) a look at where one may begin in the other. The balances of a statement run on, so all of them
+imply the same balance before its first line: if both state one, that leaves one place or a few, however often
+lines repeat, and whether one of them fits is one comparison. Else each place with a line like the first one is
+tried, by a linear scan of the days both cover (the Z algorithm) if they are many. Only where balances do not run
+on is each way checked line by line. More than MAX_WAYS ways to choose from, or MAX_LINKS and then MAX_AGAIN steps
+to look for other statements in between, are not tried: what they would settle is then unsettled.
 
 Those three hold for two statements. MAX_STEPS holds for all pairs of a run together, so that no number or
 length of files keeps the worker busy for minutes (:class:`_Steps`). It counts what is looked at, never the time.
 A search that would go past it is given up, and nothing is taken from that: the two are left open, and no
 figure of the run is given (:func:`build_run`). A single place that the balances leave costs no step, so a
 statement with every balance settles what it covers also when the files beside it use up all the steps.
-What still grows with the files is to look at each pair at all, and to join many into one long day.
+What still grows with the files is to look at each two with a line in common, and to join many into one long day.
+Nothing is kept for two that have none, and what stays open between two is kept by block (:class:`_Open`): a run
+of thousands of statements takes some hundred megabytes, not gigabytes.
 
 The orders of a day have limits too (MAX_READINGS, MAX_PLACES, MAX_CLOSED, MAX_ORDERS). Past one of them the
 balances before and after that day are not settled, and a break there has ORDER beside it.
@@ -204,6 +206,11 @@ class _Block:
     def levels(self) -> frozenset[Decimal]:
         """The balances before, between and after its lines, if it is anchored."""
         return frozenset(self.openings[0] + moved for moved in self.moved)
+
+    @cached_property
+    def reached(self) -> frozenset[Decimal]:
+        """Its ``levels``, whichever way it is read."""
+        return frozenset().union(*(x.levels for x in self.readings))
 
     @cached_property
     def turned(self) -> _Block | None:
@@ -606,10 +613,23 @@ class _Relation:
 APART = _Relation()
 
 
+def _near(block: _Block, others: dict[int, _Block]) -> list[int]:
+    """Those of ``others`` that may share lines with the block: both have a line of the same date and amount and,
+    if the balances of both run on, a balance in common as well. All the rest are apart from it, of thousands of
+    statements nearly all: nothing more is done for them, and nothing is kept."""
+    kinds = block.kinds
+    # The balances are not looked at for a few long ones: that would be more work than to compare these.
+    reached = block.reached if block.anchored and len(block.ids) < len(others) else None
+    return [
+        n
+        for n, other in others.items()
+        if not kinds.isdisjoint(other.kinds)
+        and (reached is None or not other.anchored or not reached.isdisjoint(other.reached))
+    ]
+
+
 def _relate(a: _Block, b: _Block, uploaded: list[_Block], steps: _Steps) -> _Relation:
-    """How the two lie to each other; ``uploaded`` are the blocks of all statements, as uploaded."""
-    if a.dates[-1] < b.dates[0] or b.dates[-1] < a.dates[0] or a.kinds.isdisjoint(b.kinds):
-        return APART
+    """How two that are near lie to each other; ``uploaded`` are the blocks of all statements, as uploaded."""
     try:
         ways = _ways(a, b, steps)
         if ways is None:
@@ -667,13 +687,44 @@ def _same_lines(ways: list[_Way], steps: _Steps) -> bool:
     return all((block.keys, block.openings[:1], block.openings[-1:]) in ends for block in left)
 
 
-Relations = dict[tuple[_Block, _Block], _Relation]
+class _Open:
+    """What is open between blocks: two of them may share lines, but nothing settles whether or which. It is kept
+    for each block, not for each two: thousands of statements with a line in common are millions of pairs."""
+
+    def __init__(self) -> None:
+        self.loose: set[_Block] = set()  # those that may share lines with another
+        self.crowded: set[date] = set()  # the days within which two such lie
+        self.every: defaultdict[_Block, set[int]] = defaultdict(set)  # kinds of which all lines are in doubt
+        self.blank: defaultdict[_Block, set[int]] = defaultdict(set)  # of which those without a balance are
+        self.stated: defaultdict[_Block, set[int]] = defaultdict(set)  # ids
+
+    def add(self, a: _Block, b: _Block, disputed: Collection[int] = ()) -> None:
+        """These two may share lines. ``disputed``: ids stated alike on both that belong to that doubt."""
+        self.loose |= {a, b}
+        if a.dates[0] == a.dates[-1] == b.dates[0] == b.dates[-1]:
+            self.crowded.add(a.dates[0])
+        for one, other in ((a, b), (b, a)):
+            self.stated[one].update(disputed)
+            if kinds := one.blank_kinds & other.kinds:
+                self.blank[one] |= kinds
+                self.every[other] |= kinds
+
+    def lines(self) -> set[StatementLine]:
+        """The lines that are in doubt."""
+        return {
+            line
+            for block in self.every.keys() | self.blank.keys() | self.stated.keys()
+            for key, i, line in zip(block.keys, block.ids, block.lines, strict=True)
+            if key in self.every[block]
+            or i in self.stated[block]
+            or (line.balance is None and key in self.blank[block])
+        }
 
 
 def _assemble(
     blocks: list[_Block], steps: _Steps
-) -> tuple[list[_Block], Relations, tuple[_Block, _Block] | None]:
-    """Join every two blocks that share lines, until none do, and say how those left lie to each other.
+) -> tuple[list[_Block], _Open, tuple[_Block, _Block] | None]:
+    """Join every two blocks that share lines, until none do, and say what is open between those left.
     A shared line that both state joins at once; what only the balances around settle waits until
     then, so that the longest blocks decide. Undirected blocks come last, so that they meet those that
     can show their direction. A dispute between two blocks ends only when both are in one.
@@ -681,7 +732,8 @@ def _assemble(
     blocks = sorted(blocks, key=lambda b: (not b.directed, b.dates[0], b.dates[-1], b.ids))
     todo = deque(blocks)
     placed: dict[int, _Block] = {}  # by when they were placed: nothing depends on the upload order
-    relations: Relations = {}
+    ways: dict[tuple[int, int], _Way] = {}
+    maybe: defaultdict[int, list[int]] = defaultdict(list)  # those before each that may share its lines
     waiting: list[tuple[int, int]] = []
     held: list[tuple[int, int]] = []  # not settled as things stand; the next joint may settle them
     number = count()
@@ -690,24 +742,24 @@ def _assemble(
             i, j = heappop(waiting)
             if i not in placed or j not in placed:
                 continue
-            way = relations[placed[i], placed[j]].way
             try:
-                settled = way is not None and not _room(placed[i], placed[j], placed.values(), steps)
+                settled = not _room(placed[i], placed[j], placed.values(), steps)
             except _GivenUp:
                 steps.give_up(placed[i], placed[j])
                 settled = False
-            if way is None or not settled:
+            if not settled:
                 held.append((i, j))
                 continue
             del placed[i], placed[j]
-            todo.append(way.merged())
+            todo.append(ways[i, j].merged())
             for joint in held:
                 heappush(waiting, joint)
             held.clear()
             continue
         block, n = todo.popleft(), next(number)
         found = []
-        for i, other in placed.items():
+        for i in _near(block, placed):
+            other = placed[i]
             if not other.stated and not block.stated:  # joins nothing: asked below, if both are left then
                 continue
             relation = _relate(other, block, blocks, steps)
@@ -720,23 +772,31 @@ def _assemble(
             found.append((i, relation))
         else:
             for i, relation in found:
-                relations[placed[i], block] = relation
                 if relation.way is not None:
+                    ways[i, n] = relation.way
                     heappush(waiting, (i, n))
+                elif relation.open and not relation.disputed:
+                    maybe[n].append(i)
             placed[n] = block
     for i, j in held:
-        relations[placed[i], placed[j]] = _Relation(open=True)
-    left = list(placed.values())
-    pairs = {
-        (a, b): relations[a, b] if a.stated or b.stated else _relate(a, b, blocks, steps)
-        for a, b in combinations(left, 2)
-    }
-    for (a, b), relation in pairs.items():
-        # Once one of them is joined to a third, they may no longer fit over each other. That proves
-        # nothing: if they are one, the third belongs somewhere else.
-        if not relation.open and (disputed := a.doubted & b.doubted):
-            pairs[a, b] = _Relation(open=True, disputed=frozenset(disputed))
-    return left, pairs, steps.untried
+        maybe[j].append(i)
+    still, left = _Open(), list(placed.items())
+    for at, (j, b) in enumerate(left):
+        known = placed.keys() & maybe[j]
+        for i in known:
+            still.add(placed[i], b)
+        # Once one of two in dispute is joined to a third, they may no longer fit over each other. That
+        # proves nothing: if they are one, the third belongs somewhere else.
+        for i, a in left[:at] if b.doubted else ():
+            if i not in known and (disputed := a.doubted & b.doubted):
+                still.add(a, b, disputed)
+    blank = {n: block for n, block in placed.items() if not block.stated}
+    for n, block in list(blank.items()):
+        del blank[n]
+        for i in _near(block, blank):
+            if _relate(block, blank[i], blocks, steps).open:
+                still.add(block, blank[i])
+    return [b for _, b in left], still, steps.untried
 
 
 # -- 3. Order --------------------------------------------------------------------------------------
@@ -944,11 +1004,10 @@ Undecided = list[tuple[_Group, _Option]]
 
 
 def _arrange(
-    blocks: list[_Block], relations: Relations
+    blocks: list[_Block], loose: set[_Block]
 ) -> tuple[list[StatementLine], Undecided, set[StatementLine]]:
     """All lines in run order; each group for which more than one order is left, with the one used; and the
     lines of the blocks without a balance that stand where they do only because they fit."""
-    loose = {block for pair, relation in relations.items() if relation.open for block in pair}
     days: list[list[_Block]] = []
     for block in sorted(blocks, key=lambda b: (b.dates[0], b.dates[-1], b.ids)):
         if days and days[-1][0].dates[0] == days[-1][0].dates[-1] == block.dates[-1]:
@@ -987,33 +1046,30 @@ def _arrange(
 
 
 def _unsettled(
-    blocks: list[_Block], relations: Relations, run: list[StatementLine], start: date, end: date
+    blocks: list[_Block], still: _Open, run: list[StatementLine], start: date, end: date
 ) -> set[StatementLine]:
     """The lines that may be a line of another block too: same date and amount, and a blank balance on
     either (or an overlap in dispute), unless the balances show that they are two. Outside the period
     only those that may well be one: they prove no break, but where neither count fits there is one."""
-    days = {key: day for block in blocks for key, day in zip(block.keys, block.dates, strict=True)}
-    apart = _Apart(run)
-    every: defaultdict[_Block, set[int]] = defaultdict(set)  # kinds of which all lines are in doubt
-    blank: defaultdict[_Block, set[int]] = defaultdict(set)  # of which those without a balance are
-    stated: defaultdict[_Block, set[int]] = defaultdict(set)  # ids
-    for (a, b), relation in relations.items():
-        ours, theirs = a.blank_kinds & b.kinds, b.blank_kinds & a.kinds
-        if not relation.open:
-            ours, theirs = (frozenset(k for k in x if start <= days[k] <= end) for x in (ours, theirs))
-            if not (ours or theirs) or apart(a, b):
-                continue
-        disputed = relation.disputed & a.stated_ids & b.stated_ids
-        for block, own, other in ((a, ours, theirs), (b, theirs, ours)):
-            blank[block] |= own
-            every[block] |= other
-            stated[block] |= disputed
-    return {
-        line
+    asked = {
+        key
         for block in blocks
-        for key, i, line in zip(block.keys, block.ids, block.lines, strict=True)
-        if key in every[block] or i in stated[block] or (line.balance is None and key in blank[block])
+        for key, day, balance in zip(block.keys, block.dates, block.balances, strict=True)
+        if balance is None and start <= day <= end
     }
+    having: defaultdict[int, list[_Block]] = defaultdict(list)
+    for block in blocks:
+        for key in block.kinds & asked:
+            having[key].append(block)
+    apart, more = _Apart(run), _Open()
+    for key, those in having.items():
+        if len(those) > 1:
+            blank = [block for block in those if key in block.blank_kinds]
+            for block in apart.unproven(those, blank):
+                more.every[block].add(key)
+            for block in apart.unproven(blank, those):
+                more.blank[block].add(key)
+    return still.lines() | more.lines()
 
 
 class _Apart:
@@ -1027,29 +1083,41 @@ class _Apart:
         self.stated = [i for i, _ in stated]
         steps = ((b - a) != moved[j + 1] - moved[i + 1] for (i, a), (j, b) in pairwise(stated))
         self.broken = list(accumulate(steps, initial=0))
-        self.known: dict[tuple[_Block, _Block], bool] = {}
+        self.spans: dict[_Block, tuple[int, int, int, int]] = {}
 
-    def __call__(self, a: _Block, b: _Block) -> bool:
-        if (a, b) not in self.known:
-            self.known[a, b] = self._follows(a, b) or self._follows(b, a)
-        return self.known[a, b]
+    def _span(self, block: _Block) -> tuple[int, int, int, int]:
+        """Where the block begins and ends in the run, and how many breaks there are before its first stated
+        balance and before its last one."""
+        if block not in self.spans:
+            places = [self.place[s.document_id, s.line] for s in block.lines]
+            broken = [self.broken[bisect_left(self.stated, places[k])] for k in block.stated]
+            self.spans[block] = (min(places), max(places), min(broken), max(broken))
+        return self.spans[block]
 
-    def _follows(self, first: _Block, second: _Block) -> bool:
-        if not first.stated or not second.stated or first.dates[-1] > second.dates[0]:
-            return False
-        ends, begins = ([self.place[s.document_id, s.line] for s in b.lines] for b in (first, second))
-        if max(ends) > min(begins):
-            return False
-        i, j = max(ends[k] for k in first.stated), min(begins[k] for k in second.stated)
-        return self.broken[bisect_left(self.stated, i)] == self.broken[bisect_left(self.stated, j)]
+    def unproven(self, blocks: list[_Block], others: list[_Block]) -> list[_Block]:
+        """Those of ``blocks`` that are not shown to be apart from every one of ``others`` (itself left out). Each
+        is held against all of them at once, as there may be thousands."""
+        among = set(others)
+        spans = [self._span(block) for block in others if block.stated]
+        if len(spans) < len(others):  # one that states no balance may stand anywhere
+            return [block for block in blocks if among != {block}]
+        starts, ends = sorted(span[0] for span in spans), sorted(span[1] for span in spans)
+        first, last = max(span[2] for span in spans), min(span[3] for span in spans)
+
+        def shown(block: _Block) -> bool:
+            start, end, low, high = self._span(block)
+            clear = bisect_left(ends, start) + len(starts) - bisect_right(starts, end)
+            return clear == len(others) - (block in among) and low <= last and first <= high
+
+        return [block for block in blocks if not (block.stated and shown(block))]
 
 
 class _Beside:
     """What the balance may be at the end or start of a day next to an edge of the period."""
 
-    def __init__(self, blocks: list[_Block], relations: Relations, undecided: Undecided) -> None:
+    def __init__(self, blocks: list[_Block], loose: set[_Block], undecided: Undecided) -> None:
         self.blocks = blocks
-        self.loose = {block for pair, relation in relations.items() if relation.open for block in pair}
+        self.loose = loose
         self.undecided = undecided
 
     def in_doubt(self, day: date, way: int) -> set[Decimal] | None:
@@ -1177,30 +1245,27 @@ def build_run(
     ``ordered`` are known to be oldest first, by more than their lines. It may take MAX_STEPS, or what another
     run left of them (``steps``)."""
     taken = _Steps(steps)
-    blocks, relations, untried = _assemble(_blocks(statements, ordered), taken)
-    lines, undecided, by_fit = _arrange(blocks, relations)
+    blocks, still, untried = _assemble(_blocks(statements, ordered), taken)
+    lines, undecided, by_fit = _arrange(blocks, still.loose)
     low = bisect_left(lines, start, key=_date)
     high = bisect_right(lines, end, key=_date)
     period = lines[low:high]
     if not period:
         return StatementRun((), (Finding(EMPTY),), usable=False, steps_left=taken.left)
 
-    unsettled = _unsettled(blocks, relations, lines, start, end)
+    unsettled = _unsettled(blocks, still, lines, start, end)
     # Two blocks in doubt are both in the run. If they lie within one day, that alone makes gaps there.
-    crowded = {
-        a.dates[0]
-        for (a, b), relation in relations.items()
-        if relation.open and start <= a.dates[0] == a.dates[-1] == b.dates[0] == b.dates[-1] <= end
-    }
-    unproven = unsettled | {s for s in lines if s.date in crowded}
-    breaks = _breaks(lines, low, high, unproven, _Beside(blocks, relations, undecided))
+    unproven = unsettled | {s for s in period if s.date in still.crowded}
+    breaks = _breaks(lines, low, high, unproven, _Beside(blocks, still.loose, undecided))
     inside = [f for f in breaks if all(start <= s.date <= end for s in f.lines)]
     in_doubt = [s for s in period if s in unsettled]
     if untried and not in_doubt:
         # Which statements are joined first may decide what the others show. So nothing is known of any run in
         # which a search was given up, also if no line of the period is in doubt. Then those of the two are named.
         a, b = untried
-        unsettled = _unsettled([a, b], {(a, b): _doubtful(a, b)}, lines, start, end)
+        both = _Open()
+        both.add(a, b, a.stated_ids & b.stated_ids)
+        unsettled = both.lines()
         in_doubt = [s for s in (*a.lines, *b.lines) if s in unsettled]
     usable = not (inside or in_doubt)
     breaks = breaks if usable else inside  # when unknown, only what makes it so

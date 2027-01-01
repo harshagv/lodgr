@@ -8,10 +8,12 @@ from __future__ import annotations
 
 import random
 import time
+import tracemalloc
 from collections.abc import Sequence
 from datetime import date, timedelta
 from decimal import Decimal
 from itertools import accumulate, pairwise, permutations, product
+from typing import Any
 
 import pytest
 
@@ -153,6 +155,8 @@ def test_a_line_shared_outside_the_ends_is_not_an_overlap() -> None:
         ([(1, 5, 105), (1, -5, 100), (1, 0, None)], [(1, 0, None), (1, 5, 105), (1, 2, 107)], "a:4 b:2"),
         # Every line that may be the one, and only those.
         ([(2, 5, None), (2, 5, None), (2, 7, None)], [(2, 5, None), (3, 7, None)], "a:2 a:3 b:2"),
+        # b's second one is not a's: they have two balances.
+        ([(2, 7, 119)], [(2, 7, None), (2, 7, 114)], "b:2 a:2"),
     ],
 )
 def test_a_possible_repeat_without_a_balance_is_not_settled(a: list[Row], b: list[Row], lines: str) -> None:
@@ -449,6 +453,11 @@ def test_a_doubt_does_not_end_because_one_statement_is_joined_to_a_third() -> No
     a, b = [(2, -10, 70), (2, -10, 80), (2, 10, 90)], [(1, -10, 90), (2, -10, 80)]
     for r in any_order(a=a, b=b, c=[(2, -10, 80), (2, 10, 90)]):
         assert (r.usable, set(found(r))) == (False, {"repeat_not_settled"})
+    # But where b goes on from a, and is one with c, the 5 that a and c both state is there twice. Only c's last
+    # one may still be a's, and no other line is named.
+    a, b = [(2, 5, 120), (3, 5, 125)], [(3, -5, 120), (3, 5, 125), (3, -5, 120)]
+    for r in any_order(a=a, b=b, c=[(3, 5, 125), (3, -5, None), (3, 5, None)]):
+        assert (r.usable, found(r)) == (False, {"repeat_not_settled": "a:3 c:4"})
 
 
 def test_no_break_is_named_on_a_day_where_two_statements_are_in_doubt() -> None:
@@ -462,6 +471,12 @@ def test_no_break_is_named_on_a_day_where_two_statements_are_in_doubt() -> None:
     }
     for r in any_order(**statements):
         assert (r.usable, set(found(r))) == (False, {"repeat_not_settled"})
+    # 100, 95, 90, 95, 100, 105. With the second 95 there twice the day seems to end before it begins: a gap
+    # between two lines that are not in doubt.
+    for r in any_order(
+        a=[(1, 5, 95), (1, 5, 100)], b=[(1, -5, 95), (1, -5, 90), (1, 5, 95)], c=[(1, 5, 105)]
+    ):
+        assert (r.usable, found(r)) == (False, {"repeat_not_settled": "a:2 b:4"})
     # A gap elsewhere is still named, and so is one beside a doubt that lies outside the period.
     for r in any_order(**statements, gap=[(9, 1, 200)], after=[(12, 1, 300)]):
         assert found(r)["balances_do_not_run_on"] == "gap:2 after:2"
@@ -2045,3 +2060,111 @@ def test_a_search_that_ends_early_hides_no_break_where_no_line_can_be_shared() -
     a[50] = (5, 5, 777)
     r = run(a=a, b=[(5, 5, 5 * i + 2) for i in range(1, 101)])
     assert (r.usable, set(found(r)), len(r.lines)) == (False, {"balances_do_not_run_on"}, 200)
+
+
+# -- Thousands of statements (ISS-0111) ------------------------------------------------------------
+
+
+def small_statements(files: int, kind: str) -> list[list[StatementLine]]:
+    """Statements that follow each other, each with one line of its own."""
+    rng = random.Random(111)  # noqa: S311 - test data, not a secret
+    balance, out = 0, []
+    for i in range(files):
+        day = 1 + 28 * i // files if kind == "four weeks" else 1
+        fee: list[Row] = [(day, -5, None)] if kind.startswith("a fee") else []
+        amount = 10 if kind == "one amount" else rng.randint(-99_999, 99_999)
+        balance += amount - 5 * len(fee)
+        out.append(
+            statement(f"s{i}", [*fee, (day, amount, None if kind.endswith("no balance") else balance)])
+        )
+    return rng.sample(out, files)
+
+
+@pytest.mark.parametrize(
+    ("kind", "files", "pairs"),
+    [
+        ("one day", 2_000, 4_000),
+        ("four weeks", 2_000, 4_000),
+        ("one amount", 2_000, 4_000),
+        ("no balance", 2_000, 4_000),
+        ("a fee without a balance on each", 2_000, 4_000),
+        # Each two of these may share the fee, so all 79,800 are compared. But nothing is kept for each two.
+        ("a fee on each, and no balance", 400, 80_000),
+    ],
+)
+def test_thousands_of_small_statements_stay_cheap(
+    monkeypatch: pytest.MonkeyPatch, kind: str, files: int, pairs: int
+) -> None:
+    # Counted is how many pairs are compared, and the most memory used, not the time. With every pair compared and
+    # kept, each of 1,000 files took 0.1 MB and each of 6,000 files 0.7 MB, and the 6,000 took half a minute.
+    compared = 0
+    relate = statement_run._relate
+
+    def counted(*args: Any) -> statement_run._Relation:
+        nonlocal compared
+        compared += 1
+        return relate(*args)
+
+    statements = small_statements(files, kind)
+    monkeypatch.setattr(statement_run, "_relate", counted)
+    tracemalloc.start()
+    try:
+        r = build_run(statements, *JULY)
+        most = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert len(r.lines) > 0.9 * files
+    assert compared < pairs and most < 20_000 * files
+
+
+def one_by_one(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Hold each two blocks against each other, as what is asked of them is defined."""
+
+    def follows(apart: statement_run._Apart, a: statement_run._Block, b: statement_run._Block) -> bool:
+        if not a.stated or not b.stated:
+            return False
+        (_, end, _, last), (start, _, first, _) = apart._span(a), apart._span(b)
+        return end < start and last == first
+
+    def unproven(
+        apart: statement_run._Apart, blocks: list[statement_run._Block], others: list[statement_run._Block]
+    ) -> list[statement_run._Block]:
+        return [
+            a
+            for a in blocks
+            if any(a is not b and not follows(apart, a, b) and not follows(apart, b, a) for b in others)
+        ]
+
+    monkeypatch.setattr(statement_run, "_near", lambda block, others: list(others))
+    monkeypatch.setattr(statement_run._Apart, "unproven", unproven)
+
+
+def test_random_accounts_say_what_they_say_with_each_two_statements_compared(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rng = random.Random(112)  # noqa: S311 - test data, not a secret
+    accounts = []
+    for _ in range(600):
+        amounts = rng.choice(((5, -5), (10, 10, -20), (1, 2, 3, -4, 7, 11)))
+        balance, stated, rows = 100, rng.choice((1, 0.9, 0.5)), []
+        for day in sorted(rng.choice((1, 1, 2)) for _ in range(rng.randint(8, 14))):
+            amount = rng.choice(amounts)
+            balance += amount
+            rows.append((day, amount, balance))
+        files: dict[str, list[Row]] = {}
+        edges = [0, *sorted(rng.sample(range(1, len(rows)), rng.randint(5, 7))), len(rows)]
+        for a, b in pairwise(edges):  # one in four goes on into the next one
+            part: list[Row] = rows[a : b + rng.choice((0, 0, 0, 1))]
+            part = [
+                (day, amount, balance if rng.random() < stated else None) for day, amount, balance in part
+            ]
+            files[f"s{a}"] = part[:: rng.choice((1, -1))]
+        if rng.random() < 0.3:
+            del files[f"s{edges[2]}"]
+        accounts.append(files)
+    runs = [run(**files) for files in accounts]
+    one_by_one(monkeypatch)
+    for files, r in zip(accounts, runs, strict=True):
+        plain = run(**files)
+        assert (r, r.steps_left) == (plain, plain.steps_left), files
+    assert 100 < sum(r.usable for r in runs) < 500
