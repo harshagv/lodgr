@@ -167,7 +167,7 @@ asked "Accept all nine rules as I recommend them?", and answered: "Yes, accept a
   | ``number_written_differently`` | ok | documents that were recognised only because upper and lower case is ignored: a register row and the GSTR-2B document it is paired with (``matched``, ``amount_mismatch`` or ``gstin_mismatch``) or set aside with (``not_matched``), or the copies of a document on several registers. One finding for the run; lineage: the rows and the GSTR-2B documents of these documents, also those that are written alike. Extra key ``documents``, below |
   | ``booked_in_another_month`` | ok | invoices and debit notes of GSTR-2B that the registers have too, but dated outside the period, so that their credit is not in the figure. One finding; lineage: the rows and the GSTR-2B documents. Extra key ``documents``. Also with one register: tests/scenarios/in/test_late_invoice_in.py has the rules |
   | ``reported_in_another_month`` | ok | the same from the side of the books (ISS-0149): invoices and debit notes of the period's books that the GSTR-2B of another month has. One finding; lineage and ``documents`` likewise: rules 7 to 9 of that file |
-  | ``document_differs`` | unknown | one finding for each document two registers give different values. Lineage: its rows on them. Extra keys: ``gstin``, ``document_type``, ``document_number`` |
+  | ``document_differs`` | unknown | one finding for each document two registers give different values. Lineage: its rows on them. Extra keys: ``gstin``, ``document_type``, ``document_number``. No more than 100 are listed (item 12, below) |
   | ``not_on_every_register`` | unknown | documents that one register lacks, of two that have others in common and do not fit for it. One finding; lineage: their rows, on whichever of the registers they are. Its ``suggested_fix`` says what to do in each of three cases: withdraw the register that is out of date or not complete, on the condition below; upload the other parts where one part is beside the whole; and where the same month is there in two sets of registers, withdraw all of one set. For the last it has the words "one set" |
 - **What ``number_written_differently`` says**, so that nobody has to open a file to see it. ``documents`` has one
   entry for each of these documents: ``{gstin, document_type, register, gstr2b}``. ``register`` is the list of the
@@ -201,7 +201,10 @@ asked "Accept all nine rules as I recommend them?", and answered: "Yes, accept a
     stays on hold and the match lists it.
   - Item 8, the same file twice: always one register. The exception there is for files of cash lines.
   - Item 11, figures and lineage: as above under "Which copy counts" and "Which registers a return used".
-  - Item 12, what a firm is told: the findings above, and what is said of withdrawing. There is no ``perhaps_one_sale``.
+  - Item 12, what a firm is told: the findings above, and what is said of withdrawing. There is no ``perhaps_one_sale``. What two registers have
+    in common, and that no more than 100 are listed, is as it is written there (ISS-0134; Team 1, 2027-01-02): ``in_common`` of
+    ``not_on_every_register``, whose ``first`` has the ``gstin`` too; and how many more there are, in the ``suggested_fix`` of the last
+    ``document_differs`` and of the finding with ``in_common``, and how many documents differ in all, in the ``summary``.
 - **Two different GSTR-2B files** of one GSTIN and month are always unknown, because the portal generates one statement for
   them, so one of the two is not it.
 """
@@ -213,7 +216,7 @@ import re
 from collections.abc import Iterable, Iterator
 from dataclasses import replace
 from decimal import Decimal
-from itertools import permutations
+from itertools import combinations, permutations
 from typing import Any
 
 import pytest
@@ -654,7 +657,7 @@ def _at(name: str, *lines: int) -> list[dict[str, str]]:
 def _findings(task: dict[str, Any], files: dict[str, str]) -> list[dict[str, Any]]:
     """``data.register_findings`` with file names in the lineage; each must carry a suggested fix,
     which is checked here and left out. The summary must speak of upper and lower case when a finding
-    does, with the number of documents, and only then."""
+    does, with the number of documents, and only then. ``in_common`` is left out too: it has a case of its own (ISS-0134)."""
     found = (task["result"] or {}).get("data", {}).get("register_findings") or []
     for f in found:
         assert isinstance(f.get("suggested_fix"), str) and f["suggested_fix"].strip(), f
@@ -666,7 +669,9 @@ def _findings(task: dict[str, Any], files: dict[str, str]) -> list[dict[str, Any
         assert "register_findings" in task["summary"]
         assert "lower case" in note["suggested_fix"] and "withdraw" in note["suggested_fix"].lower()
     found = [{**f, "documents": as_sorted(f["documents"])} if "documents" in f else f for f in found]
-    return as_sorted([norm(f, tuple(k for k in f if k != "suggested_fix"), files) for f in found])
+    return as_sorted(
+        [norm(f, tuple(k for k in f if k not in ("suggested_fix", "in_common")), files) for f in found]
+    )
 
 
 def _finding(name: str, lineage: list[dict[str, str]], **extra: Any) -> dict[str, Any]:
@@ -1310,6 +1315,69 @@ def test_month_in_two_sets_of_registers_is_unknown(harness: Harness) -> None:
             line_of[row]: _at(name, i)[0] for name, rows in kept.items() for i, row in enumerate(rows, 2)
         }
         _assert_golden_match(task, client.files, place)
+
+
+def _both_have(one: str, other: str, documents: int, gstin: str, *first: str) -> dict[str, Any]:
+    """An entry of ``in_common``, with file names."""
+    numbers = [{"gstin": gstin, "document_type": "invoice", "document_number": number} for number in first]
+    return {"registers": [one, other], "documents": documents, "first": numbers}
+
+
+def _in_common(task: dict[str, Any], files: dict[str, str]) -> list[dict[str, Any]]:
+    found = task["result"]["data"]["register_findings"]
+    [finding] = [f for f in found if f["finding"] == "not_on_every_register"]
+    entries = finding.get("in_common", [])
+    return [{**entry, "registers": [files[i] for i in entry["registers"]]} for entry in entries]
+
+
+def test_the_finding_names_what_purchase_registers_have_in_common(harness: Harness) -> None:
+    """Golden: in-reco-2026q2 README section 4x. Two parts of a month both have KP/0915 of the 12th, the second in small letters, and
+    the first part was uploaded twice, the second time saved again. That one purchase is named for each two that do not fit, as the one of
+    them uploaded first writes it, and nothing is said of the first part and its copy, which fit. In every order. Source: ISS-0134."""
+    first_part, second_part = (
+        [ROW[n] for n in range(2, 5)],
+        [ROW[4].replace("KP/", "kp/"), *(ROW[n] for n in range(5, 9))],
+    )
+    files = {"1-12.csv": _register(first_part), "1-12-again.csv": _register(first_part, "\r\n")}
+    for order, task, names in _in_every_order(harness, files | {"12-30.csv": _register(second_part)}):
+        expected = [
+            _both_have(one, other, 1, "33ZZZFK3003C1ZJ", "kp/0915" if one == "12-30.csv" else "KP/0915")
+            for one, other in combinations(order, 2)
+            if "12-30.csv" in (one, other)
+        ]
+        assert _in_common(task, names) == expected, order
+
+
+def test_no_more_than_100_findings_of_purchase_registers_are_listed(harness: Harness) -> None:
+    """Golden: counted here. A register of 118 invoices of one supplier, and the same the other way round with 1.00 more in all but the
+    first, and one invoice more: 117 documents differ, of which SI/0002 to SI/0101 are listed and 17 are not. Thirteen branches have SI/0001 as
+    well, each beside an invoice of its own: 105 times two registers that do not fit, 100 listed and 5 not. The first two have 118 documents in
+    common, of which ten are named. Source: ISS-0134."""
+    line = STEEL + ",Invoice,{},{:02d}-09-2026,29,{}.00,0.00,90.00,90.00,0.00,{}.00"
+    bills = [line.format(f"SI/{n:04d}", 1 + n % 28, 1000 + n, 1180 + n) for n in range(1, 120)]
+    other = [line.format(f"SI/{n:04d}", 1 + n % 28, 1001 + n, 1181 + n) for n in range(2, 119)]
+    branches = {
+        f"branch-{n}.csv": [bills[0], line.format(f"B/{n}", 29, 50 * n, 50 * n + 180)] for n in range(1, 14)
+    }
+    registers = {"first.csv": bills[:118], "second.csv": [bills[118], *other[::-1], bills[0]], **branches}
+    task, files = _run_registers(harness, {name: _register(rows) for name, rows in registers.items()})
+    assert task["outcome"] == "unknown", task["summary"]
+    assert sorted(files[m.removeprefix("document:")] for m in task["result"]["missing"]) == sorted(registers)
+
+    found = task["result"]["data"]["register_findings"]
+    differ = [f for f in found if f["finding"] == "document_differs"]
+    assert [f["document_number"] for f in differ] == [f"SI/{n:04d}" for n in range(2, 102)]
+    assert re.search(r"\b17\b", differ[-1]["suggested_fix"]), differ[-1]["suggested_fix"]
+    assert re.search(r"\b117\b", task["summary"]), task["summary"]
+
+    steel, first_ten = STEEL.split(",")[0], [f"SI/{n:04d}" for n in range(1, 11)]
+    pairs = [_both_have(one, two, 1, steel, "SI/0001") for one, two in combinations(registers, 2)]
+    assert _in_common(task, files) == [
+        _both_have("first.csv", "second.csv", 118, steel, *first_ten),
+        *pairs[1:100],
+    ]
+    [lacking] = [f for f in found if f["finding"] == "not_on_every_register"]
+    assert re.search(r"\b5\b", lacking["suggested_fix"]), lacking["suggested_fix"]
 
 
 _YD_WRONG = ROW[5].replace("1400.00", "1440.00").replace("9177.77", "9217.77")

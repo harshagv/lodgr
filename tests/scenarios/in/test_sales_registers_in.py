@@ -205,6 +205,18 @@ figure and the files are named.
     (tests/m3_support.py item 6; ISS-0106): ``code`` the finding, ``fields`` the twenty of Table 3.1, ``lineage`` the finding's. The
     others are not, as ``missing`` says why a figure is unknown.
 
+    **What two registers have in common** (ISS-0134; Team 1, 2027-01-02). With one sale of Hosur Road on Peenya's register by mistake,
+    ``not_on_every_register`` cites all the others and not the one that is wrong. So it has ``in_common`` too, an entry for each two
+    registers that do not fit because one lacks documents of the other, in upload order:
+    ``{"registers": [<document id>, <document id>], "documents", "first"}``. ``documents`` is how many both have, also those that they do not say
+    the same of. ``first`` has the first ten, each ``{document_type, document_number}``, in the order of the register that was uploaded first and
+    as it writes them.
+
+    **No more than 100** (ISS-0134; Team 1, 2027-01-02). Nobody reads 20,000 findings. Listed are the first 100 ``document_differs``, in the
+    order of the uploads and of their lines, and the first 100 entries of ``in_common``. How many more there are stands in the
+    ``suggested_fix`` of the last one listed, and of the finding that has ``in_common``; the ``summary`` says how many documents differ in all.
+    Nothing else changes: ``missing`` names every register that does not fit, also one of which no finding is listed.
+
     **What is said of withdrawing.** "The wrong one can be withdrawn", followed to the letter, takes a shop's sales out of the return, and
     nothing says so. So every text that speaks of withdrawing a register, the ``summary`` and the notes too, has each of these
     in a sentence of its own:
@@ -290,7 +302,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from decimal import Decimal
-from itertools import batched, permutations
+from itertools import batched, combinations, permutations
 from typing import Any
 
 import pytest
@@ -412,7 +424,8 @@ class Drafted:
         return {field: f for field, f in figures(self.ret).items() if field.startswith("3.1")}
 
     def findings(self) -> list[dict[str, Any]]:
-        """``register_findings`` with file names in the lineage. Each has a suggested fix, which is checked and left out."""
+        """``register_findings`` with file names in the lineage. Each has a suggested fix, which is checked and left out. So is
+        ``in_common``, which has a case of its own (ISS-0134)."""
         found = self.task["result"]["data"].get("register_findings") or []
         private = [
             cell for raw in self.files.values() for cell in re.findall(rb"\b[0-9A-Z]{15}\b|ZZZ \w+", raw)
@@ -421,7 +434,7 @@ class Drafted:
         assert [p for p in private if p.decode() in said] == [], "a customer in a finding or the summary"
         for f in found:
             assert isinstance(f.get("suggested_fix"), str) and f["suggested_fix"].strip(), f
-        out = [{k: v for k, v in f.items() if k != "suggested_fix"} for f in found]
+        out = [{k: v for k, v in f.items() if k not in ("suggested_fix", "in_common")} for f in found]
         refs = [sorted_refs([lineage_name(r, self.firm.files) for r in f["lineage"]]) for f in found]
         return sorted(({**f, "lineage": r} for f, r in zip(out, refs, strict=True)), key=json.dumps)
 
@@ -742,6 +755,83 @@ def test_month_in_two_sets_of_registers_is_unknown(clients: Clients) -> None:
         lines = [_at(name, n) for name, n, _ in _of_september(d.files)]
         assert d.findings() == [_finding("not_on_every_register", *lines)]
         _is_table(clients.without(d, withdrawn), TABLES["both-branches"])
+
+
+# -- what a person has to see in the findings (item 12, ISS-0134) ----------------------------------
+
+
+def _told(d: Drafted, name: str) -> list[dict[str, Any]]:
+    """The findings of this name as the task has them."""
+    return [f for f in d.task["result"]["data"]["register_findings"] if f["finding"] == name]
+
+
+def _in_common(d: Drafted) -> list[dict[str, Any]]:
+    """What ``not_on_every_register`` says that two registers have in common, with file names."""
+    [finding] = _told(d, "not_on_every_register")
+    entries = finding.get("in_common", [])
+    return [{**entry, "registers": [d.firm.files[i] for i in entry["registers"]]} for entry in entries]
+
+
+def _both_have(one: str, other: str, documents: int, *first: str) -> dict[str, Any]:
+    numbers = [{"document_type": "invoice", "document_number": number} for number in first]
+    return {"registers": [one, other], "documents": documents, "first": numbers}
+
+
+def test_the_finding_names_what_the_registers_have_in_common(clients: Clients) -> None:
+    """Golden: README 6a. Hosur Road's HSR/0101 is on Peenya's register as well, in small letters: that one document is named, as the
+    register uploaded first writes it. Hosur Road, Peenya and the month of both without PNY/0102: only the last two do not fit, and they have
+    five documents in common. The month by branch and by half: four times two registers that do not fit, with 2, 2, 1 and 5. Source: item 12."""
+    by_mistake = HOSUR[0].replace("HSR/0101", "hsr/0101")
+    for d in clients.every_order({"hosur.csv": _file(HOSUR), "peenya.csv": _file([*PEENYA, by_mistake])}):
+        first, second = d.files
+        number = "HSR/0101" if first == "hosur.csv" else "hsr/0101"
+        assert _in_common(d) == [_both_have(first, second, 1, number)]
+
+    branches = {"hosur.csv": _file(HOSUR), "peenya.csv": _file(PEENYA)}
+    on_the_30th = ("PNY/CASH/09", "PNY/NIL/09", "PNY/EXM/09", "PNY/NGS/09")
+    d = clients.draft(branches | {"month.csv": _file(line for line in BOTH if "PNY/0102" not in line)})
+    assert _in_common(d) == [_both_have("peenya.csv", "month.csv", 5, "PNY/0101", *on_the_30th)]
+
+    month = [line for line in BOTH if "-09-2026" in line]
+    early = [line for line in month if line.split(",")[4] <= "15-09-2026"]
+    d = clients.draft(branches | {"to-15.csv": _file(early), "from-16.csv": _file(month[len(early) :])})
+    assert _in_common(d) == [
+        _both_have("hosur.csv", "to-15.csv", 2, "HSR/0101", "HSR/0102"),
+        _both_have("hosur.csv", "from-16.csv", 2, "HSR/0103", "HSR/CASH/09"),
+        _both_have("peenya.csv", "to-15.csv", 1, "PNY/0101"),
+        _both_have("peenya.csv", "from-16.csv", 5, "PNY/0102", *on_the_30th),
+    ]
+
+
+def test_no_more_than_100_findings_of_a_kind_are_listed(clients: Clients) -> None:
+    """Golden: counted here. A register of 118 bills, and the same the other way round with "29-Karnataka" for "29" in all but the first,
+    and one bill more: 117 documents differ, of which 100 are listed, HSR/0002 to HSR/0101, and 17 are not. (HSR/0002 goes on with a NUL
+    and sixty digits, of which a finding shows what item 12 says.) Thirteen shops have HSR/0001 as well, each beside a bill of its own. So each
+    two of these 15 registers have a document in common and do not fit: 105 times, 100 listed and 5 not. The first two have 118 in
+    common, of which ten are named. Of the sixteenth register, which has only HSR/0118 with another amount, no finding is listed, and it is
+    named as missing like the others. Source: item 12."""
+    numbers = [f"HSR/{n:04d}" for n in range(1, 120)]
+    numbers[1] += "\x00" + "7" * 60
+    bills = [_to(BUILDERS, number, 1 + n % 28, 1000 + n) for n, number in enumerate(numbers, start=1)]
+    numbers[1] = numbers[1].replace("\x00", "\ufffd")[:64]  # as a finding shows it
+    elsewhere = [bill.replace(",29,", ",29-Karnataka,") for bill in bills[1:118]]
+    shops = {
+        f"shop-{n}.csv": [bills[0], _to(BUILDERS, f"SHOP/{n}", 29, 2000 + 100 * n)] for n in range(1, 14)
+    }
+    alike = {"first.csv": bills[:118], "second.csv": [bills[118], *elsewhere[::-1], bills[0]], **shops}
+    last = {"last.csv": [_to(BUILDERS, "HSR/0118", 7, 9000)]}
+    d = clients.draft({name: _file(lines) for name, lines in (alike | last).items()})
+    _is_unknown(d, d.files)
+
+    differ = _told(d, "document_differs")
+    assert [f["document_number"] for f in differ] == numbers[1:101]
+    assert re.search(r"\b17\b", differ[-1]["suggested_fix"]), differ[-1]["suggested_fix"]
+    assert re.search(r"\b117\b", d.task["summary"]), d.task["summary"]
+
+    pairs = [_both_have(one, other, 1, "HSR/0001") for one, other in combinations(alike, 2)]
+    assert _in_common(d) == [_both_have("first.csv", "second.csv", 118, *numbers[:10]), *pairs[1:100]]
+    [lacking] = _told(d, "not_on_every_register")
+    assert re.search(r"\b5\b", lacking["suggested_fix"]), lacking["suggested_fix"]
 
 
 # -- registers that have only cash sales in common ------------------------------------------------
