@@ -18,6 +18,7 @@ related:
 - ISS-0007
 - ISS-0094
 - ISS-0105
+- ISS-0134
 - ISS-0149
 - ISS-0164
 severity: medium
@@ -30,7 +31,8 @@ notes: |
   SEVERITY medium, not high: whoever can read the task can open the file with the number. Logs, the audit log, returns and exports do not have it.
 
   ROUTE: a fixer, BEFORE ISS-0164: the canary of the GSTR-1 looks at the details as well.
-  FILES: app/reconcile/gstr2b_itc.py, where a number is put into a result: entry(), NotMatched.view(), WrittenDifferently.view(), _booked_elsewhere_view(), _registers_disagree(), and what ISS-0149 adds;
-  app/returns/sales_registers.py, _shown(): mask first, then cut to 64 characters; app/queue.py, the docstring of complete(); unit/ (test_late_invoice.py:294 expects a PAN as it is in the result of a match: masked from now on).
+  FILES: app/reconcile/gstr2b_itc.py, where a number is put into a result: entry(), NotMatched.view(), WrittenDifferently.view(), _registers_disagree(), and Named.view() (since ISS-0149; documents booked in, or reported for, another month);
+  app/returns/sales_registers.py, _shown(): mask first, then cut to 64 characters; app/queue.py, the docstring of complete(); unit/ (test_the_draft_notes_each_document_with_its_number_masked expects a PAN as it is in the result of a match).
+  ISS-0134 adds one more place, in_common of not_on_every_register, for purchases and for sales. Whichever of the two is built later masks the numbers there; the second case looks at them as soon as they are there.
   NOT THIS WAY: mask_data() over all of data takes 876543210.00 for a TFN. Masking where the files are read makes two documents one if they end alike.
   REVISIONS stay as they are: no figure changes. Results from before keep what they have.

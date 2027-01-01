@@ -29,5 +29,5 @@ notes: |
   WHAT IS DONE: the 13 table rules in packs/in/gst/gstr1_tables/ and gstr3b_tables/ have effective_to 2027-03-31. The due dates go on. Sources: packs/README.md, "GSTR-1 and GSTR-3B from April 2027". When the new forms are notified, Team 1 writes
   new versions of these rules; if it is for another month, the last day changes too.
   ROUTE: a fixer. The first case can be built at once, the second needs ISS-0164.
-  FILES: app/returns/drafting.py (one place for every form; the month is that of the versions which missing names), app/returns/red_flags.py (:48, "no rule is in effect for the period"), README.md (:658 tells to enter the amounts by hand if no rule
-  is in effect: wrong for a form that has changed), unit/. A BAS has the same gap before its first rule (July 2026); nobody has ruled on it, and the same sentence would do.
+  FILES: app/returns/drafting.py (one place for every form; the month is that of the versions which missing names), app/returns/red_flags.py ("no rule is in effect for the period"), README.md ("Red flags of a draft" says to enter the amounts
+  by hand if no rule is in effect: wrong for a form that has changed), unit/. A BAS has the same gap before its first rule (July 2026); nobody has ruled on it, and the same sentence would do.

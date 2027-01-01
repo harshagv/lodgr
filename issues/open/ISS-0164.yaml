@@ -82,5 +82,5 @@ notes: |
   - content.rows only in a GSTR-1: another key in a GSTR-3B or a BAS changes its versions.
   - A GSTR-1 and a GSTR-3B share the reading of the registers: a fix there raises both numbers in REVISIONS from now on. Say so beside them.
   - The limit of Table 5 and the rates come from the version of the rule that is in effect, never from the code.
-  - Two unit tests change: unit/test_returns.py:360 takes GSTR-1 as its form that is not supported (24Q would do), and unit/test_reconcile_gstr2b_itc.py:1109 lists every function that reads a number as it is written.
+  - Two unit tests change: test_unsupported_forms_and_jurisdictions_draft_nothing takes GSTR-1 as its form that is not supported (24Q would do), and test_nothing_but_what_is_shown_reads_a_number_as_written lists every function that does.
   - Size, on a throwaway build: 5,000 lines take 0.4 s and 1.6 MB of content, 20,000 lines 2.1 s and 6.4 MB.

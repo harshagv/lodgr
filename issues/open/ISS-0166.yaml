@@ -11,7 +11,7 @@ expected: |
 actual: |
   From 61 registers on the table is empty. Two shops with one file a day get "Table 3.1 has no figure: there are 62 sales registers for the period, and 60 is the most that Lodgr compares." in each of the seven months with 31 days.
 suspected_root_cause: |
-  MOST_REGISTERS = 60 in app/returns/sales_registers.py (:43), the user's decision of 2027-01-01 (ISS-0124).
+  MOST_REGISTERS = 60 in app/returns/sales_registers.py, the user's decision of 2027-01-01 (ISS-0124).
 related:
 - ISS-0101
 - ISS-0111
@@ -39,6 +39,6 @@ notes: |
   are more than three times what it says of 60.
 
   ROUTE: a fixer, BEFORE ISS-0164, which has a case with 200 registers.
-  FILES: app/returns/sales_registers.py (MOST_REGISTERS and the comment above it), app/computations.py (GSTR-3B 7 -> 8, as a return gets figures that it did not have), README.md (:531 with the examples of 63 and 62, :550, :656), unit/
-  (test_computations.py has the number 7 of the GSTR-3B; test_sales_register_advice.py compares its words with README.md; test_sales_registers.py :504 measures with 60; test_register_dates.py :256, test_sales_register_advice.py :330 and
-  test_gstr3b.py :686 make MOST_REGISTERS registers and take longer with 200).
+  FILES: app/returns/sales_registers.py (MOST_REGISTERS and the comment above it), app/computations.py (GSTR-3B 7 -> 8, as a return gets figures that it did not have), README.md ("No more than 60 registers" with the examples of 63 and 62,
+  "There are more than 60", "more than 60 sales registers"), unit/ (test_computations.py has the number 7 of the GSTR-3B; test_sales_register_advice.py compares its words with README.md; test_sales_registers.py measures the time with 60;
+  test_register_dates.py, test_sales_register_advice.py and test_gstr3b.py make MOST_REGISTERS registers and take longer with 200).
