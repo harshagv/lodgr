@@ -415,7 +415,7 @@ other invoice only, MT-7000 (100.00, IGST 18.00).
 | 14 | September | as before in each case | the same note for an invoice booked in October; for one with another date in GSTR-2B; for a number in small letters; for a debit note. Two invoices, SS/26-27/0451 and MT-7781 (IGST 45,000.00) of 29 August, are each named, together 18,000.00 + 45,000.00 = **63,000.00** |
 | 15 | September | as before | no note, but advice in the match: booked in August at 90,000.00, that the amounts differ; not booked at all, that booking it in August does not bring the credit into September |
 
-**An invoice booked a month after it was reported, and a wrong date in the books** (50 to 58, added 2027-01-01; rules 7 to 12 and cases in the
+**An invoice booked a month after it was reported, and a wrong date in the books** (50 to 59, added 2027-01-01; rules 7 to 12 and cases in the
 same file). The user decided on 2027-01-01 (ISS-0149) that the return of the month in which the invoice is booked names it and the missing
 credit. No figure changes: in which month the credit is taken is open (judgement 5).
 
@@ -433,6 +433,7 @@ SGST / cess.
 | 56 | the golden GSTR-2B, with the invoice of 5 September; under 5 August, a typing mistake | 46,400.00 / -900.00 / -900.00 / 0.00. With the right date: **46,400.00 / 8,100.00 / 8,100.00 / 0.00** | the note of 12 says first to compare the date, and how a wrong one is put right. Before: to ask a CA and to enter the credit by hand |
 | 57 | as in 50, and then with the right date, 28 August | August 18.00 / **9,000.00 / 9,000.00** / 0.00, September as in 50 | both notes of 50 say it too. With the right date there is none |
 | 58 | under 3 September at 1,00,001.00; or as in 12; or under 3 September, and August's GSTR-2B has it of 28 July | as before | of the first the advice in the match says it of date and amounts. Of the other two nothing says it: the right date would bring the credit into no month |
+| 59 | under 28 March and under 3 April, and April's GSTR-2B has it of 28 March | not drafted | April's match takes the row of 3 April, as a month's match does not look at the financial year, and has the credit of **18,000.00**. So March's match does not name it. Its advice says that April has it and that it is booked more than once |
 
 **The red flag for files that contradict each other** (rules and cases: `tests/scenarios/in/test_documents_that_do_not_fit_in.py`). Where
 registers do not fit together, or two different GSTR-2Bs are there for one month, the table has no figure. The first figure of

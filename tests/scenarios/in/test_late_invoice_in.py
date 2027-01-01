@@ -65,7 +65,7 @@ its match said to ask the supplier to report what they had reported.
 Decided by the user on 2027-01-01 (ISS-0149): asked "Accept all ten open points as I recommend them?", of which this is one, they answered:
 "Yes, accept all". They had been shown: "the return of the month in which the invoice is booked names it and the missing credit; it
 costs one more note for each case, which nobody has to acknowledge, and no figure changes." The details below are Team 1's (2027-01-01),
-and so is all of ISS-0150. Golden: README "Files that do not fit" 50 to 58. Rule 1 holds here too, and the month in which
+and so is all of ISS-0150. Golden: README "Files that do not fit" 50 to 59. Rule 1 holds here too, and the month in which
 Table 4(A)(5) takes the credit is as open as above.
 
 7. **Which documents.** An invoice or debit note of the period's books with tax on it, that the match lists as ``missing_in_gstr2b``,
@@ -79,6 +79,9 @@ Table 4(A)(5) takes the credit is as open as above.
    the books with the same amounts, its credit is in that month's figure, and neither note names it in any other month. So it is with
    one that comes with September's register under its own date, 28 August; with one that is booked under both dates; and with one
    that the GSTR-2Bs of two months have. If that month has no figure for another reason, its own return says which.
+   A month has on both sides what its own match pairs. That goes by supplier, type and number and not by the financial year, so an invoice
+   of 28 March in April's GSTR-2B is paired with a row of 3 April. April's figure has the credit then, also if the books have the invoice
+   under 28 March as well, and March's return does not call it missing.
    The entry of a document that GSTR-2B has for another month as well says which month has the credit, and that it is not entered here.
    Lodgr goes by the files it has now, and not by what was drafted, exported or filed. A month that was drafted before has the credit
    when it is drafted again. Until then its return lists the new register in ``later_documents``
@@ -126,7 +129,8 @@ Table 4(A)(5) takes the credit is as open as above.
 
 NOT COVERED: a document that the books date in another financial year than GSTR-2B does, but for the advice in rule 10. One that is booked in
 another month and under another supplier's GSTIN or number as well. A credit that was claimed by hand in the month it is booked in: the
-note is there all the same, which is why it says to check.
+note is there all the same, which is why it says to check. One number twice in the GSTR-2B of one month: in one financial year a supplier
+uses it once (CGST Rules rule 46(b)), and of two years they are two documents.
 """
 
 from __future__ import annotations
@@ -625,6 +629,31 @@ def test_a_credit_that_one_month_has_is_not_named_as_missing(harness: Harness) -
     _, match = _silent(clients, firm, SEPTEMBERS_ITC)
     entries = [m for m in result_data(match)["mismatches"] if m["document_number"] == LATE]
     assert entries and not any(_tells(m["suggested_fix"], ASK) for m in entries), entries
+
+
+def test_a_month_has_a_credit_also_by_a_row_of_the_next_financial_year(harness: Harness) -> None:
+    """Golden: in-gstr3b-2026-09 README "Files that do not fit" 59. Source: rules 8 and 10. April's GSTR-2B has SS/26-27/0451 of 28 March, and
+    the books have it under 28 March and under 3 April. April's match takes the row of 3 April, so April's figure has the 9,000.00 + 9,000.00.
+    March's match does not name the other row as missing. Its entry says that April has the credit and that the invoice is booked more than
+    once; it asks nobody for anything and says to enter nothing by hand, as that would be the same credit twice."""
+    march, april = ("2026-03-01", "2026-03-31"), ("2026-04-01", "2026-04-30")
+    lacks_it = json.loads(_of_august())
+    lacks_it["data"]["rtnprd"] = "032026"
+    rows = [ROWS[0].replace("05-09-2026", day) for day in ("28-03-2026", "03-04-2026")]
+    files = {
+        "books.csv": "".join(f"{row}\n" for row in [HEADER, *rows]).encode(),
+        "march.json": json.dumps(lacks_it).encode(),
+        "april.json": _on_time(lambda docdata: _invoice(docdata).update(dt="28-03-2026"), "042026"),
+    }
+    clients = Clients(harness)
+    firm, _ = clients.client(files)
+    of_march, of_april = clients.match(firm, march), clients.match(firm, april)
+    assert result_data(of_april)["totals"]["eligible_itc"]["total"] == "18000.00"
+    for match in (of_march, of_april):
+        assert (result_data(match).get("register_findings") or []) == []
+    advice = _entry(of_march, LATE)["suggested_fix"]
+    assert "April" in advice and TWICE.search(advice), advice
+    assert not _tells(advice, BY_HAND) and not _tells(advice, ASK), advice
 
 
 def test_which_documents_of_the_books_are_named(harness: Harness) -> None:
