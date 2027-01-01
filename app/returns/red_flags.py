@@ -85,8 +85,8 @@ def documents_do_not_fit(doc_type: DocType, documents: Sequence[str]) -> Flag:
 def total_is_not_the_sum(lines: Sequence[DocumentLine]) -> Flag:
     """``lines`` are of registers of one table, and the Total of each is not the sum of its amounts."""
     message = (
-        f"{len(lines)} register line(s) have a Total that is not the sum of their amounts. Check that the file is whole: what "
-        "was cut off at its end is not in this return. If lines are missing or amounts are wrong, upload the right file and "
+        f"{len(lines)} register line(s) have a Total that is not the sum of their amounts. Check that the file is whole: "
+        "anything cut off at its end is not in this return. If lines are missing or amounts are wrong, upload the right file and "
         "draft again; if the two do not fit, Lodgr says how to replace the old one. Freight or a round-off in a Total look the "
         "same. No Total is used for a figure."
     )
