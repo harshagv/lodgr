@@ -12,7 +12,6 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from pydantic import ValidationError
 
 from app.rules_engine.obligation import (
     Obligation,
@@ -29,7 +28,8 @@ CALENDARS_DIR = "calendars"
 
 
 class PackError(ValueError):
-    """The pack on disk is malformed; nothing from it may be used."""
+    """The pack on disk is malformed; nothing from it may be used. Of a file with a fault, whatever it is, the message
+    begins with the name (ISS-0155)."""
 
 
 class RuleNotFound(LookupError):
@@ -151,28 +151,30 @@ def load_pack(packs_dir: Path, jurisdiction: str) -> RulePack:
     if not pack_dir.is_dir():
         raise PackError(f"pack directory not found: {pack_dir}")
     digest = hashlib.sha256()
-    rules: list[Rule] = []
-    calendars: list[HolidayCalendar] = []
+    rules: list[tuple[str, Rule]] = []  # each with the name of its file
+    calendars: list[tuple[str, HolidayCalendar]] = []
     for path in sorted(pack_dir.rglob("*.y*ml")):
         rel = path.relative_to(packs_dir).as_posix()
-        raw = path.read_bytes()
-        digest.update(rel.encode() + b"\0" + raw + b"\0")
         model = HolidayCalendar if path.relative_to(pack_dir).parts[0] == CALENDARS_DIR else Rule
         try:
+            raw = path.read_bytes()
             item = model.model_validate(_read_yaml(raw))
-        except (yaml.YAMLError, ValidationError) as exc:
-            raise PackError(f"{rel}: {exc}") from exc
+        except Exception as exc:  # a value that cannot be can end in any error, in YAML or behind it
+            raise PackError(f"{rel}: {type(exc).__name__}: {exc}") from exc
+        digest.update(rel.encode() + b"\0" + raw + b"\0")
         if item.jurisdiction != jurisdiction:
             raise PackError(f"{rel}: jurisdiction {item.jurisdiction!r} in the {jurisdiction!r} pack")
         if isinstance(item, HolidayCalendar):
-            calendars.append(item)
+            calendars.append((rel, item))
         else:
-            rules.append(item)
+            rules.append((rel, item))
     _check_overlaps(rules)
     _check_calendar_overlaps(calendars)
-    rules.sort(key=lambda r: (r.id, r.effective_from))
     return RulePack(
-        jurisdiction=jurisdiction, version=digest.hexdigest(), rules=tuple(rules), calendars=tuple(calendars)
+        jurisdiction=jurisdiction,
+        version=digest.hexdigest(),
+        rules=tuple(sorted((rule for _, rule in rules), key=lambda r: (r.id, r.effective_from))),
+        calendars=tuple(calendar for _, calendar in calendars),
     )
 
 
@@ -182,23 +184,25 @@ def _read_yaml(raw: bytes) -> Any:
     return yaml.load(raw, Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader))  # noqa: S506 - both are safe
 
 
-def _check_overlaps(rules: list[Rule]) -> None:
-    by_id: dict[str, list[Rule]] = {}
-    for rule in rules:
-        by_id.setdefault(rule.id, []).append(rule)
+def _check_overlaps(rules: list[tuple[str, Rule]]) -> None:
+    by_id: dict[str, list[tuple[str, Rule]]] = {}
+    for file, rule in rules:
+        by_id.setdefault(rule.id, []).append((file, rule))
     for rule_id, versions in by_id.items():
-        versions.sort(key=lambda r: r.effective_from)
-        for earlier, later in itertools.pairwise(versions):
+        versions.sort(key=lambda v: v[1].effective_from)
+        for (file, earlier), (other, later) in itertools.pairwise(versions):
             if earlier.effective_to is None or earlier.effective_to >= later.effective_from:
                 raise PackError(
-                    f"{rule_id}: versions effective {earlier.effective_from} and "
+                    f"{file} and {other}: {rule_id}: versions effective {earlier.effective_from} and "
                     f"{later.effective_from} overlap"
                 )
 
 
-def _check_calendar_overlaps(calendars: list[HolidayCalendar]) -> None:
+def _check_calendar_overlaps(calendars: list[tuple[str, HolidayCalendar]]) -> None:
     """Each day has at most one calendar, so a day's holidays never depend on file order."""
-    calendars.sort(key=lambda c: c.covers_from)
-    for earlier, later in itertools.pairwise(calendars):
+    calendars.sort(key=lambda c: c[1].covers_from)
+    for (file, earlier), (other, later) in itertools.pairwise(calendars):
         if earlier.covers_to >= later.covers_from:
-            raise PackError(f"holiday calendars from {earlier.covers_from} and {later.covers_from} overlap")
+            raise PackError(
+                f"{file} and {other}: holiday calendars from {earlier.covers_from} and {later.covers_from} overlap"
+            )

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import shutil
+from collections.abc import Iterator
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -27,7 +29,7 @@ from app.rules_engine import (
 )
 from app.rules_engine.lint import lint, main
 from app.rules_engine.obligation import fact_types, known_fact, same_value
-from app.rules_engine.schema import EligibleItc, Round, SalesRegisterRows, XeroLabel, XeroLine
+from app.rules_engine.schema import Due, EligibleItc, Round, SalesRegisterRows, XeroLabel, XeroLine
 
 
 def rule(**overrides: Any) -> dict[str, Any]:
@@ -736,3 +738,153 @@ def test_calendar_changes_pack_version(tmp_path: Path) -> None:
     before = au_pack(tmp_path, au_rule(), calendars=(holidays(),)).version
     write(tmp_path, "c0.yaml", holidays(holidays={}), "au/calendars")
     assert load_pack(tmp_path, "au").version != before
+
+
+# --- whatever is wrong in a file, its name is said (ISS-0155) -----------------------------------
+
+
+@pytest.mark.parametrize("libyaml", [True, False], ids=["libyaml", "without"])
+def test_a_date_that_cannot_be_names_the_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, libyaml: bool
+) -> None:
+    """One of the real files has it. YAML makes a date of it by itself, and that ends in an error that says neither
+    where nor in which of the 45 files. ``make rules-check`` names it, and goes on to the other country."""
+    if not libyaml:
+        monkeypatch.delattr(yaml, "CSafeLoader", raising=False)
+    shutil.copytree(Path(__file__).parents[1] / "packs", tmp_path / "packs")
+    file = tmp_path / "packs/in/gst/gstr3b_monthly.yaml"
+    written = file.read_text(encoding="utf-8")
+    file.write_text(written.replace("checked_on: 2026-11-30", "checked_on: 2026-13-45"), encoding="utf-8")
+    fault = "in/gst/gstr3b_monthly.yaml: ValueError: month must be in 1..12"
+    with pytest.raises(PackError) as refused:
+        load_pack(tmp_path / "packs", "in")
+    assert str(refused.value) == fault
+    first, *others = lint(tmp_path, production=False)
+    assert first == fault and others and all("fixture" in problem for problem in others)
+
+
+HERE = "<here>"
+MONTHLY = {
+    "months_after_period_end": 1,
+    "day": 20,
+    "exceptions": [{"period_end_month": 3, "months_after_period_end": 1, "day": 30}],
+    "period_months": [3, 6],
+    "weekend_roll": "next_business_day",
+    "replaces": "in.gst.other",
+}
+# Between them these files have every key that a file can have.
+WHOLE_FILES: list[tuple[str, dict[str, Any]]] = [
+    (
+        "in/rule.yaml",
+        rule(
+            due=MONTHLY,
+            title="t",
+            threshold={"turnover": 1},
+            applies_if={"gst_registered": True},
+            effective_to="2030-01-01",
+            source_excerpt="e",
+            checked_on="2026-01-01",
+            verified_on="2026-01-01",
+            verified_by="A. Partner (ICAI 123456)",
+            notes="n",
+        ),
+    ),
+    ("in/rule.yaml", rule(frequency="once", due={"fixed_dates": {"2026-06-30": "2026-08-25"}})),
+    ("in/rule.yaml", rule(frequency="event", due={"event": "payday", "days_after_event": 1})),
+    ("in/rule.yaml", rule(frequency="event", due={"event": "payday", "business_days_after_event": 1})),
+    (
+        "in/rule.yaml",
+        rule(frequency="annual", due={"year_end_month": 3, "months_after_period_end": 1, "day": 1}),
+    ),
+    ("in/rule.yaml", computation(SALES_ROWS)),
+    ("au/rule.yaml", computation(SALE_LABEL, "au")),
+    ("au/rule.yaml", computation(ROUND, "au")),
+    (
+        "au/calendars/days.yaml",
+        holidays(
+            title="t",
+            source_excerpt="e",
+            checked_on="2026-01-01",
+            verified_on="2026-01-01",
+            verified_by="A. Partner (CPA 123456)",
+            notes="n",
+        ),
+    ),
+]
+NOWHERE = [  # what no field takes: YAML's own error, or one of Python's, each of another kind
+    *("[unclosed", "2026-13-45", "0000-01-01", "2026-01-01 25:00:00", "9" * 5000, "0b_"),
+    *("!!bool maybe", '!!int ""', "!!timestamp soon", "{a: " * 1100 + "1" + "}" * 1100),
+]
+ANYWHERE = [  # right in some field, wrong in most
+    *("'1e1000000'", "9" * 4000, "-1", ".nan", ".inf", "null", "[2026-01-01, .nan]", "{.nan: 1}"),
+    *("9999-12-31 23:59:59 -05:30", "!!binary YWJj", "&a [*a]", "{a: " * 200 + "1" + "}" * 200),
+]
+
+
+def _places(value: Any, path: tuple[Any, ...] = ()) -> Iterator[tuple[tuple[Any, ...], Any]]:
+    """``value`` again and again, each time with ``HERE`` for one of the values or keys in it, and where that is."""
+    if isinstance(value, dict):
+        for key, item in value.items():
+            yield (*path, key, "key"), {HERE if k == key else k: v for k, v in value.items()}
+            yield (*path, key), {**value, key: HERE}
+            yield from ((at, {**value, key: inner}) for at, inner in _places(item, (*path, key)))
+    elif isinstance(value, list):
+        for i, item in enumerate(value):
+            yield (*path, i), [*value[:i], HERE, *value[i + 1 :]]
+            yield from ((at, [*value[:i], inner, *value[i + 1 :]]) for at, inner in _places(item, (*path, i)))
+
+
+@pytest.mark.parametrize("libyaml", [True, False], ids=["libyaml", "without"])
+def test_a_fault_of_any_kind_at_any_place_names_the_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, libyaml: bool
+) -> None:
+    """Dates, numbers and nesting that cannot be, in the place of every value and every key. Each is refused with the
+    name of the file, or it is right there and the pack is loaded: no other error gets out."""
+    if not libyaml:
+        monkeypatch.delattr(yaml, "CSafeLoader", raising=False)
+    tried: set[Any] = set()
+    wrong = []
+    for name, whole in WHOLE_FILES:
+        file = tmp_path / name
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(yaml.safe_dump(whole), encoding="utf-8")
+        assert load_pack(tmp_path, name[:2])
+        for place, changed in _places(whole):
+            if (name, place) in tried:
+                continue
+            tried.add((name, place))
+            written = yaml.safe_dump(changed, default_flow_style=True, width=10_000)
+            for fault in (*NOWHERE, *ANYWHERE):
+                file.write_text(written.replace(HERE, fault), encoding="utf-8")
+                try:
+                    load_pack(tmp_path, name[:2])
+                    said = "" if fault in ANYWHERE else "nothing"
+                except Exception as exc:  # noqa: BLE001 - which one it is, is the question
+                    named = isinstance(exc, PackError) and str(exc).startswith(f"{name}: ")
+                    said = "" if named else repr(exc)[:80]
+                if said:
+                    wrong.append((name, place, fault[:30], said))
+        file.unlink()
+    assert wrong == []
+    fields = {place[0] for _, place in tried}
+    assert fields >= {*Rule.model_fields, *HolidayCalendar.model_fields}
+    assert {place[1] for _, place in tried if place[0] == "due" and len(place) > 1} >= set(Due.model_fields)
+
+
+def test_a_file_that_cannot_be_read_is_named(tmp_path: Path) -> None:
+    """Such as a folder with the name of a file."""
+    write(tmp_path, "rule.yaml", rule())
+    (tmp_path / "in/old.yaml").mkdir()
+    with pytest.raises(PackError, match=r"^in/old\.yaml: IsADirectoryError: "):
+        load_pack(tmp_path, "in")
+
+
+def test_files_that_do_not_go_together_are_both_named(tmp_path: Path) -> None:
+    write(tmp_path, "new.yaml", rule(effective_from="2020-01-01"))
+    write(tmp_path, "old.yaml", rule())
+    with pytest.raises(PackError, match=r"^in/old\.yaml and in/new\.yaml: in\.gst\.gstr3b\.monthly\.due: "):
+        load_pack(tmp_path, "in")
+    write(tmp_path, "b.yaml", holidays(), "au/calendars")
+    write(tmp_path, "a.yaml", holidays(covers_from="2026-12-31", holidays={}), "au/calendars")
+    with pytest.raises(PackError, match=r"^au/calendars/b\.yaml and au/calendars/a\.yaml: holiday calendars"):
+        load_pack(tmp_path, "au")
