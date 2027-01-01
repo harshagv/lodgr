@@ -4,6 +4,11 @@ kind: feature
 milestone: M3
 failing_tests:
 - tests/scenarios/in/test_late_invoice_in.py::test_an_invoice_booked_a_month_after_it_was_reported_is_named
+- tests/scenarios/in/test_late_invoice_in.py::test_a_credit_that_one_month_has_is_not_named_as_missing
+- tests/scenarios/in/test_late_invoice_in.py::test_which_documents_of_the_books_are_named
+- tests/scenarios/in/test_late_invoice_in.py::test_what_is_reported_in_another_month_without_a_credit_to_claim_is_not_named
+- tests/scenarios/in/test_late_invoice_in.py::test_the_supplier_is_asked_only_for_what_no_gstr2b_has
+- tests/scenarios/in/test_late_invoice_in.py::test_the_day_of_booking_in_the_books_is_to_be_corrected
 expected: |
   As for an invoice that the supplier reports a month late (ISS-0116): the run and the GSTR-3B draft of the month it is booked in name it, with the month whose GSTR-2B has it and the credit that is not in the
   figure. What a mismatch tells the preparer is true.
@@ -34,8 +39,17 @@ notes: |
   FOR THE USER, one word is enough: "Shall the return of the month in which an invoice is booked also say that the supplier reported it in an earlier month, and that its credit is not in the figure?"
   RECOMMENDED: yes, a note and a finding as in ISS-0116. Cost: one more note on a return for each such case, and nobody has to acknowledge it. No figure changes, and no other file has to be read.
   In which month Table 4(A)(5) takes this credit is the same question for the CA as in ISS-0020.
-  THEN Team 1 (rules 2 and 5 of tests/scenarios/in/test_late_invoice_in.py, and the case above), then a fixer. The id above is NOT YET WRITTEN.
 
   DECIDED BY THE USER. The user was asked "Accept all ten open points as I recommend them?" on 2027-01-01, of which this is one, and answered: "Yes, accept all". They had been shown: the return of the month in which the invoice is booked names it and the missing credit; it costs one more note for each case, which nobody has
   to acknowledge, and no figure changes.
-  ROUTE: Team 1 now, together with ISS-0150, then a fixer. The month in which the credit is taken stays ISS-0020's question for a CA.
+  The month in which the credit is taken stays ISS-0020's question for a CA.
+
+  TEAM 1 (2027-01-01): rules 7 to 12 of tests/scenarios/in/test_late_invoice_in.py, golden in-gstr3b-2026-09 README 50 to 58. The details are Team 1's. In short:
+  - The return and the match of the month that books the document name it if the GSTR-2B of another month, earlier or later, has it with the same amounts and itcavl "Y". Code and finding
+    reported_in_another_month, not the one of ISS-0116, with reported_in. Two returns can name one credit, each from its side, and both say that it is claimed once.
+  - A credit that one month has on both sides is missing in none, so neither of the two notes names it. That narrows ISS-0116's note too.
+  - "Ask the supplier to report it" only where no GSTR-2B that Lodgr has has the document. Credit notes are not named (ISS-0104).
+  - No figure, outcome, missing, flag or number in REVISIONS changes.
+  ROUTE: fixer, best together with ISS-0150, as they share texts. TO KNOW: Note.message (app/returns/content.py) allows 1,000 characters, and a trial build needed 1,200. unit/test_late_invoice.py and
+  unit/test_purchase_register_advice.py import the advice or list every finding. The rules say "the document by rule 2" and not how it is found. If the user accepts ISS-0137, its sum has to find the document
+  here too: ::test_an_invoice_in_several_lines_that_is_booked_a_month_late_is_named fails until then, is in no list, and goes if they do not.

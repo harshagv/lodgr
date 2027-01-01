@@ -25,4 +25,8 @@ attempts: []
 notes: |
   Found by fixer-82 with ISS-0116 (2027-01-01), reproduced by the orchestrator. SEVERITY low, wording: who follows the advice gets the right figure too, with a red flag to acknowledge and a question to a CA that
   nobody needs.
-  ROUTE: Team 1 first, one sentence in rule 5 and the case above, together with ISS-0149. Then a fixer: texts only, no number in REVISIONS. The id above is NOT YET WRITTEN.
+
+  TEAM 1 (2027-01-01): rule 11 of tests/scenarios/in/test_late_invoice_in.py, golden in-gstr3b-2026-09 README 56 and 58. Nobody but Team 1 has decided on it. Where GSTR-2B dates a document in the month it
+  reports it for and the books date it in another, the entry, the finding and the note say first to compare the date, then how a wrong one is put right, and only then name the CA. So does an entry with
+  other amounts. Not where the right date would not bring the credit: an invoice of 28 August in September's GSTR-2B. The same from the side of the books is a case of ISS-0149.
+  ROUTE: fixer, texts only, no number in REVISIONS. Best together with ISS-0149. It can be built alone.
