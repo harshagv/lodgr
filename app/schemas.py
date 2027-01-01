@@ -29,6 +29,10 @@ class Outcome(StrEnum):
     UNKNOWN = "unknown"  # inputs missing or unreadable; `missing` says which
 
 
+# When what is in a document is dated: the first and the last day of each month that it has something of, as ISO dates.
+Dates = tuple[tuple[str, str], ...]
+
+
 class EmittedTask(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -56,6 +60,12 @@ class AgentResult(BaseModel):
     documents_by_figure: dict[str, tuple[str, ...]] | None = Field(default=None, exclude=True)
     # Of a return draft: what it notes (ISS-0106). None: the agent does not say. Never part of the stored result either.
     notes: tuple[Note, ...] | None = Field(default=None, exclude=True)
+    # Of a return draft: the files of the client that it was told of (ISS-0143). None: the agent does not say. Never
+    # part of the stored result either.
+    documents_told: tuple[str, ...] | None = Field(default=None, exclude=True)
+    # Of Intake: when what is in the document is dated (ISS-0143). None: that cannot be told. Never part of the stored
+    # result either.
+    document_dates: Dates | None = Field(default=None, exclude=True)
 
 
 # -- Proposed writes (ISS-0041) --------------------------------------------------------------------
@@ -72,12 +82,14 @@ class ProposedWrite(BaseModel):
 
 
 class ClassifyDocument(ProposedWrite):
-    """Set ``doc_type`` on document ``document_id`` of client ``client_id`` (Intake, ISS-0009)."""
+    """Set ``doc_type`` on document ``document_id`` of client ``client_id`` (Intake, ISS-0009), and record the ``dates``
+    of what is in it (ISS-0143)."""
 
     kind: Literal["document.classify"] = "document.classify"
     client_id: Id
     document_id: Id
     doc_type: DocType
+    dates: Dates | None = None  # None: that cannot be told
 
 
 class DraftReturn(ProposedWrite):
@@ -93,6 +105,7 @@ class DraftReturn(ProposedWrite):
     documents: tuple[str, ...] = ()  # what it rests on (app.withdrawals); not part of ``content``
     documents_by_figure: dict[str, tuple[str, ...]] | None = None  # the same for each figure; None: not said
     notes: tuple[Note, ...] | None = None  # recorded beside ``content``; None: not said
+    documents_told: tuple[str, ...] | None = None  # the client's files it was told of; None: not said
 
 
 class TaskCreate(BaseModel):
@@ -349,12 +362,14 @@ class ReturnSummary(ResultSources):
 
 class ReturnView(ReturnSummary):
     """``GET /api/returns/{return_id}``. ``content`` is exactly what ``version`` hashes. ``notes`` is what the last
-    draft noted (app.returns.content.Note); null when it was made before Lodgr kept that."""
+    draft noted (app.returns.content.Note), and ``later_documents`` are the files of the client that came after it
+    (app.returns.later_documents); null when it was made before Lodgr kept that."""
 
     jurisdiction: str
     outcome: str
     missing: list[str]
     notes: list[dict[str, Any]] | None
+    later_documents: list[dict[str, Any]] | None
     content: dict[str, Any]
     prepared_by: list[str]
     dry_runs: list[dict[str, Any]]

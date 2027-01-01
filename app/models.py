@@ -94,6 +94,24 @@ class DocumentWithdrawal(Base):
     withdrawn_at: Mapped[datetime] = mapped_column(default=utcnow)
 
 
+class DocumentDates(Base):
+    """When what is in an upload is dated (append-only; app.returns.later_documents): one row each time Intake looked
+    at it, and the last counts. ``dates`` has the first and the last day of each month that the file has something
+    of. It is null when that cannot be told, and for a type of file that no return asks it of. No row for an upload
+    that Intake looked at before ISS-0143.
+
+    A separate table rather than a column on ``documents`` because ``init_db`` only creates missing
+    tables."""
+
+    __tablename__ = "document_dates"
+
+    seq: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(String(64))  # no foreign key, as in TaskDocumentsUsed
+    document_id: Mapped[str] = mapped_column(ForeignKey("documents.id"), index=True)
+    # [["2026-09-02", "2026-09-30"], ...]
+    dates: Mapped[list[list[str]] | None] = mapped_column(JSON(none_as_null=True))
+
+
 class Task(Base):
     __tablename__ = "tasks"
     __table_args__ = (Index("ix_tasks_claim", "status", "run_after", "created_at"),)
@@ -475,6 +493,20 @@ class ReturnNotes(Base):
     return_id: Mapped[str] = mapped_column(ForeignKey("returns.id"), index=True)
     task_id: Mapped[str] = mapped_column(ForeignKey("tasks.id"))  # the draft's
     notes: Mapped[list[dict[str, Any]]] = mapped_column(JSON)  # app.returns.content.Note
+
+
+class ReturnDocumentsTold(Base):
+    """The files of the client that a draft of a return was told of (append-only; app.returns.service): one row for
+    each draft. What is not in it came after the draft (app.returns.later_documents). No row for a draft from before
+    ISS-0143."""
+
+    __tablename__ = "return_documents_told"
+
+    seq: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    return_id: Mapped[str] = mapped_column(ForeignKey("returns.id"), index=True)
+    task_id: Mapped[str] = mapped_column(ForeignKey("tasks.id"))  # the draft's
+    document_ids: Mapped[list[str]] = mapped_column(JSON)
 
 
 class ReturnMissing(Base):

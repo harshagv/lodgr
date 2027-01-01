@@ -22,7 +22,7 @@ from app import audit, queue
 from app.agents import AGENTS, Agent, AgentContext
 from app.config import Settings
 from app.documents import DocumentStore
-from app.models import Document, Task
+from app.models import Document, DocumentDates, Task
 from app.returns import service as returns
 from app.schemas import AgentResult, ClassifyDocument, DraftReturn, Outcome, ProposedWrite
 from app.task_types import DocumentClassified, spec_for
@@ -68,7 +68,8 @@ def _as[W: ProposedWrite](task: Task, write: ProposedWrite, kind: type[W]) -> W:
 
 
 # document.classify: Intake's ``document.received`` result names the document (``data.document_id``)
-# and its doc_type; it must be this firm's document of the task payload's client (ISS-0017).
+# and its doc_type; it must be this firm's document of the task payload's client (ISS-0017). When what is in it is
+# dated (``document_dates``, ISS-0143) is recorded beside it.
 
 
 def _document_filter(tenant_id: str, write: ClassifyDocument) -> tuple[Any, ...]:
@@ -92,7 +93,7 @@ def _read_classification(task: Task, result: AgentResult) -> ClassifyDocument | 
         )
     except ValidationError as exc:
         raise AgentContractError(f"agent {task.agent} returned an invalid classification: {exc}") from exc
-    return ClassifyDocument(**classified.model_dump())
+    return ClassifyDocument(**classified.model_dump(), dates=result.document_dates)
 
 
 def _check_classification(session: Session, task: Task, write: ProposedWrite) -> None:
@@ -112,6 +113,9 @@ def _apply_classification(
         update(Document)
         .where(*_document_filter(task.tenant_id, classified))
         .values(doc_type=classified.doc_type)
+    )
+    session.add(
+        DocumentDates(tenant_id=task.tenant_id, document_id=classified.document_id, dates=classified.dates)
     )
     audit.append(
         session,
@@ -370,17 +374,14 @@ class Orchestrator:
             result = AgentResult.model_validate(raw.model_dump() if isinstance(raw, AgentResult) else raw)
         except ValidationError as exc:
             raise AgentContractError(f"agent {spec.agent} returned an invalid result: {exc}") from exc
-        # Not in the dump, as they are never stored with the result: taken over from what the agent returned.
-        by_figure, notes = (
-            (raw.documents_by_figure, raw.notes) if isinstance(raw, AgentResult) else (None, None)
-        )
-        return result.model_copy(
-            update={
-                "documents_used": self._documents_used(ctx, raw, result),
-                "documents_by_figure": by_figure,
-                "notes": notes,
-            }
-        )
+        # Not in the dump, as they are never stored with the result: taken over from what the agent returned. An
+        # answer that is no AgentResult does not say them, whatever it has under their names.
+        beside = {
+            name: getattr(raw, name) if isinstance(raw, AgentResult) else None
+            for name, field in AgentResult.model_fields.items()
+            if field.exclude
+        }
+        return result.model_copy(update=beside | {"documents_used": self._documents_used(ctx, raw, result)})
 
     @staticmethod
     def _documents_used(ctx: AgentContext, raw: object, result: AgentResult) -> tuple[str, ...]:

@@ -209,7 +209,7 @@ def test_a_note_is_no_part_of_the_task_or_the_content_and_an_untyped_answer_says
     assert Orchestrator(firm.factory, firm.settings, agents=agents, worker_id="w").run_once() == task_id
     with firm.factory() as s:
         assert s.get_one(Task, task_id).status == "done"
-    assert firm.ret() == ret | {"notes": None}
+    assert firm.ret() == ret | {"notes": None, "later_documents": None}
     assert len(_records(firm)) == 1
 
 

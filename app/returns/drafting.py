@@ -12,22 +12,26 @@ computation is not drafted at all, never half-built.
 figure of the return, whatever the form and whether that figure is known: of such a file nobody can tell what it is
 about, so it may belong to any return of the client.
 
+**Files that came later** (ISS-0143; app.returns.later_documents). A draft takes one list of the client's files before it
+reads the first of them, works from that list alone, and says which files were on it (``Draft.documents_told``). The return
+lists the others.
+
 Registered so far: GSTR-3B (in, ISS-0025: app.returns.gstr3b) and BAS (au, ISS-0026:
 app.returns.bas).
 """
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from typing import Any
 
 from app.returns import bas, gstr3b
 from app.returns.computation import Compute, DraftRequest, FormDraft
 from app.returns.content import CURRENCY, Note, ReturnContent, period_text
+from app.returns.later_documents import NOT_RECOGNISED
 from app.returns.red_flags import document_not_read
 from app.schemas import Outcome
-from app.task_types import DocType
 from app.tenant_data import DocumentInfo
 
 __all__ = ["COMPUTATIONS", "Compute", "Draft", "DraftRequest", "FormDraft", "IncompleteDraft", "draft"]
@@ -36,10 +40,6 @@ COMPUTATIONS: dict[tuple[str, str], Compute] = {
     ("in", "GSTR-3B"): gstr3b.compute,
     ("au", "BAS"): bas.compute,
 }
-
-
-# ``doc_type`` of an upload that Intake has not looked at yet, or knows no format for.
-_NOT_RECOGNISED: tuple[DocType | None, ...] = (None, "unknown")
 
 
 @dataclass(frozen=True)
@@ -52,28 +52,34 @@ class Draft:
     remark: str  # ``FormDraft.remark``
     notes: tuple[Note, ...]  # ``FormDraft.notes``; not part of the content
     register_findings: tuple[dict[str, Any], ...]  # ``FormDraft.register_findings``; not part of the content
+    documents_told: tuple[str, ...]  # the files of the client it was told of; not part of the content
 
 
 class IncompleteDraft(ValueError):
     """A computation returned an unknown figure without saying what is missing."""
 
 
-def _not_read(
-    uploads: Iterable[DocumentInfo], read: Collection[str], unread: tuple[str, ...]
-) -> tuple[str, ...]:
-    """The client's files that Lodgr could not read: those of ``uploads`` that Intake does not know, unless it knows another
-    one with the same bytes, and ``unread``. ``uploads`` are as they were before the draft began. If Intake has come to
-    one since, the computation may have read it after all (``read``), and then it is not one of them."""
-    known = {doc.sha256 for doc in uploads if doc.doc_type not in _NOT_RECOGNISED or doc.id in read}
+def _not_read(uploads: Sequence[DocumentInfo], unread: tuple[str, ...]) -> tuple[str, ...]:
+    """The client's files that Lodgr could not read: those of ``uploads``, the list that the draft works from, that
+    Intake does not know, unless it knows another one with the same bytes, and ``unread``."""
+    known = {doc.sha256 for doc in uploads if doc.doc_type not in NOT_RECOGNISED}
     return (*(doc.id for doc in uploads if doc.sha256 not in known), *unread)
+
+
+def _told_of(uploads: Sequence[DocumentInfo], flagged: Collection[str]) -> tuple[str, ...]:
+    """The files of ``uploads`` that the draft read, flagged, or knows to be of no use to it. That is every one but a copy,
+    which Intake has not looked at yet, of a file that it has: the draft did not read it and no red flag names it, so the
+    return lists it, as if it had come later."""
+    return tuple(doc.id for doc in uploads if doc.doc_type is not None or doc.id in flagged)
 
 
 def draft(request: DraftRequest, compute: Compute) -> Draft:
     """Run ``compute`` and wrap its figures in the return's content."""
-    uploads = request.data.documents(request.client.id)
+    uploads = request.data.hold_documents(request.client.id)  # before the first of them is read
     result = compute(request)
     figures = result.figures
-    if not_read := _not_read(uploads, request.data.documents_read, result.unread):
+    not_read = _not_read(uploads, result.unread)
+    if not_read:
         figures = (figures[0].flagged(document_not_read(not_read)), *figures[1:])
     content = ReturnContent(
         form=request.form,
@@ -99,4 +105,5 @@ def draft(request: DraftRequest, compute: Compute) -> Draft:
         remark=result.remark,
         notes=result.notes,
         register_findings=result.register_findings,
+        documents_told=_told_of(uploads, set(not_read)),
     )

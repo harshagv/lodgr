@@ -9,7 +9,7 @@ from __future__ import annotations
 import dataclasses
 import re
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from functools import partial
@@ -197,12 +197,11 @@ def test_all_reasons_that_there_can_be_at_once_fit_into_a_message(what: str, mis
 
 @dataclass
 class Files:
-    """A stand-in for the firm-scoped TenantReader: the uploads, and those whose content a run read."""
+    """A stand-in for the firm-scoped TenantReader: the uploads as they are now."""
 
     uploads: list[DocumentInfo]
-    documents_read: set[str] = field(default_factory=set)
 
-    def documents(self, client_id: str) -> list[DocumentInfo]:
+    def hold_documents(self, client_id: str) -> list[DocumentInfo]:
         return list(self.uploads)
 
 
@@ -225,21 +224,18 @@ def _info(document_id: str, doc_type: str | None, content: bytes) -> DocumentInf
 
 @pytest.mark.parametrize("first", [COMPUTED, UNKNOWN], ids=["known", "unknown"])
 @pytest.mark.parametrize(
-    ("uploads", "read", "unread", "named"),
+    ("uploads", "unread", "named", "told"),
     [
         ([], "", "", ""),
-        ([("x", "unknown", b"1")], "", "", "x"),
-        ([("x", None, b"1")], "", "", "x"),
-        ([("p", "purchase_register", b"1")], "", "", ""),
+        ([("x", "unknown", b"1")], "", "x", "x"),
+        ([("x", None, b"1")], "", "x", "x"),
+        ([("p", "purchase_register", b"1")], "", "", "p"),
         ([("p", "purchase_register", b"1")], "p", "p", "p"),
-        ([("x", "unknown", b"1"), ("y", "unknown", b"1")], "", "", "x y"),
-        ([("x", "unknown", b"1"), ("p", "purchase_register", b"1")], "p", "", ""),
-        ([("p", "purchase_register", b"1"), ("x", None, b"1")], "", "", ""),
-        ([("x", "unknown", b"1"), ("p", "purchase_register", b"1")], "p", "p", "p"),
-        ([("p", "gstr2b", b"1"), ("z", None, b"2"), ("x", "unknown", b"3")], "p", "p", "z x p"),
-        ([("p", None, b"1")], "p", "", ""),
-        ([("x", "unknown", b"1"), ("p", None, b"1")], "p", "", ""),
-        ([("p", None, b"1")], "p", "p", "p"),
+        ([("x", "unknown", b"1"), ("y", "unknown", b"1")], "", "x y", "x y"),
+        ([("x", "unknown", b"1"), ("p", "purchase_register", b"1")], "", "", "x p"),
+        ([("p", "purchase_register", b"1"), ("x", None, b"1")], "", "", "p"),
+        ([("x", "unknown", b"1"), ("p", "purchase_register", b"1")], "p", "p", "x p"),
+        ([("p", "gstr2b", b"1"), ("z", None, b"2"), ("x", "unknown", b"3")], "p", "z x p", "p z x"),
     ],
     ids=[
         "no-files",
@@ -252,34 +248,28 @@ def _info(document_id: str, doc_type: str | None, content: bytes) -> DocumentInf
         "recognised-before",
         "uploaded-again-recognised-and-cannot-be-read",
         "several",
-        "recognised-and-read-while-the-draft-ran",
-        "the-same-and-uploaded-before",
-        "recognised-while-the-draft-ran-and-cannot-be-read",
     ],
 )
 def test_a_draft_flags_the_files_it_has_nothing_of_on_its_first_figure_and_changes_nothing_else(
     settings: Settings,
     uploads: list[tuple[str, str | None, bytes]],
-    read: str,
     unread: str,
     named: str,
+    told: str,
     first: Figure,
 ) -> None:
-    """``read``: whose content the computation read; ``unread``: those of them that it could not."""
+    """``unread``: those that the computation could not read. ``told``: those on record as on the draft's list (ISS-0143). The
+    return lists any other, so a copy that the draft neither read nor flagged is not among them."""
     last = Figure.unknown("3.1(e).state_ut_tax", "State tax", (RULE_REF,))
     made = drafting.FormDraft((first, last), ("6.1",), ("ruling.example",), unread=tuple(unread.split()))
     files = Files([_info(*upload) for upload in uploads])
-
-    def compute(request: drafting.DraftRequest) -> drafting.FormDraft:
-        files.documents_read |= set(read.split())
-        return made
-
-    result = _drafted(settings, files, compute)
+    result = _drafted(settings, files, lambda _: made)
     plain = _drafted(settings, Files([]), lambda _: dataclasses.replace(made, unread=()))
     flags = (document_not_read(named.split()),) if named else ()
     assert result.content.figures == (first.flagged(*flags), last)
+    assert result.documents_told == tuple(told.split())
     unflagged = result.content.model_copy(update={"figures": (first, last)})
-    assert dataclasses.replace(result, content=unflagged) == plain
+    assert dataclasses.replace(result, content=unflagged, documents_told=()) == plain
 
 
 def test_a_file_that_intake_comes_to_after_the_computation_passed_it_is_still_flagged(

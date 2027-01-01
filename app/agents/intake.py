@@ -8,7 +8,8 @@ Its bytes are read through
 the firm-scoped ``TenantReader`` and classified by ``app.document_formats`` alone: never from the
 filename or content type, never by a model, so text inside the document cannot steer it. A
 document whose structure matches no supported format, or more than one, is ``unknown``. The
-orchestrator records the resulting ``doc_type`` on the document when it stores this result.
+orchestrator records the resulting ``doc_type`` on the document when it stores this result, and beside it when
+what is in a register or a GSTR-2B is dated (ISS-0143; app.returns.later_documents).
 
 Summaries never quote the document's contents, filename or identifiers.
 """
@@ -17,6 +18,7 @@ from __future__ import annotations
 
 from app.agents.base import Access, Agent, AgentContext, AgentInfo
 from app.document_formats import classify
+from app.returns.later_documents import dates_of
 from app.schemas import AgentResult, EmittedTask, Outcome
 from app.task_types import DocumentReceived, Payload
 from app.tenant_data import DocumentInfo
@@ -97,4 +99,5 @@ class IntakeAgent(Agent):
             summary=f"Classified the document as {fmt.doc_type} ({fmt.name}) from its structure.",
             data={"document_id": doc.id, "doc_type": fmt.doc_type, "format": fmt.name},
             emits=[EmittedTask(task_type="document.classified", payload=classified)],
+            document_dates=dates_of(content, fmt.doc_type),
         )

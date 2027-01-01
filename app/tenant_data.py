@@ -57,6 +57,7 @@ class TenantReader:
         self._factory = factory
         self.tenant_id = tenant_id
         self._store = documents
+        self._held: dict[str, list[DocumentInfo]] = {}  # by client, see ``hold_documents``
         self._listed: dict[str, DocumentInfo] = {}  # every document this run has been told of, by id
         self.documents_read: set[str] = set()
 
@@ -120,10 +121,18 @@ class TenantReader:
 
     def documents(self, client_id: str, *, sha256: str | None = None) -> list[DocumentInfo]:
         """This firm's documents for ``client_id`` in upload order (only those with ``sha256`` if given)."""
+        if client_id in self._held:
+            return [doc for doc in self._held[client_id] if sha256 in (None, doc.sha256)]
         query = self._documents(client_id)
         if sha256 is not None:
             query = query.where(Document.sha256 == sha256)
         return self._read_documents(query)
+
+    def hold_documents(self, client_id: str) -> list[DocumentInfo]:
+        """:meth:`documents` for ``client_id``, and the same list whenever this run asks for them again: what is
+        uploaded, classified or withdrawn from now on is not for it (a draft of a return, ISS-0143)."""
+        self._held[client_id] = self.documents(client_id)
+        return self.documents(client_id)
 
     def document(self, client_id: str, document_id: str) -> DocumentInfo | None:
         """This firm's document ``document_id`` of ``client_id``, or None if there is no such document."""

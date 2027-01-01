@@ -27,6 +27,8 @@ canonical JSON text whose SHA-256 is the version, so an approval can name exactl
 What a return lacks is not part of that: it is recorded beside the version each time one becomes the
 current one (``ReturnMissing``, ISS-0066), and read with ``missing_of``. Nor is what a draft noted for whoever
 signs: it is recorded with each draft and with nothing else (``ReturnNotes``, ISS-0106), and read with ``notes_of``.
+Which files of the client a draft was told of is recorded in the same way (``ReturnDocumentsTold``, ISS-0143);
+``later_documents_of`` reads which came after.
 """
 
 from __future__ import annotations
@@ -38,7 +40,7 @@ from enum import StrEnum
 from typing import Any
 
 from pydantic import ValidationError
-from sqlalchemy import func, select
+from sqlalchemy import ScalarSelect, func, select
 from sqlalchemy.orm import Session
 
 from app import audit, computations, withdrawals
@@ -51,6 +53,7 @@ from app.models import (
     Return,
     ReturnApproval,
     ReturnApprovalInvalidation,
+    ReturnDocumentsTold,
     ReturnDryRun,
     ReturnExportRecord,
     ReturnMissing,
@@ -69,6 +72,7 @@ from app.returns.content import (
     period_text,
     version_of,
 )
+from app.returns.later_documents import later_documents
 from app.schemas import AgentResult, DraftReturn, Outcome, ReturnSummary, ReturnView
 from app.task_types import ReturnDraftRequested
 
@@ -185,6 +189,7 @@ def pending_draft(task: Task, result: AgentResult) -> DraftReturn | None:
         ),
         documents_by_figure=result.documents_by_figure,
         notes=result.notes,
+        documents_told=result.documents_told,
     )
     check_draft(task, draft)
     return draft
@@ -258,6 +263,11 @@ def record_draft(session: Session, task: Task, draft: DraftReturn) -> AgentResul
     if draft.notes is not None:
         notes = [note.model_dump(mode="json", exclude_none=True) for note in draft.notes]
         session.add(ReturnNotes(tenant_id=tenant_id, return_id=ret.id, task_id=task_id, notes=notes))
+    if draft.documents_told is not None:
+        told = list(draft.documents_told)
+        session.add(
+            ReturnDocumentsTold(tenant_id=tenant_id, return_id=ret.id, task_id=task_id, document_ids=told)
+        )
     audit.append(
         session,
         tenant_id=tenant_id,
@@ -372,16 +382,15 @@ def missing_of(session: Session, current: ReturnVersion) -> tuple[str, ...]:
     return tuple(current.missing if recorded is None else recorded)
 
 
-def notes_of(session: Session, current: ReturnVersion) -> list[dict[str, Any]] | None:
-    """What the last draft of the return noted, also after edits of it; None when that draft was made before notes were
-    kept, or by a worker that keeps none: whether there was something to note is not known then. The last draft is the
-    one before the version ``current`` last became the current one, so the answer is true of the version that was
-    read, as that of ``missing_of`` is."""
+def _last_draft(current: ReturnVersion) -> ScalarSelect[str | None]:
+    """The task of the return's last draft, also after edits of it. That is the last one before the version ``current``
+    last became the current one, so what is recorded with it is true of the version that was read, as the answer of
+    ``missing_of`` is."""
     of_this = (ReturnMissing.return_id == current.return_id, ReturnMissing.tenant_id == current.tenant_id)
     made_current = select(func.max(ReturnMissing.seq)).where(
         *of_this, ReturnMissing.version == current.version
     )
-    last_draft = (
+    return (
         select(ReturnMissing.task_id)
         .where(
             *of_this,
@@ -390,14 +399,34 @@ def notes_of(session: Session, current: ReturnVersion) -> list[dict[str, Any]] |
         )
         .order_by(ReturnMissing.seq.desc())
         .limit(1)
+        .scalar_subquery()
     )
+
+
+def notes_of(session: Session, current: ReturnVersion) -> list[dict[str, Any]] | None:
+    """What the last draft of the return noted; None when that draft was made before notes were kept, or by a worker
+    that keeps none: whether there was something to note is not known then."""
     return session.scalar(
         select(ReturnNotes.notes).where(
             ReturnNotes.return_id == current.return_id,
             ReturnNotes.tenant_id == current.tenant_id,
-            ReturnNotes.task_id == last_draft.scalar_subquery(),
+            ReturnNotes.task_id == _last_draft(current),
         )
     )
+
+
+def later_documents_of(session: Session, ret: Return, current: ReturnVersion) -> list[dict[str, Any]] | None:
+    """The files of the client that came after the last draft of the return and may belong to it
+    (app.returns.later_documents); None when that draft was made before Lodgr kept which files it was told of, or by a
+    worker that does not: whether something came is not known then."""
+    told = session.scalar(
+        select(ReturnDocumentsTold.document_ids).where(
+            ReturnDocumentsTold.return_id == current.return_id,
+            ReturnDocumentsTold.tenant_id == current.tenant_id,
+            ReturnDocumentsTold.task_id == _last_draft(current),
+        )
+    )
+    return None if told is None else later_documents(session, ret, told)
 
 
 def drafted_missing(session: Session, ret: Return, unknown: Collection[str]) -> tuple[str, ...]:
@@ -653,6 +682,7 @@ def return_view(session: Session, ret: Return) -> ReturnView:
         outcome=current.outcome,
         missing=list(missing_of(session, current)),
         notes=notes_of(session, current),
+        later_documents=later_documents_of(session, ret, current),
         content=content,
         prepared_by=prepared_by(session, ret),
         dry_runs=dry_runs(session, ret),

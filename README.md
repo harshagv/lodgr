@@ -536,7 +536,7 @@ it again first, and then withdraw the old one. Then draft the return again. See 
 **What the files do not show.** The summary of the draft's task says how many registers Table 3.1 was put together from, also
 if it is only one: compare that with what the client sent. A register that is missing altogether is not noticed. Two kinds of
 upload are not counted there and not mentioned: a register without a line dated in the month, and the same file as another
-one, if it counts once. The return does not say that a register came after the draft: draft again. Two shops whose bills to
+one, if it counts once. A register that came after the draft is in the return's `later_documents`. Two shops whose bills to
 consumers are alike in every line, on enough days to prove one register, count as one; so do two registers alike in every
 line, if one invoice number to a registered customer on them stands for two supplies (rule 46(b) does not allow that). A
 register whose documents were all cancelled or issued again since is added to the newer one. A practising CA still has to
@@ -646,6 +646,27 @@ documents of GSTR-2B that are booked in another month (see the next paragraph). 
 - `[]` says that there was nothing to note, as for every BAS today. `null` says that nobody knows: the return was last
   drafted before this was added (December 2026). Draft it again to find out.
 - Why a figure is unknown is never a note; that is in `missing`, and in a red flag (see "Red flags of a draft").
+
+**Files that came after the draft.** `later_documents` of a return (`GET /api/returns/{return_id}`) lists the files of the
+client that came after its last draft and may belong to it, such as the sales register of a second shop, a day late. Nothing
+of them is in the return. So look at this list before you request a review, approve or export. Each entry has the
+`document_id`, the `doc_type`, when the file was uploaded, and a `message`.
+
+- **What to do:** open the file (`GET /api/clients/{client_id}/documents/{document_id}/content`). If it belongs in the return,
+  draft the return again; if the return is no longer a draft, reopen it first, and clear the figures entered by hand. If the
+  file was sent by mistake, have a partner or manager withdraw it (see "Withdrawing a document"). What to do about a return
+  that was already filed on the portal is a question for a practising CA.
+- **What is listed:** every file that Lodgr does not recognise or has not looked at yet. For a GSTR-3B also every sales and
+  purchase register with a line dated in the period and every GSTR-2B for it, copies too. And every register and GSTR-2B of
+  which Lodgr cannot tell the dates: it cannot be read, its last line has a `Total` that is not the sum while its lines are of
+  several months, it has lines of more than 120 months, or it was uploaded before this was added (January 2027).
+- **What is not:** a register or GSTR-2B of other months, a bank statement and a ledger export. A BAS takes its figures from
+  Xero, so it lists no register and no GSTR-2B either. Lodgr does not work out whether a file would change a figure.
+- **It stops nothing,** and nobody has to acknowledge it. It is in no version, dry run, approval or export, so the approval
+  does not show that the approver saw it.
+- **A file stays on the list** until it is withdrawn or the return is drafted again, also once the return is exported.
+- `[]` says that nothing came. `null` says that nobody knows: the return was last drafted before this was added. Draft it
+  again to find out.
 
 **An invoice that the supplier reports a month late (India).** An invoice of 28 August is in the August books, but the
 supplier reports it only in September's GSTR-2B. Lodgr compares only register rows dated in the month, so it takes this ITC
