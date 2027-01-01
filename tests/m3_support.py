@@ -206,8 +206,8 @@ Interfaces (defined by Team 1 for M3; Team 3 builds them)
    several sales registers with lines in the period are put together, or, where they do not fit, every 3.1
    figure is ``unknown``, missing ``document:<id>`` of those that do not, 4(A)(5) as always (the user's
    decision of 2026-12-31, ISS-0105; rules in tests/scenarios/in/test_sales_registers_in.py);
-   more than 60 of them -> every 3.1 figure ``unknown``, missing ``limit.sales_registers``, and the summary of the draft's task says
-   how many there are and what to do (the user's decision of 2027-01-01, ISS-0124; item 13 there);
+   more than 200 of them -> every 3.1 figure ``unknown``, missing ``limit.sales_registers``, and the summary of the draft's task says
+   how many there are and what to do (the user's decisions of 2027-01-01 and 2027-01-02, ISS-0124 and ISS-0166; item 13 there);
    no GSTR-2B / purchase register -> 4(A)(5) unknown (``document.gstr2b`` /
    ``document.purchase_register``); a supplier's credit note in GSTR-2B that the books do not have as reported ->
    4(A)(5) unknown, missing ``match.gstr2b_credit_note:<supplier GSTIN>/<number>`` for each, and the summary of the

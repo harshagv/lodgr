@@ -56,7 +56,7 @@ Rules (Team 1, 2027-01-01)
    - ``gstr2b.not_booked``: invoices and debit notes of GSTR-2B with ``itcavl`` "Y" and tax on them that the match lists as
      ``missing_in_register``, but for those that the note ``booked_in_another_month`` names.
 7. **A table without a figure** has its files in the list all the same, as they may be the reason: no register of the month but one of another; two that do
-   not fit together; more than 60. Nothing is ``counted_on_another`` then.
+   not fit together; more than 200 (its case: item 13 of test_sales_registers_in.py). Nothing is ``counted_on_another`` then.
 8. **Nothing private:** no name of a file, as it can be a person's, and no name, GSTIN or document number of a customer or supplier.
 9. **Nothing is said twice.** Not here is a file that Lodgr cannot read (``missing``, and the flag ``document_not_read``), one that came after
    the draft (``later_documents``), and why registers do not fit together (``missing``, and the flag ``documents_do_not_fit``).
@@ -374,9 +374,9 @@ def test_a_table_without_a_figure_has_its_files_in_the_list(harness: Harness) ->
 
 
 def test_the_list_has_all_files_of_the_period_and_the_last_ten_others(harness: Harness) -> None:
-    """Golden: README 54. Sources: rules 5, 7 and 10. 61 shops with a register each for September, more than Lodgr puts together (ISS-0124), from
-    a client that has uploaded registers and GSTR-2B files for a year: twelve registers and eleven GSTR-2B of other months. All 61 are in the
-    list, as the firm has to see which they are, and of the others the ten that were uploaded last, with the number of those that are not."""
+    """Golden: README 54. Sources: rules 5 and 10. 61 shops with a register each for September, from a client that has uploaded registers and
+    GSTR-2B files for a year: twelve registers and eleven GSTR-2B of other months. All 61 are in the list, as the firm has to see which
+    they are, and of the others the ten that were uploaded last, with the number of those that are not."""
     shops = {f"shop-{n}.csv": _cash(n, f"{n % 30 + 1:02d}-09-2026") for n in range(1, 62)}
     months = [f"{year}-{month:02d}" for year in (2024, 2025) for month in range(1, 13)][6:18]
     registers = {f"{m}.csv": _cash(1, f"15-{m[5:]}-{m[:4]}") for m in months}

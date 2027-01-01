@@ -74,7 +74,7 @@ figure and the files are named.
    | **The same:** all documents of both in common, each said the same, and they prove one register (item 4) | each document counts once |
    | **A part and the whole:** as "the same", but one lacks documents of the other, and each of those is on a third register that has no document in common with the one that lacks it (two branches and the month of both) | each document counts once |
 
-   Of more than 60 registers none is compared (item 13).
+   Of more than 200 registers none is compared (item 13).
    Two registers that **each** lack documents of the other never fit, also when all of these are on third registers: the
    month by branch and once more by half-month, in four files, where none of the four is the whole. Told that the table stays
    empty for such a month, the user answered on 2026-12-31: "Yes, keep the table empty in that case (with a flag?)".
@@ -212,23 +212,38 @@ figure and the files are named.
     b. a register is withdrawn without a new one **only if every** sale on it that counts is also on a register that **stays**;
     c. a withdrawal takes out the file's lines of **every month**, not only those of this return.
     Where a text says to put sales into one register, it says that each of them is there **once**: item 9 counts all its lines.
-13. **No more than 60 registers** (ISS-0124). With more than 60 sales registers for the period of the return Table 3.1 has no figure, and
-    none of them is compared with another. To compare some hundred of them takes minutes to hours, and no other firm's work is
-    done in that time.
+13. **No more than 200 registers** (ISS-0124; 200 in place of 60 since 2027-01-02, ISS-0166). With more than 200 sales registers for the
+    period of the return Table 3.1 has no figure, and none of them is compared with another.
 
-    **The user's decision of 2027-01-01.** They were shown "No sales figures above 60 sales registers per period", and the cost: a client
+    **Why there is a limit, and why this one.** While a draft is made no other firm's work is done, and a task has 600 s. One draft takes,
+    the reading included (measured on 2027-01-02, after the user's answer; "made to be slow" are files written for that):
+
+    | registers | firms as they are | made to be slow |
+    |---|---|---|
+    | 60 | 0.2 to 0.7 s | 7 to 16 s |
+    | 100 | not run | 28 to 44 s |
+    | 130 | not run | 50 to 75 s |
+    | 200 | 0.9 to 4.9 s | 88 to 199 s |
+    | 400 | 2.9 to 21 s | 423 to 909 s |
+
+    200 is enough for six shops with a file for each day: 186 in a month of 31 days. Files made to be slow hold the only worker for up to
+    3.3 minutes then. With 400 a draft could take longer than a task may. How much all files hold together is another matter (ISS-0161).
+
+    **The user's decisions.** On 2027-01-01 they were shown "No sales figures above 60 sales registers per period", and the cost: a client
     with more than 60 branches that each upload their own register has to put them into fewer files. Asked "Accept all ten open points
-    as I recommend them?", they answered: "Yes, accept all". The rest is Team 1's:
+    as I recommend them?", they answered: "Yes, accept all". On 2027-01-02 they were shown "The limit is 200 sales registers for a period in
+    place of 60 (two shops with one file a day have 62 in a month of 31 days)". Asked "Accept the twelve GSTR-1 rules and the seven points,
+    with 200 registers as the limit?", they answered: "Yes, accept all". The rest is Team 1's:
     a. *What is counted* is what the summary counts when it says from how many registers the table was put together: each file that is
        not withdrawn and has a line dated in the period (item 1). A copy byte for byte is not counted again, unless the file does not
        prove one register (item 8): the same file of one cash line for two shops is two. Registers of other months are not counted.
-    b. *The period* is that of the return. 21 branches with a register for each month have 63 in a quarter, so a return for the quarter has no
-       figure in Table 3.1, though a return for each of its months would have one. Two shops with a register for each day have 62 in
-       a month of 31 days.
+    b. *The period* is that of the return. 67 branches with a register for each month have 201 in a quarter, so a return for the quarter has no
+       figure in Table 3.1, though a return for each of its months has one. The firms that 60 left without a figure have theirs now:
+       21 branches with a register for each month (63 in a quarter), two shops with a register for each day (62 in a month of 31 days).
     c. ``missing`` has ``limit.sales_registers`` and no register: not one of them is the reason more than another (item 11), so the
        return is not flagged when one is withdrawn. There are no ``register_findings``, also where two of them contradict each other.
-       Table 4(A)(5) does not depend on it.
-    d. *What a firm is told.* The summary says how many registers there are, that 60 is the most, and the way on: first upload registers that
+       ``made_from`` lists them all the same (tests/scenarios/in/test_made_from_in.py rule 7). Table 4(A)(5) does not depend on it.
+    d. *What a firm is told.* The summary says how many registers there are, that 200 is the most, and the way on: first upload registers that
        have the sales of several, each sale once, and then withdraw those they replace; or withdraw those that are not needed. With a to c
        of item 12. The red flag ``drafted_without_figure`` says it too (tests/scenarios/test_drafted_without_figure.py rule 1a).
 
@@ -275,7 +290,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from decimal import Decimal
-from itertools import permutations
+from itertools import batched, permutations
 from typing import Any
 
 import pytest
@@ -427,7 +442,8 @@ class Clients:
         client_id = f"in-ret-branches-{self.count}"
         self.h.seed_client(self.firm.tenant_id, client_id, "ZZZ Narmada", "in", "29ZZZFN4321K1ZH")
         firm = replace(self.firm, client_id=client_id, files={})
-        put_documents(self.h, firm, files)
+        for part in batched(files.items(), 90):  # each makes two tasks, and ``drain`` runs 200 at a time
+            put_documents(self.h, firm, dict(part))
         return self._drafted(files, firm, period)
 
     def _drafted(self, files: dict[str, bytes], firm: Firm, period: tuple[str, str]) -> Drafted:
@@ -1972,55 +1988,62 @@ def test_one_file_of_several_months_in_two_shops(clients: Clients) -> None:
     assert _amounts(d.ret)["3.1(a)"] == ["105000.00", "0.00", "9450.00", "9450.00", "0.00"]
 
 
-# -- no more than 60 registers (item 13, ISS-0124) ------------------------------------------------------------
+# -- no more than 200 registers (item 13, ISS-0124 and ISS-0166) ----------------------------------------------
 
 
-def _month_of_a_shop(n: int) -> str:
-    """The cash sales of one shop in one month, on the 30th: 703 is the July of shop 3, 7,030.00."""
-    return _bill(n, date(2026, n // 100, 30), 10 * n)
+def _shop(n: int, file: str = "") -> dict[str, bytes]:
+    """The register of shop ``n`` for September, with one line of the 30th: 10.00 for each unit of its number."""
+    return {file or f"{n}.csv": _file([_cash(f"{n}", 30, 10 * n)])}
 
 
 def _are_too_many(d: Drafted, registers: int) -> None:
-    """No figure because of their number and for no other reason; the summary has that number, the limit and what to do."""
+    """No figure because of their number and for no other reason. The summary and the red flag have that number, the limit and what to do."""
     assert d.named() == ["limit.sales_registers"], d.task["summary"]
     assert {(f["status"], f["amount"]) for f in d.table().values()} == {("unknown", None)}
     assert (d.ret["outcome"], d.findings()) == ("unknown", [])
     assert re.search(rf"\b{registers}\b", d.sentence("register")), d.task["summary"]
-    assert re.search(r"\b60\b", d.task["summary"]) and d.sentence("upload", "once"), d.task["summary"]
-    says_how_to_withdraw(d.task["summary"])
+    assert d.sentence("upload", "once"), d.task["summary"]
+    ((field, flags),) = [(field, f["flags"]) for field, f in d.table().items() if f["flags"]]
+    (flag,) = flags
+    assert (field, flag["code"], flag["lineage"]) == ("3.1(a).taxable_value", "drafted_without_figure", [])
+    for said in (d.task["summary"], flag["message"]):
+        assert re.search(rf"\b{registers}\b", said) and re.search(r"\b200\b", said), said
+        assert re.search(r"\b(each|every)\b[^.]*\bonce\b", said), said
+        says_how_to_withdraw(said)
+    assert len(flag["message"]) <= 400
 
 
-def test_more_than_sixty_registers_give_no_figure(clients: Clients) -> None:
-    """Golden: README 50. Twenty shops have a register for each month, and a return for July to September has 60 of them: 4,86,300.00. With
-    an older one of shop 1 for July, which has another amount for the same bill, there are 61 and no figure, and nobody is told that two of
-    them differ, as none is compared. Shop 20's September comes again in one file with that of a shop 21; until the first is withdrawn there
-    are 61, and then the table has all sales, 4,95,510.00, CGST = SGST 44,595.90. Neither a copy of that file, which names a customer,
-    nor a register of October is one more. A copy of a file with one cash line is: 61 again, and the return is not flagged when it is
-    withdrawn. September alone has 20 all the time: 1,91,310.00. Source: item 13."""
-    files = {
-        f"{n}.csv": _file([_month_of_a_shop(n)])
-        for month in (700, 800, 900)
-        for n in range(month + 1, month + 21)
-    }
-    older = {"701-older.csv": _file([_bill(701, date(2026, 7, 30), 7000)])}
-    d = _quarter(clients, files | older)
-    _are_too_many(d, 61)
+def test_more_than_two_hundred_registers_give_no_figure(clients: Clients) -> None:
+    """Golden: README 50. 200 shops have a register each for September, and the golden purchases are there: 10,01,000.00. With an older one of
+    shop 401, which has another amount for the same bill, there are 201 and no figure, and nobody is told that two of them differ, as none
+    is compared; Table 4(A)(5) is golden, and the return lists all 201 files. A register of July is none of September's, and the 201st
+    of the quarter. Shop 600's September comes again in one file with that of a shop 601; until the first is withdrawn there are 201, and then
+    the table has all sales, 10,07,010.00, CGST = SGST 90,630.90. Neither a copy of that file, which names a customer, nor a register of October is
+    one more. A copy of a file with one cash line is: 201 again, and the return is not flagged when it is withdrawn. Source: item 13."""
+    shops = {name: raw for n in range(401, 601) for name, raw in _shop(n).items()}
+    older = {"401-older.csv": _file([_cash("401", 30, 4000)])}
+    d = clients.draft({name: in_document(name) for name in (PURCHASE_REGISTER, GSTR2B)} | shops | older)
+    _are_too_many(d, 201)
+    itc = [field for field in GOLDEN if field.startswith("4(A)(5)")]
+    assert {f: figures(d.ret)[f]["amount"] for f in itc} == {f: GOLDEN[f]["amount"] for f in itc}
+    listed = d.ret["made_from"]["sales_register"]["files"]
+    assert [d.firm.files[x["document_id"]] for x in listed] == [*shops, *older]
+    assert {x["counted_on_another"] for x in listed} == {None}
     d = clients.without(d, older)
-    _added(d, "486300.00", "0.00", "43767.00", "43767.00", "0.00")
+    _added(d, "1001000.00", "0.00", "90090.00", "90090.00", "0.00")
 
-    two_shops = _file([_month_of_a_shop(920), _to(BUILDERS, "921", 30, 9210)])
-    october = _file([_month_of_a_shop(1001)])
-    d = clients.also(d, {"920-921.csv": two_shops, "920-921 (1).csv": two_shops, "1001.csv": october})
-    _are_too_many(d, 61)
-    d = clients.without(d, ["920.csv"])
-    _added(d, "495510.00", "0.00", "44595.90", "44595.90", "0.00")
+    july = {"july.csv": _file([_bill(700, date(2026, 7, 30), 7000)])}
+    _are_too_many(clients.also(replace(d, period=("2026-07-01", "2026-09-30")), july), 201)
 
-    d = clients.also(d, {"701 (1).csv": files["701.csv"]})
-    _are_too_many(d, 61)
-    (again,) = (document_id for document_id, name in d.firm.files.items() if name == "701 (1).csv")
+    two_shops = _file([_cash("600", 30, 6000), _to(BUILDERS, "601", 30, 6010)])
+    october = _file([_bill(1001, date(2026, 10, 30), 10010)])
+    d = clients.also(d, {"600-601.csv": two_shops, "600-601 (1).csv": two_shops, "october.csv": october})
+    _are_too_many(d, 201)
+    d = clients.without(d, ["600.csv"])
+    _added(d, "1007010.00", "0.00", "90630.90", "90630.90", "0.00")
+
+    d = clients.also(d, _shop(401, "401 (1).csv"))
+    _are_too_many(d, 201)
+    (again,) = (document_id for document_id, name in d.firm.files.items() if name == "401 (1).csv")
     withdraw_ok(clients.h, d.firm.manager, d.firm.client_id, again, "Uploaded twice")
     assert get_return(clients.h, d.firm.preparer, d.ret["return_id"])["withdrawn_documents"] == []
-    _added(
-        clients.also(replace(d, period=SEPTEMBER), {}),
-        *("191310.00", "0.00", "17217.90", "17217.90", "0.00"),
-    )

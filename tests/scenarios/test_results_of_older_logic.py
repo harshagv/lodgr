@@ -459,9 +459,10 @@ FLAG_CODES: dict[str, dict[str, int]] = {
     # Register lines whose day and month look exchanged, or whose year looks wrong (ISS-0145, the user's decision of 2027-01-01). Built after
     # the rules on registers that gave too little (5, RULED_CHANGES below) and the limit of sixty sales registers (ISS-0124, 6).
     "dates_look_wrong": {"GSTR-3B": 7},
-    # ISS-0038, not built yet. It was 4, but 5 and 6 are built before it (RULED_CHANGES below): with 4 nobody would have to raise the number
-    # for it, and a draft from before the flag would look like a new one. 7 is the flag on dates above.
-    "tax_head_place_of_supply_mismatch": {"GSTR-3B": 8},
+    # ISS-0038, not built yet, as it waits for a CA. It was 4, then 8: whatever is built before it takes a number, and if it kept its own, nobody
+    # would have to raise the number for it, and a draft from before the flag would look like a new one. 7 is the flag on dates above, 8 the
+    # limit of 200 sales registers (ISS-0166, RULED_CHANGES below).
+    "tax_head_place_of_supply_mismatch": {"GSTR-3B": 9},
 }
 
 
@@ -505,6 +506,8 @@ RULED_CHANGES: dict[str, dict[str, int]] = {
     "purchase-in-several-lines": {"gstr2b_itc": 6},
     # The user's decision of 2027-01-01, ISS-0124: no figure in Table 3.1 from more than 60 sales registers (item 13 there).
     "more-than-sixty-sales-registers": {"GSTR-3B": 6},
+    # The user's decision of 2027-01-02, ISS-0166: 200 in place of 60. A draft from 61 to 200 registers has figures now where it had none.
+    "up-to-two-hundred-sales-registers": {"GSTR-3B": 8},
 }
 
 

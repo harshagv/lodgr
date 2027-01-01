@@ -22,7 +22,8 @@ Rules (Team 1, 2027-01-01)
    ``missing`` names them as ``document:<id>``. The reasons are
    a. of a GSTR-3B, for Table 3.1 and for Table 4(A)(5): no register or no GSTR-2B of the period, no GSTIN of the client on record, a
       supplier's credit note in GSTR-2B that is not matched, a document that awaits a CA's ruling, no rule version in effect; more than
-      60 sales registers for the period (the user's decision of 2027-01-01, tests/scenarios/in/test_sales_registers_in.py item 13);
+      200 sales registers for the period (the user's decisions of 2027-01-01 and 2027-01-02; rule and case:
+      tests/scenarios/in/test_sales_registers_in.py item 13);
    b. of a BAS, for its labels: no Xero organisation on record, or not whether G1 includes GST; no answer from Xero; an entry in Xero,
       or a total below zero, that no rule covers; no rule version in effect;
    c. and whatever else ``missing`` may come to say.
@@ -81,7 +82,6 @@ from tests.m3_support import (
     reopen,
     request_draft,
     return_id_of,
-    says_how_to_withdraw,
     seed_firm,
 )
 
@@ -230,22 +230,6 @@ def test_the_flag_says_each_reason(harness: Harness) -> None:
     put_documents(harness, other, {name: FILES[name] for name in ("sales.csv", "books.csv", "2b.json")})
     messages.add(tuple(_says(drafted(other), {}, {ITC: ([r"\bgstin\b"], {})})))
     assert len(messages) == len(steps) + 2, "each says what is so for that draft, not all there could be"
-
-
-def test_the_flag_says_that_there_are_too_many_registers(harness: Harness) -> None:
-    """Golden: in-gstr3b-2026-09 README 50. Sources: rules 1a and 2; the user's decision of 2027-01-01 (item 13 of
-    tests/scenarios/in/test_sales_registers_in.py). 61 shops with a register each for September, and the golden purchases. The flag says how
-    many there are, that 60 is the most and what to do, each sale being in one file only, with what every text says of withdrawing a
-    register. It cites no line, as not one of them is the reason more than another."""
-    header = FILES["sales.csv"].decode().splitlines()[0]
-    sold = ",Walk-in customers (cash sales),Invoice,S{0},30-09-2026,29,Taxable,{0}00.00,0.00,{1}.00,{1}.00,0.00,{2}.00"
-    shops = {f"shop-{n}.csv": f"{header}\n{sold.format(n, 9 * n, 118 * n)}\n".encode() for n in range(1, 62)}
-    september = September(harness, FILES | shops, ["books.csv", "2b.json", *shops])
-    drafted = september.draft(["limit.sales_registers"])
-    said: dict[str, Said] = {SALES: ([r"\b61\b", r"\b60\b", r"\b(each|every)\b[^.]*\bonce\b"], {})}
-    (message,) = _says(drafted, _names(september.ids), said)
-    says_how_to_withdraw(message)
-    assert _codes(drafted) == {SALES: [CODE]}
 
 
 def test_a_bas_without_figures_says_why(

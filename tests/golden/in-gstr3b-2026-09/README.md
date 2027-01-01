@@ -325,19 +325,23 @@ What it costs. 32 and 33: a register with such marks has no figure until they ar
 GSTIN in it and sales on fewer than six days, had a figure and has none until one of the two is withdrawn. 38 and 40: so does a
 register of a quarter that is there twice, if its sales are on 6 to 14 days.
 
-### More than 60 registers (added 2027-01-01, awaiting CA sign-off)
+### More than 200 registers (added 2027-01-01, changed 2027-01-02, awaiting CA sign-off)
 
-Accepted by the user on 2027-01-01, in the words they were shown: "No sales figures above 60 sales registers per period." Rules: item 13 of
-`tests/scenarios/in/test_sales_registers_in.py`. Each register has one line, a shop's cash sales of a month: 10.00 for each unit of its
-number, and number 703 is the July of shop 3, so 7,030.00. Tax is 9% + 9%. The return is for July to September.
+Accepted by the user on 2027-01-02, in the words they were shown: "The limit is 200 sales registers for a period in place of 60 (two shops with
+one file a day have 62 in a month of 31 days)." The day before they had accepted 60. Rules: item 13 of
+`tests/scenarios/in/test_sales_registers_in.py`. Each register has one line of 30 September, a shop's cash sales: 10.00 for each unit of its
+number, so 4,010.00 for shop 401. Tax is 9% + 9%. No shop's sales are those of two others together, as the smallest two come to 8,030.00.
 
 | | Uploaded | Table 3.1(a) | Why |
 |---|---|---|---|
-| 50 | 20 shops with a register for each month, 60 in all: 701 to 720, 801 to 820, 901 to 920 | 10 x (20 x 2,400 + 3 x 210) = **4,86,300.00**; CGST = SGST **43,767.00** | 60 are put together as ever. By month: 1,42,100.00 + 1,62,100.00 + 1,82,100.00 |
-| 50 | beside them an older register for 701, with 7,000.00 | **unknown**, and no register named | 61 are too many, and none is compared. Withdrawn, the table is as in the line before |
-| 50 | one file with 920 and with the sale of a shop 21 to a firm (921), in place of the file for 920 | 4,86,300.00 + 9,210.00 = **4,95,510.00**; CGST = SGST **44,595.90** | 60 again. So too with a copy of that file, which has a customer's GSTIN, and with a register of October |
-| 50 | with a copy of the file for 701 as well | **unknown** | one cash line does not prove one register, so the copy is the 61st |
-| 50 | the same files, for September alone | 1,82,100.00 + 9,210.00 = **1,91,310.00**; CGST = SGST **17,217.90** | 20 have a line in September |
+| 50 | 200 shops with a register each for September, 401 to 600, and the golden purchases | 10 x 200 x (401 + 600) / 2 = **10,01,000.00**; CGST = SGST **90,090.00** | 200 are put together as ever |
+| 50 | beside them an older register for 401, with 4,000.00 | **unknown**, and no register named; 4(A)(5) golden | 201 are too many, and none is compared. Withdrawn, the table is as in the line before |
+| 50 | the 200 and one of July, for July to September | **unknown** | the 201st with a line in the period of this return. September's return has its figures |
+| 50 | one file with 600 and with the sale of a shop 601 to a firm, in place of the file for 600 | 10,01,000.00 + 6,010.00 = **10,07,010.00**; CGST = SGST **90,630.90** | 200 again. So too with a copy of that file, which has a customer's GSTIN, and with a register of October |
+| 50 | with a copy of the file for 401 as well | **unknown** | one cash line does not prove one register, so the copy is the 201st |
+
+Firms that had no figure with a limit of 60 and have theirs now: 21 branches with a register for each month, 63 in a quarter; two shops with a
+register for each day, 62 in a month of 31 days.
 
 ### What a return was made from (added 2027-01-01, awaiting CA sign-off)
 
