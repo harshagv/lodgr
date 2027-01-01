@@ -4,6 +4,8 @@ kind: bug
 milestone: M3
 failing_tests:
 - unit/test_withdrawals_postgres.py::test_a_waiting_withdrawal_is_not_overtaken_by_a_later_step
+- unit/test_withdrawals_postgres.py::test_who_has_a_document_wants_nothing_that_a_draft_has
+- unit/test_withdrawals_postgres.py::test_a_step_locks_the_documents_of_its_version_by_id
 expected: |
   A withdrawal waits for the steps under way when it was sent, and for no later one. Every review, approval or
   export that starts after it is refused (ISS-0064). The same rule as for a role change (ISS-0050).
@@ -46,3 +48,9 @@ notes: |
   the module (Locks) and of lock_documents say why it cannot deadlock and have to say it for this lock.
 
   TEAM 2 (2027-01-01, main 8b0525d): the line references are right. Not side by side with ISS-0114 (app/withdrawals.py).
+
+  FIXER-93 (2027-01-02, on main as 7845356): built as tried above. A step takes FOR NO KEY UPDATE on the documents of its version, by id, as a withdrawal does.
+  - A withdrawal waits for the steps before it and not for later ones. One that asks in the very moment when the row comes free may still pass: of 278 waits, 276 were passed by nobody and 2 by one step (FOR SHARE: up to 2,932).
+  - The docstrings of app/withdrawals.py say why it cannot deadlock. One thing has to stay so: what a step writes once it has its documents must not refer to the client or a task, as a draft holds those while it waits for the return. A unit test watches that.
+  MEASURED: a withdrawal beside 8 returns exported in a loop: no answer after 30 s before, 0.10 s after. Exports a second are as before (16 returns of one register: 117).
+  CHECKED: about four minutes of random use on PostgreSQL: no deadlock, no 500, nothing hung. The same check finds steps that lock in any order (31 deadlocks and 500s in 25 s). 8 wrong builds, each caught.

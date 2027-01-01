@@ -1,0 +1,26 @@
+id: ISS-0162
+title: 'Rule packs: Lodgr starts although a rule file is broken; then a client''s profile cannot be saved (500), and only the error of a task names the file'
+kind: bug
+milestone: M1
+failing_tests:
+- unit/test_config.py::test_a_broken_rule_file_is_a_problem_of_the_start
+expected: |
+  `python -m app check-config` and the start of Lodgr say which rule file to correct, as for every other setting that cannot work.
+actual: |
+  With effective_from: 2026-02-30 in packs/in/gst/gstr1_monthly.yaml of the folder that LODGR_PACKS_DIR names, on the branch after 89e6f43:
+  - check-config ends with 0 and finds no problem, and the API starts.
+  - PUT /api/clients/{id}/profile of an Indian client is 500 "Internal Server Error". With the file put right the same request is 200.
+  - calendar.build_requested fails with "PackError: in/gst/gstr1_monthly.yaml: ValueError: day is out of range for month" and is queued again.
+suspected_root_cause: |
+  check() in app/config.py (:301) looks only whether the folder is there. Each pack is read when it is needed (_check_fact_types in app/api.py, health_check.py, returns_prep.py and watchdog.py in app/agents).
+related:
+- ISS-0155
+severity: low
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  Found by fixer-93 (2027-01-02) with ISS-0155, reproduced by the orchestrator. SEVERITY low: the packs come with Lodgr and the gate checks them; it takes somebody who edits a file on the server.
+
+  ROUTE: a fixer, Team 1 need write nothing. READY. The id is NOT YET WRITTEN (unit/, rename freely, then update this list).
+  FOR THE FIXER: check() can load both packs and add the PackError to its problems; it says already which file and what is wrong (ISS-0155). Both together take about 0.01 s with libyaml.

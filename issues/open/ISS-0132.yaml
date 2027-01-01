@@ -4,7 +4,12 @@ kind: bug
 milestone: M3
 failing_tests:
 - unit/test_anchors.py::test_an_entry_that_lodgr_cannot_have_written_does_not_verify
+- unit/test_anchors.py::test_an_entry_verifies_however_its_json_is_laid_out
+- unit/test_anchors.py::test_sqlite_has_anything_in_any_column
+- unit/test_anchors.py::test_a_firm_is_not_told_what_is_wrong_with_another_firms_entry
+- unit/test_anchors.py::test_a_database_that_fails_is_no_answer_about_the_log
 - unit/test_anchors.py::test_a_return_opens_whatever_an_event_of_it_says
+- unit/test_anchors.py::test_a_return_opens_whatever_an_event_of_it_says_on_postgres
 - unit/test_returns_workflow.py::test_an_export_that_is_not_what_the_log_says_is_not_shown_as_sound
 expected: |
   Whoever changes what the log holds, or what it vouches for, is seen by GET /api/audit/verify or on the return: ok false, never ok true and never 500.
@@ -40,3 +45,6 @@ notes: |
   export whose entry cannot be read the audit_hash is null, and the return opens. How a hash is computed has not changed, nor what a firm is told of another firm's entry. Checked with 3,792 changes of single entries on SQLite and
   PostgreSQL by the API: before, 1,412 answers of verify and 60 of the return were 500, and 100 changes verified; now none. The orchestrator changed 73,000 entries at random on SQLite: each real change is found, at the entry itself.
   OPEN, rows 3 and 4: an exported file or its record that is not what the log says. The third id above is NOT YET WRITTEN. Team 1 has to write the words of the return and of the download first.
+
+  FIXER-93's report (2027-01-02): verify takes 10 to 25 % less time than before. 15 wrong builds, each caught. test_a_long_log_is_read_in_parts and its PostgreSQL twin measure memory now, as no ORM objects are made any more.
+  For rows 3 and 4 its draft of the words is with Team 1, with two changes by the orchestrator: an export that the log does not know is not served either, as every export since the first one has its event.

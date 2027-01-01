@@ -1,0 +1,27 @@
+id: ISS-0163
+title: 'bootstrap-partner: an entry of the firm in the audit log that cannot be read ends the command in a traceback in place of a refusal'
+kind: bug
+milestone: M3
+failing_tests:
+- unit/test_identity.py::test_a_firm_whose_log_cannot_be_read_is_refused_and_told_why
+expected: |
+  "bootstrap-partner refused: ..." with the reason, as for every other refusal.
+actual: |
+  On the branch after 89e6f43, a firm without a partner, whose user.bootstrapped entry somebody changed with SQL:
+    SQLite, data '{'                                      OperationalError "malformed JSON"
+    PostgreSQL, half of a character as the role           DataError "invalid input syntax for type json"
+  The command ends with 1 and a traceback. No partner is made, and that is right: nobody can say whether the firm had one.
+suspected_root_cause: |
+  _had_a_partner() in app/identity.py (:572) asks the database what the entries say. audit.entries() and audit.read_entry() (ISS-0132) do without.
+related:
+- ISS-0036
+- ISS-0132
+severity: low
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  Found by fixer-93 (2027-01-02) with ISS-0132; the orchestrator reproduced the first row. SEVERITY low: it takes write access to the database, and nothing is made.
+
+  ROUTE: a fixer, Team 1 need write nothing. READY. The id is NOT YET WRITTEN (unit/, rename freely, then update this list).
+  FOR THE FIXER: the refusal says that the log of the firm cannot be read, and to look at GET /api/audit/verify. It holds only for the firm's own entries.

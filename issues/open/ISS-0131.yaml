@@ -4,6 +4,8 @@ kind: bug
 milestone: M3
 failing_tests:
 - unit/test_refusal_events.py::test_a_role_that_may_not_sign_or_export_learns_nothing_of_a_return
+- unit/test_refusal_events.py::test_the_role_is_asked_again_once_the_return_is_locked
+- unit/test_refusal_events_postgres.py::test_a_role_that_may_not_sign_or_export_does_not_wait_for_a_return_that_is_there
 expected: |
   403, whether the return exists or not, as the five other routes answer (tests/m3_support.py items 1 and 7).
 actual: |
@@ -34,3 +36,9 @@ notes: |
   body is answered 422 before the role is looked at. A dependency like _withdrawer() in app/api.py would put the role first on the four. On approve and exports a refusal is written into the audit log with the version
   that the body names (ISS-0042), and a body that was not read has none.
   RECOMMENDED: leave these two as they are, the body first, so that every refusal in the log still names its version. COST: a client user with a wrong body reads there what is wrong with it, and not 403.
+
+  FIXER-93 (2027-01-02, on main as cbd52de): built as RECOMMENDED above, the body first.
+  - Who may not approve or export gets 403 in the same words for a return of the firm, one of another client, one of another firm, an id that nothing has and a text that is no id. The role is asked before the return is looked for and again under its lock (ISS-0048).
+  - Each refusal stays an event, with the same reason whatever the id; only the id asked for differs. No route shows entries of the log; whoever runs the database can read them.
+  - A viewer of another firm gets 403 where it was 404, as on the four other steps. So two unit tests changed their result: test_another_firm_gets_404_approving_or_reopening and test_another_firm_cannot_export_or_download. Two others (test_the_subject_is_an_id_or_unknown, test_the_event_needs_no_connection_beside_the_refused_transactions) used a preparer's approval as their example of a 404 and use a manager's now.
+  CHECKED: 7 wrong builds, each caught. LEFT: nothing.
