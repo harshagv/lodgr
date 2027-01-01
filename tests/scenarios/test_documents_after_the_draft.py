@@ -52,8 +52,8 @@ Rules (Team 1, 2027-01-01)
 6. ``null``: the last draft was made before this was kept, and nobody knows what it was told of. An empty list says that nothing came.
 
 NOT COVERED: what to do once the return was filed on the portal, which is for a CA. A purchase register of other months only, which could
-add a note to this return (``booked_in_another_month``, tests/scenarios/in/test_late_invoice_in.py). What else can change after a draft: the
-client's profile, Xero, the rules.
+add a note to this return (``booked_in_another_month``, tests/scenarios/in/test_late_invoice_in.py), and a GSTR-2B of another month, which
+could add ``reported_in_another_month`` (there too). What else can change after a draft: the client's profile, Xero, the rules.
 """
 
 from __future__ import annotations

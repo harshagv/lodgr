@@ -224,15 +224,19 @@ Interfaces (defined by Team 1 for M3; Team 3 builds them)
    ``{"code", "message", "fields", "lineage"}``.
    - It stands beside ``content``, as ``missing`` does, in every answer that is a whole return. So it is in no version, dry
      run, approval or export, and it is not a flag: nobody has to acknowledge it.
-   - A GSTR-3B has the three findings of an ITC match that is made (tests/scenarios/in/test_itc_match_in.py,
-     ``register_findings``): ``repeated_documents``, ``number_written_differently`` and ``booked_in_another_month``. ``code`` is the finding, ``fields`` are the
+   - A GSTR-3B has the four findings of an ITC match that is made (tests/scenarios/in/test_itc_match_in.py,
+     ``register_findings``): ``repeated_documents``, ``number_written_differently``, ``booked_in_another_month`` and
+     ``reported_in_another_month``. ``code`` is the finding, ``fields`` are the
      four of 4(A)(5), ``lineage`` is the finding's. ``message`` says what was noted and what to do if it is wrong; for a
      number written differently also how many documents and that upper and lower case was ignored. How each number is
      written is in the match, not here. A BAS has no notes yet: an empty list.
    - ``booked_in_another_month`` (the user's decision of 2026-12-31; rules and cases in
      tests/scenarios/in/test_late_invoice_in.py) names invoices of the period's GSTR-2B whose credit is not in the figure because
-     the books have them in another month. It alone has one more key, ``documents``: for each its supplier, number, month and
+     the books have them in another month. It has one more key, ``documents``: for each its supplier, number, month and
      credit. The number is masked as ``missing`` is (ISS-0094).
+   - ``reported_in_another_month`` (ISS-0149, the user's decision of 2027-01-01; rules 7 to 9 there) names invoices of the period's books whose
+     credit is not in the figure because the GSTR-2B of another month has them. It has ``documents`` too, and no other note has. Two
+     returns can name one credit, each from its side: it is claimed once.
    - It has the first two of these of its sales registers when several were put together (ISS-0105;
      tests/scenarios/in/test_sales_registers_in.py item 12): ``fields`` are then the twenty of Table 3.1, and how each number is
      written is in the draft's task. They stand beside those of the match, so one code can be there twice, once for each table.

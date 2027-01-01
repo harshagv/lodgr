@@ -415,6 +415,25 @@ other invoice only, MT-7000 (100.00, IGST 18.00).
 | 14 | September | as before in each case | the same note for an invoice booked in October; for one with another date in GSTR-2B; for a number in small letters; for a debit note. Two invoices, SS/26-27/0451 and MT-7781 (IGST 45,000.00) of 29 August, are each named, together 18,000.00 + 45,000.00 = **63,000.00** |
 | 15 | September | as before | no note, but advice in the match: booked in August at 90,000.00, that the amounts differ; not booked at all, that booking it in August does not bring the credit into September |
 
+**An invoice booked a month after it was reported, and a wrong date in the books** (50 to 58, added 2027-01-01; rules 7 to 12 and cases in the
+same file). The user decided on 2027-01-01 (ISS-0149) that the return of the month in which the invoice is booked names it and the missing
+credit. No figure changes: in which month the credit is taken is open (judgement 5).
+
+The invoice of 12 to 15, of 28 August, is in August's GSTR-2B here, after MT-7000, and not in September's. Amounts of 4(A)(5) are IGST / CGST /
+SGST / cess.
+
+| | The books have it | Draft | What it says now |
+|---|---|---|---|
+| 50 | with September's register, under 3 September, the day of booking; in August only MT-7000 | August, drafted and exported before: 18.00 / 0.00 / 0.00 / 0.00. September: 46,400.00 / **-900.00 / -900.00** / 0.00. August, drafted again: as before | September, a note: SS/26-27/0451, reported in 2026-08, credit 9,000.00 + 9,000.00 = **18,000.00**, is not in the figure. Before: nothing, and the advice to ask the supplier for what August's GSTR-2B has. August, drafted again, has the note of 12 for the same credit, and both say that it is claimed once |
+| 51 | under 28 August; or under both dates; or under 28 August, and September's GSTR-2B has it a second time | August 0.00 / **9,000.00 / 9,000.00** / 0.00 (MT-7000 is not in these books), September as in 50 | neither names it, as August's figure has the credit. Before: in the third case September named 18,000.00 as missing, in the second it said to ask the supplier. So too for two rows in September, whose own GSTR-2B has it |
+| 52 | as in 50, but: in August, and September's GSTR-2B has it (13); in September, and the GSTR-2Bs of June and October; twice in September; as a debit note; in small letters; and with two GSTR-2Bs for August, of which one has it | as before in each case | the note in the month of the books, with the credit of 18,000.00 once. With MT-7781 (IGST 45,000.00) booked under 29 August and in September's GSTR-2B, September has both notes: 18,000.00 reported in August, 45,000.00 booked in August |
+| 53 | under 3 September, and August's GSTR-2B has it with `itcavl` "N", without tax, under reverse charge, or at 1,00,000.00 for 90,000.00 in the books | September as in 50 | no note; the advice names August and says which of these it is. The credit note SS/CN/0032 in August's GSTR-2B and September's books: September 46,400.00 / 9,000.00 / 9,000.00 / 0.00, August **no figure** (ISS-0104), and September's advice names August |
+| 54 | under 3 September, and no GSTR-2B has it | September as in 50 | the advice to ask the supplier to report it. If Lodgr has no GSTR-2B for August, or one with letters for zeros (`"1OO"`): to look for it there first |
+| 55 | under 3 April, and March's GSTR-2B has it of 28 March | not drafted | by the rule on financial years it is another document, so no note. April's advice names March and says to compare the date |
+| 56 | the golden GSTR-2B, with the invoice of 5 September; under 5 August, a typing mistake | 46,400.00 / -900.00 / -900.00 / 0.00. With the right date: **46,400.00 / 8,100.00 / 8,100.00 / 0.00** | the note of 12 says first to compare the date, and how a wrong one is put right. Before: to ask a CA and to enter the credit by hand |
+| 57 | as in 50, and then with the right date, 28 August | August 18.00 / **9,000.00 / 9,000.00** / 0.00, September as in 50 | both notes of 50 say it too. With the right date there is none |
+| 58 | under 3 September at 1,00,001.00; or as in 12; or under 3 September, and August's GSTR-2B has it of 28 July | as before | of the first the advice in the match says it of date and amounts. Of the other two nothing says it: the right date would bring the credit into no month |
+
 **The red flag for files that contradict each other** (rules and cases: `tests/scenarios/in/test_documents_that_do_not_fit_in.py`). Where
 registers do not fit together, or two different GSTR-2Bs are there for one month, the table has no figure. The first figure of
 that table then has the flag `documents_do_not_fit`, which names the files and is still there when the amounts are entered by hand.
@@ -479,6 +498,6 @@ raise Table 4(A)(5) where the lines of a purchase come to exactly what GSTR-2B h
 3. The SEZ supply under LUT goes in 3.1(b) with taxable value only.
 4. Several sales registers: one number on two of them with different contents is taken for a mistake in one of them,
    because the shops of one GSTIN must not give a number twice in a financial year.
-5. **Open, not ruled here:** in which month 4(A)(5) takes the credit of an invoice that is in the books of August and in
+5. **Open, not ruled here:** in which month 4(A)(5) takes the credit of an invoice that is booked after GSTR-2B has it (50 to 57), or is in the books of August and in
    September's GSTR-2B (examples 12 to 15). Until a practising CA has answered, neither draft has it and September's names it.
 6. A purchase that the books have in several lines gives its credit if the lines come to what GSTR-2B has for it, to the paisa (examples 30 to 34).
