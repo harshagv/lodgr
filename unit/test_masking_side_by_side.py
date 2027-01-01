@@ -328,6 +328,7 @@ def test_public_numbers_stay_readable(readable: str) -> None:
         ("acn_876543001.pdf", "acn_••••••001.pdf"),
         ("VACN 876 543 001", "VACN ••••••001"),
         ("ABN 876 543 001", "ABN ••••••001"),
+        ("१५ ८७६ ५४३ ७४२", "१५ ••••••७४२"),  # the digits of an ABN, but not those of ASCII
         # percent-encoded in an address: only what may stand between the name and the number does
         ("/a?q=ACN%28876543001%29", "/a?q=ACN%28••••••001%29"),
         ("/a?q=ACN%2520876543202", "/a?q=ACN%2520••••••202"),
@@ -335,6 +336,43 @@ def test_public_numbers_stay_readable(readable: str) -> None:
 )
 def test_what_only_looks_like_a_public_number_is_masked(raw: str, masked: str) -> None:
     assert mask_text(raw) == masked
+
+
+@pytest.mark.parametrize(
+    ("raw", "masked"),
+    [
+        *(("01 876 543 210", "01 ••••••210"), ("05-876-543-454", "05-••••••454"), ("00  876  543  793", "00  ••••••793")),
+        *(("ABN 01 876 543 210", "ABN 01 ••••••210"), ("abn no. 05 876543454", "abn no. 05 ••••••454")),
+        # what is beside them stays as it was: an ABN, an ACN that begins with 0, an amount
+        ("11 900 000 017, 05 876 543 454", "11 900 000 017, 05 ••••••454"),
+        ("ACN 000 000 019, 05 876 543 454", "ACN 000 000 019, 05 ••••••454"),
+        ("05 876 543 454, 876 543 202.50", "05 ••••••454, 876 543 202.50"),
+        # without a TFN in them they are digits like any others
+        *(("00 900 000 022", "00 900 000 022"), ("01876543210", "01876543210"), ("ABN 018765 43210", "ABN 018765 43210")),
+        # one may begin in them
+        ("01 100 100 876 543 202", "01 100 100 ••••••202"),
+        # and hides no less of the one behind them, which has two spaces in one place only
+        ("01 100 120 301 876  543 202", "01 100 ••••••••••••202"),
+        ("01 100 120 301 2345 6789  0130", "01 100 120 301 ••••••••0130"),
+    ],
+)  # fmt: skip
+def test_eleven_digits_that_begin_with_0_are_no_abn(raw: str, masked: str) -> None:
+    """Though all of these have the sum of one (ISS-0083)."""
+    eleven = re.search(r"0(?:[ -]*\d){10}(?!\d)", raw)
+    assert eleven and _abn_ok(re.sub("[ -]", "", eleven[0]))
+    assert mask_text(raw) == masked
+    assert mask_text(masked) == masked
+
+
+def test_a_tfn_behind_a_pair_that_begins_with_0_is_masked() -> None:
+    rand, tried = random.Random(83), 0  # noqa: S311 - a sample, the same each time
+    while tried < 200:
+        tfn, pair = _some(rand, 9, _tfn_ok), f"0{rand.randrange(10)}"
+        if not _abn_ok(pair + tfn):
+            continue
+        tried += 1
+        for sign in (" ", "-", "  "):
+            assert mask_text(f"{pair}{sign}{_grouped(tfn, 3, sign)}") == f"{pair}{sign}••••••{tfn[-3:]}"
 
 
 def test_a_public_number_in_a_bank_fact_is_masked() -> None:
@@ -775,9 +813,17 @@ def test_the_time_for_pairs_and_underscores_grows_with_the_length() -> None:
                 assert time.process_time() - began < seconds, f"{start!r} and {part!r} repeated to {length}"
 
 
+def test_the_time_for_eleven_digits_that_begin_with_0_grows_with_the_length() -> None:
+    """Counted is the time this process computes: about a second. Anyone can choose what is logged."""
+    text = "05 876 543 454 " * 60_000
+    began = time.process_time()
+    mask_text(text)
+    assert time.process_time() - began < 8.0
+
+
 def test_no_number_in_a_line_shows_more_than_its_end_and_masking_twice_changes_nothing() -> None:
     """A number, digits of any kind on both sides, and only a space between. The only one that may stay is a TFN
-    that passes for an ABN with the two digits before it."""
+    that passes for an ABN with the two digits before it, the first no 0."""
     rand = random.Random(77)  # noqa: S311 - a sample, the same each time
     for _ in range(6000):
         beside = [
@@ -788,7 +834,7 @@ def test_no_number_in_a_line_shows_more_than_its_end_and_masking_twice_changes_n
         text = f"{beside[0]} {_grouped(number, size, rand.choice(['', ' ', '-']))} {beside[1]}"
         shown = mask_text(text)
         assert mask_text(shown) == shown, text
-        if size == 3 and re.fullmatch(r"\d\d", beside[0]) and _abn_ok(beside[0] + number):
+        if size == 3 and re.fullmatch(r"[1-9]\d", beside[0]) and _abn_ok(beside[0] + number):
             continue
         assert re.search(rf"•{{{2 * size}}}", shown), text
         assert number[:5] not in re.sub("[ -]", "", shown), text

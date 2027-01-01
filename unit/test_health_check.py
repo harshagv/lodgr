@@ -106,7 +106,7 @@ def test_gst_status_mapping_and_input_order(settings: Settings, sim: list[str]) 
 
 def test_invalid_identifiers_are_never_looked_up(settings: Settings, sim: list[str]) -> None:
     bad_check = ACTIVE[:-1] + ("1" if ACTIVE[-1] == "0" else "0")
-    ids = {"in": ["NOT-A-GSTIN", bad_check], "au": ["51900000025", "12 345"]}
+    ids = {"in": ["NOT-A-GSTIN", bad_check, "0" * 15], "au": ["51900000025", "12 345", "00 900 000 022"]}
     for jurisdiction, given in ids.items():
         assert results(run(settings, jurisdiction, given)) == [
             {"identifier": i, "status": "invalid", "late_filings": None} for i in given

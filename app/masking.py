@@ -46,9 +46,9 @@ Logs (ISS-0068): ``install_log_masking`` puts this on every line the process log
 on what Python would print by itself: warnings, and errors nothing caught.
 
 Not masked: a GSTIN, an ACN after its name, or an ABN that does not follow such a word (public register numbers),
-and so one in 89 TFNs behind two digits that no date explains, which pass for an ABN with them; a bank number with
-no such word directly before it, as the second of two (but for the one behind a BSB), or with letters in it; a number
-joined to any other word (INV876543202), or with "_" between its groups and no name of it directly before
+and so one in 89 TFNs behind two digits (10 to 99) that no date explains, which pass for an ABN with them; a bank
+number with no such word directly before it, as the second of two (but for the one behind a BSB), or with letters in it;
+a number joined to any other word (INV876543202), or with "_" between its groups and no name of it directly before
 (ZZZ_876_543_202.pdf); names and other words, which an error may quote. A database statement's values stay out of its
 error altogether (``hide_parameters``, app.db), but PostgreSQL may still quote a row in its own words.
 """
@@ -69,7 +69,7 @@ from functools import partial
 from types import TracebackType
 from typing import Any
 
-from app.identifiers import abn_is_valid, acn_is_valid
+from app.identifiers import abn_adds_up, acn_is_valid
 
 # Anyone can choose the address that is logged, so no pattern may take more than linear time: what repeats
 # without a limit is possessive ("*+" never gives back what it took), or cannot begin inside itself.
@@ -435,7 +435,7 @@ def _only_by_name(shown: Callable[[re.Match[str]], int | None]) -> Callable[[re.
 
 
 _PUBLIC: tuple[_Kind, ...] = (
-    *((abn, _valid(abn_is_valid)) for abn in (_ABN, _NAMED_ABN)),
+    *((abn, _valid(abn_adds_up)) for abn in (_ABN, _NAMED_ABN)),  # some begin with 0 and are none: see _find
     (_NAMED_ACN, _valid(acn_is_valid)),
 )
 _EVEN = _aadhaar_and_tfn("[ -]?", "  ")
@@ -589,11 +589,17 @@ def _find(plain: str, in_bank_fact: bool = False, or_before: Iterable[str] = ())
     named = [n for word in ("", *or_before) for n in _search(word + text[len(word) :], *_AFTER_ITS_NAME)]
     found += behind
     # Not a date that a bank number has begun: what is left of it may be a part of the next number.
-    text = _covered(text, [n for n in public + dates if _TAKEN not in no_banks[n[0] : n[1]]])
-    for kinds in (_EVEN, _UNEVEN) if "  " in text else (_EVEN,):
-        numbers = _search(text, *kinds, inside=True)
-        text = _covered(text, numbers)
-        found += numbers
+    taken = [n for n in public + dates if _TAKEN not in no_banks[n[0] : n[1]]]
+    rows = [_covered(text, taken)]
+    # No ABN begins with 0, whatever the sum is (ISS-0083): a number may stand in such eleven digits, or begin in them. That
+    # is for a second look, as it may take the first digits of one behind them, which the first look finds.
+    if with_0 := {n for n in public if text[n[0]] == "0" and len(_digits(text[n[0] : n[1]])) == 11}:
+        rows.append(_covered(text, [n for n in taken if n not in with_0]))
+    for row in rows:
+        for kinds in (_EVEN, _UNEVEN) if "  " in row else (_EVEN,):
+            numbers = _search(row, *kinds, inside=True)
+            row = _covered(row, numbers)
+            found += numbers
     found += named
 
     masks = [(start, end, _tail(plain[start:end], shown)) for start, end, shown in _united(found + pans)]

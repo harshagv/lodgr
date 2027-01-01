@@ -61,10 +61,9 @@ class SalesLine(Numbered):
 
     @cached_property
     def registered_customer(self) -> bool:
-        """Whether ``customer`` is a GSTIN, and not what a program puts there for none ("URP", ``NOTREGISTERED00``): its
-        check character is right. Fifteen zeros have the right one too, but no State has the code 00."""
-        text = self.customer
-        return text.isascii() and not text.startswith("00") and gstin_is_valid(text)
+        """Whether ``customer`` is a GSTIN, and not what a program puts there for none ("URP", ``NOTREGISTERED00``, fifteen
+        zeros): its check character is right, and its State code is not 00."""
+        return self.customer.isascii() and gstin_is_valid(self.customer)
 
     def lineage(self) -> Lineage:
         return document_ref(self.document_id, self.locator)

@@ -3,6 +3,7 @@ from __future__ import annotations
 import pytest
 
 from app.identifiers import (
+    abn_adds_up,
     abn_is_valid,
     acn_is_valid,
     gstin_check_char,
@@ -50,6 +51,15 @@ def test_every_wrong_check_char_is_rejected() -> None:
     assert not any(gstin_is_valid(body + c) for c in wrong)
 
 
+def test_a_gstin_does_not_begin_with_00() -> None:
+    """No State has that code (ISS-0083). Fifteen zeros, which some programs write for no GSTIN, have the right check
+    character all the same."""
+    numbers = {code: f"{code}ZZZCH2101A1Z" for code in ("00", "01", "07", "10", "29")}
+    valid = [code for code, body in numbers.items() if gstin_is_valid(body + gstin_check_char(body))]
+    assert valid == ["01", "07", "10", "29"]
+    assert gstin_check_char("0" * 14) == "0" and not gstin_is_valid("0" * 15)
+
+
 def test_normalizers() -> None:
     assert normalize_gstin(" 29zzzch2101a1zo") == "29ZZZCH2101A1ZO"
     assert normalize_abn("89 900 000 022") == "89900000022"
@@ -73,6 +83,17 @@ def test_valid_abns(abn: str) -> None:
 )
 def test_invalid_abns(abn: str) -> None:
     assert not abn_is_valid(abn)
+
+
+@pytest.mark.parametrize(
+    ("nine", "pairs"),
+    [("900000022", [0, 89]), ("900000031", [2, 91]), ("900000011", [36]), ("900000026", [13])],
+)
+def test_an_abn_does_not_begin_with_zero(nine: str, pairs: list[int]) -> None:
+    """Nor does it have to. ``pairs`` are the check digits that fit ``nine`` by the sum: there is always one from 10 to 99,
+    and one in nine has another with a 0 in front (ISS-0083)."""
+    assert [pair for pair in range(100) if abn_adds_up(f"{pair:02}{nine}")] == pairs
+    assert [pair for pair in range(100) if abn_is_valid(f" {pair:02} {nine}")] == pairs[-1:]
 
 
 @pytest.mark.parametrize("acn", ["876543001", "876 543 190", "000000019", "900000008"])

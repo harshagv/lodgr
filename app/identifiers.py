@@ -1,9 +1,10 @@
 """Format and check-digit validation for registration identifiers. Pure functions, no lookups.
 
-- GSTIN: 15 characters, a 2-digit state code, 12 alphanumerics (PAN, entity number, default ``Z``)
+- GSTIN: 15 characters, a 2-digit state code (00 is none), 12 alphanumerics (PAN, entity number, default ``Z``)
   and a check character computed with the GSTN mod-36 scheme (a Luhn variant over base 36).
 - ABN: 11 digits; subtract 1 from the first digit, weight the digits 10, 1, 3, 5, ..., 19 and the
-  sum must be divisible by 89 (ABR, "Format of the ABN").
+  sum must be divisible by 89 (ABR, "Format of the ABN"). None begins with 0 (ISS-0083): the first two are the check
+  digits, and by that sum a pair from 10 to 99 fits any other nine.
 - ACN: 9 digits; weight the first eight 8, 7, ..., 1. The last digit of the sum, taken from ten, is the ninth
   (0 for ten): the weighted sum of all nine ends with 0 (ASIC, Datastream Messages Specification 2.80, Appendix B,
   https://download.asic.gov.au/media/ftefncyp/messspec.pdf).
@@ -14,7 +15,7 @@ from __future__ import annotations
 import re
 
 _BASE36 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
-_GSTIN = re.compile(r"^[0-9]{2}[0-9A-Z]{13}$")
+_GSTIN = re.compile(r"^(?!00)[0-9]{2}[0-9A-Z]{13}$")
 _ABN = re.compile(r"^[0-9]{11}$")
 _ABN_WEIGHTS = (10, 1, 3, 5, 7, 9, 11, 13, 15, 17, 19)
 _ACN = re.compile(r"^[0-9]{9}$")
@@ -46,6 +47,11 @@ def normalize_abn(raw: str) -> str:
 
 def abn_is_valid(raw: str) -> bool:
     abn = normalize_abn(raw)
+    return not abn.startswith("0") and abn_adds_up(abn)
+
+
+def abn_adds_up(abn: str) -> bool:
+    """Whether it is eleven digits with the sum of an ABN. Some have it that begin with 0, and are none."""
     if not _ABN.match(abn):
         return False
     digits = [int(d) for d in abn]
