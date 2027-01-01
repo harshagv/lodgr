@@ -199,3 +199,20 @@ rule the drafts use carries a `computes:` block of the right kind. The first pas
 `table_3_1_b`, `table_3_1_c`, `table_3_1_e`, `table_4_a_5` (effective 2026-04-01) and
 `au.gst.bas.label_g1`, `label_1a`, `label_1b`, `whole_dollars` (effective 2026-07-01). Earlier
 periods were not checked, so they are not encoded.
+
+## GSTR-1 tables (2027-01-01)
+
+`packs/in/gst/gstr1_tables/` has a computation rule for each table that a GSTR-1 draft fills (4A, 5, 6A, 6B, 7, 8, 9B) and one for the
+rates, all `verified_on: null` and effective 2026-04-01; earlier periods were not checked. A GSTR-1 has rows and not a fixed list of
+figures, so none of them has a `computes:` block: which line goes into which table is in `notes`, with its source, and in the docstring of
+`tests/scenarios/in/test_gstr1_draft_in.py`. The numbers among these rules are data, in `threshold`, and the code has none of them:
+
+| Rule | Key | Meaning |
+|---|---|---|
+| `in.gst.gstr1.table_5` | `invoice_value_above` | an invoice to a consumer in another State is in Table 5 if its value is above this, else in Table 7 |
+| `in.gst.gstr1.rates` | `rates_percent` | the rates that a line can have: IGST, or CGST and SGST together |
+| | `off_by_at_most` | how far the tax of a line may be from that of its rate, if it fits none to the paisa |
+| | `others_off_by_at_least_times` | and how many times as far it must then be from every other rate |
+
+Amounts and rates are in quotation marks, so that YAML makes no binary fractions of them. Both rules are read for the period's last day,
+as every rule is. What the 57th GST Council recommended for returns from April 2027 is not in them: read them again before that.

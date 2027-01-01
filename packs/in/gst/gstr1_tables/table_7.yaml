@@ -1,0 +1,23 @@
+id: in.gst.gstr1.table_7
+jurisdiction: in
+title: GSTR-1 Table 7, all other taxable supplies to unregistered persons, by place of supply and rate
+form: GSTR-1
+frequency: monthly
+effective_from: 2026-04-01
+effective_to: null
+source: https://cbic-gst.gov.in/pdf/central-tax/ct26-2022.pdf
+source_excerpt: "Supplies made to unregistered persons other than those reported in table 5 shall be reported. Values shall be net of credit and debit notes."
+checked_on: 2027-01-01
+verified_on: null
+verified_by: null
+fixtures: tests/rules/in/gstr1_tables.yaml
+notes: >-
+  Notification 26/2022-Central Tax, instructions to FORM GSTR-1, Table 7; CGST Rules, rule 59(4)(b): one
+  consolidated row for each rate within the State (7A), and for each other State and rate up to the invoice
+  value limit of Table 5 (7B; the limit is in table_5.yaml). Lodgr mapping: sales-register lines (Document
+  Type Invoice, Supply Type "Taxable") dated in the month without a Customer GSTIN (empty, or "URP"). A credit or
+  debit note to an unregistered person leaves the table without rows and totals until a CA has answered
+  ISS-0038: the register does not say which invoice it belongs to, and whether a credit note lowers the
+  tax is that question (CGST Act s.34(2)). Supplies through an e-commerce operator are not shown apart: the register does
+  not name one. Computation rule (no due date). Contract, golden data and what was read on 2027-01-01: see
+  table_4a.yaml.

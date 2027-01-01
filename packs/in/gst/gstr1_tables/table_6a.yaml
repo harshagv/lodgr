@@ -1,0 +1,22 @@
+id: in.gst.gstr1.table_6a
+jurisdiction: in
+title: GSTR-1 Table 6A, exports
+form: GSTR-1
+frequency: monthly
+effective_from: 2026-04-01
+effective_to: null
+source: https://cbic-gst.gov.in/pdf/central-tax/ct26-2022.pdf
+source_excerpt: "Exports with or without IGST shall be reported. Shipping bill details, if applicable, can be provided later through table 9 if such details are not available at the time of filing the statement."
+checked_on: 2027-01-01
+verified_on: null
+verified_by: null
+fixtures: tests/rules/in/gstr1_tables.yaml
+notes: >-
+  Notification 26/2022-Central Tax, instructions to FORM GSTR-1, Table 6A. Lodgr mapping: sales-register
+  lines (Document Type Invoice, Supply Type "Zero Rated") dated in the month without a Customer GSTIN. A zero
+  rated supply is an export or one to a SEZ developer or unit (IGST Act s.16(1)); the latter is registered, and
+  its GSTIN has to be on the invoice (CGST Rules, rule 46(d)), so without one it is an export. With IGST it is an
+  export with payment of tax, without IGST one without payment (bond or LUT). The register holds neither port
+  nor shipping bill, nor the rate of an export without payment: the row leaves them open and a note of the
+  draft says so. The Place Of Supply is not asked for in this table and is not checked. Computation rule (no
+  due date). Contract, golden data and what was read on 2027-01-01: see table_4a.yaml.

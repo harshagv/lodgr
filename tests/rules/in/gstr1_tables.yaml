@@ -1,0 +1,85 @@
+# Fixture for the GSTR-1 computation rules (no due date). Format: packs/README.md ("Computation rules (M3)").
+# Sources: Notification 26/2022-Central Tax, instructions to FORM GSTR-1
+# (https://cbic-gst.gov.in/pdf/central-tax/ct26-2022.pdf); for Table 5 Notification 12/2024-Central Tax
+# (https://gstcouncil.gov.in/sites/default/files/2024-09/central-tax-12-2024-11072024.pdf); for the rates
+# Notification 9/2025-Integrated Tax (Rate). The figures and rows these rules give are pinned by golden
+# in-gstr1-2026-09 (tests/scenarios/in/test_gstr1_draft_in.py).
+kind: computation
+rules:
+  - in.gst.gstr1.rates
+  - in.gst.gstr1.table_4a
+  - in.gst.gstr1.table_5
+  - in.gst.gstr1.table_6a
+  - in.gst.gstr1.table_6b
+  - in.gst.gstr1.table_7
+  - in.gst.gstr1.table_8
+  - in.gst.gstr1.table_9b
+cases:
+  - name: the rates in September 2026
+    rule_id: in.gst.gstr1.rates
+    period: [2026-09-01, 2026-09-30]
+    expect: { in_effect: true, version_effective_from: 2026-04-01, form: GSTR-1 }
+  - name: the rates in March 2026, before the checked range (not encoded, never guessed)
+    rule_id: in.gst.gstr1.rates
+    period: [2026-03-01, 2026-03-31]
+    expect: { in_effect: false }
+  - name: 4A in September 2026
+    rule_id: in.gst.gstr1.table_4a
+    period: [2026-09-01, 2026-09-30]
+    expect: { in_effect: true, version_effective_from: 2026-04-01, form: GSTR-1 }
+  - name: 4A in March 2026, before the checked range (not encoded, never guessed)
+    rule_id: in.gst.gstr1.table_4a
+    period: [2026-03-01, 2026-03-31]
+    expect: { in_effect: false }
+  - name: 5 in September 2026
+    rule_id: in.gst.gstr1.table_5
+    period: [2026-09-01, 2026-09-30]
+    expect: { in_effect: true, version_effective_from: 2026-04-01, form: GSTR-1 }
+  - name: 5 in March 2026, before the checked range (not encoded, never guessed)
+    rule_id: in.gst.gstr1.table_5
+    period: [2026-03-01, 2026-03-31]
+    expect: { in_effect: false }
+  - name: 6A in September 2026
+    rule_id: in.gst.gstr1.table_6a
+    period: [2026-09-01, 2026-09-30]
+    expect: { in_effect: true, version_effective_from: 2026-04-01, form: GSTR-1 }
+  - name: 6A in March 2026, before the checked range (not encoded, never guessed)
+    rule_id: in.gst.gstr1.table_6a
+    period: [2026-03-01, 2026-03-31]
+    expect: { in_effect: false }
+  - name: 6B in September 2026
+    rule_id: in.gst.gstr1.table_6b
+    period: [2026-09-01, 2026-09-30]
+    expect: { in_effect: true, version_effective_from: 2026-04-01, form: GSTR-1 }
+  - name: 6B in March 2026, before the checked range (not encoded, never guessed)
+    rule_id: in.gst.gstr1.table_6b
+    period: [2026-03-01, 2026-03-31]
+    expect: { in_effect: false }
+  - name: 7 in September 2026
+    rule_id: in.gst.gstr1.table_7
+    period: [2026-09-01, 2026-09-30]
+    expect: { in_effect: true, version_effective_from: 2026-04-01, form: GSTR-1 }
+  - name: 7 in March 2026, before the checked range (not encoded, never guessed)
+    rule_id: in.gst.gstr1.table_7
+    period: [2026-03-01, 2026-03-31]
+    expect: { in_effect: false }
+  - name: 8 in September 2026
+    rule_id: in.gst.gstr1.table_8
+    period: [2026-09-01, 2026-09-30]
+    expect: { in_effect: true, version_effective_from: 2026-04-01, form: GSTR-1 }
+  - name: 8 in March 2026, before the checked range (not encoded, never guessed)
+    rule_id: in.gst.gstr1.table_8
+    period: [2026-03-01, 2026-03-31]
+    expect: { in_effect: false }
+  - name: 9B in September 2026
+    rule_id: in.gst.gstr1.table_9b
+    period: [2026-09-01, 2026-09-30]
+    expect: { in_effect: true, version_effective_from: 2026-04-01, form: GSTR-1 }
+  - name: 9B in March 2026, before the checked range (not encoded, never guessed)
+    rule_id: in.gst.gstr1.table_9b
+    period: [2026-03-01, 2026-03-31]
+    expect: { in_effect: false }
+  - name: the first checked month, April 2026
+    rule_id: in.gst.gstr1.table_4a
+    period: [2026-04-01, 2026-04-30]
+    expect: { in_effect: true, version_effective_from: 2026-04-01 }

@@ -5,8 +5,8 @@ Sources: CLAUDE.md non-negotiables 1-5, "Human-in-the-loop and safety" (roles, s
 audit trail, secrets, canaries, model guardrails), "Milestones" (M3 gate: four-eyes and dry-run
 tests pass; zero canary leaks) and "Architecture" (government-portal filing is export-only).
 
-First pass: GSTR-3B (India) and BAS (Australia) plus the whole approval workflow. GSTR-1, 24Q/26Q
-and IAS come in a later pass (tests/README.md).
+First pass: GSTR-3B (India) and BAS (Australia) plus the whole approval workflow. Then the GSTR-1 of monthly
+filers (item 12). 24Q/26Q and IAS come in a later pass (tests/README.md).
 
 Interfaces (defined by Team 1 for M3; Team 3 builds them)
 ==========================================================
@@ -348,6 +348,17 @@ Interfaces (defined by Team 1 for M3; Team 3 builds them)
 11. Results of an older computation (ISS-0081): the ``older_computation`` key of tasks, returns and export records
     is defined in tests/scenarios/test_results_of_older_logic.py. Its item 4 adds one more check to item 7: 409
     for a review request, an approval or an export of a version made by an older computation.
+
+12. GSTR-1 of a monthly filer (proposed by Team 1 on 2027-01-01). All of items 1 to 11 holds for it. What is its own is defined
+    in two files, which have the rules, the sources and the cases:
+    - tests/scenarios/in/test_gstr1_draft_in.py: what is drafted from the sales registers, and what is not. ``content`` has one key more,
+      ``rows``: one for a document and a rate, or for a State and a rate, each with its lines in ``lineage``. ``figures`` are
+      the 34 totals of the tables; their ``lineage`` has whole registers. Only a GSTR-1 has ``rows``, so no other form gets a new
+      version.
+    - tests/scenarios/in/test_gstr1_sign_off_in.py: nothing is entered by hand (item 7's ``PATCH`` is 409), ``report.rows`` of a dry run, ``rows``
+      in the JSON export.
+
+    Helpers: tests/gstr1_support.py. Golden: in-gstr1-2026-09.
 """
 
 from __future__ import annotations
@@ -610,7 +621,7 @@ def withdraw_ok(h: Harness, actor: Actor, client_id: str, document_id: str, reas
 
 
 def draft_payload(firm: Firm, form: str, start: str, end: str) -> dict[str, Any]:
-    jurisdiction = "in" if form == "GSTR-3B" else "au"
+    jurisdiction = "in" if form in ("GSTR-1", "GSTR-3B") else "au"
     return {
         "client_id": firm.client_id,
         "jurisdiction": jurisdiction,

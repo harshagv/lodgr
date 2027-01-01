@@ -1,0 +1,30 @@
+id: in.gst.gstr1.rates
+jurisdiction: in
+title: GSTR-1, the rate of tax of a register line, read from its amounts
+form: GSTR-1
+frequency: monthly
+threshold:
+  rates_percent: ["0.25", "1.50", "3.00", "5.00", "18.00", "40.00"]
+  off_by_at_most: "1.00"
+  others_off_by_at_least_times: 10
+  currency: INR
+effective_from: 2026-04-01
+effective_to: null
+source: https://courier.cbic.gov.in/ECCS/advisory/2025/NOTIFICATION%20NO.%209_2025-INTEGRATED%20TAX%20(RATE)%20-1759486719.pdf
+source_excerpt: "(i) 5 per cent. ... Schedule I, (ii) 18 per cent. ... Schedule II, (iii) 40 per cent. ... (iv) 3 per cent. ... (v) 0.25 per cent. ... (vi) 1.50 per cent."
+checked_on: 2027-01-01
+verified_on: null
+verified_by: null
+fixtures: tests/rules/in/gstr1_tables.yaml
+notes: >-
+  Notification 9/2025-Integrated Tax (Rate), in force from 22 September 2025; half of each is central tax and
+  half State tax. Lodgr's register has no rate, and GSTR-1 asks for it in Tables 4A, 5, 6, 7 and 9B. A line's rate is
+  the one of this list that gives its tax to the paisa (less than 0.01 off in every tax head). If none does,
+  it is the nearest, if that is off by at most off_by_at_most in every head and every other one by at least
+  others_off_by_at_least_times as much: programs round the tax of a line to the rupee, or add up rounded
+  items. A note of the draft names such lines. Any other line has no rate, and its table no rows and no
+  totals: nobody guesses. That holds for a day's sales at two rates in one line, and for what the list leaves out on
+  purpose: 28 per cent (Schedule VII, tobacco, until 31 January 2026 as far as it could be read), tobacco
+  taxed on its retail price since, and special cases such as 0.1, 1, 6, 7.5 and 12 per cent. With 12 in the
+  list, a line with sales at 5 and at 18 per cent could pass for one at 12. Computation rule (no due date).
+  Contract, golden data and what was read on 2027-01-01: see table_4a.yaml.

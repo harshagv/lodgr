@@ -1,0 +1,24 @@
+id: in.gst.gstr1.table_9b
+jurisdiction: in
+title: GSTR-1 Table 9B, credit and debit notes
+form: GSTR-1
+frequency: monthly
+effective_from: 2026-04-01
+effective_to: null
+source: https://cbic-gst.gov.in/pdf/central-tax/ct26-2022.pdf
+source_excerpt: "Credit and debit notes issued during the period shall be reported."
+checked_on: 2027-01-01
+verified_on: null
+verified_by: null
+fixtures: tests/rules/in/gstr1_tables.yaml
+notes: >-
+  Notification 26/2022-Central Tax, instructions to FORM GSTR-1, Table 9B; CGST Rules, rule 59(4)(c): notes
+  issued during the month, so the note's own date counts and not that of its invoice. Lodgr mapping:
+  sales-register lines (Document Type Credit Note or Debit Note) dated in the month, with Supply Type
+  "Taxable" and a Customer GSTIN, or with Supply Type "Zero Rated". One row for each note and rate, with the amounts
+  as the register has them; credit and debit notes have totals of their own and are not set against each
+  other. This lists the notes, as the form asks; whether a credit note lowers the tax of the month is the
+  question to a CA in ISS-0038 and decides the GSTR-3B. A note to an unregistered person stays open until then: the
+  register does not say whether its invoice was in Table 5 (then it is listed here) or in Table 7 (then it is
+  netted there). Computation rule (no due date). Contract, golden data and what was read on 2027-01-01: see
+  table_4a.yaml.

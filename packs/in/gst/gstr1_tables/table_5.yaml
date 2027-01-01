@@ -1,0 +1,24 @@
+id: in.gst.gstr1.table_5
+jurisdiction: in
+title: GSTR-1 Table 5, taxable inter-State supplies to unregistered persons above the invoice value limit
+form: GSTR-1
+frequency: monthly
+threshold: {invoice_value_above: "100000.00", currency: INR}
+effective_from: 2026-04-01
+effective_to: null
+source: https://gstcouncil.gov.in/sites/default/files/2024-09/central-tax-12-2024-11072024.pdf
+source_excerpt: "in sub-rule (4), with effect from 1st day of August, 2024, for the words 'two and a half lakh rupees' wherever they occur, the words 'one lakh rupees' shall be substituted"
+checked_on: 2027-01-01
+verified_on: null
+verified_by: null
+fixtures: tests/rules/in/gstr1_tables.yaml
+notes: >-
+  CGST Rules, rule 59(4)(a)(ii): inter-State supplies with invoice value more than one lakh rupees made to
+  unregistered persons, one by one. Notification 12/2024-Central Tax lowered the limit from 2.5 lakh from 1
+  August 2024; exactly 1,00,000.00 is not above it. Lodgr mapping: sales-register lines (Document Type
+  Invoice, Supply Type "Taxable") dated in the month without a Customer GSTIN (empty, or "URP"), whose Place
+  Of Supply is another State than the client's. The invoice value is the taxable value and all taxes of
+  the lines of one document: same type, number, customer, date and place. The register's Total is not read.
+  Table 7B takes the same lines up to the limit, so its rows use this rule too. A register line can be the
+  sum of many sales; a row here takes it for one invoice, and a note of the draft says so. Computation
+  rule (no due date). Contract, golden data and what was read on 2027-01-01: see table_4a.yaml.

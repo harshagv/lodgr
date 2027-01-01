@@ -1,0 +1,759 @@
+{
+ "registration_id": "29ZZZFN4321K1ZH",
+ "period": "2026-09-01/2026-09-30",
+ "register": "sales_register_2026-09_notes.csv",
+ "figures": [
+  {
+   "field": "4A.taxable_value",
+   "amount": "580932.60",
+   "rules": [
+    "in.gst.gstr1.rates",
+    "in.gst.gstr1.table_4a"
+   ],
+   "lineage": [
+    "sales_register_2026-09_notes.csv"
+   ]
+  },
+  {
+   "field": "4A.integrated_tax",
+   "amount": "53390.09",
+   "rules": [
+    "in.gst.gstr1.rates",
+    "in.gst.gstr1.table_4a"
+   ],
+   "lineage": [
+    "sales_register_2026-09_notes.csv"
+   ]
+  },
+  {
+   "field": "4A.central_tax",
+   "amount": "22988.89",
+   "rules": [
+    "in.gst.gstr1.rates",
+    "in.gst.gstr1.table_4a"
+   ],
+   "lineage": [
+    "sales_register_2026-09_notes.csv"
+   ]
+  },
+  {
+   "field": "4A.state_ut_tax",
+   "amount": "22988.89",
+   "rules": [
+    "in.gst.gstr1.rates",
+    "in.gst.gstr1.table_4a"
+   ],
+   "lineage": [
+    "sales_register_2026-09_notes.csv"
+   ]
+  },
+  {
+   "field": "4A.cess",
+   "amount": "0.00",
+   "rules": [
+    "in.gst.gstr1.rates",
+    "in.gst.gstr1.table_4a"
+   ],
+   "lineage": [
+    "sales_register_2026-09_notes.csv"
+   ]
+  },
+  {
+   "field": "5.taxable_value",
+   "amount": "90000.00",
+   "rules": [
+    "in.gst.gstr1.rates",
+    "in.gst.gstr1.table_5"
+   ],
+   "lineage": [
+    "sales_register_2026-09_notes.csv"
+   ]
+  },
+  {
+   "field": "5.integrated_tax",
+   "amount": "16200.00",
+   "rules": [
+    "in.gst.gstr1.rates",
+    "in.gst.gstr1.table_5"
+   ],
+   "lineage": [
+    "sales_register_2026-09_notes.csv"
+   ]
+  },
+  {
+   "field": "5.cess",
+   "amount": "0.00",
+   "rules": [
+    "in.gst.gstr1.rates",
+    "in.gst.gstr1.table_5"
+   ],
+   "lineage": [
+    "sales_register_2026-09_notes.csv"
+   ]
+  },
+  {
+   "field": "6A.taxable_value",
+   "amount": "150000.00",
+   "rules": [
+    "in.gst.gstr1.rates",
+    "in.gst.gstr1.table_6a"
+   ],
+   "lineage": [
+    "sales_register_2026-09_notes.csv"
+   ]
+  },
+  {
+   "field": "6A.integrated_tax",
+   "amount": "0.00",
+   "rules": [
+    "in.gst.gstr1.rates",
+    "in.gst.gstr1.table_6a"
+   ],
+   "lineage": [
+    "sales_register_2026-09_notes.csv"
+   ]
+  },
+  {
+   "field": "6A.cess",
+   "amount": "0.00",
+   "rules": [
+    "in.gst.gstr1.rates",
+    "in.gst.gstr1.table_6a"
+   ],
+   "lineage": [
+    "sales_register_2026-09_notes.csv"
+   ]
+  },
+  {
+   "field": "6B.taxable_value",
+   "amount": "310000.00",
+   "rules": [
+    "in.gst.gstr1.rates",
+    "in.gst.gstr1.table_6b"
+   ],
+   "lineage": [
+    "sales_register_2026-09_notes.csv"
+   ]
+  },
+  {
+   "field": "6B.integrated_tax",
+   "amount": "0.00",
+   "rules": [
+    "in.gst.gstr1.rates",
+    "in.gst.gstr1.table_6b"
+   ],
+   "lineage": [
+    "sales_register_2026-09_notes.csv"
+   ]
+  },
+  {
+   "field": "6B.cess",
+   "amount": "0.00",
+   "rules": [
+    "in.gst.gstr1.rates",
+    "in.gst.gstr1.table_6b"
+   ],
+   "lineage": [
+    "sales_register_2026-09_notes.csv"
+   ]
+  },
+  {
+   "field": "7A.taxable_value",
+   "amount": "60305.08",
+   "rules": [
+    "in.gst.gstr1.rates",
+    "in.gst.gstr1.table_7"
+   ],
+   "lineage": [
+    "sales_register_2026-09_notes.csv"
+   ]
+  },
+  {
+   "field": "7A.central_tax",
+   "amount": "4647.46",
+   "rules": [
+    "in.gst.gstr1.rates",
+    "in.gst.gstr1.table_7"
+   ],
+   "lineage": [
+    "sales_register_2026-09_notes.csv"
+   ]
+  },
+  {
+   "field": "7A.state_ut_tax",
+   "amount": "4647.46",
+   "rules": [
+    "in.gst.gstr1.rates",
+    "in.gst.gstr1.table_7"
+   ],
+   "lineage": [
+    "sales_register_2026-09_notes.csv"
+   ]
+  },
+  {
+   "field": "7A.cess",
+   "amount": "0.00",
+   "rules": [
+    "in.gst.gstr1.rates",
+    "in.gst.gstr1.table_7"
+   ],
+   "lineage": [
+    "sales_register_2026-09_notes.csv"
+   ]
+  },
+  {
+   "field": "7B.taxable_value",
+   "amount": "35500.50",
+   "rules": [
+    "in.gst.gstr1.rates",
+    "in.gst.gstr1.table_5",
+    "in.gst.gstr1.table_7"
+   ],
+   "lineage": [
+    "sales_register_2026-09_notes.csv"
+   ]
+  },
+  {
+   "field": "7B.integrated_tax",
+   "amount": "5350.09",
+   "rules": [
+    "in.gst.gstr1.rates",
+    "in.gst.gstr1.table_5",
+    "in.gst.gstr1.table_7"
+   ],
+   "lineage": [
+    "sales_register_2026-09_notes.csv"
+   ]
+  },
+  {
+   "field": "7B.cess",
+   "amount": "0.00",
+   "rules": [
+    "in.gst.gstr1.rates",
+    "in.gst.gstr1.table_5",
+    "in.gst.gstr1.table_7"
+   ],
+   "lineage": [
+    "sales_register_2026-09_notes.csv"
+   ]
+  },
+  {
+   "field": "8.nil_rated",
+   "amount": "12000.00",
+   "rules": [
+    "in.gst.gstr1.table_8"
+   ],
+   "lineage": [
+    "sales_register_2026-09_notes.csv"
+   ]
+  },
+  {
+   "field": "8.exempted",
+   "amount": "4500.00",
+   "rules": [
+    "in.gst.gstr1.table_8"
+   ],
+   "lineage": [
+    "sales_register_2026-09_notes.csv"
+   ]
+  },
+  {
+   "field": "8.non_gst",
+   "amount": "7250.00",
+   "rules": [
+    "in.gst.gstr1.table_8"
+   ],
+   "lineage": [
+    "sales_register_2026-09_notes.csv"
+   ]
+  },
+  {
+   "field": "9B.credit_notes.taxable_value",
+   "amount": "20000.00",
+   "rules": [
+    "in.gst.gstr1.rates",
+    "in.gst.gstr1.table_9b"
+   ],
+   "lineage": [
+    "sales_register_2026-09_notes.csv"
+   ]
+  },
+  {
+   "field": "9B.credit_notes.integrated_tax",
+   "amount": "0.00",
+   "rules": [
+    "in.gst.gstr1.rates",
+    "in.gst.gstr1.table_9b"
+   ],
+   "lineage": [
+    "sales_register_2026-09_notes.csv"
+   ]
+  },
+  {
+   "field": "9B.credit_notes.central_tax",
+   "amount": "900.00",
+   "rules": [
+    "in.gst.gstr1.rates",
+    "in.gst.gstr1.table_9b"
+   ],
+   "lineage": [
+    "sales_register_2026-09_notes.csv"
+   ]
+  },
+  {
+   "field": "9B.credit_notes.state_ut_tax",
+   "amount": "900.00",
+   "rules": [
+    "in.gst.gstr1.rates",
+    "in.gst.gstr1.table_9b"
+   ],
+   "lineage": [
+    "sales_register_2026-09_notes.csv"
+   ]
+  },
+  {
+   "field": "9B.credit_notes.cess",
+   "amount": "0.00",
+   "rules": [
+    "in.gst.gstr1.rates",
+    "in.gst.gstr1.table_9b"
+   ],
+   "lineage": [
+    "sales_register_2026-09_notes.csv"
+   ]
+  },
+  {
+   "field": "9B.debit_notes.taxable_value",
+   "amount": "5000.00",
+   "rules": [
+    "in.gst.gstr1.rates",
+    "in.gst.gstr1.table_9b"
+   ],
+   "lineage": [
+    "sales_register_2026-09_notes.csv"
+   ]
+  },
+  {
+   "field": "9B.debit_notes.integrated_tax",
+   "amount": "900.00",
+   "rules": [
+    "in.gst.gstr1.rates",
+    "in.gst.gstr1.table_9b"
+   ],
+   "lineage": [
+    "sales_register_2026-09_notes.csv"
+   ]
+  },
+  {
+   "field": "9B.debit_notes.central_tax",
+   "amount": "0.00",
+   "rules": [
+    "in.gst.gstr1.rates",
+    "in.gst.gstr1.table_9b"
+   ],
+   "lineage": [
+    "sales_register_2026-09_notes.csv"
+   ]
+  },
+  {
+   "field": "9B.debit_notes.state_ut_tax",
+   "amount": "0.00",
+   "rules": [
+    "in.gst.gstr1.rates",
+    "in.gst.gstr1.table_9b"
+   ],
+   "lineage": [
+    "sales_register_2026-09_notes.csv"
+   ]
+  },
+  {
+   "field": "9B.debit_notes.cess",
+   "amount": "0.00",
+   "rules": [
+    "in.gst.gstr1.rates",
+    "in.gst.gstr1.table_9b"
+   ],
+   "lineage": [
+    "sales_register_2026-09_notes.csv"
+   ]
+  }
+ ],
+ "rows": [
+  {
+   "table": "4A",
+   "customer_gstin": "29ZZZCT7007G1ZL",
+   "document_type": "Invoice",
+   "document_number": "NHS/26-27/0301",
+   "document_date": "2026-09-03",
+   "document_value": "283200.00",
+   "place_of_supply": "29",
+   "supply_type": "Taxable",
+   "rate": "18.00",
+   "taxable_value": "240000.00",
+   "integrated_tax": "0.00",
+   "central_tax": "21600.00",
+   "state_ut_tax": "21600.00",
+   "cess": "0.00",
+   "lineage": [
+    "line:2"
+   ]
+  },
+  {
+   "table": "4A",
+   "customer_gstin": "33ZZZCV8008H1ZP",
+   "document_type": "Invoice",
+   "document_number": "NHS/26-27/0302",
+   "document_date": "2026-09-07",
+   "document_value": "218890.59",
+   "place_of_supply": "33",
+   "supply_type": "Taxable",
+   "rate": "18.00",
+   "taxable_value": "185500.50",
+   "integrated_tax": "33390.09",
+   "central_tax": "0.00",
+   "state_ut_tax": "0.00",
+   "cess": "0.00",
+   "lineage": [
+    "line:3"
+   ]
+  },
+  {
+   "table": "4A",
+   "customer_gstin": "29ZZZCB1010K1ZB",
+   "document_type": "Invoice",
+   "document_number": "NHS/26-27/0304",
+   "document_date": "2026-09-15",
+   "document_value": "18209.88",
+   "place_of_supply": "29",
+   "supply_type": "Taxable",
+   "rate": "18.00",
+   "taxable_value": "15432.10",
+   "integrated_tax": "0.00",
+   "central_tax": "1388.89",
+   "state_ut_tax": "1388.89",
+   "cess": "0.00",
+   "lineage": [
+    "line:6"
+   ]
+  },
+  {
+   "table": "4A",
+   "customer_gstin": "33ZZZCV8008H1ZP",
+   "document_type": "Invoice",
+   "document_number": "NHS/26-27/0306",
+   "document_date": "2026-09-17",
+   "document_value": "160000.00",
+   "place_of_supply": "33",
+   "supply_type": "Taxable",
+   "rate": "5.00",
+   "taxable_value": "40000.00",
+   "integrated_tax": "2000.00",
+   "central_tax": "0.00",
+   "state_ut_tax": "0.00",
+   "cess": "0.00",
+   "lineage": [
+    "line:13"
+   ]
+  },
+  {
+   "table": "4A",
+   "customer_gstin": "33ZZZCV8008H1ZP",
+   "document_type": "Invoice",
+   "document_number": "NHS/26-27/0306",
+   "document_date": "2026-09-17",
+   "document_value": "160000.00",
+   "place_of_supply": "33",
+   "supply_type": "Taxable",
+   "rate": "18.00",
+   "taxable_value": "100000.00",
+   "integrated_tax": "18000.00",
+   "central_tax": "0.00",
+   "state_ut_tax": "0.00",
+   "cess": "0.00",
+   "lineage": [
+    "line:12"
+   ]
+  },
+  {
+   "table": "5",
+   "customer_gstin": null,
+   "document_type": "Invoice",
+   "document_number": "NHS/26-27/0307",
+   "document_date": "2026-09-19",
+   "document_value": "106200.00",
+   "place_of_supply": "32",
+   "supply_type": "Taxable",
+   "rate": "18.00",
+   "taxable_value": "90000.00",
+   "integrated_tax": "16200.00",
+   "central_tax": "0.00",
+   "state_ut_tax": "0.00",
+   "cess": "0.00",
+   "lineage": [
+    "line:14"
+   ]
+  },
+  {
+   "table": "6A",
+   "customer_gstin": null,
+   "document_type": "Invoice",
+   "document_number": "NHS/26-27/0312",
+   "document_date": "2026-09-25",
+   "document_value": "150000.00",
+   "place_of_supply": null,
+   "supply_type": "Zero Rated",
+   "rate": null,
+   "taxable_value": "150000.00",
+   "integrated_tax": "0.00",
+   "central_tax": "0.00",
+   "state_ut_tax": "0.00",
+   "cess": "0.00",
+   "lineage": [
+    "line:20"
+   ]
+  },
+  {
+   "table": "6B",
+   "customer_gstin": "29ZZZFS9009J1Z3",
+   "document_type": "Invoice",
+   "document_number": "NHS/26-27/0303",
+   "document_date": "2026-09-11",
+   "document_value": "310000.00",
+   "place_of_supply": "29",
+   "supply_type": "Zero Rated",
+   "rate": null,
+   "taxable_value": "310000.00",
+   "integrated_tax": "0.00",
+   "central_tax": "0.00",
+   "state_ut_tax": "0.00",
+   "cess": "0.00",
+   "lineage": [
+    "line:5"
+   ]
+  },
+  {
+   "table": "7A",
+   "customer_gstin": null,
+   "document_type": null,
+   "document_number": null,
+   "document_date": null,
+   "document_value": null,
+   "place_of_supply": "29",
+   "supply_type": "Taxable",
+   "rate": "5.00",
+   "taxable_value": "12000.00",
+   "integrated_tax": "0.00",
+   "central_tax": "300.00",
+   "state_ut_tax": "300.00",
+   "cess": "0.00",
+   "lineage": [
+    "line:19"
+   ]
+  },
+  {
+   "table": "7A",
+   "customer_gstin": null,
+   "document_type": null,
+   "document_number": null,
+   "document_date": null,
+   "document_value": null,
+   "place_of_supply": "29",
+   "supply_type": "Taxable",
+   "rate": "18.00",
+   "taxable_value": "48305.08",
+   "integrated_tax": "0.00",
+   "central_tax": "4347.46",
+   "state_ut_tax": "4347.46",
+   "cess": "0.00",
+   "lineage": [
+    "line:4"
+   ]
+  },
+  {
+   "table": "7B",
+   "customer_gstin": null,
+   "document_type": null,
+   "document_number": null,
+   "document_date": null,
+   "document_value": null,
+   "place_of_supply": "32",
+   "supply_type": "Taxable",
+   "rate": "5.00",
+   "taxable_value": "8000.00",
+   "integrated_tax": "400.00",
+   "central_tax": "0.00",
+   "state_ut_tax": "0.00",
+   "cess": "0.00",
+   "lineage": [
+    "line:16"
+   ]
+  },
+  {
+   "table": "7B",
+   "customer_gstin": null,
+   "document_type": null,
+   "document_number": null,
+   "document_date": null,
+   "document_value": null,
+   "place_of_supply": "32",
+   "supply_type": "Taxable",
+   "rate": "18.00",
+   "taxable_value": "22500.50",
+   "integrated_tax": "4050.09",
+   "central_tax": "0.00",
+   "state_ut_tax": "0.00",
+   "cess": "0.00",
+   "lineage": [
+    "line:15",
+    "line:18"
+   ]
+  },
+  {
+   "table": "7B",
+   "customer_gstin": null,
+   "document_type": null,
+   "document_number": null,
+   "document_date": null,
+   "document_value": null,
+   "place_of_supply": "33",
+   "supply_type": "Taxable",
+   "rate": "18.00",
+   "taxable_value": "5000.00",
+   "integrated_tax": "900.00",
+   "central_tax": "0.00",
+   "state_ut_tax": "0.00",
+   "cess": "0.00",
+   "lineage": [
+    "line:17"
+   ]
+  },
+  {
+   "table": "8D",
+   "customer_gstin": null,
+   "document_type": null,
+   "document_number": null,
+   "document_date": null,
+   "document_value": null,
+   "place_of_supply": null,
+   "supply_type": "Nil Rated",
+   "rate": null,
+   "taxable_value": "12000.00",
+   "integrated_tax": "0.00",
+   "central_tax": "0.00",
+   "state_ut_tax": "0.00",
+   "cess": "0.00",
+   "lineage": [
+    "line:7"
+   ]
+  },
+  {
+   "table": "8D",
+   "customer_gstin": null,
+   "document_type": null,
+   "document_number": null,
+   "document_date": null,
+   "document_value": null,
+   "place_of_supply": null,
+   "supply_type": "Exempted",
+   "rate": null,
+   "taxable_value": "4500.00",
+   "integrated_tax": "0.00",
+   "central_tax": "0.00",
+   "state_ut_tax": "0.00",
+   "cess": "0.00",
+   "lineage": [
+    "line:8"
+   ]
+  },
+  {
+   "table": "8D",
+   "customer_gstin": null,
+   "document_type": null,
+   "document_number": null,
+   "document_date": null,
+   "document_value": null,
+   "place_of_supply": null,
+   "supply_type": "Non-GST",
+   "rate": null,
+   "taxable_value": "7250.00",
+   "integrated_tax": "0.00",
+   "central_tax": "0.00",
+   "state_ut_tax": "0.00",
+   "cess": "0.00",
+   "lineage": [
+    "line:9"
+   ]
+  },
+  {
+   "table": "9B",
+   "customer_gstin": "29ZZZCT7007G1ZL",
+   "document_type": "Credit Note",
+   "document_number": "NHS/CN/0011",
+   "document_date": "2026-09-18",
+   "document_value": "11800.00",
+   "place_of_supply": "29",
+   "supply_type": "Taxable",
+   "rate": "18.00",
+   "taxable_value": "10000.00",
+   "integrated_tax": "0.00",
+   "central_tax": "900.00",
+   "state_ut_tax": "900.00",
+   "cess": "0.00",
+   "lineage": [
+    "line:21"
+   ]
+  },
+  {
+   "table": "9B",
+   "customer_gstin": "33ZZZCV8008H1ZP",
+   "document_type": "Debit Note",
+   "document_number": "NHS/DN/0004",
+   "document_date": "2026-09-25",
+   "document_value": "5900.00",
+   "place_of_supply": "33",
+   "supply_type": "Taxable",
+   "rate": "18.00",
+   "taxable_value": "5000.00",
+   "integrated_tax": "900.00",
+   "central_tax": "0.00",
+   "state_ut_tax": "0.00",
+   "cess": "0.00",
+   "lineage": [
+    "line:22"
+   ]
+  },
+  {
+   "table": "9B",
+   "customer_gstin": "29ZZZFS9009J1Z3",
+   "document_type": "Credit Note",
+   "document_number": "NHS/CN/0013",
+   "document_date": "2026-09-28",
+   "document_value": "10000.00",
+   "place_of_supply": "29",
+   "supply_type": "Zero Rated",
+   "rate": null,
+   "taxable_value": "10000.00",
+   "integrated_tax": "0.00",
+   "central_tax": "0.00",
+   "state_ut_tax": "0.00",
+   "cess": "0.00",
+   "lineage": [
+    "line:24"
+   ]
+  }
+ ],
+ "not_prepared": [
+  "4B",
+  "6C",
+  "9A",
+  "9C",
+  "10",
+  "11",
+  "12",
+  "13",
+  "14",
+  "14A",
+  "15",
+  "15A"
+ ]
+}

@@ -1,0 +1,20 @@
+id: in.gst.gstr1.table_8
+jurisdiction: in
+title: GSTR-1 Table 8, nil rated, exempted and non-GST outward supplies
+form: GSTR-1
+frequency: monthly
+effective_from: 2026-04-01
+effective_to: null
+source: https://cbic-gst.gov.in/pdf/central-tax/ct26-2022.pdf
+source_excerpt: "Supplies having no tax liability (Nil rated, exempted and non-GST supplies) shall be reported."
+checked_on: 2027-01-01
+verified_on: null
+verified_by: null
+fixtures: tests/rules/in/gstr1_tables.yaml
+notes: >-
+  Notification 26/2022-Central Tax, instructions to FORM GSTR-1, Table 8. Lodgr mapping: sales-register
+  lines (Document Type Invoice) dated in the month with Supply Type "Nil Rated", "Exempted" or "Non-GST", added
+  up in the four rows of the form: 8A inter-State to registered persons, 8B intra-State to registered persons,
+  8C inter-State to unregistered persons, 8D intra-State to unregistered persons. Such a line with a tax, or
+  a credit or debit note for such a supply, leaves the table without rows and totals. Computation rule (no
+  due date). Contract, golden data and what was read on 2027-01-01: see table_4a.yaml.

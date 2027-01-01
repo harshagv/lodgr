@@ -1,0 +1,29 @@
+id: in.gst.gstr1.table_4a
+jurisdiction: in
+title: GSTR-1 Table 4A, taxable supplies to registered persons (other than reverse charge)
+form: GSTR-1
+frequency: monthly
+effective_from: 2026-04-01
+effective_to: null
+source: https://cbic-gst.gov.in/pdf/central-tax/ct26-2022.pdf
+source_excerpt: "Supplies made to registered persons including supplies made through e-commerce operator attracting TCS u/s 52, but excluding supplies attracting tax on reverse charge basis, shall be reported."
+checked_on: 2027-01-01
+verified_on: null
+verified_by: null
+fixtures: tests/rules/in/gstr1_tables.yaml
+notes: >-
+  Notification 26/2022-Central Tax, instructions to FORM GSTR-1, Table 4A. Lodgr mapping: sales-register
+  lines (Document Type Invoice, Supply Type "Taxable") dated in the month whose Customer GSTIN is one:
+  its check character is right, it is not of State 00 and not the client's own. One row for each document
+  and rate (CGST Rules, rule 59(4)(a)(i): invoice-wise details of all supplies to registered persons).
+  A Taxable line without any tax may be a supply under reverse charge (Table 4B), which the register does
+  not say: then there are no rows and no totals. Deemed exports (6C) and supplies through an e-commerce
+  operator (14) look the same in the register and are in no table of their own. Tables 4C and 5B no longer
+  exist (the same notification). Computation rule (no due date): it fixes which source lines feed this
+  table and has no due block, so the calendar ignores it. The contract is the docstring of
+  tests/scenarios/in/test_gstr1_draft_in.py; figures and rows are pinned by golden in-gstr1-2026-09.
+  Read on 2027-01-01: Notifications 26/2022, 12/2024 and 05/2026-Central Tax (the last changes neither rule 46
+  nor rule 59 nor this form), the CGST Rules as of 1 January 2022, and the list of GSTN's advisories of 2025 and
+  2026. The Rules as consolidated today could not be opened. The 57th GST Council (8 October 2026)
+  recommended changes of GSTR-1 from the return of April 2027: read this file again before that period.
+  Periods before FY 2026-27 were not checked and are not encoded.

@@ -1,12 +1,13 @@
 """Computation rules (M3): pack rules with no due date that fix how a return figure is computed
-(GSTR-3B tables, BAS labels, BAS rounding). Each has a ``kind: computation`` fixture whose cases
+(GSTR-3B and GSTR-1 tables, BAS labels, BAS rounding). Each has a ``kind: computation`` fixture whose cases
 pin which version governs a period; the figures themselves are pinned by the golden datasets
-in-gstr3b-2026-09 and au-bas-2026q1.
+in-gstr3b-2026-09, in-gstr1-2026-09 and au-bas-2026q1.
 
 Sources: packs/README.md ("Computation rules"); each fixture file cites its official source
 (https://tutorial.gst.gov.in/userguide/returns/GSTR3B.htm for GSTR-3B,
 https://www.ato.gov.au/businesses-and-organisations/gst-excise-and-indirect-taxes/gst/completing-your-bas-for-gst/complete-your-bas
-for BAS). Non-negotiable 3: tax figures come from deterministic, versioned rule packs.
+for BAS, https://cbic-gst.gov.in/pdf/central-tax/ct26-2022.pdf for GSTR-1). Non-negotiable 3: tax figures come from
+deterministic, versioned rule packs.
 
 Interface used (already in the rules engine): ``RulePack.active(rule_id, on, production=False)``
 returns the version in effect on ``on`` (the period's last day) or raises ``RuleNotFound``; each
@@ -23,6 +24,7 @@ import re
 import shutil
 from collections.abc import Callable
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 from typing import Any, get_args
 
@@ -31,6 +33,7 @@ import yaml
 
 from app.rules_engine import RuleNotFound, RulePack, load_pack, schema
 from tests.acceptance_support import ROOT, Harness, golden
+from tests.gstr1_support import FIRM, REGISTER, Filers, sale
 from tests.m3_support import (
     AU_DATASET,
     IN_DATASET,
@@ -55,6 +58,10 @@ EXPECTED_IDS = {
         "in.gst.gstr3b.table_4_a_5",
     },
     "au": {"au.gst.bas.label_g1", "au.gst.bas.label_1a", "au.gst.bas.label_1b", "au.gst.bas.whole_dollars"},
+}
+GSTR1_IDS = {  # apart from those above, as they map no column to a figure: a GSTR-1 has rows
+    f"in.gst.gstr1.{name}"
+    for name in ("table_4a", "table_5", "table_6a", "table_6b", "table_7", "table_8", "table_9b", "rates")
 }
 
 
@@ -131,7 +138,7 @@ def test_computation_rules_have_no_due_or_conditions() -> None:
     for j in ("in", "au"):
         for rule in computation_rules(j):
             assert rule.due == {} and rule.applies_if == {}, rule.id
-            assert rule.form in {"GSTR-3B", "BAS"}, rule.id
+            assert rule.form in {"GSTR-3B", "GSTR-1", "BAS"}, rule.id
 
 
 @pytest.mark.parametrize("case", [c for _, c in CASES], ids=[i for i, _ in CASES])
@@ -578,3 +585,74 @@ def test_bas_rounding_reads_the_rule_version(
     }
     for field, fig in figs.items():
         assert by_rule_id(fig["rules"]) == by_rule_id(golden_figs[field]["rules"]), field
+
+
+def test_gstr1_rules_exist() -> None:
+    """Each table that a GSTR-1 draft fills has a rule, and so have the rates. The two with numbers have all of them (packs/README.md,
+    "GSTR-1 tables"), in quotation marks, as a binary fraction is no amount.
+
+    Source: https://cbic-gst.gov.in/pdf/central-tax/ct26-2022.pdf (FORM GSTR-1 and its instructions as in force). Contract:
+    tests/scenarios/in/test_gstr1_draft_in.py item 3."""
+    rules = [r for r in computation_rules("in") if r.id.startswith("in.gst.gstr1.")]
+    assert {r.id for r in rules} == GSTR1_IDS
+    for rule in rules:
+        numbers = {k: v for k, v in (rule.threshold or {}).items() if k != "currency"}
+        if rule.id.endswith(".table_5"):
+            assert set(numbers) == {"invoice_value_above"}
+        elif rule.id.endswith(".rates"):
+            assert set(numbers) == {"rates_percent", "off_by_at_most", "others_off_by_at_least_times"}
+            assert isinstance(numbers.pop("others_off_by_at_least_times"), int)
+            rates = numbers.pop("rates_percent")
+            assert all(re.fullmatch(r"\d+\.\d\d", r) for r in rates) and rates == sorted(
+                set(rates), key=Decimal
+            )
+        else:
+            assert numbers == {}
+        assert all(re.fullmatch(r"\d+\.\d\d", value) for value in numbers.values()), rule.id
+
+
+def test_gstr1_drafts_read_the_limit_and_the_rates_from_the_rule_version(
+    harness_factory: Callable[..., Harness], tmp_path: Path
+) -> None:
+    """Neither the limit of Table 5 nor the rates stand in the code. A sale of 59,000.00 to a consumer in Kerala is in Table 7 and, by a pack with
+    a limit of 50,000.00, in Table 5. A line at 12% has no rate, and has one by a pack that lists 12%. If one of the rules has no
+    version for the month, no table has a row or a total, and the rule is named.
+
+    Source: https://gstcouncil.gov.in/sites/default/files/2024-09/central-tax-12-2024-11072024.pdf (rule 59(4): a notification changed the
+    limit in 2024); non-negotiable 3. Contract: tests/scenarios/in/test_gstr1_draft_in.py items 1, 4 and 6."""
+    lines = [
+        sale("", "B/1", "50000.00", igst="9000.00", place="32"),
+        sale(FIRM, "B/2", "1000.00", half="60.00"),
+    ]
+
+    filers = Filers(harness_factory())
+
+    def drafted(packs: Path) -> tuple[list[tuple[str, str]], list[str]]:
+        filers.h = harness_factory(LODGR_PACKS_DIR=str(packs))  # another app on the same database
+        got = filers.lines(*lines)
+        return [(row["table"], row["rate"]) for row in got.rows], got.named()
+
+    def lower(rule: dict[str, Any]) -> None:
+        rule["threshold"]["invoice_value_above"] = "50000.00"
+
+    def more(rule: dict[str, Any]) -> None:
+        rule["threshold"]["rates_percent"].append("12.00")
+
+    def later(rule: dict[str, Any]) -> None:
+        rule["effective_from"] = date(2026, 10, 1)
+
+    tables = "in/gst/gstr1_tables"
+    no_rate = [f"line.rate:{REGISTER}:3"]
+    assert drafted(PACKS) == ([("7B", "18.00")], no_rate)
+    assert drafted(copy_packs(tmp_path / "limit", f"{tables}/table_5.yaml", lower)) == (
+        [("5", "18.00")],
+        no_rate,
+    )
+    assert drafted(copy_packs(tmp_path / "rates", f"{tables}/rates.yaml", more)) == (
+        [("4A", "12.00"), ("7B", "18.00")],
+        [],
+    )
+    assert drafted(copy_packs(tmp_path / "later", f"{tables}/table_8.yaml", later)) == (
+        [],
+        ["rule.in.gst.gstr1.table_8"],
+    )

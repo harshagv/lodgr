@@ -58,8 +58,8 @@ a test run: `app.config.load_settings({"LODGR_MODE": "test", "DATABASE_URL": "sq
 ## Harness (added for M3, first pass)
 
 - **Scope of this pass:** GSTR-3B (India: Tables 3.1(a), (b), (c), (e) and 4(A)(5)) and BAS
-  (Australia: G1, 1A, 1B) plus the whole sign-off workflow. **GSTR-1, 24Q/26Q and IAS come in a
-  later pass**, as do GSTR-3B 3.1(d), 3.2, 4(B)-(D), 5, 5.1 and 6.1 (ITC set-off and payment), BAS
+  (Australia: G1, 1A, 1B) plus the whole sign-off workflow. **24Q/26Q and IAS come in a later
+  pass** (GSTR-1: see its own section below), as do GSTR-3B 3.1(d), 3.2, 4(B)-(D), 5, 5.1 and 6.1 (ITC set-off and payment), BAS
   full reporting (G2, G3, G10, G11), PAYG labels and Xero invoices/bills. Drafts list what they do
   not prepare in `content.not_prepared`, never as zeros.
 - Interfaces for users and roles, API tokens, the bootstrap CLI, the compatibility rule, drafting,
@@ -127,3 +127,17 @@ a test run: `app.config.load_settings({"LODGR_MODE": "test", "DATABASE_URL": "sq
   no server and so no server log. The rule for logs is in its docstring.
 - `tests/log_probe.py` is the same command line plus routes and an agent that fail on purpose:
   `python -m tests.log_probe serve|worker`. It is not a test, and nothing in the product knows it.
+
+## Harness (added for the GSTR-1 of monthly filers, 2027-01-01)
+
+- The contract is in the docstrings of `tests/scenarios/in/test_gstr1_draft_in.py` (which line goes into which table, what stays
+  empty, what is named) and `test_gstr1_sign_off_in.py` (dry run, approval, export);
+  `tests/m3_support.py` item 12 is the short form. Quarterly filers, amendments, GSTR-1A and Tables 12
+  and 13 are not in it.
+- `tests/gstr1_support.py` makes registers line by line (`sale`, `register`), and clients of one firm in one app (`Filers`), so that a
+  case costs a client and not a server. Every draft that it makes is checked on the way: the version is the hash of the content, a table
+  is known as a whole or not at all, a row has its keys and cites lines, a text that tells to upload a register again says how the old one is
+  withdrawn.
+- Golden dataset `in-gstr1-2026-09`: the client and the register of `in-gstr3b-2026-09`, with nine lines more.
+- `tests/scenarios/in/test_gstr1_made_up_firms_in.py` draws firms with a fixed seed. Each sale is drawn with the table it belongs to, so
+  nothing is worked out from the register twice.

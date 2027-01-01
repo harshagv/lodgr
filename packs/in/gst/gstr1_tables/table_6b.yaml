@@ -1,0 +1,21 @@
+id: in.gst.gstr1.table_6b
+jurisdiction: in
+title: GSTR-1 Table 6B, supplies to SEZ units and SEZ developers
+form: GSTR-1
+frequency: monthly
+effective_from: 2026-04-01
+effective_to: null
+source: https://cbic-gst.gov.in/pdf/central-tax/ct26-2022.pdf
+source_excerpt: "Supplies made to SEZ units or SEZ developers, with or without IGST, shall be reported."
+checked_on: 2027-01-01
+verified_on: null
+verified_by: null
+fixtures: tests/rules/in/gstr1_tables.yaml
+notes: >-
+  Notification 26/2022-Central Tax, instructions to FORM GSTR-1, Table 6B. Lodgr mapping: sales-register
+  lines (Document Type Invoice, Supply Type "Zero Rated") dated in the month with a Customer GSTIN: of the
+  two kinds of zero rated supply (IGST Act s.16(1)) only the SEZ has one. With IGST it is a supply with
+  payment of tax, without IGST one without payment (bond or LUT); the rate of the latter is not in the
+  register, so the row leaves it open and a note of the draft says so. Such a supply is inter-State also in the
+  client's own State (IGST Act s.7(5)(b)). Computation rule (no due date). Contract, golden data and what was
+  read on 2027-01-01: see table_4a.yaml.
