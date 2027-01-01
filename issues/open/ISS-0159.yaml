@@ -1,0 +1,32 @@
+id: ISS-0159
+title: 'One JSON upload of 25 MB can take 1.3 GB of a worker''s memory, and a CSV file that is one line of commas 560 MB: both are read whole, however many values they have'
+kind: bug
+milestone: M2
+failing_tests:
+- tests/scenarios/in/test_intake_in.py::test_a_json_file_with_more_values_than_any_export_is_unknown
+- tests/scenarios/in/test_intake_in.py::test_a_csv_line_with_more_fields_than_any_register_has_is_unknown
+expected: |
+  No upload takes much more memory than an ordinary file of its size. A JSON file with more values, or a CSV file with more fields on a line, than any file that Lodgr reads is unknown, like any other file that cannot be read.
+actual: |
+  On f1684b8, app.document_formats.classify in a process of its own, files of 25 MB (the most that an upload may have), memory beyond what the process had before:
+    JSON, a list of empty lists, or of empty objects        1,275 MB   0.9 s   not recognised
+    JSON, a list of objects with one key                    1,077 MB   0.6 s   not recognised
+    JSON, a GSTR-2B with 8.7 million empty objects in b2b     729 MB   0.4 s   recognised as GSTR-2B
+    CSV, one line of commas                                   563 MB   0.7 s   not recognised
+    ordinary files: a GSTR-2B 186 MB (indented) to 349 MB (compact), a bank statement 126 MB
+suspected_root_cause: |
+  app/document_formats.py: json.loads(self.raw) builds every value before Lodgr looks at one, and csv.reader builds a line whole. The limits in app/storable.py are for the bodies of the API, not for uploads.
+related:
+- ISS-0054
+- ISS-0148
+severity: medium
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  Found by Team 1 (2027-01-01) with ISS-0148, which is the same for XML and leaves this out. Not a duplicate: ISS-0054 was about request bodies.
+  Measured again by the orchestrator, on the branch after be63a22: empty lists and empty objects 1,310 MB, objects with one key 980 MB, the GSTR-2B 740 MB, commas 590 MB, a list of numbers 440 MB.
+  SEVERITY medium, as in ISS-0148: a client user may upload, and a worker in a container of 1 GB is killed by one such file. No figure and no data of another firm is touched.
+  PROPOSED, for Team 1 to check: count the bytes "," "[" and "{" before anything is parsed, and refuse a JSON file with more than 3 million. A compact GSTR-2B of 25 MB has about 2.0 million, the files above 7 to 17 million. Refuse a CSV file with more than 1,000 fields on a line; a purchase register has 12.
+  NOT MEASURED: what reading the file again for a match or a return takes on top.
+  ROUTE: Team 1 first (one line in item 4 of tests/m2_support.py and the two cases, NOT YET WRITTEN), then a fixer. No figure changes, so no number goes up.
