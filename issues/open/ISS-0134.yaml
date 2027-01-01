@@ -49,3 +49,6 @@ notes: |
   FOR THE FIXER: unit/test_sales_registers.py::test_every_document_that_differs_has_a_finding expects a finding for each of 120 documents, which is ruled otherwise now: change it.
   unit/test_reconcile_gstr2b_itc.py::test_nothing_but_what_is_shown_reads_a_number_as_written lists who may read a number as written. The match lists document_differs in the order of the later
   register today; the rule is the one that was uploaded first. The lineage of not_on_every_register is not cut: about 2 MB for 20,000 lines. 34 wrong builds of a trial, each caught.
+
+  DECIDED BY THE USER (2027-01-02), as rule 7 of ten. They had been shown: "Findings: at most 100 of a kind are listed." Asked "Accept the ten rules, from one GSTR-2B per quarter to twelve-digit invoice numbers?", they answered:
+  "Yes, accept all".

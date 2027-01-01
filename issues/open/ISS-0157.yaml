@@ -51,8 +51,11 @@ notes: |
   262 are null too. With amounts to the cent none of either changes. fixer-86 counted 147 and 12 wrong ones, and 120 right ones of 26,894.
   CHECKED: on 264dec6 the five cases fail as they should. The trial build passes them and every other case of both contracts, and 8 wrong builds of 8 are caught.
 
-  ROUTE: a fixer. The rule is Team 1's; it goes to the user with the orchestrator's review. TO KNOW:
+  ROUTE: a fixer. TO KNOW:
   - fixer-86's two changes are enough. 1 and 2: in _narrow(), a group whose order leaves a gap makes nothing known beside it. 3: each group keeps the orders it had before _narrow(); if on the way back none that is left
     leads to the day after and a dropped one does, both stay.
   - Of the unit tests only the first example of unit/test_statement_run.py::test_an_unknown_run_always_says_why turns red. It is case 2 itself, which is ok now, and needs another account.
   - REVISIONS: bank 5 and ledger_vs_feed 8. One step is enough for all of ISS-0157, 0136, 0146 and 0147 that come in one merge. Whoever builds one of them later asks Team 1 to raise its line in RULED_CHANGES first.
+
+  DECIDED BY THE USER (2027-01-02), as rule 2 of ten. They had been shown: "Bank statements: Lodgr gives no opening or closing balance that a missing or contradicting file makes doubtful. A stray quotation mark that hides lines is
+  named." Asked "Accept the ten rules, from one GSTR-2B per quarter to twelve-digit invoice numbers?", they answered: "Yes, accept all".

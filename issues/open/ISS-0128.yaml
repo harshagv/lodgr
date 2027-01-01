@@ -42,3 +42,6 @@ notes: |
   - registration_status is Active, Cancelled or Suspended for a GSTIN, Active or Cancelled for an ABN. Otherwise it is null, and detail says why.
   FOR THE FIXER: 58 unit tests in unit/test_returns_bas.py and unit/test_reconcile_ledger_vs_feed.py have ids such as t1 and f1; change their helpers. Match the whole id. Compare words as they
   came, and mask only what is said. 27 wrong builds of a trial, each caught.
+
+  DECIDED BY THE USER (2027-01-02), as rule 8 of ten. They had been shown: "Xero: impossible ids count as unknown, and identity numbers are masked." Asked "Accept the ten rules, from one GSTR-2B per quarter to twelve-digit invoice
+  numbers?", they answered: "Yes, accept all".

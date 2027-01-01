@@ -518,7 +518,7 @@ RULED_CHANGES: dict[str, dict[str, int]] = {
     "lines-hidden-by-a-stray-mark": {"bank": 5, "ledger_vs_feed": 8},
     # ISS-0147: a voucher on two exports of the same Tally books counts once, or the run is unknown.
     "the-same-books-exported-twice": {"bank": 5},
-    # ISS-0138, PROPOSED by Team 1 on 2027-01-02 and not decided: for a quarter of a client that files by the quarter one GSTR-2B is enough
+    # ISS-0138, the user's decision of 2027-01-02: for a quarter of a client that files by the quarter one GSTR-2B is enough
     # (tests/scenarios/in/test_quarterly_gstr2b_in.py), so there is a figure where there was none. A GSTR-3B is older with it. 6 is ISS-0137's.
     "one-gstr2b-for-the-quarter": {"gstr2b_itc": 7},
 }

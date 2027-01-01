@@ -45,8 +45,11 @@ notes: |
   CHECKED: on 264dec6 the three cases fail as they should. test_a_narration_over_several_lines_is_read_as_before and, in Australia, test_a_description_over_several_lines_is_read_as_before pass and have to stay so. A trial
   build passes all, and 22 wrong builds of 22 are caught. Not verified: a real export of an Indian bank with a narration over several lines was not at hand.
 
-  ROUTE: a fixer. The rule is Team 1's; it goes to the user with the orchestrator's review. TO KNOW:
+  ROUTE: a fixer. TO KNOW:
   - refuse_hidden_lines() in app/reconcile/gstr2b_documents.py is the same for registers, which have document types.
   - The amounts are stricter than the ones the parsers read: 000.00 is no amount here, and 1,00,000.00 is none either. The dates are those the layout reads, also 3/7/2026.
   - The line in the summary is the one on which the cell begins, not the one on which its row begins. app/reconcile/bank.py and ledger_vs_feed.py drop what the parser says, so it has to be handed on.
   - REVISIONS: bank 5 and ledger_vs_feed 8, as in ISS-0157.
+
+  DECIDED BY THE USER (2027-01-02), as rule 2 of ten. They had been shown: "Bank statements: Lodgr gives no opening or closing balance that a missing or contradicting file makes doubtful. A stray quotation mark that hides lines is
+  named." Asked "Accept the ten rules, from one GSTR-2B per quarter to twelve-digit invoice numbers?", they answered: "Yes, accept all".

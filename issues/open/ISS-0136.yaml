@@ -52,7 +52,10 @@ notes: |
   tests/scenarios/test_document_withdrawal.py item 5, and test_statement_that_only_settled_a_balance_flags_the_result has a client for it, which passes today.
   CHECKED: on 264dec6 the five cases fail as they should. A trial build passes them and every other case of both contracts, and 12 wrong builds of 12 are caught.
 
-  ROUTE: a fixer, with ISS-0157, which is in the same functions. The rules are Team 1's; they go to the user with the orchestrator's review. TO KNOW:
+  ROUTE: a fixer, with ISS-0157, which is in the same functions. TO KNOW:
   - A day's order can come from a neighbouring day or from another file of the same day. Its own rows are to be asked in both cases.
   - Rows at both ends say what the day begins and ends with, not which line has which balance.
   - REVISIONS: bank 5 and ledger_vs_feed 8, as in ISS-0157.
+
+  DECIDED BY THE USER (2027-01-02), as rule 2 of ten. They had been shown: "Bank statements: Lodgr gives no opening or closing balance that a missing or contradicting file makes doubtful. A stray quotation mark that hides lines is
+  named." Asked "Accept the ten rules, from one GSTR-2B per quarter to twelve-digit invoice numbers?", they answered: "Yes, accept all".

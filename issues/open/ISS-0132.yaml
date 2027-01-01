@@ -56,7 +56,10 @@ notes: |
     stored. It is false also if the log has no event of the export that can be read.
   - exports_missing of a return has the exports that the log has an event of and whose record is gone, oldest first.
   - If there are several events of one export, the oldest counts: another one can be added at the end, where it fits into the chain and no anchor shows it.
-  - The download: PROPOSED, for the user to decide (rule 7). The file of an export whose matches_log is false is refused with 409 and with what to do; every other one is given as before.
+  - The download: rule 7. The file of an export whose matches_log is false is refused with 409 and with what to do; every other one is given as before.
     unit/test_returns_workflow.py::test_a_tampered_export_is_never_served expects 500 today, the fixer changes it. 13 wrong builds of a trial, each caught.
   FOR THE FIXER (route): _audit_hashes() takes the last event, without an order; it has to be the oldest. README.md, "The audit log", needs a line on both keys. 21 wrong builds of a trial, each
   caught.
+
+  DECIDED BY THE USER (2027-01-02), as rule 9 of ten. They had been shown: "Exported files: the return says if a file no longer matches the audit log, and Lodgr refuses to hand that file out." Asked "Accept the ten rules, from one
+  GSTR-2B per quarter to twelve-digit invoice numbers?", they answered: "Yes, accept all".

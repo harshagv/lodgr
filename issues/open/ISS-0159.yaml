@@ -43,3 +43,6 @@ notes: |
   TRAPS: a regular expression that can go back took 763 MB by itself (possessive quantifiers); every file is looked at as a CSV first; a record over many lines. 15 wrong builds of the trial, each
   caught.
   NOT HERE: how much all files of one run hold together (ISS-0161).
+
+  DECIDED BY THE USER (2027-01-02), as rule 4 of ten. They had been shown: "JSON and CSV files: files built to fill up the memory are refused; real files up to 25 MB still pass." Asked "Accept the ten rules, from one GSTR-2B per
+  quarter to twelve-digit invoice numbers?", they answered: "Yes, accept all".

@@ -41,10 +41,13 @@ notes: |
   added up, as today.
   CHECKED: on 264dec6 the three cases fail as they should. test_two_vouchers_that_look_alike_on_two_exports_are_two passes and has to stay so. A trial build passes all, and 29 wrong builds of 29 are caught.
 
-  ROUTE: a fixer. The rule is Team 1's; it goes to the user with the orchestrator's review. TO KNOW:
+  ROUTE: a fixer. TO KNOW:
   - The days an export covers come from the dates of all its vouchers. One that does not touch the bank's ledger and whose date cannot be read stays harmless, as today.
   - Look vouchers up by GUID and by type, number and date, and count them. Comparing each with each takes a worker's time where two files have many of one number, as in ISS-0158. Where several have one key, those of the
     same amount belong together. Every two exports are compared, whatever their month: measure sixty small ones, and two of 25 MB.
   - tests/scenarios/test_reconciled_without_a_file.py (ISS-0121) has the books in two files whose days overlap and which have nothing in common: both count.
   - Not ruled: what is named first if the bank statements do not run on either. In the trial build it is the statements, as now with an export that cannot be read.
   - REVISIONS: bank 5, as in ISS-0157.
+
+  DECIDED BY THE USER (2027-01-02), as rule 3 of ten. They had been shown: "Tally: two exports of the same books count once. If they disagree, there is no result and both are named." Asked "Accept the ten rules, from one GSTR-2B per
+  quarter to twelve-digit invoice numbers?", they answered: "Yes, accept all".

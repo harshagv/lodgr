@@ -31,3 +31,6 @@ notes: |
   FOR THE FIXER: what each draft stored since ISS-0066 has the id already, so an existing database needs no step.
   unit/test_return_notes.py::test_a_note_is_no_part_of_the_task_or_the_content_and_an_untyped_answer_says_nothing compares the whole return after a second draft: the new key is another one then. 7
   wrong builds of a trial, each caught.
+
+  DECIDED BY THE USER (2027-01-02), as rule 6 of ten. They had been shown: "Returns: each names the task that drafted it." Asked "Accept the ten rules, from one GSTR-2B per quarter to twelve-digit invoice numbers?", they answered:
+  "Yes, accept all".

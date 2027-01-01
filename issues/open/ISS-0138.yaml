@@ -29,18 +29,18 @@ related:
 - ISS-0143
 - ISS-0149
 severity: medium
-needs_human: true
+needs_human: false
 claimed_by: null
 attempts: []
 notes: |
   Found by Team 2 (2027-01-01). Not a duplicate.
   SEVERITY medium: no figure is wrong, but clients under QRMP, all of them small firms, get no Table 4 without typing it in, and each such figure is flagged.
 
-  TEAM 1 HAS WRITTEN A PROPOSAL (2027-01-02), AND NOBODY HAS DECIDED IT: tests/scenarios/in/test_quarterly_gstr2b_in.py, six rules. needs_human is true until the user has answered. In short: where the client's profile has
+  TEAM 1 HAS WRITTEN THE RULES (2027-01-02): tests/scenarios/in/test_quarterly_gstr2b_in.py, six of them. In short: where the client's profile has
   gst_scheme qrmp and the period is a quarter, the GSTR-2B of its last month is enough, unless there is one of the first two months as well, or it has fewer than half as many documents of those two months as the books. The return
   has a note with both numbers. Without a figure the match, the draft's task and the red flag on the table say why.
   THE SOURCE: GSTN's FAQs on the invoice management system, question 27 (https://tutorial.gst.gov.in/userguide/returns/FAQ_IMS_Dashboard.htm): none for the first two months, and for the quarter one that covers all three.
-  NOT FOUND: what that file calls its period. The rules take it to be the last month, 092026. BEFORE THIS IS BUILT somebody has to look into one real file of a quarter. Three things: its data.rtnprd; whether invoices of the first
+  NOT FOUND: what that file calls its period. The rules take it to be the last month, 092026. As soon as there is one real file of a quarter, somebody looks into it. It can be built before that. Three things: its data.rtnprd; whether invoices of the first
   month are in it; and the day on which their suppliers filed (supfildt). If the period is something else, Team 1 writes rule 1 again; until then such a file gives no figure, as now. If the day is one in August, the file itself shows
   that it is the quarter's, and Team 1 can make rule 2 stricter than a count.
   ITS LIMIT: if the profile is wrong and the client files by the month, the count finds that only while fewer than half of the purchases of the first two months are from suppliers who report by the quarter themselves. Otherwise the
@@ -52,3 +52,7 @@ notes: |
   - The first four cases and the number need nothing else. The fifth needs ISS-0149 as well, the sixth ISS-0143 and the seventh ISS-0126.
   CHECKED: on f1684b8 all eight fail as they should. A trial build passes the five and changes no other result of the suite but that number of ISS-0137. On trees with ISS-0149, 0143 and 0126 it passes the other three, one on each.
   64 of 66 wrong builds are caught. The other two change no figure, and the credit they leave out of one note is named in another month's.
+
+  DECIDED BY THE USER (2027-01-02), as rule 1 of ten. They had been shown: "Quarterly filers: the GSTR-2B of the quarter's last month is enough for the credit table if it covers at least half of the first two months' purchases.
+  Today the table stays empty. If a client's profile is wrong, the credit comes out too low, never too high." Asked "Accept the ten rules, from one GSTR-2B per quarter to twelve-digit invoice numbers?", they answered: "Yes, accept
+  all".

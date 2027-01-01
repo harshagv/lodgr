@@ -151,9 +151,9 @@ register does not show where a line belongs, the tables it may belong to have no
    begins with the year, and is taken over if somebody uses it as a number; from January to March it is two in 8,000. Whatever else has an
    Aadhaar number in it stays refused: twelve digits that begin with any other year; 2026-0901-0007; 20260901-0007; INV/202609010007.
 
-   *Proposed by Team 1 (2027-01-02), for the user to decide: the year in which the financial year began.* They accepted "the invoice's year", and
-   that is the calendar year. With it alone, a firm that puts 2026 before its numbers until March 2027 has about one in ten of them refused
-   from January on, and so no Table 4A in most of these months.
+   *The year in which the financial year began* was proposed by Team 1 and accepted by the user on 2027-01-02. They had accepted "the invoice's year", and
+   that is the calendar year. With it alone, a firm that puts 2026 before its numbers until March 2027 would have about one in ten of them
+   refused from January on, and so no Table 4A in most of these months.
 
    An entry is ``line.<what>:<document_id>:<lines>``, one for each of these and register, with the numbers of the lines in the file (the
    header is 1), rising, with commas between them. No cell is ever quoted, neither there nor in a summary, a note or a log.
@@ -941,8 +941,8 @@ def test_twelve_digits_that_begin_with_the_year(harness: Harness) -> None:
     middle, in groups, or with something before or behind it, it is refused. On 5 January and 31 March 2027 the year is 2027, or 2026, in
     which that financial year began; on 1 April 2026 it is 2026 alone. For a credit note too, whatever its invoice's number was.
 
-    Source: the user's decision of 2027-01-02, point 2; CGST Rules, rule 46(b). That 2026 may stand there from January to March 2027 is
-    proposed by Team 1, for the user to decide."""
+    Source: the user's decision of 2027-01-02, point 2; CGST Rules, rule 46(b). 2026 from January to March 2027: their decision of
+    2027-01-02, "Yes, accept all" to rule 10 of ten."""
     filers, number = Filers(harness), "202609010007"
     got = filers.lines(
         sale(FIRM, number, "100.00", half="9.00"),

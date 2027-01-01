@@ -46,7 +46,7 @@ The rule:
    record, oldest first, ``{"export_id", "version", "format", "sha256", "audit_hash"}`` as the event says; ``[]`` if there is none. With the hash a firm can tell which
    of the files that it kept it was. An event that does not say these as Lodgr writes them is not listed: ``verify`` shows that it was changed.
    The return opens whatever an event says.
-7. **The download of such an export is refused** (ISS-0132; proposed by Team 1 on 2027-01-02, for the user to decide). ``GET .../exports/{export_id}/content`` gives the
+7. **The download of such an export is refused** (ISS-0132; the user's decision of 2027-01-02). ``GET .../exports/{export_id}/content`` gives the
    file only if ``matches_log`` is true. What rule 5 shows stands on the return, and not in the file that somebody takes to the portal.
    Otherwise it is **409**, whatever does not match and also if the log has no event of the export, and never 500. The answer says that the audit log does not vouch
    for this file; not to upload it; to export the return again, which needs a valid approval of the current version as always; and

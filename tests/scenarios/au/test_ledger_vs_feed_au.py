@@ -27,8 +27,8 @@ common rules in tests/m2_support.py item 5):
   feed line -> ``missing_in_feed``; a feed line with no transaction -> ``uncoded``. A transaction
   line whose ``TaxType`` differs from its account's default ``TaxType`` ->
   ``gst_coding_mismatch`` (``amount`` = the line's TaxAmount; extra keys ``account_code``,
-  ``account_tax_type``, ``line_tax_type``; lineage ``BankTransactions/<id>/LineItems/<i>``). It
-  is flagged for the preparer, never recoded.
+  ``account_tax_type``, ``line_tax_type``, as Xero wrote them, an identifier in them masked (ISS-0128); lineage
+  ``BankTransactions/<id>/LineItems/<i>``). It is flagged for the preparer, never recoded.
 - ``data.matched``: ``{date, amount, lineage}``; ``data.mismatches``: ``{category, date, amount,
   lineage, suggested_fix, ...}``; ``data.totals``: ``opening_balance_per_bank``,
   ``closing_balance_per_bank``, ``bank_net_movement``, ``feed_net_movement``,

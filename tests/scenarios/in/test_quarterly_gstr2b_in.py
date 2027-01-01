@@ -1,6 +1,10 @@
 """A client that files GSTR-3B by the quarter needs one GSTR-2B for Table 4(A)(5), not three (ISS-0138).
 
-**PROPOSED by Team 1 on 2027-01-02, and not decided.** The user is asked before any of this is merged or built.
+**Decided by the user on 2027-01-02**, as the first of ten rules. They were shown:
+"Quarterly filers: the GSTR-2B of the quarter's last month is enough for the credit table if it covers at least half of the first two
+ months' purchases. Today the table stays empty. If a client's profile is wrong, the credit comes out too low, never too high." Asked
+"Accept the ten rules, from one GSTR-2B per quarter to twelve-digit invoice numbers?",
+they answered: "Yes, accept all". What is written below in more detail is Team 1's.
 
 A client under QRMP files one GSTR-3B for July to September. Lodgr asks for a GSTR-2B of each of the three months, and the portal makes only one.
 So Table 4(A)(5) stays empty, and somebody types the credit in, each quarter and for each such client.
@@ -18,7 +22,7 @@ it does now, and Lodgr says why and what to do.
   GSTR-2B has them. Nor does it where there are hardly any purchases. Then there is a figure that is too low, never one that is too high for this. The
   signs are the note with its two numbers, and the match, which lists each purchase that GSTR-2B does not have.
 
-**Recommended: yes.** Now a person copies the credit from the portal, and nothing checks it. It should be a note and not a red flag: a flag on every
+**Why it is worth it.** Now a person copies the credit from the portal, and nothing checks it. It should be a note and not a red flag: a flag on every
 quarterly return would soon be acknowledged unread, and where the GSTR-2B looks like that of one month there is no figure at all.
 
 Sources (read 2027-01-01 and 2027-01-02)
@@ -44,8 +48,8 @@ month, no page says.
 
 Golden: in-gstr3b-2026q2 (README; the numbers Q1 to Q17 are its own), and the September of in-reco-2026q2.
 
-Rules (Team 1, 2027-01-02; proposed)
-====================================
+Rules (Team 1, 2027-01-02)
+==========================
 
 1. **When one is enough.** A match (``gstr2b_itc``) and a GSTR-3B for April to June, July to September, October to December or January to March
    take the GSTR-2B of the last month as that of the whole quarter when
