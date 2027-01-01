@@ -1,6 +1,9 @@
 """Dates of a register that look as if day and month were exchanged, or as if they had another year, are a red flag on the return.
 
-TODO-USER: the user has not decided on it yet. Team 1 proposes the rules below (2027-01-01).
+Decided by the user on 2027-01-01. They were told that the flag names the lines, that the approver has to acknowledge it, that no figure
+changes and that Lodgr turns no date back; and the cost: some right registers have the flag and some exchanged ones do not, mainly those of
+very small firms ("How often" below). Asked "Accept all three: split invoices, swapped-date flag, second look at approvals?", they answered:
+"Yes, accept all three". The rules below are Team 1's.
 
 What it is for: a spreadsheet that reads dates month first takes ``02-09-2026`` for 9 February. Made to write DD-MM-YYYY, which is all that Lodgr
 reads, it writes ``09-02-2026``. ``18-09-2026`` is no date for it, and it leaves that as it is. So the sales from the 1st to the 12th leave
@@ -58,7 +61,8 @@ Why a flag and not an empty table: the user wants no figure where files contradi
 one file is looked at, and a firm with one or two invoices a month sometimes has a right register that looks exchanged. With an empty
 table it could only enter every figure by hand.
 
-How often. Made-up registers of twelve kinds of firms, for one month, from April on, for a quarter and from April to March, 144,000 returns:
+How often, on average over the firms of a kind. Made-up registers of twelve kinds of firms, for one month, from April on, for a quarter and from
+April to March, 144,000 returns:
 - **A right register with the flag:** none of a shop that is open every day or six days a week, or that opened on the 13th; none with 20
   invoices a month, or with bills once a week. With five invoices a month up to 1 return in 400, with two 1 in 50, with one 1 in 15.
   Purchases with bills that come late: up to 1 in 50.

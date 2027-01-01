@@ -19,8 +19,13 @@ rate), in-gstr3b-2026-09 README "Purchases in several lines". Sources:
   https://help.tallysolutions.com/tally-prime/gstr-1/india-gst-data-capturing-in-gstr-1-e-return-tally/. So GSTR-2B may have the taxable value
   with them or without, and both are taken. For a CA to confirm.
 
-Rules (proposed by Team 1, 2027-01-01)
-======================================
+Rules (Team 1, 2027-01-01; the user's decision of that day)
+===========================================================
+
+The user was told the rule, an example (an invoice of 1,00,000.00 in two lines, 12,800.00 of credit that was missing) and the cost: the credit is too
+high only if the books have an invoice split or entered twice by mistake and GSTR-2B has exactly the sum; lines with rounded tax can miss the sum by
+a few paise, and the credit then stays out; a credit note in several lines that does not match leaves the table empty; earlier matches and drafts are
+older ones. Asked "Accept all three: split invoices, swapped-date flag, second look at approvals?", they answered: "Yes, accept all three".
 
 They raise Table 4(A)(5), and only where the books and GSTR-2B then agree to the paisa. One kind of figure goes: rule 10.
 

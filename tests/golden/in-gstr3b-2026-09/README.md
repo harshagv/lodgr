@@ -119,11 +119,11 @@ anything beyond s.34 timing (e.g. the s.34(2) proviso on incidence passed on), a
 place-of-supply mismatch leaves the 3.1(a) figure computed with the flag or makes it unknown (the
 test pins only the flag).
 
-## Dates that look wrong (added 2027-01-01, not decided by the user yet, awaiting CA sign-off)
+## Dates that look wrong (ISS-0145, added 2027-01-01, decided by the user, awaiting CA sign-off)
 
 A spreadsheet that reads dates month first takes `02-09-2026` for 9 February. Saved as DD-MM-YYYY again, which is all that Lodgr reads, the
 date is `09-02-2026`. `18-09-2026` stays, as there is no month 18. So the sales from the 1st to the 12th leave September's return, but for
-those of the 9th, and sales on the 9th of another month come into it. Proposed rules and cases:
+those of the 9th, and sales on the 9th of another month come into it. Rules and cases:
 `tests/scenarios/in/test_register_dates_in.py`. The first figure of the table has the red flag `dates_look_wrong`, which cites the lines that the other date
 would bring into the return or take out of it. **No figure changes because of it.** The tests build the files from the documents here and in the next
 section; where nothing else is said a line is 1,000.00, CGST = SGST 90.00. Hosur Road's sales of September, and what becomes of their dates:
@@ -424,7 +424,7 @@ table, says why Lodgr had none, and is still there when the amounts are entered.
 ## Purchases in several lines (ISS-0137, added 2027-01-01, awaiting CA sign-off)
 
 The September purchases of `in-reco-2026q2`, some of them with a line for each tax rate (its README, section 7a, has the lines), with the
-golden sales register and GSTR-2B. Rules, proposed by Team 1 on 2027-01-01, and cases: `tests/scenarios/in/test_document_in_several_lines_in.py`. They
+golden sales register and GSTR-2B. Rules, accepted by the user on 2027-01-01, and cases: `tests/scenarios/in/test_document_in_several_lines_in.py`. They
 raise Table 4(A)(5) where the lines of a purchase come to exactly what GSTR-2B has for it. Amounts of 4(A)(5) are IGST / CGST / SGST / cess.
 
 | | Uploaded | Draft | Why |

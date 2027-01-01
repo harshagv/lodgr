@@ -28,7 +28,7 @@ Rules (Team 1, 2026-12-31)
      match. The two dates may differ.
    - Not one with ``itcavl`` "N", without tax or set aside for a ruling: no credit is missing because of the month. Not one that
      only a withdrawn register has. Not a credit note: its rule is ISS-0104's, and the month has no figure.
-   - In several lines of one month on one register, say one for each tax rate, it is one document with their sum (ISS-0137, a proposal of 2027-01-01):
+   - In several lines of one month on one register, say one for each tax rate, it is one document with their sum (ISS-0137):
      tests/scenarios/in/test_document_in_several_lines_in.py rule 8, which has the cases.
    - With **other amounts** it is not named in the note, as an invoice with other amounts in the same month is not either. Its entry in
      the match says so (rule 5).

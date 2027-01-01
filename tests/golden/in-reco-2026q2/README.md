@@ -309,7 +309,7 @@ What the tests change, and what comes of it (rupees, dates of section 1):
 Many programs give a register one line for each tax rate on an invoice. GSTR-2B has one set of amounts for the invoice: amounts by
 rate are not in it since October 2024 (GSTN, Matching Offline Tool, manual, section G.2 step 16,
 https://tutorial.gst.gov.in/downloads/matchingtool.pdf, read 2027-01-01), and that tool compares the total taxable value and the taxes of
-a document (question 23 there). Rules, proposed by Team 1 on 2027-01-01: `tests/scenarios/in/test_document_in_several_lines_in.py`. Before
+a document (question 23 there). Rules, accepted by the user on 2027-01-01: `tests/scenarios/in/test_document_in_several_lines_in.py`. Before
 them no such line was matched, as it is not what GSTR-2B has.
 
 **7a, the September register with a line for each rate** (`documents/purchase_register_2026-09_by_rate.csv`; two amounts are CGST + SGST, one

@@ -21,8 +21,8 @@ Rules (Team 1, 2027-01-01)
    c. for a GSTR-3B, a register or a GSTR-2B that is recognised but cannot be read, and a register with lines of several other months whose
       last line has a Total that is off: it may have been cut short before the lines of this period, and a new draft would flag it
       (tests/scenarios/in/test_register_totals_in.py rule 2).
-      Proposed by Team 1 on 2027-01-01, the user has not decided on it yet: also a register whose own dates look exchanged or as if they
-      had another year, and that has lines of this period only with the other date (tests/scenarios/in/test_register_dates_in.py rule 8).
+      Also a register whose own dates look exchanged or as if they had another year, and that has lines of this period only with the
+      other date (tests/scenarios/in/test_register_dates_in.py rule 8; the user's decision of 2027-01-01).
    d. **Not one that has nothing for this return:** any other register whose lines are all of other months, a GSTR-2B of another month, a bank
       statement, a ledger export; for a BAS no register and no GSTR-2B either, as it takes no figure from an upload. With them an
       exported return would list three files more every month, for years, and a late register of its own month would be

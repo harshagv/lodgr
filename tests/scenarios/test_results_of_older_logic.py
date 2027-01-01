@@ -457,9 +457,9 @@ FLAG_CODES: dict[str, dict[str, int]] = {
     "total_is_not_the_sum": {"GSTR-3B": 3},
     "drafted_without_figure": {"GSTR-3B": 3, "BAS": 2},
     "tax_head_place_of_supply_mismatch": {"GSTR-3B": 4},  # ISS-0038, not built yet; 3 is those above
-    # Register lines whose day and month look exchanged, or whose year looks wrong: proposed by Team 1 on 2027-01-01, the user has not
-    # decided on it yet. 3 if it is built together with the four of 3 above; if later, the line is raised first.
-    "dates_look_wrong": {"GSTR-3B": 3},
+    # Register lines whose day and month look exchanged, or whose year looks wrong (ISS-0145, the user's decision of 2027-01-01). Built after
+    # the rules on registers that gave too little (5, RULED_CHANGES below) and the limit of sixty sales registers (ISS-0124, 6).
+    "dates_look_wrong": {"GSTR-3B": 7},
 }
 
 
@@ -498,7 +498,7 @@ RULED_CHANGES: dict[str, dict[str, int]] = {
     "quotation-mark-that-hides-lines": {"GSTR-3B": 5, "gstr2b_itc": 5},
     "own-gstin-is-no-customer": {"GSTR-3B": 5},
     "day-totals-of-several-months": {"GSTR-3B": 5},
-    # ISS-0137, proposed by Team 1 on 2027-01-01: a purchase that the books have in several lines is matched by their sum. A GSTR-3B is
+    # ISS-0137, the user's decision of 2027-01-01: a purchase that the books have in several lines is matched by their sum. A GSTR-3B is
     # older with it (item 2). 5 is the number of a register in which a quotation mark hides lines (ISS-0122), which is built first.
     "purchase-in-several-lines": {"gstr2b_itc": 6},
 }
