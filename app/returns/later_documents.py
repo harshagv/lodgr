@@ -26,11 +26,8 @@ from sqlalchemy.orm import Session
 from app.models import Document, DocumentDates, DocumentWithdrawal, Return
 from app.returns.register_dates import brought_in
 from app.schemas import Dates
-from app.task_types import DocType
+from app.task_types import NOT_RECOGNISED, DocType
 from app.withdrawals import utc_text
-
-# ``doc_type`` of a file that Intake has not looked at yet, or knows no format for: nobody can tell what is in it.
-NOT_RECOGNISED: tuple[DocType | None, ...] = (None, "unknown")
 
 # The types of file that the figures of each form are made from. A later one of any other type is not listed.
 READ_FOR: dict[str, tuple[DocType, ...]] = {

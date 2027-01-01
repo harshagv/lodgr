@@ -25,7 +25,6 @@ from app.config import Settings
 from app.documents import DocumentStore
 from app.models import Client, ClientProfile, Document, new_id
 from app.reconcile import HANDLERS
-from app.returns import later_documents
 from app.schemas import LONGEST_SUMMARY, AgentResult
 from app.task_types import NOT_RECOGNISED, DocType, ReconcileRequested
 from app.tenant_data import DocumentInfo, TenantReader, files_not_read
@@ -160,11 +159,6 @@ def test_a_file_that_intake_does_not_know_is_not_read_unless_it_knows_its_copy(
         info("letter again", "l", unknown),
     ]
     assert files_not_read(uploads, ["known"]) == ("letter", "letter again", "known")
-
-
-def test_what_came_after_a_draft_has_the_same_idea_of_a_file_that_nobody_knows() -> None:
-    """app.returns.later_documents has it written down by itself."""
-    assert later_documents.NOT_RECOGNISED == NOT_RECOGNISED
 
 
 # -- what each kind could not read -----------------------------------------------------------------

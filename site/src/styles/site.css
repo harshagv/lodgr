@@ -132,7 +132,8 @@ html[data-country="au"] .toggle::before { translate: 100% 0; }
 
 /* Numbers */
 .numbers { padding: 5rem 0; }
-.stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1rem; }
+/* The third card has two numbers of four digits side by side (tests that pass / all tests). */
+.stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(0, 1.5fr) minmax(0, 1fr); gap: 1rem; }
 @media (max-width: 960px) { .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 520px) { .stats { grid-template-columns: minmax(0, 1fr); } }
 .stat { display: flex; flex-direction: column; align-items: center; text-align: center; gap: .6rem; padding: 1.7rem 1.4rem; border: 1px solid var(--border); border-radius: 16px; background: var(--surface); }
