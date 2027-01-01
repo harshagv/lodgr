@@ -470,6 +470,30 @@ v5 are all of it but the charges of 590.00.
 v3 on the bank's ledger, 250000.00 or 40000.00 of the register (lines 3 and 8), 250000 of `b2b/1/inv/0`. The run is unknown, as before, and now has the
 list of all the files that it could not read.
 
+## 9. The same Tally books exported twice (ISS-0147, added 2027-01-02, awaiting CA sign-off)
+
+The rules are in `tests/scenarios/in/test_bank_reco_in.py`, "Two exports of the same books". The bank statements are those of section 1; v1 to v14 are its
+vouchers, and the exports are cut from `documents/tally_daybook_2026q2.xml` in the test. That file has no GUID, as an export made by hand. Where the table says
+"GUIDs", the test gives each voucher one of the form in Tally's help: 36 characters for the company, a hyphen and eight digits for the voucher
+(https://help.tallysolutions.com/docs/faqs/faq/faq-import-and-export.htm, section 20, read 2027-01-02). The company is made up.
+
+| Variant | Exports | Expected |
+|---|---|---|
+| 9a exported again | the golden export; the same with CRLF line endings; the same with GUIDs | section 1 exactly; the twelve vouchers v2-v5 and v7-v14 of the second and of the third are set aside. Before: 36 entries, books net 3 x 15,923.95 = 47,771.85 |
+| 9b July and then the quarter | v2-v6; all, with another narration for v4 and each payment's number one higher, as if one had been entered before them (https://help.tallysolutions.com/use-voucher-numbering-methods/, "Renumber Vouchers"); GUIDs on both; in either order | section 1 exactly; July's four (v2-v5) are set aside on the later one. Before: 15,923.95 + 1,18,000.00 - 45,000.00 - 30,000.00 - 22,420.50 = 36,503.45 |
+| 9c one GUID for all | all vouchers with the GUID of v1 and no number, and again with CRLF line endings | section 1 exactly, v8 matched and v9 the duplicate though nothing tells them apart; twelve set aside |
+| 9d alike, and two | all but v9, and v9 by itself, as it is; the same with GUIDs, v9 with the number of v8 | section 1 exactly, v9 the duplicate; nothing set aside. So it was before |
+| 9e another amount | v2-v6; all, with 31,000.00 for v4; GUIDs | **unknown**, both named, `voucher_differs`: v4 on both. For August alone they agree: 5,19,989.50 to 7,67,224.07, bank net 2,36,000.00 - 25,000.00 - 8,765.43 + 45,000.00 = **2,47,234.57**, books net 2,36,000.00 - 2 x 25,000.00 - 8,765.43 + 54,000.00 = **2,31,234.57**, duplicate -25,000.00, amount mismatch -9,000.00 |
+| 9f cancelled in between | all; v2-v6 with GUIDs; all but v9 | **unknown**, the first and the third named, `not_on_every_export`: v9 on the first |
+| 9g another date | all; all, with v14 on 1 October; GUIDs | **unknown**, both named, `voucher_differs`: v14 on both |
+| 9h exported too early | v1 and v6; all, with GUIDs | both cover 25 June to 31 July, and the first lacks v2-v5: **unknown**, both named, `not_on_every_export`: these four on the second |
+
+For a CA to confirm: that a firm would rather withdraw the older export than have Lodgr take the fuller or the later one. It is the user's decision of
+2026-12-31 for registers, and Team 1 carried it over. **Not verified:** that each voucher in an export of Tally has its GUID, how Tally writes a voucher that
+was cancelled, and that a program gives all its vouchers one GUID (Tally's help, section 3, says it of the Voucher ID, `REMOTEID`); only real exports can show it. If a
+client keeps copies of one company in two places, both have its GUID (https://help.tallysolutions.com/synchronise-data/synchronisation-faq-tally/), so two different
+vouchers may have one too. As soon as two of them differ in date or amount, the run is unknown, not some vouchers short; two that do not are named as copies.
+
 ## Expected outputs
 
 - `expected/classification.json`: doc_type and format Intake must give each document.

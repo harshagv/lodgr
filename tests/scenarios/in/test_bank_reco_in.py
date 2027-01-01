@@ -15,7 +15,8 @@ rules, lineage and money format in tests/m2_support.py item 5):
 - Book side: every Tally voucher dated in the period with a ledger entry for the ledger named by
   ``profile.tally_bank_ledger``; signed amount = -(that entry's AMOUNT) (Tally writes a debit, i.e.
   money into the bank, as a negative AMOUNT with ISDEEMEDPOSITIVE Yes). Vouchers that do not
-  touch that ledger (journals) and vouchers outside the period are ignored.
+  touch that ledger (journals) and vouchers outside the period are ignored. A voucher on two
+  exports counts once ("Two exports of the same books" below).
 - Matching, in this order, each entry used once: (1) same signed amount and same date ->
   ``matched``; (2) same signed amount, bank date 1-7 days after the book date ->
   ``timing_difference``; (3) a remaining book entry and bank line on the same date and in the
@@ -38,6 +39,55 @@ rules, lineage and money format in tests/m2_support.py item 5):
   Tally's own answer has VERSION and STATUS in its header. An answer that is no export, because STATUS is not 1, it has no
   voucher or it cannot be read, makes the run ``unknown`` with ``missing: ["connector.tally"]``. It is never taken for books
   without an entry: that would make every line of the bank statements ``missing_in_books``.
+
+Two exports of the same books (Team 1 ruling for ISS-0147, 2027-01-02; golden in-reco-2026q2 README section 9). A firm exports July
+and later the quarter, or uploads an export again. The idea is the one for registers (tests/scenarios/in/test_itc_match_in.py,
+"Several purchase registers", the user's decision of 2026-12-31) and for bank statements: what two files have in common counts
+once, and where they do not say the same a person decides which is right. The upload order never decides it.
+
+- **What makes two vouchers one.** The same ``GUID``. Tally gives one to each voucher: 36 characters for the company and a suffix for
+  the voucher, which is not its ``VOUCHERNUMBER`` (https://help.tallysolutions.com/docs/faqs/faq/faq-import-and-export.htm, section 20,
+  read 2027-01-02). With two GUIDs they are two, however alike they look. If one of them has no GUID, as in an export made by hand, or has one that
+  several vouchers of its export have, they are one if ``VOUCHERTYPENAME``, ``VOUCHERNUMBER`` and ``DATE`` are the same; if one has no
+  number either, if type, date, party, narration and bank amount are. Not used are ``REMOTEID``, the Voucher ID, which some programs give
+  to all their vouchers alike (section 3 there), ``MASTERID``, which does not say of which company it is, and ``VCHKEY``, which Tally's
+  help does not explain.
+- **Vouchers of one export are never one**, not even equal ones: the books have both (``duplicate``, if the bank has one).
+- **Every two exports must fit.** Looked at are the vouchers with an entry for the bank's ledger.
+
+  | the two exports | then |
+  |---|---|
+  | **Separate:** no voucher in common, of whatever date (two months; payments and receipts) | every voucher of each counts |
+  | **The same books:** what they have in common has the same date and bank amount on both, each voucher as often, and on the days that both cover neither lacks one that the other has | each voucher counts once |
+
+  An export covers the days from its first voucher to its last, of whatever ledger: July's fits beside the quarter's. A difference counts
+  only if the voucher is dated in the period on one of the two. Another party, narration or number is no difference: when a voucher is
+  entered or deleted, Tally can number the later ones anew (https://help.tallysolutions.com/use-voucher-numbering-methods/, "Renumber
+  Vouchers", read 2027-01-02).
+
+  Registers have a third way, "a part and the whole", because branches have registers of their own. Books have none: a day book and an
+  export of the bank's ledger have the same vouchers of the bank. So with payments on one export, receipts on a second and all of both
+  on a third, the parts are withdrawn.
+- **Which copy counts.** The first uploaded one is matched and cited, and its party and narration decide whether an entry that is left
+  over is a ``duplicate``. That is all the upload order decides. The same file twice, byte for byte, is one export and is not mentioned.
+- If any two do not fit, the run is ``unknown``: which of two amounts is right, or whether a voucher that one export lacks was cancelled or
+  entered later, is not for Lodgr to say. ``missing`` is ``document:<id>`` of each export that does not fit with another, in upload
+  order and of no other, and there are no ``matched``, ``mismatches`` or ``totals``. The summary and each ``suggested_fix`` then say of
+  withdrawing what tests/scenarios/in/test_sales_registers_in.py item 12 a to c says, with exports and vouchers for registers and sales.
+- ``data.book_findings`` says what was found, as ``{finding, lineage, suggested_fix}`` (``suggested_fix`` non-empty; the list is empty or absent
+  when there is nothing to say, and has only what is the reason when the run is unknown). No page shows such a list, so the summary
+  points at ``book_findings`` if it has anything, and only then: nothing is set aside in silence.
+
+  | finding | outcome | when; lineage |
+  |---|---|---|
+  | ``repeated_vouchers`` | ok | vouchers of the period that are on more than one export. One finding; lineage: the copies set aside |
+  | ``voucher_differs`` | unknown | a voucher to which two exports give another date or bank amount, one finding for each. Lineage: it on each export that has it |
+  | ``not_on_every_export`` | unknown | vouchers that one of two exports of the same books lacks. One finding; lineage: these vouchers, on whichever exports they are |
+
+  NOT COVERED. Two exports without GUIDs in which no voucher has the same type, number and date, as if two programs had made them, or
+  Tally had numbered every voucher anew in between: they look separate and are added up, as before. And an export does not say for
+  which days it was made, so a voucher from before the first or after the last one of the other export counts, also if that export
+  lacks it because it was cancelled.
 
 The bank statements (Team 1 rulings for ISS-0057 and ISS-0108, 2026-12-31,
 ISS-0157, ISS-0136 and ISS-0146, 2027-01-02; golden in-reco-2026q2 README section 5).
@@ -142,6 +192,7 @@ from tests.m2_support import (
     seed_reco_firm,
     upload_ok,
 )
+from tests.m3_support import says_how_to_withdraw
 
 DATASET = "in-reco-2026q2"
 BANK = ["bank_2026-07.csv", "bank_2026-08.csv", "bank_2026-09.csv"]
@@ -331,28 +382,33 @@ def _row(day: str, amount: str, balance: str, text: str = "IMPS") -> str:
 def run_statements(harness: Harness) -> Runner:
     """Reconcile the golden books with these statements (name -> rows), uploaded in each of ``orders``
     (default: every one), each time for a client of its own in one firm. ``crlf`` names the statements
-    saved with CRLF line endings."""
+    saved with CRLF line endings. With ``exports`` (name -> bytes) an order names these too, in place of the
+    golden books; ``periods`` has another period for some orders."""
 
     def go(
         statements: dict[str, list[str]],
         orders: Iterable[Iterable[str]] | None = None,
         period: tuple[str, str] = QUARTER_PERIOD,
         crlf: tuple[str, ...] = (),
+        exports: dict[str, bytes] | None = None,
+        periods: dict[tuple[str, ...], tuple[str, str]] | None = None,
     ) -> list[Ordered]:
         tenant_id, _ = seed_reco_firm(harness, DATASET)
         client = load_json(golden(DATASET) / "clients.json")["clients"][0]
-        books = document_bytes(DATASET, TALLY)
+        books = exports or {TALLY: document_bytes(DATASET, TALLY)}
         out = []
         for n, names in enumerate(orders or permutations(statements)):
             order, client_id = tuple(names), f"in-reco-order-{n}"
             harness.seed_client(tenant_id, client_id, client["name"], "in", client["registration_id"])
             assert harness.put_profile(tenant_id, client_id, client["profile"]).status_code == 200
-            files = {str(upload_ok(harness, tenant_id, client_id, TALLY, books)["document_id"]): TALLY}
-            for name in order:
+            files: dict[str, str] = {}
+            for name in order if exports else (TALLY, *order):
                 eol = "\r\n" if name in crlf else "\n"
-                raw = "".join(f"{row}{eol}" for row in [HEADER, *statements[name]]).encode()
+                rows = [HEADER, *statements.get(name, [])]
+                raw = books[name] if name in books else "".join(f"{row}{eol}" for row in rows).encode()
                 files[str(upload_ok(harness, tenant_id, client_id, name, raw)["document_id"])] = name
-            out.append((order, reconcile(harness, tenant_id, client_id, "bank", *period), files))
+            when = (periods or {}).get(order, period)
+            out.append((order, reconcile(harness, tenant_id, client_id, "bank", *when), files))
         return out
 
     return go
@@ -379,10 +435,12 @@ def _break(before: tuple[str, int, str, str], after: tuple[str, int, str, str], 
     )
 
 
-def _assert_findings(task: dict[str, Any], files: dict[str, str], *want: dict[str, Any]) -> None:
-    """``data.statement_findings`` is exactly ``want``, each with a suggested fix, and the summary names
-    both dates of every break."""
-    found = (task["result"] or {}).get("data", {}).get("statement_findings") or []
+def _assert_findings(
+    task: dict[str, Any], files: dict[str, str], *want: dict[str, Any], key: str = "statement_findings"
+) -> None:
+    """``data.statement_findings``, or the list ``key``, is exactly ``want``, each with a suggested fix, and the
+    summary names both dates of every break."""
+    found = (task["result"] or {}).get("data", {}).get(key) or []
     for f in found:
         assert isinstance(f.get("suggested_fix"), str) and f["suggested_fix"].strip(), f
     got = [normalise(f, tuple(k for k in f if k != "suggested_fix"), files) for f in found]
@@ -418,6 +476,14 @@ def _assert_golden(ordered: Ordered, statements: dict[str, list[str]]) -> list[d
             places = [_at(f, statements[f].index(row) + 2)[0] for f in order if row in statements[f]]
             cited[canonical(_at(golden_name, n)[0])] = places[0]
             copies += places[1:]
+    _assert_golden_at(order, task, files, cited)
+    return copies
+
+
+def _assert_golden_at(
+    order: tuple[str, ...], task: dict[str, Any], files: dict[str, str], cited: dict[str, dict[str, str]]
+) -> None:
+    """The golden matched pairs, mismatches and totals, with ``cited`` for where a golden entry is cited now."""
 
     def moved(entry: dict[str, Any], keys: tuple[str, ...]) -> dict[str, Any]:
         refs = [cited.get(canonical(r), r) for r in entry["lineage"]]
@@ -428,7 +494,6 @@ def _assert_golden(ordered: Ordered, statements: dict[str, list[str]]) -> list[d
     for key, keys in (("matched", MATCHED_KEYS), ("mismatches", MISMATCH_KEYS)):
         got = [normalise(m, keys, files) for m in require_list(data, key, task)]
         assert as_sorted(got) == as_sorted([moved(m, keys) for m in EXPECTED[key]]), order
-    return copies
 
 
 def _listed(task: dict[str, Any]) -> list[tuple[str, str, str]]:
@@ -1164,3 +1229,179 @@ def test_a_narration_over_several_lines_is_read_as_before(run_statements: Runner
     ((order, task, files),) = run_statements({"quarter.csv": rows}, crlf=("quarter.csv",))
     _assert_golden((order, task, files), {"quarter.csv": lines})
     _assert_findings(task, files)
+
+
+# -- two exports of the same books (ISS-0147) --------------------------------------------------------
+
+_STATEMENTS = dict(zip(BANK, (JULY, AUGUST, SEPTEMBER), strict=True))
+_TOP, *_VOUCHERS = re.split(r"(?=   <TALLYMESSAGE>)", document_bytes(DATASET, TALLY).decode())
+_VOUCHERS[-1], _END = _VOUCHERS[-1].split("  </DATA>", 1)
+_ALL = list(range(1, 15))  # the golden vouchers: 1 is of 25 June, 6 a journal without the bank
+_JULY_VOUCHERS = [2, 3, 4, 5, 6]
+
+
+def _guid(n: int) -> str:
+    """The GUID of the n-th golden voucher, as Tally makes them: 36 characters for the company, then the voucher."""
+    return f"00000000-0000-4000-8000-000000000147-{n:08x}"
+
+
+def _books(
+    vouchers: Iterable[int], *changes: tuple[int, str, str], guid: Callable[[int], str] | None = None
+) -> bytes:
+    """An export with these golden vouchers, in this order, with ``changes`` (voucher, old text, new text)."""
+    parts = []
+    for n in vouchers:
+        text = _VOUCHERS[n - 1]
+        for _, old, new in (c for c in changes if c[0] == n):
+            assert old in text, (n, old)
+            text = text.replace(old, new)
+        if guid is not None:
+            text = text.replace("     <DATE>", f"     <GUID>{guid(n)}</GUID>\n     <DATE>")
+        parts.append(text)
+    return "".join([_TOP, *parts, "  </DATA>", _END]).encode()
+
+
+def _voucher(name: str, n: int) -> dict[str, str]:
+    return {"file": name, "locator": f"voucher:{n}"}
+
+
+def _assert_golden_books(ordered: Ordered, exports: dict[str, list[int]]) -> list[dict[str, str]]:
+    """The golden result, each voucher cited where the first uploaded export that has it has it (``exports``: the
+    golden vouchers on each). Returns where the other copies of those of the period are."""
+    order, task, files = ordered
+    cited, copies = {}, []
+    for n in _ALL:
+        places = [_voucher(f, exports[f].index(n) + 1) for f in order if n in exports.get(f, [])]
+        cited[canonical(_voucher(TALLY, n))] = places[0]
+        copies += places[1:] if n not in (1, 6) else []
+    _assert_golden_at(order, task, files, cited)
+    return copies
+
+
+def _assert_book_findings(task: dict[str, Any], files: dict[str, str], *want: dict[str, Any]) -> None:
+    """``data.book_findings`` is exactly ``want``, and the summary points at it if there is anything."""
+    _assert_findings(task, files, *want, key="book_findings")
+    assert ("book_findings" in task["summary"]) == bool(want), task["summary"]
+
+
+def test_the_same_books_exported_twice_count_once(run_statements: Runner) -> None:
+    """Golden: in-reco-2026q2 README 9a to 9c: section 1 exactly, and the copies are named. Sources: CLAUDE.md non-negotiable 4;
+    https://help.tallysolutions.com/docs/faqs/faq/faq-import-and-export.htm, section 20 (the GUID of a voucher) and section 3 (programs that
+    give all their vouchers one ID). The golden export, which has no GUIDs, with other line ends and once more with GUIDs; July's
+    export and later the quarter's, in either order, when Tally had numbered the payments anew and a narration was changed; and
+    the export of a program that gives all vouchers one GUID and no number. In the last one the two payments to Cauvery Electricals
+    are alike in everything, and the books have both."""
+    payments = {3: 46, 4: 47, 5: 48, 8: 49, 9: 50, 10: 51, 12: 52, 13: 53, 14: 54}
+    anew = [(n, f">{v}</VOUCHERNUMBER>", f">{v + 1}</VOUCHERNUMBER>") for n, v in payments.items()]
+    program = re.sub(rb" *<VOUCHERNUMBER>\d+</VOUCHERNUMBER>\n", b"", _books(_ALL, guid=lambda _: _guid(1)))
+    exports = {
+        "golden.xml": _books(_ALL),
+        "line-ends.xml": _books(_ALL).replace(b"\n", b"\r\n"),
+        "guids.xml": _books(_ALL, guid=_guid),
+        "july.xml": _books(_JULY_VOUCHERS, guid=_guid),
+        "quarter.xml": _books(_ALL, *anew, (4, "Office rent for July 2026", "Rent of July"), guid=_guid),
+        "program.xml": program,
+        "program-again.xml": program.replace(b"\n", b"\r\n"),
+    }
+    orders = [
+        ["golden.xml", "line-ends.xml", "guids.xml"],
+        ["july.xml", "quarter.xml"],
+        ["quarter.xml", "july.xml"],
+        ["program.xml", "program-again.xml"],
+    ]
+    vouchers = dict.fromkeys(exports, _ALL) | {"july.xml": _JULY_VOUCHERS}
+    for ordered in run_statements(_STATEMENTS, [[*BANK, *order] for order in orders], exports=exports):
+        copies = _assert_golden_books(ordered, vouchers)
+        _assert_book_findings(*ordered[1:], _finding("repeated_vouchers", copies))
+
+
+def test_two_vouchers_that_look_alike_on_two_exports_are_two(run_statements: Runner) -> None:
+    """Golden: in-reco-2026q2 README 9d: section 1 exactly. Source: CLAUDE.md non-negotiable 4. The second payment of 25,000.00 to Cauvery
+    Electricals is on an export of its own. It is alike in everything but the number; and, with GUIDs, in the number too. Both are in the
+    books, the bank paid one, and the other one is the ``duplicate`` that it is today. Nothing is set aside."""
+    others = [n for n in _ALL if n != 9]
+    same_number = (9, ">50</VOUCHERNUMBER>", ">49</VOUCHERNUMBER>")
+    exports = {
+        "books.xml": _books(others),
+        "second.xml": _books([9]),
+        "books-guids.xml": _books(others, guid=_guid),
+        "second-guid.xml": _books([9], same_number, guid=_guid),
+    }
+    vouchers = {name: others if name.startswith("books") else [9] for name in exports}
+    orders = [[*BANK, "books.xml", "second.xml"], [*BANK, "books-guids.xml", "second-guid.xml"]]
+    for ordered in run_statements(_STATEMENTS, orders, exports=exports):
+        assert _assert_golden_books(ordered, vouchers) == []
+        _assert_book_findings(*ordered[1:])
+
+
+def test_two_exports_that_do_not_say_the_same_are_unknown(run_statements: Runner) -> None:
+    """Golden: in-reco-2026q2 README 9e to 9h. Source: CLAUDE.md non-negotiable 5; the user's decision of 2026-12-31 for registers. The rent
+    of July is 30,000.00 on one export and 31,000.00 on the other; the payment that was entered twice is cancelled, and the
+    books are exported again, beside July's export, which fits with both and is not named; the last cheque is dated 29 September or 1 October;
+    and an export has the cheque of 25 June and the journal of 31 July, but not what the bank paid and received between them: the only voucher in
+    common is of June. Each time a person decides. For August the first two agree, so that run has its figures."""
+    exports = {
+        "july.xml": _books(_JULY_VOUCHERS, guid=_guid),
+        "rent.xml": _books(_ALL, (4, "30000.00", "31000.00"), guid=_guid),
+        "twice.xml": _books(_ALL),
+        "cancelled.xml": _books([n for n in _ALL if n != 9]),
+        "september.xml": _books(_ALL, guid=_guid),
+        "october.xml": _books(_ALL, (14, "20260929", "20261001"), guid=_guid),
+        "early.xml": _books([1, 6]),
+    }
+    lacks, differs = "not_on_every_export", "voucher_differs"
+    # the exports as uploaded: those that do not fit, the finding and its lineage
+    cases: dict[tuple[str, ...], tuple[tuple[str, ...], str, list[dict[str, str]]]] = {
+        ("july.xml", "rent.xml"): (
+            ("july.xml", "rent.xml"),
+            differs,
+            [_voucher("july.xml", 3), _voucher("rent.xml", 4)],
+        ),
+        ("twice.xml", "july.xml", "cancelled.xml"): (
+            ("twice.xml", "cancelled.xml"),
+            lacks,
+            [_voucher("twice.xml", 9)],
+        ),
+        ("cancelled.xml", "twice.xml"): (
+            ("cancelled.xml", "twice.xml"),
+            lacks,
+            [_voucher("twice.xml", 9)],
+        ),
+        ("september.xml", "october.xml"): (
+            ("september.xml", "october.xml"),
+            differs,
+            [_voucher("september.xml", 14), _voucher("october.xml", 14)],
+        ),
+        ("early.xml", "september.xml"): (
+            ("early.xml", "september.xml"),
+            lacks,
+            [_voucher("september.xml", n) for n in (2, 3, 4, 5)],
+        ),
+    }
+    august = (*BANK, "rent.xml", "july.xml")
+    *ran, (_, task_of_august, files_of_august) = run_statements(
+        _STATEMENTS,
+        [*((*BANK, *names) for names in cases), august],
+        exports=exports,
+        periods={august: ("2026-08-01", "2026-08-31")},
+    )
+    for (_, task, files), (names, (wrong, finding, lineage)) in zip(ran, cases.items(), strict=True):
+        assert task["outcome"] == "unknown", (names, task["summary"])
+        result = task["result"] or {}
+        ids = {name: document_id for document_id, name in files.items()}
+        assert result.get("missing") == [f"document:{ids[name]}" for name in wrong], names
+        assert {"matched", "mismatches", "totals"} & set(result.get("data") or {}) == set(), names
+        _assert_book_findings(task, files, _finding(finding, lineage))
+        for text in (task["summary"], *(f["suggested_fix"] for f in result["data"]["book_findings"])):
+            says_how_to_withdraw(text)
+    _assert_totals(
+        task_of_august,
+        opening_balance_per_bank="519989.50",
+        closing_balance_per_bank="767224.07",
+        bank_net_movement="247234.57",
+        books_net_movement="231234.57",
+        duplicate_total="-25000.00",
+        amount_mismatch_total="-9000.00",
+        unexplained_difference="0.00",
+    )
+    _assert_book_findings(task_of_august, files_of_august)

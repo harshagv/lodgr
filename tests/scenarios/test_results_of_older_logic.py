@@ -516,6 +516,8 @@ RULED_CHANGES: dict[str, dict[str, int]] = {
     "rows-of-a-day-against-another-file": {"bank": 5, "ledger_vs_feed": 8},
     # ISS-0146: no run on a statement with lines hidden in a cell.
     "lines-hidden-by-a-stray-mark": {"bank": 5, "ledger_vs_feed": 8},
+    # ISS-0147: a voucher on two exports of the same Tally books counts once, or the run is unknown.
+    "the-same-books-exported-twice": {"bank": 5},
 }
 
 

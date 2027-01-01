@@ -355,9 +355,9 @@ WRONG: dict[str, tuple[str, str, tuple[str, str], list[str], str, tuple[str, ...
     "in-statement-of-another-account": (
         IN_RECO, "bank", QUARTER, BANK_DOCS, "bank_reco.json", BANK_KEYS, _OTHER_BANK,
     ),
-    "in-ledger-exported-twice": (
+    "in-ledger-with-another-amount": (
         IN_RECO, "bank", QUARTER, BANK_DOCS, "bank_reco.json", BANK_KEYS,
-        document_bytes(IN_RECO, TALLY).replace(b"\n", b"\r\n"),
+        document_bytes(IN_RECO, TALLY).replace(b"30000.00", b"31000.00"),
     ),
     "au-statement-of-another-account": (
         AU_RECO, "ledger_vs_feed", QUARTER, [AU_STATEMENT], "ledger_vs_feed.json", FEED_KEYS, _SAVINGS,
