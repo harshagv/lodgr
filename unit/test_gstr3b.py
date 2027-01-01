@@ -21,7 +21,7 @@ from app.config import ROOT, Settings
 from app.reconcile.gstr2b_documents import UnreadableDocument
 from app.returns import drafting, gstr3b
 from app.returns.computation import DraftRequest, FormDraft
-from app.returns.content import DocumentLine, Figure, FigureStatus, Note
+from app.returns.content import DocumentLine, Figure, FigureStatus, Flag, Note
 from app.returns.sales_register import DOCUMENT_TYPES, SUPPLY_TYPES, read_sales_register
 from app.rules_engine import Rule, RulePack, load_pack, schema
 from app.tenant_data import ClientFacts, DocumentInfo
@@ -129,11 +129,12 @@ def draft(
     start: date = date(2026, 9, 1),
     end: date = date(2026, 9, 30),
     pack: RulePack = PACK,
+    gstin: str | None = "29ZZZFN4321K1ZH",
 ) -> tuple[FormDraft, dict[str, Figure]]:
     request = DraftRequest(
         data=Stub(docs),  # type: ignore[arg-type]
         settings=settings,
-        client=ClientFacts("c1", "in", None, "29ZZZFN4321K1ZH"),
+        client=ClientFacts("c1", "in", None, gstin),
         form="GSTR-3B",
         period_start=start,
         period_end=end,
@@ -147,8 +148,15 @@ def amounts(figs: dict[str, Figure], row: str) -> list[str | None]:
     return [f.amount for name, f in figs.items() if name.startswith(f"{row}.")]
 
 
-def locators(fig: Figure | Note) -> list[str]:
+def locators(fig: Figure | Flag | Note) -> list[str]:
     return [getattr(x, "document_id", "") + "@" + getattr(x, "locator", "") for x in fig.lineage]
+
+
+def flagged(figs: dict[str, Figure], code: str) -> dict[str, list[str]]:
+    """The figures with a flag of this kind, and what it cites. None has two of a kind."""
+    found = {name: [flag for flag in fig.flags if flag.code == code] for name, fig in figs.items()}
+    assert max(map(len, found.values())) <= 1
+    return {name: locators(flags[0]) for name, flags in found.items() if flags}
 
 
 def codes(result: FormDraft) -> list[str]:
@@ -889,3 +897,157 @@ def test_no_upload_is_behind_a_figure_whose_rule_is_missing(settings: Settings) 
     }
     none, figs = draft(settings, ALL, date(2026, 3, 1), date(2026, 3, 31))  # no version of any rule
     assert (none.documents_by_figure, none.documents) == (dict.fromkeys(figs, ()), ())
+
+
+# -- ISS-0114: files that contradict each other, or cannot be read ----------------------------------
+
+UNFIT_BOOKS = stored("q", "purchase_register", OTHER_BOOKS)
+UNFIT_2B = stored("g2", "gstr2b", WITH_ISD)
+BAD_SALES = sales(line("Reverse Charge", "1.00"))
+BAD_BOOKS = PURCHASES.replace(b"1000.00", b"1,000.00", 1)
+NO_REV = statement().replace(b'"rev": "N", ', b"", 1)  # a GSTR-2B with an invoice that Lodgr does not read
+FIRST_OF = {"3.1": "3.1(a).taxable_value", "4(A)(5)": "4(A)(5).integrated_tax"}
+
+
+@pytest.mark.parametrize(
+    ("docs", "misfits"),
+    [
+        (ALL, {}),
+        ([*ALL, OTHER_SALES], {"3.1": "s s2"}),
+        # Those that missing names: one upload of each register, though q is there twice.
+        ([*ALL, UNFIT_BOOKS, stored("q2", "purchase_register", OTHER_BOOKS)], {"4(A)(5)": "p q"}),
+        ([*ALL, UNFIT_2B], {"4(A)(5)": "g g2"}),
+        ([*ALL, OTHER_SALES, UNFIT_BOOKS], {"3.1": "s s2", "4(A)(5)": "p q"}),
+        ([*ALL, UNFIT_BOOKS, UNFIT_2B], {"4(A)(5)": "p q"}),  # the match stops at the registers
+        ([*ALL, stored("s2", "sales_register", SALES), stored("p2", "purchase_register", PURCHASES)], {}),
+        ([], {}),
+        ([ALL[0], stored("g", "gstr2b", WITH_ISD)], {}),
+        ([stored("s", "sales_register", BAD_SALES), OTHER_SALES, *ALL[1:]], {}),
+        ([ALL[0], stored("p", "purchase_register", BAD_BOOKS), ALL[2]], {}),
+        ([stored("s", "sales_register", CREDIT_NOTE), *ALL[1:]], {}),
+    ],
+    ids=[
+        "all-known",
+        "sales-registers",
+        "purchase-registers",
+        "gstr2bs",
+        "both-registers",
+        "purchase-registers-and-gstr2bs",
+        "the-same-files-again",
+        "no-files",
+        "a-ruling-and-no-register",
+        "a-sales-register-that-cannot-be-read",
+        "a-purchase-register-that-cannot-be-read",
+        "a-row-without-a-mapping",
+    ],
+)
+def test_files_that_contradict_each_other_are_one_flag_on_the_first_figure_of_their_table(
+    settings: Settings, docs: list[Any], misfits: dict[str, str]
+) -> None:
+    result, figs = draft(settings, docs)
+    found = flagged(figs, "documents_do_not_fit")
+    assert found == {
+        FIRST_OF[table]: [f"{doc}@file" for doc in named.split()] for table, named in misfits.items()
+    }
+    named = [m for m in result.missing if m.startswith("document:")]
+    if misfits:  # the files of the flags are those that missing names
+        assert named == [f"document:{doc}" for ids in misfits.values() for doc in ids.split()]
+    assert all(figs[name].status is FigureStatus.UNKNOWN for name in found)
+
+
+def test_the_flag_says_of_which_kind_the_files_are(settings: Settings) -> None:
+    for more, says in (
+        (OTHER_SALES, "2 sales registers do not fit together, so Table 3.1 "),
+        (UNFIT_BOOKS, "2 purchase registers do not fit together, so Table 4(A)(5) "),
+        (UNFIT_2B, "2 different GSTR-2Bs for one month do not fit together, so Table 4(A)(5) "),
+    ):
+        _, figs = draft(settings, [*ALL, more])
+        (flag,) = (flag for fig in figs.values() for flag in fig.flags)
+        assert flag.message.startswith(says)
+
+
+def test_the_flag_is_on_the_first_figure_that_is_unknown_for_these_files(settings: Settings) -> None:
+    """3.1(a) has no mapping here: it would be unknown with any register."""
+    a = pack_version("in.gst.gstr3b.table_3_1_a")
+    pack = with_versions(revalidated(a, computes=None))
+    _, figs = draft(settings, [*ALL, OTHER_SALES], pack=pack)
+    assert flagged(figs, "documents_do_not_fit") == {"3.1(b).taxable_value": ["s@file", "s2@file"]}
+
+
+@pytest.mark.parametrize(
+    ("docs", "unread", "missing"),
+    [
+        (ALL, "", ""),
+        (
+            [
+                ALL[0],
+                stored("s2", "sales_register", BAD_SALES),
+                *ALL[1:],
+                stored("s3", "sales_register", b"x\n"),
+                stored("s4", "sales_register", BAD_SALES),
+            ],
+            "s2 s3 s4",
+            "s2",
+        ),
+        (
+            [
+                stored("p", "purchase_register", BAD_BOOKS),
+                stored("p2", "purchase_register", b"x\n"),
+                stored("g", "gstr2b", NO_REV),
+                ALL[0],
+            ],
+            "p p2 g",
+            "p",
+        ),
+        ([*ALL[:2], stored("g", "gstr2b", b"{}"), stored("g2", "gstr2b", NO_REV)], "g g2", "g"),
+        # Registers that do not fit stop the match before it comes to the GSTR-2B.
+        ([*ALL[:2], UNFIT_BOOKS, stored("g", "gstr2b", NO_REV)], "g", "p q"),
+        (
+            [stored("s", "sales_register", BAD_SALES), stored("p", "purchase_register", BAD_BOOKS)],
+            "s p",
+            "s p",
+        ),
+        # Of another month or client it is not needed, so nobody has to do anything about it.
+        (
+            [
+                *ALL[:2],
+                stored("p2", "purchase_register", BAD_BOOKS),
+                stored("aug", "gstr2b", statement("082026").replace(b'"rev": "N", ', b"", 1)),
+                stored("not-own", "gstr2b", NO_REV.replace(b"29ZZZFN4321K1ZH", b"29ZZZFN9999K1ZH")),
+            ],
+            "p2",
+            "p2",
+        ),
+        # No register is needed for a match that lacks a GSTR-2B to compare it with, and it says so of none.
+        ([ALL[0], stored("bank", "bank_statement", b"never read"), ALL[1]], "", ""),
+    ],
+    ids=[
+        "all-read",
+        "sales-registers",
+        "both-sides-of-the-match",
+        "gstr2bs",
+        "a-gstr2b-the-match-did-not-come-to",
+        "both-tables",
+        "gstr2bs-that-are-not-needed",
+        "none",
+    ],
+)
+def test_a_draft_says_of_every_file_that_it_could_not_read_and_missing_names_the_first(
+    settings: Settings, docs: list[Any], unread: str, missing: str
+) -> None:
+    """``missing`` and the uploads behind a figure are as they were before ISS-0114: the first of each table."""
+    result, _ = draft(settings, docs)
+    assert result.unread == tuple(unread.split())
+    assert [m for m in result.missing if m.startswith("document:")] == [
+        f"document:{d}" for d in missing.split()
+    ]
+
+
+def test_a_client_without_a_gstin_is_told_of_the_files_that_the_match_reads_all_the_same(
+    settings: Settings,
+) -> None:
+    """Every register and every GSTR-2B. Of the documents in one nothing is said: it cannot be shown to be the client's."""
+    for raw, unread in ((NO_REV, ("p",)), (b"{}", ("p", "g"))):
+        docs = [ALL[0], stored("p", "purchase_register", BAD_BOOKS), stored("g", "gstr2b", raw)]
+        result, _ = draft(settings, docs, gstin=None)
+        assert (result.missing, result.unread) == (("document:p",), unread)

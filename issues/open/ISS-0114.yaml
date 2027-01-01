@@ -59,3 +59,30 @@ notes: |
   - A file that only a flag cites was not used: withdrawing it stops no return and flags no past result.
   - Make a reason for such a flag one entry: the rules 7 and 9 bring more of them.
   - Shares app/returns/gstr3b.py, app/returns/content.py and app/computations.py with ISS-0038 and ISS-0116, app/returns/bas.py with ISS-0039. Not side by side.
+
+  FIXER-81 (2027-01-01, branch fix/ISS-0114-files-not-in-the-return): both flags, by the two contracts as they stand. REVISIONS: GSTR-3B 3, BAS 2.
+  - THE MECHANISM is app/returns/red_flags.py: one function for each reason, with what it says. Figure.flagged() puts a flag on a figure, known or not; an entry by hand and a cleared one keep all
+    that the draft raised. A new reason is a FlagCode, a function there, and the one place that knows on which figure it stands: app/returns/drafting.py for a return as a whole, gstr3b.py for a table.
+  - document_not_read: drafting.draft(), so for every form. The client's uploads are listed before the computation runs, and the computation names the registers and GSTR-2Bs that it had to read and
+    could not (FormDraft.unread).
+  - documents_do_not_fit: the gap that such files leave in a GSTR-3B has the flag, and it stands on the first figure that is unknown for it.
+  - A FILE THAT ONLY A FLAG CITES was not used: of a return's content only what its figures cite counts (withdrawals.sources_of), in what is recorded and where nothing was.
+  - README: new part "Red flags of a draft"; the sentence of ISS-0113 that a return says nothing of a file that was not recognised is changed.
+  - UNIT TESTS that the ruling makes wrong: the number of GSTR-3B in test_computations.py and test_computations_postgres.py; test_figure_documents.py and test_identity_postgres.py had a file that
+    Lodgr does not know, which is a flag to acknowledge now, so theirs is one that it knows.
+
+  CHECKED (scripts not committed):
+  - Through the API, with and without the change, 270 random stories of uploads, withdrawals, drafts, entries by hand, sign-offs and exports: 4,783 steps, 5,168 returns shown, 1,004 drafts.
+    Every amount, status, outcome, missing, note and finding is the same; the flags are where an oracle written from the contracts alone has them (315 drafts with document_not_read, 81 with
+    documents_do_not_fit, 36 with both). 18 approvals that did not name a new flag were refused.
+  - Eight returns drafted, approved and exported by the code before: opened, dry run and downloaded as before, content and export the same byte for byte. They are results of an older computation, so
+    the next step is refused until they are drafted again (ISS-0081); then they have the same amounts, and the flags.
+  - 34 wrong builds, each caught: 32 by a unit test, the other two by acceptance cases.
+  SUITES: unit 3,978 passed, and the 224 for PostgreSQL. Acceptance 1,341 passed and 16 failed, before 1,323 and 34: the 18 cases of this issue pass, and nothing fails that
+  passed. The 16 are of ISS-0038 (2), ISS-0142 (3), ISS-0143 (8) and ISS-0144 (3).
+
+  WHAT IS LEFT:
+  - missing still names only the first file of a table that cannot be read; the flag names them all. No case says so of several unreadable files.
+  - Two different GSTR-2Bs for one month, one of them also of a kind that Lodgr does not read: that file is in both flags. Both are true.
+  - To name every file that cannot be read, a draft now reads on after the first. So if a stored file further on is damaged or gone, the draft fails, where it stopped earlier before.
+  - A reconciliation has no such flags: a gstr2b_itc run that has another register for the month still does not say that a file was not recognised. README says so.

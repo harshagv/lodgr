@@ -71,6 +71,8 @@ class FlagCode(StrEnum):
     UNTRACED = "untraced"
     GST_CODING_MISMATCH = "gst_coding_mismatch"  # a BAS line coded other than its account's default
     GST_CODING_UNCHECKED = "gst_coding_unchecked"  # a BAS line whose account is not in the chart
+    DOCUMENT_NOT_READ = "document_not_read"  # files of the client that Lodgr could not read
+    DOCUMENTS_DO_NOT_FIT = "documents_do_not_fit"  # files that contradict each other: a table is empty
 
 
 class _Frozen(BaseModel):
@@ -103,7 +105,8 @@ Lineage = DocumentLine | ConnectorLine | PreparerEntry
 
 
 class Flag(_Frozen):
-    """A red flag (model guardrail): what a reviewer must look at, and the lines it is about."""
+    """A red flag (model guardrail): what a reviewer must look at, and the lines or files it is about. No figure rests on
+    a document because a flag cites it (app.withdrawals)."""
 
     code: FlagCode
     message: Text
@@ -219,6 +222,11 @@ class Figure(_Frozen):
             lineage=(),
         )
 
+    def flagged(self, *flags: Flag) -> Figure:
+        """This figure, known or not, with ``flags`` after its own. So a draft raises what is not about the lines of one
+        figure, such as a file that could not be read (ISS-0114: app.returns.red_flags)."""
+        return self.model_copy(update={"flags": (*self.flags, *flags)})
+
     def set_by_hand(self, amount: str, entry: PreparerEntry) -> Figure:
         """This figure with ``amount`` typed by a user (``entry`` = who, and their note), flagged
         as the guardrail requires (ISS-0027):
@@ -229,10 +237,10 @@ class Figure(_Frozen):
         - the computation gave none (unknown, or entered before): ``preparer_entered``, lineage
           ``entry`` only, flagged ``untraced``.
 
-        Flags the computation raised itself (e.g. ``gst_coding_mismatch``) are kept."""
+        Flags the draft raised itself (e.g. ``gst_coding_mismatch``) are kept."""
         shown = money(Decimal(amount))
         sources: tuple[Lineage, ...] = tuple(x for x in self.lineage if not isinstance(x, PreparerEntry))
-        flags: tuple[Flag, ...] = tuple(f for f in self.flags if f.code not in _HAND_SET_FLAGS)
+        flags = self._raised_by_the_draft
         lineage: tuple[Lineage, ...]
         if self.computed_amount is None:
             status, lineage = FigureStatus.PREPARER_ENTERED, (entry,)
@@ -257,16 +265,16 @@ class Figure(_Frozen):
 
     def cleared(self) -> Figure:
         """This hand-set figure returned to what the computation gave (ISS-0031): an ``edited``
-        figure is ``computed`` again (its computed amount, its source lines only, no hand-set
-        flag); a ``preparer_entered`` figure is ``unknown`` again (no amount, never zero; no user
-        lineage, no flag). Flags the computation raised itself are kept. Raises NotHandSet for a
-        figure no user set."""
+        figure is ``computed`` again (its computed amount, its source lines only); a
+        ``preparer_entered`` figure is ``unknown`` again (no amount, never zero; no user lineage).
+        The flag for the entry by hand goes; flags the draft raised itself are kept, on an unknown
+        figure too. Raises NotHandSet for a figure no user set."""
         if self.status not in HAND_SET:
             raise NotHandSet(
                 f"{self.field} is {self.status.value}, not set by hand; there is nothing to clear"
             )
         if self.computed_amount is None:
-            return Figure.unknown(self.field, self.label, self.rules)
+            return Figure.unknown(self.field, self.label, self.rules).flagged(*self._raised_by_the_draft)
         return Figure(
             field=self.field,
             label=self.label,
@@ -276,8 +284,13 @@ class Figure(_Frozen):
             status=FigureStatus.COMPUTED,
             rules=self.rules,
             lineage=tuple(x for x in self.lineage if not isinstance(x, PreparerEntry)),
-            flags=tuple(f for f in self.flags if f.code not in _HAND_SET_FLAGS),
+            flags=self._raised_by_the_draft,
         )
+
+    @property
+    def _raised_by_the_draft(self) -> tuple[Flag, ...]:
+        """Its flags without the one for an entry by hand. They stay until the next draft, whatever is entered or cleared."""
+        return tuple(f for f in self.flags if f.code not in _HAND_SET_FLAGS)
 
 
 class NotHandSet(ValueError):

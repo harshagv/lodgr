@@ -27,7 +27,7 @@ from app.returns import drafting
 from app.schemas import AgentResult, Outcome
 from app.task_types import Payload
 
-BOTH = {"GSTR-3B": 2, "gstr2b_itc": 4}
+BOTH = {"GSTR-3B": 3, "gstr2b_itc": 4}
 MATCH = {k: v for k, v in PAYLOAD.items() if k not in ("form", "jurisdiction")} | {"kind": "gstr2b_itc"}
 
 
@@ -163,7 +163,7 @@ def test_what_made_a_return_follows_it_through_edits_redrafts_and_exports(
     assert _recorded(firm) == then
 
     again = firm.draft()  # the very same version, by today's computation
-    today = {"GSTR-3B": 2, "gstr2b_itc": 5}
+    today = BOTH | {"gstr2b_itc": 5}
     assert again["result"]["data"]["new_version"] is False
     assert (firm.ret()["version"], firm.ret()["older_computation"]) == (drafted, False)
     assert firm.edit(other="12.00")["version"] == edited  # exported before, by the older one

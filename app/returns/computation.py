@@ -52,7 +52,9 @@ class FormDraft:
     ``remark`` is what the task's summary says beside the number of figures, with a space before it. ``notes``
     are for whoever signs, whether the figures are known or not; what a figure lacks belongs into ``missing``.
     ``register_findings`` is what the draft's task says of the registers its own tables are made from, as a match does of
-    purchase registers: ``{finding, lineage, suggested_fix, ...}`` each. No figure rests on a line only cited there."""
+    purchase registers: ``{finding, lineage, suggested_fix, ...}`` each. No figure rests on a line only cited there.
+    ``unread`` has every upload that it had to read and could not; ``missing`` may name only the first of them. They get a
+    red flag with the files that Intake does not know (app.returns.drafting)."""
 
     figures: tuple[Figure, ...]
     not_prepared: tuple[str, ...]
@@ -62,6 +64,7 @@ class FormDraft:
     remark: str = ""
     notes: tuple[Note, ...] = ()
     register_findings: tuple[dict[str, Any], ...] = ()
+    unread: tuple[str, ...] = ()
 
 
 Compute = Callable[[DraftRequest], FormDraft]

@@ -213,7 +213,8 @@ POST /api/clients/{client_id}/documents/{document_id}/withdraw   {"reason": "...
   twice, withdraw both uploads.
 - **Earlier results are flagged, never changed:** each task, return and export record lists in
   `withdrawn_documents` the documents it used that have been withdrawn since. Redraft a flagged return; the
-  new version is flagged only if it still uses one.
+  new version is flagged only if it still uses one. A file that only a red flag names was not used (see
+  "Red flags of a draft").
 - **A flagged return goes no further:** nobody can send it for review, approve it, export it or export it
   again (`409`, with the ids of the documents and what to do). Upload the right file if there is one, then
   redraft. A return in review has to be reopened first; one that was approved or exported has to be
@@ -373,12 +374,15 @@ its columns:
   at most two decimals, and 0 where there is none. The document type is `Invoice`, `Credit Note` or `Debit Note`, the supply
   type `Taxable`, `Zero Rated`, `Nil Rated`, `Exempted` or `Non-GST`. Every purchase needs a supplier GSTIN of 15 characters
   and a document number. If one line has anything else there, the whole file cannot be read: the figures that need it stay
-  empty, and `missing` names the file. What is in the other columns, `Total` among them, is not checked.
+  empty, and `missing` names the file, as does a red flag of the return (see "Red flags of a draft"). What is in
+  the other columns, `Total` among them, is not checked.
 - **How to see that a file was not recognised.** In the list of the client's documents
-  (`GET /api/clients/{client_id}/documents`) its `doc_type` is `unknown`. Nothing in it counts, and a return that has another
-  register for the month does not say so. So look at the list after an upload.
+  (`GET /api/clients/{client_id}/documents`) its `doc_type` is `unknown`. Nothing in it counts. A return that is drafted then
+  has a red flag for it, also if there is another register for the month (see "Red flags of a draft"); a
+  `gstr2b_itc` run that has another one does not say so. So look at the list after an upload.
 - **Registers uploaded before this was added (January 2027)** were recognised only with their columns written and ordered as
-  above. One that was not stays `unknown`: upload the same file again, and then draft the return again.
+  above. One that was not stays `unknown`: upload the same file again, and then draft the return again. The old upload then
+  does no harm and need not be withdrawn.
 
 **Several purchase registers for a month (India).** The `gstr2b_itc` match, and Table 4(A)(5) of the
 GSTR-3B draft with it, reads every purchase register the client uploaded and puts together those with rows dated in
@@ -410,8 +414,8 @@ or inner spaces is another document. Every two registers must fit in one of the 
   month. So withdraw a register as soon as another one replaces it.
 
 **When there is no ITC figure for this**, `missing` of the run and of the draft names the registers that do not fit
-(`document:<id>`), and only those. The summary of the run says how many they are, and `data.register_findings` which rows
-are the reason and what to do:
+(`document:<id>`), and only those. So does a red flag of the draft (see "Red flags of a draft"). The summary of the
+run says how many they are, and `data.register_findings` which rows are the reason and what to do:
 
 - **One is the whole month and the other a part of it:** withdraw the part if all its purchases are on the whole, or upload
   the other parts. Never withdraw the whole while a part is missing.
@@ -483,8 +487,8 @@ supply type and amounts. Every two registers must fit in one of the first three 
   counted, or it has the sales that another part of the month lacks. A copy that was left out flags nothing.
 
 **When Table 3.1 is empty for this**, `missing` of the draft names the registers that do not fit (`document:<id>`), and only
-those. The summary of the draft's task (`GET /api/tasks/{task_id}`) says how many they are, and `data.register_findings` which
-lines are the reason and what to do:
+those, and so does a red flag (see "Red flags of a draft"). The summary of the draft's task
+(`GET /api/tasks/{task_id}`) says how many they are, and `data.register_findings` which lines are the reason and what to do:
 
 - **One is the whole month and the other a part of it:** withdraw the part if all its sales are on the whole, or upload the
   other parts. Never withdraw the whole while a part is missing.
@@ -550,6 +554,36 @@ them:
   ITC, in the match and in Table 4(A)(5). Lodgr flags them and stops such a return until it is redrafted (see
   "Results of an older computation"). It does not look for the months concerned: if a GSTR-3B was already filed
   for a month whose GSTR-2B has an invoice or note with `rev` "Y", check its ITC with the CA.
+
+**Red flags of a draft.** If a client has files that Lodgr could not read, or files that contradict each other, a
+draft has a red flag for them. The approver has to acknowledge it, so nobody approves the return without having been told that
+something is not in it. The flag changes nothing else: no amount, and not what `missing` says.
+
+| Red flag | It is on | It names |
+|---|---|---|
+| `document_not_read` | the first figure of the return: `3.1(a).taxable_value` of a GSTR-3B, `G1` of a BAS | every file of the client that Lodgr does not recognise (`doc_type` `unknown`) or had not looked at yet, whatever it is about, because Lodgr cannot tell which return it belongs to; and every register and GSTR-2B that this draft had to read and could not |
+| `documents_do_not_fit` (GSTR-3B) | the first figure of a table that is empty for it: one for Table 3.1, one for Table 4(A)(5) | the sales registers, purchase registers or different GSTR-2Bs for one month that contradict each other, the same as `missing` |
+
+- **What the approver sees.** `flags` of the figure has the flag. Its `message` says how many files there are and what to do,
+  and its `lineage` has the `document_id` of each: open it with
+  `GET /api/clients/{client_id}/documents/{document_id}/content`. To approve, they name the figure in `acknowledged_flags`,
+  once for all of its flags. The export has the name of the flag, not the files.
+- **What to do with a file that was not read.** Open it. If it belongs in the return, upload it in a form that Lodgr reads
+  (see "What a purchase or sales register has to look like (India)"). Then have a partner or manager withdraw the one that
+  cannot be read, and draft the return again. If it has nothing to do with a return, a letter for example, withdraw it too:
+  until then every draft for this client has the flag. If Lodgr had only not looked at it yet, draft again.
+- **What to do with files that do not fit:** see "Several purchase registers for a month" and "Several sales registers for a
+  month". Of two different GSTR-2Bs for one month, withdraw the one that is not the portal's.
+- **It stays until the next draft,** whatever is entered by hand, changed or cleared. So whoever approves amounts that were
+  entered for a table still sees that the files for it contradict each other.
+- **Withdrawing a file that was not recognised** stops no return, because none used it. One that `missing` names is why a
+  figure is empty, and counts as used until the figure is entered by hand or the return is drafted again: see "Withdrawing a
+  document".
+- **If several registers or GSTR-2Bs cannot be read,** the flag names all of them, and `missing` the first for each table.
+- **Not flagged:** a file that Lodgr recognises and this return does not need, such as a bank statement; and an old upload, if
+  Lodgr recognises the same file on another one. A reconciliation does not have these flags.
+- **Drafts from before this was added (January 2027)** have neither flag, GSTR-3B and BAS alike. Lodgr stops them until they
+  are redrafted (see "Results of an older computation").
 
 **Notes on a return.** `notes` of a return (`GET /api/returns/{return_id}`) says what whoever reviews or approves it should
 know of how its figures were made, though nothing is wrong. Today a GSTR-3B draft notes for Table 4(A)(5) that a

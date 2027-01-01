@@ -45,8 +45,8 @@ REVISIONS: dict[str, int] = {
     "bank": 4,
     "gstr2b_itc": 4,
     "ledger_vs_feed": 7,
-    "GSTR-3B": 2,
-    "BAS": 1,
+    "GSTR-3B": 3,
+    "BAS": 2,
 }
 
 # Results that hold another computation's. Table 4(A)(5) of a GSTR-3B is the GSTR-2B match, run again from the

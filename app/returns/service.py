@@ -178,7 +178,8 @@ def pending_draft(task: Task, result: AgentResult) -> DraftReturn | None:
                 {
                     *(result.documents_used or ()),
                     # Not of all its data: a register_findings can cite a copy that no figure rests on (ISS-0105).
-                    *withdrawals.named_documents(raw, result.missing),
+                    *withdrawals.sources_of(raw),
+                    *withdrawals.named_documents(None, result.missing),
                 }
             )
         ),
@@ -309,7 +310,7 @@ def store_version(
     and whether its row is new. ``task_id`` is null for a user's edit (app.returns.workflow). ``missing`` is
     recorded each time (``missing_of``); a row that exists keeps what it said the first time. It is masked here, once
     for a draft and for an edit, as app.queue.complete masks that of the task: a source's own text can be in it (ISS-0094).
-    ``documents`` are those it rests on beside the ones its content cites, recorded for app.withdrawals; None
+    ``documents`` are those it rests on beside the ones its figures cite, recorded for app.withdrawals; None
     when that is not known, and then nothing is recorded. What ``missing`` names is not added to them: an edit
     carries on the whole list of its draft, also for figures entered since. ``documents_by_figure`` says which are
     behind each figure; None when that is not known. ``revisions`` are those of the computations that made it
@@ -334,7 +335,7 @@ def store_version(
     ret.version = version
     add_preparer(session, ret, created_by)
     if documents is not None:
-        withdrawals.record_version(session, ret, {*documents, *withdrawals.named_documents(data)})
+        withdrawals.record_version(session, ret, {*documents, *withdrawals.sources_of(data)})
     withdrawals.record_by_figure(session, ret, documents_by_figure)
     computations.record_version(session, ret, revisions)
     session.add(

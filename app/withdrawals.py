@@ -26,7 +26,8 @@ touch no document's row.
 **What a result used.** The documents a figure of it rests on, or that are the reason it has none:
 
 - those it names: a ``document_id`` anywhere in its data (lineage, findings), or ``document:<id>`` in
-  ``missing`` (:func:`named_documents`);
+  ``missing`` (:func:`named_documents`). Of a return's content only the sources of its figures count
+  (:func:`sources_of`): a red flag can cite a file just because nothing of it is in the return (ISS-0114);
 - those it took without a line to cite, such as a GSTR-2B with no document in it. Only the run knows
   these, so it says so (``AgentResult.documents_used``); when an agent says nothing, every document it
   read counts.
@@ -171,6 +172,13 @@ def named_documents(data: Any, missing: Iterable[str] = ()) -> set[str]:
         elif isinstance(value, list | tuple):
             todo += value
     return found
+
+
+def sources_of(content: Mapping[str, Any]) -> set[str]:
+    """The ids of the documents that the figures of a return's ``content`` cite as their sources. What only a red flag
+    cites is not among them, so clearing away a file that could not be read stops no return. Where such a file is why a
+    figure is unknown, ``missing`` and the draft's ``documents_by_figure`` say so, for as long as it is."""
+    return named_documents([figure["lineage"] for figure in content["figures"]])
 
 
 def record_task(session: Session, task: Task, documents: Collection[str]) -> None:
@@ -329,7 +337,7 @@ def _check(gone: Iterable[Withdrawn], used: Collection[str], *, recorded: bool, 
 
 
 def _version_names(content: str, missing: Iterable[str]) -> set[str]:
-    return named_documents(json.loads(content), missing)
+    return sources_of(json.loads(content)) | named_documents(None, missing)
 
 
 def check_task(session: Session, task: Task) -> SourceCheck:

@@ -15,7 +15,7 @@ from sqlalchemy import delete, select, text, update
 from sqlalchemy.exc import DatabaseError
 from test_returns import RULE
 from test_returns_workflow import KNOWN, OTHER, PAYLOAD
-from test_withdrawals import Firm, _engine, _flag, firm  # noqa: F401 - ``firm`` is a fixture
+from test_withdrawals import BANK, Firm, _engine, _flag, firm  # noqa: F401 - ``firm`` is a fixture
 
 from app import queue, withdrawals
 from app.agents import AGENTS, Agent, AgentContext
@@ -79,7 +79,8 @@ def _draft(firm: Firm, form: Form, known: str = "", other: str = "", unknown: st
 
 
 def _uploads(firm: Firm, count: int) -> list[str]:  # noqa: F811
-    return [firm.upload(f"file {n}".encode()) for n in range(count)]
+    """Different files that Lodgr can read: one that it cannot is a red flag of its own in every version (ISS-0114)."""
+    return [firm.upload(BANK.replace(b"FEE", f"FEE {n}".encode())) for n in range(count)]
 
 
 def _withdraw(firm: Firm, *documents: str) -> None:  # noqa: F811

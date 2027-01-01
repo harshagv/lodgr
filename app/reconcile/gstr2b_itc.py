@@ -89,7 +89,7 @@ from app.reconcile.purchase_registers import CombinedRegisters, DocumentKey, com
 from app.reconcile.register_fit import withdrawing
 from app.reconcile.shared import Lineage, money
 from app.schemas import AgentResult, Outcome
-from app.task_types import ReconcileRequested
+from app.task_types import DocType, ReconcileRequested
 from app.tenant_data import ClientFacts, DocumentInfo, TenantReader
 
 Category = Literal["matched", "amount_mismatch", "gstin_mismatch", "missing_in_gstr2b", "missing_in_register"]
@@ -610,6 +610,23 @@ class MatchUnknown(Exception):
         self.documents = documents
 
 
+class FilesDoNotFit(MatchUnknown):
+    """There is no match because uploads of one ``doc_type`` contradict each other: purchase registers, or GSTR-2Bs for one
+    month. ``named`` are those a person has to decide between, and ``missing`` names just these."""
+
+    def __init__(
+        self,
+        summary: str,
+        doc_type: DocType,
+        named: tuple[str, ...],
+        data: dict[str, Any] | None = None,
+        documents: tuple[str, ...] = (),
+    ) -> None:
+        super().__init__(summary, [f"document:{document_id}" for document_id in named], data, documents)
+        self.doc_type = doc_type
+        self.named = named
+
+
 def months(start: date, end: date) -> list[tuple[int, int]]:
     """Every (year, month) with at least one day in ``start``..``end``."""
     found: list[tuple[int, int]] = []
@@ -667,7 +684,7 @@ def _register_finding(
 
 def _registers_disagree(
     found: CombinedRegisters, documents: list[DocumentInfo], uploads: list[tuple[str, int]]
-) -> MatchUnknown:
+) -> FilesDoNotFit:
     """Unknown, naming the registers a person must decide between, by their first upload, and only the findings
     that say why. ``uploads`` (document id, index into ``documents``) says which files were uploaded more than
     once: each upload of a register concerned is a reason, as it takes the withdrawal of all to be rid of it."""
@@ -687,11 +704,12 @@ def _registers_disagree(
     if found.lacking:
         findings.append(_register_finding("not_on_every_register", found.lacking))
         reasons.append(f"{len(found.lacking)} row(s) are of documents that another one of them lacks")
-    return MatchUnknown(
+    return FilesDoNotFit(
         f"{len(found.concerned)} of the client's purchase registers for the period disagree: "
         f"{'; '.join(reasons)}. A person must decide what is right, so no ITC figure was prepared. See "
         f"register_findings for the rows and what to do. {WITHDRAWING}",
-        [f"document:{documents[i].id}" for i in found.concerned],
+        "purchase_register",
+        tuple(documents[i].id for i in found.concerned),
         {"register_findings": findings},
         tuple(document_id for document_id, i in uploads if i in found.concerned),
     )
@@ -758,11 +776,12 @@ def _gstr2b_rows(data: TenantReader, client_id: str, gstin: str | None, start: d
     set_aside: list[SetAside] = []
     for (year, month), found in sorted(statements.items()):
         if len(found) > 1:
-            raise MatchUnknown(
+            raise FilesDoNotFit(
                 f"More than one different GSTR-2B for {month:02d}/{year} was uploaded; a person must "
                 "say which one applies, so no ITC figure was prepared. A partner or manager can withdraw "
                 "the other, with a reason; then run the match again.",
-                [f"document:{doc.id}" for doc, _ in found],
+                "gstr2b",
+                tuple(doc.id for doc, _ in found),
             )
         doc, statement = found[0]
         with _readable(doc, "GSTR-2B"):
@@ -772,6 +791,25 @@ def _gstr2b_rows(data: TenantReader, client_id: str, gstin: str | None, start: d
     absent = [f"{month:02d}/{year}" for year, month in wanted if (year, month) not in statements]
     taken = tuple(doc.id for found in statements.values() for doc, _ in found)
     return Gstr2bRows(rows=rows, set_aside=set_aside, statements=taken, absent=absent, not_own=not_own)
+
+
+def unreadable_documents(data: TenantReader, client: ClientFacts, start: date, end: date) -> tuple[str, ...]:
+    """Every upload that a match of the period has to read and cannot, in upload order. :func:`match_period` stops at the
+    first of them, or before it at registers that do not fit; a return tells of them all (ISS-0114)."""
+    gstin, wanted = own_gstin(client.registration_id), months(start, end)
+    found = []
+    for doc in data.documents(client.id):
+        try:
+            if doc.doc_type == "purchase_register":
+                read_purchase_register(document_bytes(data, doc), doc.id)
+            elif doc.doc_type == "gstr2b":
+                statement = read_gstr2b(document_bytes(data, doc))
+                own = gstin is not None and statement.gstin == gstin
+                if own and (statement.year, statement.month) in wanted:
+                    gstr2b_documents(statement, doc.id)
+        except UnreadableDocument:
+            found.append(doc.id)
+    return tuple(found)
 
 
 @dataclass(frozen=True)

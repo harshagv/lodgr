@@ -23,6 +23,10 @@ Table 3.1 is unknown and ``missing`` names those that do not. One register is su
 **Notes** (ISS-0106). What a source found that changes no figure, but that whoever signs should know, comes with the
 row's result (``Noted``), known or not, and :func:`compute` makes one note of it for all the rows that have it. What
 the draft's task says of a source (``Told``) comes the same way.
+
+**Red flags about files** (ISS-0114; app.returns.red_flags). Files that contradict each other are a flag of the gap they
+leave (``Gap.flags``), and :func:`compute` puts it on the first figure that is unknown for it. Files that cannot be read
+are only named here (``FormDraft.unread``): their flag is one for the whole return.
 """
 
 from __future__ import annotations
@@ -38,6 +42,7 @@ from app.reconcile.gstr2b_documents import TAX_HEADS, UnreadableDocument
 from app.reconcile.gstr2b_itc import (
     BY_HAND,
     WITHDRAWING,
+    FilesDoNotFit,
     MatchUnknown,
     PeriodMatch,
     credit_note_summary,
@@ -46,9 +51,11 @@ from app.reconcile.gstr2b_itc import (
     itc_total,
     match_period,
     register_findings,
+    unreadable_documents,
 )
 from app.returns.computation import DraftRequest, FormDraft
-from app.returns.content import DocumentLine, Figure, Note, NotedDocument, RuleRef, money
+from app.returns.content import DocumentLine, Figure, Flag, Note, NotedDocument, RuleRef, money
+from app.returns.red_flags import documents_do_not_fit
 from app.returns.rules import missing_rule
 from app.returns.sales_register import SalesLine, read_sales_register
 from app.returns.sales_registers import (
@@ -189,12 +196,14 @@ class Told:
 
 @dataclass(frozen=True)
 class Gap:
-    """Why a row cannot be computed: the ``missing`` entries, and the uploads that are the reason, if any are."""
+    """Why a row cannot be computed: the ``missing`` entries, the uploads that are the reason, if any are, and the red
+    flags for it."""
 
     missing: tuple[str, ...]
     documents: tuple[str, ...] = ()
     notes: tuple[Noted, ...] = ()
     told: Told | None = None
+    flags: tuple[Flag, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -263,10 +272,12 @@ def sales_notes(found: CombinedRegisters, findings: Iterable[dict[str, Any]]) ->
 
 
 class Sources:
-    """The client's period data, each source read at most once and only when a row needs it."""
+    """The client's period data, each source read at most once and only when a row needs it. ``unread`` collects the
+    uploads that could not be read, all of them, though a source's ``missing`` names only the first."""
 
     def __init__(self, request: DraftRequest) -> None:
         self._request = request
+        self.unread: list[str] = []
 
     @cached_property
     def sales(self) -> Sales | Gap:
@@ -275,6 +286,7 @@ class Sources:
         again is not read again, unless two shops could have the same one."""
         r = self._request
         registers: list[list[SalesLine]] = []
+        unread: list[str] = []
         settled: set[str] = set()  # files that count once at most, however often they were uploaded
         for doc in r.data.documents(r.client.id):
             if doc.doc_type != "sales_register" or doc.sha256 in settled:
@@ -282,12 +294,16 @@ class Sources:
             try:
                 lines = read_sales_register(document_bytes(r.data, doc), doc.id)
             except UnreadableDocument:
-                return Gap((f"document:{doc.id}",), (doc.id,))
+                unread.append(doc.id)
+                continue
             in_period = [line for line in lines if r.period_start <= line.date <= r.period_end]
             if in_period:
                 registers.append(in_period)
             if not in_period or prove_one_register(lines):
                 settled.add(doc.sha256)
+        if unread:
+            self.unread += unread
+            return Gap((f"document:{unread[0]}",), (unread[0],))
         if not registers:
             return Gap(("document.sales_register",))
         found = combine(registers, (r.period_start, r.period_end))
@@ -295,7 +311,10 @@ class Sources:
         told = Told(findings, sales_registers_remark(found))
         if found.concerned:
             named = tuple(registers[i][0].document_id for i in found.concerned)
-            return Gap(tuple(f"document:{document_id}" for document_id in named), named, told=told)
+            flags = (documents_do_not_fit("sales_register", named),)
+            return Gap(
+                tuple(f"document:{document_id}" for document_id in named), named, told=told, flags=flags
+            )
         behind = tuple(registers[i][0].document_id for i in found.behind)
         return Sales(found.lines, behind, sales_notes(found, findings), told)
 
@@ -308,8 +327,13 @@ class Sources:
         try:
             found = match_period(r.data, r.client, r.period_start, r.period_end)
         except MatchUnknown as unknown:
-            reasons = {*unknown.documents, *named_documents(None, unknown.missing)}
-            return Gap(tuple(unknown.missing), tuple(reasons))
+            named = named_documents(None, unknown.missing)
+            if named:  # files stopped it, perhaps before it came to others that cannot be read
+                self.unread += unreadable_documents(r.data, r.client, r.period_start, r.period_end)
+            flags: tuple[Flag, ...] = ()
+            if isinstance(unknown, FilesDoNotFit):
+                flags = (documents_do_not_fit(unknown.doc_type, unknown.named),)
+            return Gap(tuple(unknown.missing), tuple({*unknown.documents, *named}), flags=flags)
         return Gap(tuple(found.missing), found.documents, match_notes(found)) if found.missing else found
 
 
@@ -401,6 +425,7 @@ def compute(request: DraftRequest) -> FormDraft:
     behind: dict[str, tuple[str, ...]] = {}
     noted: dict[Noted, list[str]] = {}
     told: dict[Told, None] = {}  # each once, in the order of the rows
+    raised: dict[Flag, str] = {}  # each on one figure, by its field
     for row in ROWS:
         lookup = request.rule(row.rule_id)
         rule, ref = lookup.rule, lookup.ref
@@ -418,6 +443,8 @@ def compute(request: DraftRequest) -> FormDraft:
         if isinstance(result, Gap):
             drafted = _figures(row, rules, None)
             missing += result.missing
+            for flag in result.flags:
+                raised.setdefault(flag, drafted[0].field)
         else:
             drafted = _figures(row, rules, result)
         figures += drafted
@@ -427,7 +454,10 @@ def compute(request: DraftRequest) -> FormDraft:
         if result.told is not None:
             told[result.told] = None
     return FormDraft(
-        figures=tuple(figures),
+        figures=tuple(
+            figure.flagged(*(flag for flag, field in raised.items() if field == figure.field))
+            for figure in figures
+        ),
         not_prepared=NOT_PREPARED,
         missing=tuple(dict.fromkeys(missing)),
         documents=tuple(sorted({document_id for ids in behind.values() for document_id in ids})),
@@ -444,4 +474,5 @@ def compute(request: DraftRequest) -> FormDraft:
             for note, fields in noted.items()
         ),
         register_findings=tuple(finding for source in told for finding in source.findings),
+        unread=tuple(sources.unread),
     )

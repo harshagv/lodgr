@@ -257,6 +257,7 @@ def firm(pg_url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterat
                 size=1,
                 sha256="0" * 64,
                 source="portal",
+                doc_type="bank_statement",  # one that Lodgr does not know is a red flag to acknowledge (ISS-0114)
             )
         )
     gates = _Gates()
