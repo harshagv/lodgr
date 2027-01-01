@@ -35,3 +35,5 @@ notes: |
   ROUTE: a fixer, in one change with ISS-0114 and ISS-0144: the same first figures get the flag, and the same mechanism keeps it while an amount is typed in or cleared.
   FOR THE FIXER: REVISIONS stays at GSTR-3B 3 and BAS 2 when the three are built together (FLAG_CODES in tests/scenarios/test_results_of_older_logic.py). Shares app/returns/sales_register.py and
   app/reconcile/gstr2b_documents.py with ISS-0122 and ISS-0127.
+
+  ALSO DECIDED BY THE USER on 2027-01-01, as one of ten open points ("Yes, accept all"): a Total may be up to 1.00 off (rule 1a).

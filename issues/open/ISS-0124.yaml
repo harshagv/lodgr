@@ -24,7 +24,7 @@ related:
 - ISS-0105
 - ISS-0111
 severity: medium
-needs_human: true
+needs_human: false
 claimed_by: null
 attempts: []
 notes: |
@@ -38,3 +38,6 @@ notes: |
   THEN: one sentence and one case of Team 1 in item 6 of the contract (tests/scenarios/in/test_sales_registers_in.py), then a fixer. Not before the limit is agreed: the id above is NOT YET WRITTEN.
   FOR THE FIXER: the limit alone leaves 63 s for 60 registers. fixer-78 has a faster way to compare them, not merged: 60 take 7.8 s and 180 take 36 s, with the same results on 213,000 made-up firms; ordinary
   firms with 60 or more small registers take up to 0.2 s longer. The orchestrator has the change.
+
+  DECIDED BY THE USER. The user was asked "Accept all ten open points as I recommend them?" on 2027-01-01, of which this is one, and answered: "Yes, accept all". They had been shown: "No sales figures above 60 sales registers per period."
+  ROUTE: Team 1 now (the sentence and the case), then a fixer, after ISS-0123, on the same files.

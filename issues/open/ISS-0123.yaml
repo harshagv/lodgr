@@ -3,8 +3,13 @@ title: 'Two shops can still pass for one sales register, so the sales of one are
 kind: bug
 milestone: M3
 failing_tests:
-- tests/scenarios/in/test_sales_registers_in.py::test_the_own_gstin_is_no_customer
-- tests/scenarios/in/test_sales_registers_in.py::test_equal_weekly_bills_of_a_quarter_prove_nothing
+- tests/scenarios/in/test_sales_registers_in.py::test_clients_own_gstin_proves_no_register
+- tests/scenarios/in/test_sales_registers_in.py::test_equal_bills_with_the_clients_own_gstin_are_added
+- tests/scenarios/in/test_sales_registers_in.py::test_till_with_the_clients_own_gstin_beside_the_books
+- tests/scenarios/in/test_sales_registers_in.py::test_bills_once_a_week_prove_no_register_in_a_quarter
+- tests/scenarios/in/test_sales_registers_in.py::test_one_file_of_several_months_in_two_shops
+- tests/scenarios/test_results_of_older_logic.py::test_a_ruled_change_of_a_figure_raises_the_number[own-gstin-is-no-customer]
+- tests/scenarios/test_results_of_older_logic.py::test_a_ruled_change_of_a_figure_raises_the_number[day-totals-of-several-months]
 expected: |
   Two registers count as one only if what they have in common proves it (item 4 of the contract in tests/scenarios/in/test_sales_registers_in.py). Two things that are taken for a proof are none:
   - the client's own GSTIN in the column Customer GSTIN, a filler for cash sales, names no customer (4a);
@@ -30,5 +35,10 @@ notes: |
   SEVERITY low by how often it can happen, although the tax is too low: 1 needs two shops with the same number and the same amount and no other sale, 2 needs the same bills in two shops week by week. In both
   the note says that documents were counted once.
 
-  ROUTE: Team 1 first; it is at work on both rules (2027-01-01). THE USER SEES THEM BEFORE A MERGE, as they take figures away. The ids are NOT YET WRITTEN: they get Team 1's names. Then a fixer.
-  FOR TEAM 1: refusing a period longer than a month is no way out of 2. Firms under QRMP file GSTR-3B for a quarter (packs/in/gst/gstr3b_qrmp_22.yaml and _24.yaml).
+  A period longer than a month cannot be refused. Firms under QRMP file GSTR-3B for a quarter (packs/in/gst/gstr3b_qrmp_22.yaml and _24.yaml).
+
+  DECIDED BY THE USER, both rules. The user was asked "Accept all ten open points as I recommend them?" on 2027-01-01, of which this is one, and answered: "Yes, accept all". They had been shown: the client's own GSTIN counts as no customer, and a quarter needs 14 or 15 matching days while a month still needs six; 3,600.00 and
+  41,580.00 of tax are missing in the examples today; the cost is that a small register with only such lines, or a quarter's with sales on 6 to 14 days, gives no figure if it is uploaded twice, until one copy is
+  withdrawn.
+  TEAM 1 (2027-01-01): items 4a, 4b and 6 of tests/scenarios/in/test_sales_registers_in.py, amounts in the README of in-gstr3b-2026-09, 35 to 40.
+  ROUTE: a fixer, together with ISS-0122 (see there).

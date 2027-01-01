@@ -18,7 +18,7 @@ suspected_root_cause: |
 related:
 - ISS-0070
 severity: medium
-needs_human: true
+needs_human: false
 claimed_by: null
 attempts: []
 notes: |
@@ -31,3 +31,6 @@ notes: |
   THEN: a fixer; Dockerfile, workflows, Makefile and scripts/gate.py are not Team 1's. The id above is NOT YET WRITTEN.
   With Starlette fixed at 1.11 or newer, the answer "the name of the file cannot be read in the charset the request names" (app/api.py) can go: the library never fails there any more. Keep it while 1.10 can be
   installed (ISS-0070).
+
+  DECIDED BY THE USER. The user was asked "Accept all ten open points as I recommend them?" on 2027-01-01, of which this is one, and answered: "Yes, accept all". They had been shown: "Fixed versions for all Python packages", with the hashes of the files as recommended above.
+  ROUTE: a fixer for the Dockerfile and the Makefile; the workflows and scripts/gate.py are the orchestrator's. Whatever has to be installed for it still needs the user's approval each time.

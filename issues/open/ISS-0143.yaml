@@ -41,3 +41,5 @@ notes: |
   - What months a file has something of is found out once, when Intake looks at it, not each time a return is opened: a return is opened often, and a register can have 20 MiB.
   - app/orchestrator.py _run_agent() builds the result anew and drops what it does not know: pass the list on.
   - README, "Run it", says "The return does not say that a register came after the draft": change it.
+
+  ALSO DECIDED BY THE USER on 2027-01-01, as one of ten open points ("Yes, accept all"): late files with nothing for the return's month are not listed (rule 1d).

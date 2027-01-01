@@ -23,7 +23,7 @@ related:
 - ISS-0106
 - ISS-0114
 severity: medium
-needs_human: true
+needs_human: false
 claimed_by: null
 attempts: []
 notes: |
@@ -33,3 +33,6 @@ notes: |
   FOR THE USER, one word is enough: "Shall each return list the registers that it was made from, and what was left out?" RECOMMENDED: yes. Cost: a few more lines on every return, also
   when all is well. No figure, outcome or flag changes.
   THEN: Team 1 (the note's code, text and data, in the contract of ISS-0106), then a fixer. The id above is NOT YET WRITTEN.
+
+  DECIDED BY THE USER. The user was asked "Accept all ten open points as I recommend them?" on 2027-01-01, of which this is one, and answered: "Yes, accept all". They had been shown: "Each return lists the registers it was made from", and what was left out.
+  ROUTE: Team 1 now, then a fixer.

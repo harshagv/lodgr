@@ -23,7 +23,7 @@ related:
 - ISS-0116
 - ISS-0143
 severity: medium
-needs_human: true
+needs_human: false
 claimed_by: null
 attempts: []
 notes: |
@@ -35,3 +35,7 @@ notes: |
   RECOMMENDED: yes, a note and a finding as in ISS-0116. Cost: one more note on a return for each such case, and nobody has to acknowledge it. No figure changes, and no other file has to be read.
   In which month Table 4(A)(5) takes this credit is the same question for the CA as in ISS-0020.
   THEN Team 1 (rules 2 and 5 of tests/scenarios/in/test_late_invoice_in.py, and the case above), then a fixer. The id above is NOT YET WRITTEN.
+
+  DECIDED BY THE USER. The user was asked "Accept all ten open points as I recommend them?" on 2027-01-01, of which this is one, and answered: "Yes, accept all". They had been shown: the return of the month in which the invoice is booked names it and the missing credit; it costs one more note for each case, which nobody has
+  to acknowledge, and no figure changes.
+  ROUTE: Team 1 now, together with ISS-0150, then a fixer. The month in which the credit is taken stays ISS-0020's question for a CA.

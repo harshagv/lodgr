@@ -3,11 +3,16 @@ title: 'Sales and purchase registers: two stray quotation marks, such as ditto m
 kind: bug
 milestone: M3
 failing_tests:
-- tests/scenarios/in/test_sales_registers_in.py::test_stray_quotation_marks_do_not_take_lines_out
-- tests/scenarios/in/test_itc_match_in.py::test_stray_quotation_marks_do_not_take_lines_out
+- tests/scenarios/in/test_register_quotes_in.py::test_ditto_marks_for_a_customer_hide_no_line
+- tests/scenarios/in/test_register_quotes_in.py::test_marks_in_any_cell_hide_no_line
+- tests/scenarios/in/test_register_quotes_in.py::test_other_registers_give_no_figure_without_the_one_with_the_marks
+- tests/scenarios/in/test_register_quotes_in.py::test_marks_hide_no_line_whatever_the_order_of_the_columns
+- tests/scenarios/in/test_register_quotes_in.py::test_ditto_marks_for_a_supplier_hide_no_purchase
+- tests/scenarios/in/test_register_quotes_in.py::test_firm_is_told_on_which_line_the_mark_is
+- tests/scenarios/test_results_of_older_logic.py::test_a_ruled_change_of_a_figure_raises_the_number[quotation-mark-that-hides-lines]
 expected: |
-  No line of a register is lost in silence. A register in which a quotation mark has swallowed lines is a file that cannot be read, with the line named, as any other that is broken (item 1 of the contract in
-  tests/scenarios/in/test_sales_registers_in.py). A name or an address that has a line break or a comma in proper quotation marks is read as before.
+  No line of a register is lost in silence. A register in which a quotation mark has swallowed lines is a file that cannot be read, with the line named, as any other that is broken: the contract is
+  tests/scenarios/in/test_register_quotes_in.py. A name or an address that has a line break or a comma in proper quotation marks is read as before.
 actual: |
   On 8b0525d through the API, September 2026. The registers come from a program that writes no quotation marks; the clerk typed " as Customer or Supplier Name ("the same as above").
   1. SALES. Four bills of 50,000.00, 2,000.00, 300,000.00 and 10,000.00, all with 9% CGST and 9% SGST, " as the name on the second and the fourth. 3.1(a) is 60,000.00 with CGST and SGST of 5,400.00 each,
@@ -32,7 +37,11 @@ notes: |
   SEVERITY medium. A wrong tax figure in silence is high by the list; but it takes two marks that open a cell and close none, from a program that never quotes (a spreadsheet writes them so that they are read
   rightly).
 
-  ROUTE: Team 1 first; it is at work on the rule (2027-01-01). THE USER SEES THE RULE BEFORE A MERGE, as it takes a figure away that is given today: a register like that gives none until it is put right.
-  The two failing_tests ids are NOT YET WRITTEN: they get Team 1's names. Then a fixer.
-  FOR THE FIXER: the reviewer tried "a row in which one cell holds a line break and twelve or more commas makes the file unreadable". Shares app/returns/sales_register.py and
+  FOR THE FIXER: shares app/returns/sales_register.py and
   app/reconcile/gstr2b_documents.py with ISS-0113.
+
+  DECIDED BY THE USER. The user was asked "Accept all ten open points as I recommend them?" on 2027-01-01, of which this is one, and answered: "Yes, accept all". They had been shown: Lodgr gives no figure for such a register and names the line; 72,000.00 of tax is missing in the example today; the cost is that
+  there is no figure until the marks are replaced by the names.
+  TEAM 1 (2027-01-01): the contract is tests/scenarios/in/test_register_quotes_in.py, its amounts are in the README of in-gstr3b-2026-09, 32 to 34. Rule 1 there says when a register cannot be read (a cell with a line
+  break in which one of its types stands by itself), in place of the twelve commas that a reviewer had tried.
+  ROUTE: a fixer, together with ISS-0123: one number in REVISIONS for both, GSTR-3B 5 and gstr2b_itc 5. After ISS-0114, 0142 and 0144, which raise GSTR-3B to 3.
