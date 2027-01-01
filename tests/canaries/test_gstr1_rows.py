@@ -1,9 +1,8 @@
 """Canaries for the rows of a GSTR-1, the first return that takes text over from a document: a document number.
 
 A PAN, an Aadhaar number or a bank account number in any cell of the register is never in a return, a dry run, an export, the
-audit log, a log line, or what a task says; another firm never reads a row; an instruction in a cell does nothing. ``result.data`` of a
-task is only looked at where nothing was taken over: whether it may carry identifiers is for a person to decide (ISS-0007), here as in
-tests/canaries/test_document_pii.py.
+audit log, a log line, or what a task says, its details among them (by the user's decision of 2027-01-02: test_task_details.py); another
+firm never reads a row; an instruction in a cell does nothing.
 
 Sources: CLAUDE.md "Data protection", "Model guardrails" and "Canary tests"; agents/team1.md. Golden: in-gstr1-2026-09 with notes.
 Contract: tests/scenarios/in/test_gstr1_draft_in.py item 7 (what a number may be). One kind passes, by the user's decision of 2027-01-02:
@@ -88,8 +87,7 @@ def logged() -> Iterator[io.StringIO]:
 def leaks(h: Harness, got: Drafted, logged: io.StringIO, **more: Any) -> dict[str, list[str]]:
     """Where one of the identifiers stands as it is, in all that Lodgr says of the return."""
     seen = {
-        "draft task": {k: v for k, v in got.task.items() if k not in ("payload", "result")},
-        "its result": {k: v for k, v in got.task["result"].items() if k != "data"},
+        "draft task": {k: v for k, v in got.task.items() if k != "payload"},
         "return": get_return(h, got.firm.partner, got.return_id),
         "list": h.api.get("/api/returns", headers=got.firm.partner.auth).json(),
         "audit log": audit_text(h),
@@ -103,7 +101,8 @@ def leaks(h: Harness, got: Drafted, logged: io.StringIO, **more: Any) -> dict[st
 
 def test_an_identifier_as_a_document_number(harness: Harness, logged: io.StringIO) -> None:
     """The form of each of these is one that the law allows for a document number. None is taken over: the line is named and its
-    table stays empty, and the note on two registers that write such a number differently does not show it."""
+    table stays empty, and what is said of two registers that write such a number differently does not show it: the note does not name
+    the number, and the finding has it masked."""
     numbers = [PAN, f"{PAN}/01", AADHAAR, IN_GROUPS, f"A/C-{BANK}"]
     assert all(len(number) <= 16 for number in numbers)
     lines = [sale(FIRM, number, "100.00", half="9.00") for number in numbers]
@@ -138,7 +137,7 @@ def test_an_identifier_in_any_other_cell(harness: Harness, logged: io.StringIO) 
         )
         content = exported_file(harness, got.firm, got.return_id, record["export_id"])
         made |= {f"record {fmt}": record, f"file {fmt}": content.decode()}
-    made |= {"data": got.task["result"]["data"], "database": database_bytes(harness).decode(errors="replace")}
+    made["database"] = database_bytes(harness).decode(errors="replace")
     assert leaks(harness, got, logged, **made) == {}
 
     got = filers.lines(

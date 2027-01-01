@@ -1,6 +1,6 @@
 """Canaries for uploaded documents: fake PAN, Aadhaar, TFN and bank account numbers inside bank
 statements and a Tally export never appear unmasked in log output, the audit log, task summaries,
-errors, emitted task payloads or the document listing.
+details, errors, emitted task payloads or the document listing.
 
 Source: CLAUDE.md "Human-in-the-loop and safety" (PAN, Aadhaar, TFN and bank numbers masked in the
 UI and never sent to logs, alerts or model prompts) and "Canary tests". Golden: in-reco-2026q2 and
@@ -8,10 +8,10 @@ au-reco-2026q1 (the documents are the golden files with canary values written in
 lines that end up in the mismatch list, so a summary of the mismatches is likely to quote them).
 
 The canary values are the synthetic ones of tests/canaries/test_pii_canaries.py (ZZZ-prefixed PAN;
-Aadhaar and TFN with valid check digits so the masker must recognise them). ``result.data`` is not
-inspected: whether structured reconciliation data may carry identifiers is a pending human
-decision (same scope as test_pii_canaries). The audit log has no export endpoint yet, so it is read
-from the test database as a peer reviewer would read an exported log.
+Aadhaar and TFN with valid check digits so the masker must recognise them). The details of a task
+(``result.data``) show no narration at all; document numbers, which they do show, are in
+test_task_details.py, with the user's decision of 2027-01-02. The audit log has no export endpoint yet,
+so it is read from the test database as a peer reviewer would read an exported log.
 """
 
 from __future__ import annotations
@@ -66,11 +66,11 @@ def replace_once(content: bytes, old: str, new: str) -> bytes:
 
 
 def visible_fields(task: dict[str, Any]) -> dict[str, Any]:
-    """What the UI can show of a task, except result.data: every top-level field, the stored
-    result's summary/missing, and every emitted task payload."""
+    """What the UI can show of a task: every top-level field, the stored result's summary, missing and
+    details (``data``), and every emitted task payload."""
     result = task.get("result") or {}
     fields = {k: v for k, v in task.items() if k != "result"}
-    fields |= {f"result.{k}": v for k, v in result.items() if k != "data"}
+    fields |= {f"result.{k}": v for k, v in result.items()}
     return fields
 
 

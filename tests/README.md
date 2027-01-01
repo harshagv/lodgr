@@ -140,5 +140,7 @@ a test run: `app.config.load_settings({"LODGR_MODE": "test", "DATABASE_URL": "sq
   is known as a whole or not at all, a row has its keys and cites lines, a text that tells to upload a register again says how the old one is
   withdrawn.
 - Golden dataset `in-gstr1-2026-09`: the client and the register of `in-gstr3b-2026-09`, with nine lines more.
+- `tests/canaries/test_task_details.py` came with it and is for every agent: a document number that is an identity number is masked in the
+  details of a task. It compares a run with one on the same files with harmless numbers.
 - `tests/scenarios/in/test_gstr1_made_up_firms_in.py` draws firms with a fixed seed. Each sale is drawn with the table it belongs to, so
   nothing is worked out from the register twice.

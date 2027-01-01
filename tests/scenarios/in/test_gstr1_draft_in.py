@@ -55,9 +55,8 @@ register does not show where a line belongs, the tables it may belong to have no
    sales registers that are not withdrawn, put together, the lines dated in the month. Where a register cannot be read, registers do not
    fit, or there are more than 200 of them, every figure is unknown, with the same entries in ``missing``. ``register_findings`` of the
    task and the notes about registers are the same too; they are about all 34 figures here, and no text speaks of Table 3.1. What else is
-   the same is in item 11. How a number is written differently is in
-   the task's finding and in no note. Whether ``data`` of a task may show a number that is a PAN is not decided here: that is open for
-   all agents (ISS-0007).
+   the same is in item 11. How a number is written differently is in the task's finding and in no note. One that is a PAN or another
+   identity number is masked there, as in the details of every task (tests/canaries/test_task_details.py).
    A line whose five amounts are all 0.00 is in no row and is not looked at any further (a note says so, item 9). The customer's name and
    the Total are not read.
 3. **Content.** ``content`` is as for every return, with one key more: ``rows``. Only a GSTR-1 has it. Every other form keeps exactly the
