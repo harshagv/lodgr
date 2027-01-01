@@ -25,6 +25,9 @@ common rules in tests/m2_support.py item 5):
   otherwise unmatched -> ``gstin_mismatch`` (``amount`` = register ITC); register only ->
   ``missing_in_gstr2b`` (``amount`` = register ITC); GSTR-2B only -> ``missing_in_register``
   (``amount`` = GSTR-2B ITC). ITC = IGST + CGST + SGST + cess.
+- A document that one register has in several lines, one for each tax rate, is compared by their sum and is one entry (ISS-0137,
+  proposed on 2027-01-01): tests/scenarios/in/test_document_in_several_lines_in.py has the rules. What is said below of a document's
+  row is then true of its lines.
 - Entries (``data.matched`` and ``data.mismatches``): ``{category, document_type ("invoice" |
   "credit_note"), document_number, document_date (ISO), register, gstr2b, amount, lineage,
   suggested_fix (mismatches)}``; ``register``/``gstr2b`` are ``{gstin, taxable_value, igst, cgst,
@@ -121,8 +124,8 @@ asked "Accept all nine rules as I recommend them?", and answered: "Yes, accept a
   https://www.gst.gov.in/newsandupdates/read/592). So a supplier cannot have two such documents in a year, and
   GSTR-2B can show in capitals what the paper and the books have in small letters. ``document_number`` is
   shown as the register writes it (the first uploaded one that has it), and as GSTR-2B writes it where no
-  register has the document. Rows of one register are not merged for it either, and that alone gives no note:
-  one is matched and the other stays on hold, as when a document is booked twice. Other leading zeros or inner
+  register has the document. One register that has it in both ways, each time with the values of GSTR-2B, books it
+  twice, and that alone gives no note: one row is matched and the other stays on hold. Other leading zeros or inner
   spaces still make another document: no source was found that they are the same.
 - **Every two registers must fit, in one of three ways.** The order in which they were uploaded never matters.
 
@@ -150,9 +153,9 @@ asked "Accept all nine rules as I recommend them?", and answered: "Yes, accept a
 - **The same file twice,** byte for byte, is one register, whenever it is uploaded, and is not mentioned. ``missing`` names its
   first upload. So uploading a register once more settles nothing and unsettles nothing. A register that is wrong has to be
   withdrawn as often as it was uploaded.
-- **Rows of one register are never merged**, not even equal ones: that register does book the document
-  twice. One row is matched and the other stays on hold. A document's rows on two registers are
-  compared together.
+- **Rows of one register are never taken for copies**, not even equal ones: that register does book the document
+  twice. One row is matched and the other stays on hold. Rows that only together are GSTR-2B's document are its lines, and are
+  added up (ISS-0137, above). A document's rows on two registers are compared together.
 - ``data.register_findings`` says what was found, as ``{finding, lineage, suggested_fix, ...}``
   (``suggested_fix`` non-empty; the list is empty or absent when there is nothing to say; a run that is
   unknown because registers do not fit gives only the findings that caused it; one that is unknown only
@@ -1412,6 +1415,40 @@ def test_document_booked_twice_in_one_register_stays_on_hold(harness: Harness, s
         ("missing_in_gstr2b", _at("first.csv", 9))
     ]
     assert _findings(task, files) == (_repeated("again.csv", *range(2, 10)) if saved_again else [])
+
+
+def test_a_document_booked_in_several_lines_is_matched_by_their_sum(harness: Harness) -> None:
+    """Golden: in-reco-2026q2 README section 7a. MT-7781 is in the books in three lines, for goods at 5, 18 and 40 %: 55,000.00, 1,62,500.00 and
+    32,500.00, with IGST 2,750.00, 29,250.00 and 13,000.00. Together they are the 2,50,000.00 and 45,000.00 of GSTR-2B: the golden match,
+    eligible 62,600.00 (it was 17,600.00). The same with all seven documents in three lines, the credit note too
+    (purchase_register_2026-09_by_rate.csv). Each document is one entry with its lines cited, and the summary is that of the register
+    with one line for each. Sources: tests/scenarios/in/test_document_in_several_lines_in.py rules 2, 4 and 5; CGST Rules rule 36(4)(b)."""
+    by_rate = document_bytes(DATASET, "purchase_register_2026-09_by_rate.csv").decode().splitlines()[1:]
+    firm = seed_firm(harness, DATASET, PEOPLE_IN)
+    summaries = []
+    for count, several in enumerate(([], [3], list(ROW))):
+        rows: list[str] = []
+        place: dict[str, list[dict[str, str]]] = {}
+        for i, (n, row) in enumerate(ROW.items()):
+            held = by_rate[3 * i : 3 * i + 3] if n in several else [row]
+            place[f"line:{n}"] = _at("books.csv", *range(len(rows) + 2, len(rows) + len(held) + 2))
+            rows += held
+        harness.seed_client(firm.tenant_id, f"in-reco-lines-{count}", "ZZZ Narmada", "in", "29ZZZFN4321K1ZH")
+        client = replace(firm, client_id=f"in-reco-lines-{count}", files={})
+        uploads = {"books.csv": _register(rows), GSTR2B: document_bytes(DATASET, GSTR2B)}
+        put_documents(harness, client, uploads)
+        task = reconciled(harness, client, "gstr2b_itc", ("2026-09-01", "2026-09-30"))
+        assert totals(task) == GOLDEN_TOTALS, f"with lines {several} in three"
+        assert task["outcome"] == "ok", task["summary"]
+        for key in ("matched", "mismatches"):
+            want = []
+            for m in EXPECTED[key]:
+                refs = [place[r["locator"]] if r["file"] == REGISTER else [r] for r in m["lineage"]]
+                want.append(expected_entry({**m, "lineage": [ref for x in refs for ref in x]}, KEYS))
+            assert _entries(task, key, client.files) == as_sorted(want), key
+        assert _findings(task, client.files) == []
+        summaries.append(task["summary"])
+    assert len(set(summaries)) == 1, summaries
 
 
 def test_register_rows_outside_the_period_are_not_compared(harness: Harness) -> None:

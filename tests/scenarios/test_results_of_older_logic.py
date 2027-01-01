@@ -498,6 +498,9 @@ RULED_CHANGES: dict[str, dict[str, int]] = {
     "quotation-mark-that-hides-lines": {"GSTR-3B": 5, "gstr2b_itc": 5},
     "own-gstin-is-no-customer": {"GSTR-3B": 5},
     "day-totals-of-several-months": {"GSTR-3B": 5},
+    # ISS-0137, proposed by Team 1 on 2027-01-01: a purchase that the books have in several lines is matched by their sum. A GSTR-3B is
+    # older with it (item 2). 5 is the number of a register in which a quotation mark hides lines (ISS-0122), which is built first.
+    "purchase-in-several-lines": {"gstr2b_itc": 6},
 }
 
 

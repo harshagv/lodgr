@@ -304,6 +304,118 @@ What the tests change, and what comes of it (rupees, dates of section 1):
 | v3 has `4&#4;5000.00` on the bank's ledger | **unknown**, the export named |
 | the answer has STATUS 0, no voucher, is cut in half or names an unknown encoding | **unknown**, `connector.tally` |
 
+## 7. A purchase in several lines (ISS-0137, added 2027-01-01, awaiting CA sign-off)
+
+Many programs give a register one line for each tax rate on an invoice. GSTR-2B has one set of amounts for the invoice: amounts by
+rate are not in it since October 2024 (GSTN, Matching Offline Tool, manual, section G.2 step 16,
+https://tutorial.gst.gov.in/downloads/matchingtool.pdf, read 2027-01-01), and that tool compares the total taxable value and the taxes of
+a document (question 23 there). Rules, proposed by Team 1 on 2027-01-01: `tests/scenarios/in/test_document_in_several_lines_in.py`. Before
+them no such line was matched, as it is not what GSTR-2B has.
+
+**7a, the September register with a line for each rate** (`documents/purchase_register_2026-09_by_rate.csv`; two amounts are CGST + SGST, one
+is IGST; the number in brackets is the line):
+
+| Document | goods at 5 % | goods at 18 % | goods at 40 % | together, as in section 2 |
+|---|---|---|---|---|
+| SS/26-27/0451 | 22,000.00, 550.00 + 550.00 (2) | 65,000.00, 5,850.00 + 5,850.00 (3) | 13,000.00, 2,600.00 + 2,600.00 (4) | 1,00,000.00, 9,000.00 + 9,000.00 |
+| MT-7781 | 55,000.00, 2,750.00 (5) | 1,62,500.00, 29,250.00 (6) | 32,500.00, 13,000.00 (7) | 2,50,000.00, 45,000.00 |
+| KP/0915 | 2,200.00, 110.00 (8) | 8,845.60, 1,592.21 (9) | 1,300.00, 520.00 (10) | 12,345.60, 2,222.21 |
+| YD/26/3344 | 2,200.00, 110.00 (11) | 4,277.77, 770.00 (12) | 1,300.00, 520.00 (13) | 7,777.77, 1,400.00 |
+| SS/CN/0032, credit note | 2,200.00, 55.00 + 55.00 (14) | 6,500.00, 585.00 + 585.00 (15) | 1,300.00, 260.00 + 260.00 (16) | 10,000.00, 900.00 + 900.00 |
+| MT-7802 | 22,000.00, 1,100.00 (17) | 25,000.00, 4,500.00 (18) | 13,000.00, 5,200.00 (19) | 60,000.00, 10,800.00 |
+| HF-2026-118 | 8,800.00, 220.00 + 220.00 (20) | 26,000.00, 2,340.00 + 2,340.00 (21) | 5,200.00, 1,040.00 + 1,040.00 (22) | 40,000.00, 3,600.00 + 3,600.00 |
+
+Expected: section 2 exactly, with one entry for each document that cites its three lines. The same if only MT-7781 is in three lines. Before the
+rules: with MT-7781 alone in three lines eligible 62,600.00 - 45,000.00 = **17,600.00**; with all seven no figure, as the credit note was not
+matched either.
+
+**7b, small documents**, 35 in 93 lines of one register, against a GSTR-2B with these documents only. They are invoices of ZZZ Machine Tools
+(27ZZZCM2002B1ZL) of 9 September with IGST, if nothing else is said. Their lines (taxable value, IGST):
+
+| `5` | `18` | `40` | `exempt` | `free` | `whole` | `part` | `rest` | `half` | `cess` |
+|---|---|---|---|---|---|---|---|---|---|
+| 400.00, 20.00 | 500.00, 90.00 | 100.00, 40.00 | 300.00, 0.00 | 0.00, 0.00 | 900.00, 110.00 | 200.00, 36.00 | 300.00, 54.00 | 450.00, 81.00 | 100.00, 40.00, cess 12.00 |
+
+`whole` is `5` and `18` in one line, `part` and `rest` are `18` in two.
+
+| | Lines | GSTR-2B | matched with it | left: missing_in_gstr2b, on hold |
+|---|---|---|---|---|
+| L/01 | 18, 5 | 500.00, 90.00 | 18 | 5: 400.00, 20.00 |
+| L/02 | 18, exempt | 500.00, 90.00 | 18 | exempt: 300.00, 0.00 |
+| L/03 | whole, whole | 900.00, 110.00 | whole | whole: 900.00, 110.00 |
+| L/04 | whole, 5, 18 | 900.00, 110.00 | whole | 5, 18: 900.00, 110.00 |
+| L/05 | 5, 18 | 900.00, 110.00 | both | |
+| L/06 | 5, 18, 40 | 1,000.00, 150.00 | all three | |
+| L/07 | 5, 18, exempt | 1,200.00, 110.00 | all three | |
+| L/08 | 18, exempt | 800.00, 90.00 | both | |
+| L/09 | half, half | 900.00, 162.00 | both | |
+| L/10 | 18, free | 500.00, 90.00 | both | |
+| L/11 | 5, cess | 500.00, 60.00, cess 12.00 | both, 72.00 | |
+| L/12 | 5 of 12 September, 18 of 10 September | 900.00, 110.00 | both, dated 10 September | |
+| L/13 | 5 as l/13, 18 as L/13 | 900.00, 110.00 for L/13 | both, with the note on capitals | |
+| L/14 | 5, 18 | 900.00, 110.00 | both | |
+| L/14, a debit note | 40, 5 | 500.00, 60.00 | both | |
+| L/15 | 5, 18 | 900.00, 110.00 with `itcavl` "N" | both, no credit | |
+| L/16 | 5, 18, exempt | 900.00, 110.00 | 5, 18 | exempt: 300.00, 0.00 |
+| L/17 | 5, 18 as l/17; 5, 18 as L/17 | 900.00, 110.00 for L/17 | 5, 18 as L/17, so no note | 5, 18 as l/17: 900.00, 110.00 |
+| L/18 | half, six times | 900.00, 162.00 | two of them | four: 1,800.00, 324.00 |
+| L/19 | 5, 18, exempt, and once more | 1,200.00, 110.00 | 5, 18, exempt | 5, 18, exempt: 1,200.00, 110.00 |
+| L/20 | 5, 18, exempt, and once more | 900.00, 110.00 | 5, 18 | exempt, 5, 18, exempt: 1,500.00, 110.00 |
+
+| | Lines | together | GSTR-2B | entry |
+|---|---|---|---|---|
+| L/21 | 5, 18, 40 | 1,000.00, 150.00 | 900.00, 110.00 | amount_mismatch, -40.00 |
+| L/22 | 5, 18, 5 | 1,300.00, 130.00 | 900.00, 110.00 | amount_mismatch, -20.00 |
+| L/23 | half, half, half | 1,350.00, 243.00 | 900.00, 162.00 | amount_mismatch, -81.00 |
+| L/24 | 5, 18, 5, part, rest | 1,800.00, 220.00 | 900.00, 110.00 | amount_mismatch, -110.00: twice in all, but not in two equal sets |
+| L/25 | 5, 18 | 900.00, 110.00 | 900.00, 110.01 | amount_mismatch, 0.01 |
+| L/26 | 5, 18 | 900.00, 110.00 | 900.01, 110.00 | amount_mismatch, 0.00 |
+| L/27 | 5, 18 | 900.00, 110.00 | 900.00, CGST 55.00, SGST 55.00 | amount_mismatch, 0.00 |
+| L/28 | 5, cess | 500.00, 60.00, cess 12.00 | 500.00, 60.00, cess 11.00 | amount_mismatch, -1.00 |
+| L/29 | 5 | 400.00, 20.00 | 900.00, 110.00 | amount_mismatch, 90.00 |
+| L/29, of ZZZ Yamuna Digital | 18 | 500.00, 90.00 | not there | missing_in_gstr2b, 90.00 |
+| L/30 | 5, 18 | 900.00, 110.00 | not there | missing_in_gstr2b, 110.00 |
+| L/31 | 5, 18 | 900.00, 110.00 | 900.00, 55.00 + 55.00 under 29ZZZCM2002B1ZH | gstin_mismatch, 110.00 |
+| L/32 | 5, 18, exempt | 5 and 18: 900.00, 110.00 | as L/31 | gstin_mismatch, 110.00; and exempt left, 300.00, 0.00 |
+| L/33 | 18, 5 | 900.00, 110.00 | 500.00, 90.00; and 400.00, 10.00 + 10.00 under 29ZZZCM2002B1ZH | 18 matched, 90.00; 5 left, a gstin_mismatch, 20.00 |
+
+L/33 are two invoices with one number, of the supplier's two registrations, both booked under the first.
+
+Totals (IGST / CGST / SGST / cess / total):
+
+- Register: 110 + 90 + 220 + 220 + 110 + 150 + 110 + 90 + 162 + 90 + 60 + 110 + 110 + 110 + 60 + 110 (L/01 to L/15) = 1,912; 110 + 220 + 486 + 220 + 220
+  (to L/20) = 1,256; 150 + 130 + 243 + 220 + 110 + 110 + 110 + 60 + 20 + 90 + 110 + 110 + 110 + 110 = 1,683; cess 12 + 12:
+  4,851.00 / 0.00 / 0.00 / 24.00 / **4,875.00**.
+- Eligible: 90 + 90 + 110 + 110 + 110 + 150 + 110 + 90 + 162 + 90 + 60 + 110 + 110 + 110 + 60 = 1,562; 110 + 110 + 162 + 110 + 110 = 602; 90 (L/33); cess 12:
+  2,254.00 / 0.00 / 0.00 / 12.00 / **2,266.00**. Before the rules only L/01 to L/04, L/10 and L/33: 90 + 90 + 110 + 110 + 90 + 90 = **580.00**.
+- GSTR-2B: 2,254.00 and, from L/21 on, 110 + 110 + 162 + 110 + 110.01 + 110 + 60 + 110 = 882.01; three times 55 + 55 (L/27, L/31, L/32) and 10 + 10
+  (L/33); cess 12 + 11: 3,136.01 / 175.00 / 175.00 / 23.00 / **3,509.01**.
+- On hold: 2,597.00 / 0.00 / 0.00 / 12.00 / **2,609.00**.
+
+**7c, two financial years.** Y/1 of 31 March 2026 in two lines (`5`, `18`) and Y/1 of 1 April 2026 in two others (`5`, `cess`), each in the GSTR-2B of its
+month, matched for March and April together: two documents, both matched, eligible 170.00 / 0.00 / 0.00 / 12.00 / **182.00** (110.00 + 72.00).
+
+**7d, several registers.**
+
+| Registers | Expected |
+|---|---|
+| 7a's, and once more in reverse order with CRLF line endings | section 2 exactly, cited from the first; lines 2-22 of the second set aside |
+| one for each rate: lines 2, 5, 8 ... of 7a's; 3, 6, 9 ...; 4, 7, 10 ... | **unknown**, all three named, a finding for each of the seven documents: each file gives them other values. With 7a's uploaded and the three withdrawn: section 2 exactly |
+| the September register and 7a's, in either order | **unknown**, both named, a finding for each of the seven documents: the sums are the same, but which file is right decides which lines are compared. With the September register withdrawn: section 2 exactly |
+
+**7e, a credit note with other amounts, and a document that is set aside.**
+
+- SS/CN/0032 with lines 15 and 16 only: 7,800.00, CGST = SGST 845.00, against 10,000.00 and 900.00. **No figure**, as in section 2a, and one
+  amount_mismatch: -1,800.00 - (-1,690.00) = -110.00.
+- SS/CN/0032 in all three lines, where GSTR-2B has it without tax. **No figure**, and one amount_mismatch: 0.00 - (-1,800.00) = 1,800.00. Before the
+  rules the GSTR-3B had CGST = SGST 9,000.00, without a word of the 900.00 that the books take off each.
+- VL/889 of 3c in two lines, 5,000.00 (450.00 + 450.00) and 3,000.00 (270.00 + 270.00): 3c's figures, both lines cited with the document that is
+  set aside.
+
+For a CA to confirm: that an invoice whose lines come to exactly what GSTR-2B has is matched with it; how exempt goods on a taxed invoice stand in
+GSTR-2B, so that both ways are right (L/07 and L/16); and whether a paisa may lie between the books and GSTR-2B, where a program rounds the tax of
+each line (L/25). GSTN's tool leaves that to the taxpayer, from 0 to 10 for each tax (question 25 of its manual). Lodgr allows nothing.
+
 ## Expected outputs
 
 - `expected/classification.json`: doc_type and format Intake must give each document.

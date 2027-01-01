@@ -421,6 +421,20 @@ table, says why Lodgr had none, and is still there when the amounts are entered.
 | 28 | the golden sales register and GSTR-2B, and the purchase register without the credit note SS/CN/0032 (line 6; CGST = SGST 900.00) | 4(A)(5) has **no figure**, as before; its IGST has the flag, for that credit note's line in the GSTR-2B. Entered by hand: 46,400.00 / 9,000.00 / 9,000.00 / 0.00, together 64,400.00, and **the flag is still there** in the approval and the export. Cleared, the golden register uploaded, the other one withdrawn, drafted again: **46,400.00 / 8,100.00 / 8,100.00 / 0.00**, together 62,600.00, no flag | what the invoices come to is 1,800.00 too much. Before this rule the approver saw four amounts entered by hand, and nothing of the credit note |
 | 29 | files that come and go | the flag says: no sales register; no purchase register; no GSTR-2B; two of these; a document that awaits a ruling, for its line; a credit note that the books have with other amounts (9,000.00 for 10,000.00), for both lines; no GSTIN on record; no rule in effect (March 2026). It is not on a table that is empty for files that do not fit together or cannot be read | these have flags of their own |
 
+## Purchases in several lines (ISS-0137, added 2027-01-01, awaiting CA sign-off)
+
+The September purchases of `in-reco-2026q2`, some of them with a line for each tax rate (its README, section 7a, has the lines), with the
+golden sales register and GSTR-2B. Rules, proposed by Team 1 on 2027-01-01, and cases: `tests/scenarios/in/test_document_in_several_lines_in.py`. They
+raise Table 4(A)(5) where the lines of a purchase come to exactly what GSTR-2B has for it. Amounts of 4(A)(5) are IGST / CGST / SGST / cess.
+
+| | Uploaded | Draft | Why |
+|---|---|---|---|
+| 30 | MT-7781 in three lines: 55,000.00 (IGST 2,750.00), 1,62,500.00 (29,250.00) and 32,500.00 (13,000.00) | `expected/gstr3b_draft.json`: 46,400.00 / 8,100.00 / 8,100.00 / 0.00, all three lines cited, no flag and no note | 2,750.00 + 29,250.00 + 13,000.00 = 45,000.00, as in GSTR-2B. Before the rules IGST was **1,400.00**: 45,000.00 of credit missing, and the return did not say so |
+| 31 | every purchase and the credit note in three lines (`purchase_register_2026-09_by_rate.csv`) | the same | before the rules there was no figure, for want of the credit note. With the credit note alone in one line it was 0.00 / -900.00 / -900.00 / 0.00: 64,400.00 of credit missing, and nothing said |
+| 32 | SS/26-27/0451 in three lines, the third (13,000.00, CGST = SGST 2,600.00) dated 28 August | 46,400.00 / **-900.00 / -900.00** / 0.00, as before | only lines of September are compared: 550.00 + 5,850.00 = 6,400.00 each, 12,800.00 against 18,000.00. The match has one amount_mismatch of 5,200.00, which names August |
+| 33 | SS/26-27/0451 in no line of September. One register has it in three lines of 28 August, as in GSTR-2B, and twice more in one line of 3 October; another has the three lines of 28 August twice | 46,400.00 / **-900.00 / -900.00** / 0.00, with the note of example 12: one invoice, 18,000.00, August and October, every line cited | in which month the credit is taken is for a CA, as in example 12 |
+| 34 | its three lines of 28 August once, with SGST 2,599.99 in the third, or with the third on another register | 46,400.00 / **-900.00 / -900.00** / 0.00, without the note | no register has what GSTR-2B has. The match says that it is booked in August with other amounts |
+
 ## Judgements a CA must confirm
 
 1. 4(A)(5) claims only ITC on which the books and GSTR-2B agree exactly; the portal would
@@ -431,3 +445,4 @@ table, says why Lodgr had none, and is still there when the amounts are entered.
    because the shops of one GSTIN must not give a number twice in a financial year.
 5. **Open, not ruled here:** in which month 4(A)(5) takes the credit of an invoice that is in the books of August and in
    September's GSTR-2B (examples 12 to 15). Until a practising CA has answered, neither draft has it and September's names it.
+6. A purchase that the books have in several lines gives its credit if the lines come to what GSTR-2B has for it, to the paisa (examples 30 to 34).
