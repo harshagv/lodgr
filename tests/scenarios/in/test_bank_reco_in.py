@@ -40,7 +40,7 @@ rules, lineage and money format in tests/m2_support.py item 5):
   without an entry: that would make every line of the bank statements ``missing_in_books``.
 
 The bank statements (Team 1 rulings for ISS-0057 and ISS-0108, 2026-12-31,
-ISS-0157 and ISS-0136, 2027-01-02; golden in-reco-2026q2 README section 5).
+ISS-0157, ISS-0136 and ISS-0146, 2027-01-02; golden in-reco-2026q2 README section 5).
 The rules of tests/scenarios/au/test_ledger_vs_feed_au.py, "The bank statements", hold for India as they
 stand there: order, a line on two statements, a day that comes back to a balance it had, breaks, ``unknown``
 and "Not detectable, so not promised", with ``data.statement_findings`` under the same names, keys and
@@ -67,6 +67,9 @@ in another order; which of them it uploads, and in which order, must not change 
   ``opening_balance_per_bank`` or ``closing_balance_per_bank``, or both, are there with the value null: never
   a likely one, and not left out. Every other figure is given, as none depends on it. A day beside it of which a
   file is missing shows nothing, and neither do two days beside it that contradict each other (ISS-0157).
+- **A stray quotation mark never hides a line** (ISS-0146). A statement in which one cell has the end of a line and the date of
+  the next cannot be read: unknown, ``missing: ["document:<id>"]``, and the summary names the line on which that cell begins. It
+  may be the Narration, the Chq./Ref.No. or the Value Dt. A narration over several lines is read as before, whatever else is in it.
 - **Unknown** keeps ``missing: ["document.bank_statement"]``, has the findings that caused it and no
   ``matched``, ``mismatches`` or ``totals``. The summary names both dates (ISO) of every break, also of an ok
   run.
@@ -116,8 +119,9 @@ Where India differs:
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Iterable
-from itertools import permutations
+from itertools import cycle, permutations
 from typing import Any
 
 import pytest
@@ -1100,3 +1104,63 @@ def test_two_days_that_contradict_each_other_settle_nothing_between_them(run_sta
         august = next(name for name in order if name.startswith("aug"))
         gap = _break(("31-jul.csv", 2, "2026-07-31", "80.00"), (august, 2, "2026-08-01", after), missing)
         _assert_findings(task, files, gap, *findings)
+
+
+# -- a stray quotation mark (ISS-0146) ---------------------------------------------------------------
+
+
+def _ditto(rows: list[str], column: int, *lines: int) -> list[str]:
+    """The statement with a ditto mark in this column of these lines of the file (the header is line 1)."""
+    cells = [row.split(",") for row in rows]
+    for n in lines:
+        cells[n - 2][column] = '"'
+    return [",".join(row) for row in cells]
+
+
+def test_a_stray_quotation_mark_never_hides_a_bank_line(run_statements: Runner) -> None:
+    """Golden: in-reco-2026q2 README 5y, July 2026. Sources: CLAUDE.md non-negotiable 5; RFC 4180, section 2, items 5 to 7. A mark
+    at the start of a cell opens it, and all up to the next mark is its text. With a ditto mark on the first two lines, 1,18,000.00
+    is part of a narration: four lines are left, the run was ok, and the month opened at 6,18,000.00. The statement cannot be
+    read, and the line where the cell begins is named: for marks in the narration, in the reference (after a narration that rightly
+    takes two lines, and beside a right statement) and in the value date of two later lines, and for a name with a
+    mark before it and another name with one after it, in a file with blanks around its cells."""
+    name = JULY[0].split(",")[1]
+    two_lines = [JULY[0].replace(name, '"NEFT CR\nTUNGABHADRA BUILDERS"'), *JULY[1:]]
+    wide = [[f" {cell} " for cell in row.split(",")] for row in JULY]
+    wide[0][1], wide[1][1] = f'"{wide[0][1]}', f'{wide[1][1]}"'
+    statements = {
+        "narration.csv": _ditto(JULY, 1, 2, 3),
+        "reference.csv": _ditto(two_lines, 2, 2, 6),
+        "value-date.csv": _ditto(JULY, 3, 3, 4),
+        "name.csv": [",".join(row) for row in wide],
+        "aug.csv": AUGUST,
+    }
+    begins = {"narration.csv": 2, "reference.csv": 3, "value-date.csv": 3, "name.csv": 2}
+    orders = [["narration.csv"], ["aug.csv", "reference.csv"], ["value-date.csv"], ["name.csv"]]
+    for order, task, files in run_statements(statements, orders, _JULY_PERIOD, crlf=("name.csv",)):
+        assert task["outcome"] == "unknown", (order, task["summary"])
+        result, marked = task["result"] or {}, order[-1]
+        assert result.get("missing") == [f"document:{d}" for d, n in files.items() if n == marked], order
+        assert {"matched", "mismatches", "totals"} & set(result.get("data") or {}) == set(), order
+        assert re.search(rf"\bline {begins[marked]}\b", task["summary"]), (order, task["summary"])
+
+
+def test_a_narration_over_several_lines_is_read_as_before(run_statements: Runner) -> None:
+    """Golden: in-reco-2026q2 README 5z: section 1 exactly. Source: RFC 4180, section 2, items 6 and 7. A bank or a spreadsheet writes
+    a long narration over several lines of one cell, and there may be invoices with their dates and amounts in it, an address of
+    which parts are empty, and names in marks that are written twice. An amount in the Indian grouping falls into three pieces between commas, like the end of a line of
+    the statement; with a date on the next line it must not be taken for one. Each payment is cited on the line where it begins."""
+    texts = [
+        "NEFT CR\nINV 0712, 1,18,250.00\n07/07/2026, INV 0713, LESS 250.00",
+        "03/07/2026, ADVANCE, 1,00,000.00\n07/07/2026, REST, 45,000.00",
+        'CHQ PAID\r\n""ZZZ STEEL"" TRADERS, HOSUR,,,\r\n15/07/2026',
+        "RENT RS 30000.00\r01/07/2026, 31/07/2026",
+    ]
+    rows, lines = [], []  # the rows of the file, and the golden row on the line of the file where it begins
+    for row, text in zip(QUARTER, cycle(texts), strict=False):
+        day, _, rest = row.split(",", 2)
+        rows.append(f'{day},"{text}",{rest}')
+        lines += [row, *[""] * (len(text.splitlines()) - 1)]
+    ((order, task, files),) = run_statements({"quarter.csv": rows}, crlf=("quarter.csv",))
+    _assert_golden((order, task, files), {"quarter.csv": lines})
+    _assert_findings(task, files)

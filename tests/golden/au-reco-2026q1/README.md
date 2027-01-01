@@ -386,6 +386,21 @@ Rulings and reasons:
   balances that were null are given now, all of them right, and 14 right ones are null. Of the 20,000 with a file missing 86 that were ok are
   unknown, with the gap named.
 
+## ISS-0146 variants (added 2027-01-02, awaiting CPA sign-off)
+
+`checked_by` stays null for these too. The golden statement with quotation marks in its descriptions; the Xero organisation is unchanged.
+Lines are those of the file, the header is line 1.
+
+| Variant | Statement | Expected |
+|---|---|---|
+| (bn) a stray mark | July, each alone: (1) the mark `"` as the description of lines 2 and 3; (2) no balances, the mark on lines 3 and 4; (3) dates of one digit, a mark before the description of line 2 and after that of line 5 | **unknown**, the document is named, and its line **2**, **3** and **2**. Before, all ok: (1) +5,500.00 is in the description, and -1,320.00 24,180.00 stands beside 1 July: opening 24,180.00 + 1,320.00 = 25,500.00, net 3,938.00 - 5,500.00 = -1,562.00. (2) -1,320.00 is gone: net 5,258.00, and only `balance_not_stated`. (3) one line, -22.00 23,938.00: opening 23,960.00 |
+| (bo) a description over several lines | the quarter, each description of two or three lines with commas, dates and amounts, and marks written twice | the golden result, each line cited where it begins; no finding |
+
+Ruling and reason: a description over several lines has a piece of a name, an address or a reference on each of them (reports of such exports, read 2027-01-02:
+https://github.com/moneymanagerex/moneymanagerex/issues/1643, https://bugs.kde.org/show_bug.cgi?id=261084). Three columns of amounts, a line break and a date are only
+there when the end of one line of the statement and the beginning of the next have come into the cell. The run then asks for the file again, and not for
+payments that the bank has.
+
 ## ISS-0121 variants (added 2027-01-01)
 
 Rules and cases: `tests/scenarios/test_reconciled_without_a_file.py`. No figure of this dataset is another one.

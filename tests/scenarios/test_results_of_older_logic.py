@@ -514,6 +514,8 @@ RULED_CHANGES: dict[str, dict[str, int]] = {
     "balance-beside-a-missing-statement": {"bank": 5, "ledger_vs_feed": 8},
     # ISS-0136: no balance that a row of the day's own file contradicts, and both where rows stand at both ends of a day.
     "rows-of-a-day-against-another-file": {"bank": 5, "ledger_vs_feed": 8},
+    # ISS-0146: no run on a statement with lines hidden in a cell.
+    "lines-hidden-by-a-stray-mark": {"bank": 5, "ledger_vs_feed": 8},
 }
 
 

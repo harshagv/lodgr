@@ -65,8 +65,8 @@ golden au-reco-2026q1 README "ISS-0016 variants"):
   converted and never labelled AUD when the account is not in AUD.
 
 The bank statements (Team 1 rulings for ISS-0056, 2026-12-22, ISS-0058, 2026-12-25, ISS-0061,
-2026-12-26, ISS-0091 and ISS-0093, 2026-12-30, ISS-0107, 2026-12-31, ISS-0157 and
-ISS-0136, 2027-01-02; golden au-reco-2026q1 README, the "variants" of each). The lines of all
+2026-12-26, ISS-0091 and ISS-0093, 2026-12-30, ISS-0107, 2026-12-31, ISS-0157, ISS-0136
+and ISS-0146, 2027-01-02; golden au-reco-2026q1 README, the "variants" of each). The lines of all
 the client's statements must form **one run** of one account: each stated Balance is the stated balance before it
 plus the lines between them.
 
@@ -157,6 +157,25 @@ plus the lines between them.
     every copy, so a copy saved without the rows, or listed from the other end, is still a copy (``repeated_lines``).
   - A row of 0.00 with a blank Balance says nothing. A row with neither an amount nor a Balance makes the
     statement unreadable, as before: it may be a payment whose amount is lost.
+- **A stray quotation mark never hides a line** (ruling for ISS-0146, 2027-01-02; README "ISS-0146 variants"; the rule of
+  tests/scenarios/in/test_register_quotes_in.py, for a file that has no document types). A mark at the start of a cell opens it,
+  and all up to the next mark is its text, commas and line breaks too (RFC 4180, section 2, items 5 to 7). So a ditto mark on two lines, or a name
+  with one mark before it, makes one description of the lines between. What is left has the right number of columns, and its
+  balances run on if the first line of the file is among the hidden ones, or if they are blank.
+
+  - **A statement cannot be read** if in one cell, of whatever column, a line of the statement ends and the next one begins: money out,
+    money in and balance between commas, directly after them a line break (a line feed, a carriage return or both), and
+    then a date that the layout reads. Each of the three is blank or an amount as it stands in such a cell: without a comma,
+    without a needless nought at its start (``0.50``, never ``000.00``), with a minus only if it is the balance. One of them at
+    least is there, and money out and money in are not both there unless one is nil. Blanks around any of it do not matter.
+  - The run is then ``unknown`` with ``missing: ["document:<id>"]``, also beside other statements, and the summary names the
+    line on which the cell begins (``line 2``; the header is line 1). Intake calls the file a bank statement all the
+    same. Nothing is repaired: which marks are text would be a guess.
+  - **Read as before:** a description over as many lines as it needs, with commas, dates and amounts in it, also one like ``1,18,250.00`` or
+    ``1,00,000.00`` at the end of a line and a date at the start of the next, an address with empty parts (``PERTH,,,``), and
+    marks that are written twice.
+  - Not noticed: a hidden line beside which a mark stands in the place of a date, an amount or a balance. That takes four marks
+    or more (counted in the README of in-reco-2026q2, below 5z).
 - **``data.statement_findings``** says what was found, as ``{finding, lineage, suggested_fix, ...}``
   (``suggested_fix`` non-empty; the list is empty or absent when there is nothing to say):
 
@@ -217,6 +236,7 @@ statement: whether the bank has the line at all comes before how to code it.
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable, Iterable
 from decimal import Decimal
 from itertools import permutations
@@ -2793,6 +2813,57 @@ def test_two_days_that_contradict_each_other_settle_nothing_between_them(
     assert _findings(ends, its_files) == findings("31-jul.csv", "1-aug.csv", "2026-07-31", "2026-08-01")
     _assert_unknown(begins)
     assert _findings(begins, files) == findings("1-jul.csv", "2-jul.csv", "2026-07-01", "2026-07-02")
+
+
+# -- ISS-0146 variants: a stray quotation mark ------------------------------------------------------
+
+
+def test_a_stray_quotation_mark_never_hides_a_bank_line(run_orders: Callable[..., list[Ordered]]) -> None:
+    """Golden: au-reco-2026q1 README "ISS-0146 variants" (bn), July; each file alone, for a client of its own. Sources: CLAUDE.md
+    non-negotiable 5; RFC 4180, section 2, items 5 to 7. With a ditto mark for the description of the first two lines the 5,500.00
+    of 1 July is part of a description, and the month opened at 25,500.00. With one on two later lines of a statement
+    without balances 1,320.00 is gone and nothing shows it. And a name with a mark before it and another one with a mark after it,
+    with dates of one digit. The statement cannot be read, and the line where the cell begins is named."""
+    cells = [row.split(",") for row in JULY]
+    short = [[f"{int(day[:2])}/7/2026", *rest] for day, *rest in cells]
+
+    def marked(rows: list[list[str]], texts: dict[int, str]) -> list[str]:
+        return [
+            ",".join([day, texts.get(n, text), *rest]) for n, (day, text, *rest) in enumerate(rows, start=2)
+        ]
+
+    statements = {
+        "first.csv": marked(cells, {2: '"', 3: '"'}),
+        "no-balances.csv": [_blank(row) for row in marked(cells, {3: '"', 4: '"'})],
+        "name.csv": marked(short, {2: f'"{cells[0][1]}', 5: f'{cells[3][1]}"'}),
+    }
+    begins = {"first.csv": 2, "no-balances.csv": 3, "name.csv": 2}
+    for (name,), task, files in run_orders(statements, [[name] for name in statements]):
+        assert task["outcome"] == "unknown", (name, task["summary"])
+        result = task["result"] or {}
+        assert result.get("missing") == [f"document:{next(iter(files))}"], name
+        assert {"matched", "mismatches", "totals"} & set(result.get("data") or {}) == set(), name
+        assert re.search(rf"\bline {begins[name]}\b", task["summary"]), (name, task["summary"])
+
+
+def test_a_description_over_several_lines_is_read_as_before(run_statements: Runner) -> None:
+    """Golden: au-reco-2026q1 README "ISS-0146 variants" (bo): the golden result. Source: RFC 4180, section 2, items 6 and 7. A
+    bank writes a long description over several lines of one cell, and there may be dates, amounts and commas in it, and names
+    in marks that are written twice. Each line is cited where it begins in the file."""
+    texts = [
+        "PAYMENT FROM MARRI HOMES\nCONTRACT, 1,320,250.00\n01/07/2026, PART 3",
+        'TIMBER ""MERCHANTS"", PERTH,,,\r\n08/07/2026',
+        "INV 7, 1320.00\r8/7/2026, INV 8, 1,00,000.00\n09/07/2026, THANK YOU",
+    ]
+    rows, lines = [], []  # the rows of the file, and the golden row on the line of the file where it begins
+    for n, row in enumerate(QUARTER):
+        text = texts[n % len(texts)]
+        day, _, rest = row.split(",", 2)
+        rows.append(f'{day},"{text}",{rest}')
+        lines += [row, *[""] * (len(text.splitlines()) - 1)]
+    task, files = run_statements({"quarter.csv": rows})
+    _assert_golden(task, files, {"quarter.csv": lines})
+    assert _findings(task, files) == []
 
 
 # -- ISS-0055 variants -----------------------------------------------------------------------------

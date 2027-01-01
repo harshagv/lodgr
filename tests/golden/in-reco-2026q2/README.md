@@ -274,6 +274,8 @@ Rows added (date, signed amount, Closing Balance):
 | | (3) and a file of 10 July +100.00 1,500.00; 20 July -500.00 1,000.00, +500.00 1,500.00; 21 July -500.00 1,000.00 | it has the two lines and shows their order, and that the row is the balance after the -500.00 of 21 July: **1,400.00** and **1,500.00**, net **100.00**, three lines set aside |
 | | (4) 6 July +500.00 2,800.00, -500.00 2,300.00, then a row of 6 July, 2,300.00; 10 July, after a row of 8 July, 2,800.00: -500.00 2,300.00, +500.00 2,800.00 | 6 July ends with 2,300.00, by its own row; from there the lines of 10 July end with 2,300.00, after their own row with 2,800.00. Opening **2,300.00**, closing **null**, net **0.00** |
 | | (5) (1) with a row of 1,500.00 between the two lines in place of the one after them | the row may only repeat the balance of the line above it, in a file that is listed newest first: **1,400.00** and **1,500.00**, no finding |
+| 5y a stray quotation mark | July with the mark `"` in place of a cell on two lines: (1) the Narration of lines 2 and 3; (2) the Chq./Ref.No. of the first and the last line, after a narration that takes the lines 2 and 3 of the file, and August; (3) the Value Dt of lines 3 and 4; (4) CRLF and blanks around each cell, a mark before the name of line 2 and after the name of line 3 | **unknown**, that document named, and its line **2**, **3**, **3** and **2**. Before: (1) and (4) ok: +1,18,000.00 is in the narration and -45,000.00 5,73,000.00 stands beside 3 July, so opening 5,73,000.00 + 45,000.00 = 6,18,000.00, net 19,989.50 - 1,18,000.00 = -98,010.50. (2) ok: one line, -590.00 5,19,989.50; opening 5,20,579.50. (3) unknown, but for a missing statement: 6,18,000.00 against 5,43,000.00 + 30,000.00 = 5,73,000.00 |
+| 5z a narration over several lines | the quarter, CRLF, each Narration of two or three lines with commas, dates, amounts such as 1,18,250.00 and 1,00,000.00 at the end of a line, and marks written twice | section 1 exactly, each line cited where it begins; no finding |
 
 5p-5t follow the user's decision of 2026-12-31 on ISS-0108: the balance rows of a one-day statement say which way
 it runs. 5q is Team 1's ruling: what may be the balance of another time settles nothing.
@@ -284,6 +286,9 @@ and 5w closed at 80.00: the day before was believed.
 5x was added on 2027-01-02 (ISS-0136, Team 1's ruling). Before, (1) and (2) closed at 1,500.00 and 1,570.00 and (4) at 2,300.00, without a
 finding. Counted by Team 1 in 20,000 made-up accounts of files of one day, half of their closing rows of a later time: 18 of 30,638 right balances
 (0.06 %) are null now, and with a file missing 16 of 26,431, and 2 of 3 wrong ones. None had amounts to the cent.
+
+5y and 5z were added on 2027-01-02 (ISS-0146, Team 1's ruling). In 3.2 million made-up statements with two to five marks in any cells, each line that was hidden
+without the file being unreadable anyway was noticed, except where a mark also stood in the place of a date, an amount or a balance, which takes four marks.
 
 For a CA to confirm: that a run with a break beside the period is still a result (5i), with the finding, and
 not refused.
