@@ -119,7 +119,7 @@ Table 4(A)(5) takes the credit is as open as above.
     hand, for a date that is right and for a return that is filed already. An entry with other amounts says the same of date and amounts.
     It is not said where the right date would not help: of an invoice of 28 August in September's GSTR-2B (rule 2's own case). The finding
     and the note speak of all their documents at once. They say it if it goes for one of them, and for which ones it goes.
-    A date whose day and month are exchanged (ISS-0145, a proposal) is one such date, and nothing here looks for the reason.
+    A date whose day and month are exchanged (ISS-0145) is one such date, and nothing here looks for the reason.
 12. **Debit notes** are like invoices. **A credit note** is not named: nothing is missing, as it lowers the credit, and the month whose GSTR-2B
     has it says so and has no figure until it is settled (ISS-0104). Its entry in the month of the books says which month that is and
     that its match says what to do. It does not say to ask the supplier to report it, nor to enter anything by hand here.
@@ -884,8 +884,8 @@ def test_the_day_of_booking_in_the_books_is_to_be_corrected(harness: Harness) ->
 
 
 def test_an_invoice_in_several_lines_that_is_booked_a_month_late_is_named(harness: Harness) -> None:
-    """**Waits for ISS-0137,** a proposal of 2027-01-01 that the user has not decided on. It is in no list of failing tests, and goes if they
-    say no. Source: rule 7, "the document by rule 2", with what ISS-0137 adds to rule 2. SS/26-27/0451 is in August's GSTR-2B with 1,00,000.00 and
+    """**Needs ISS-0137 as well,** the rule on a purchase in several lines, and has no other reason to fail once the cases above pass.
+    Source: rule 7, "the document by rule 2", with what ISS-0137 adds to rule 2. SS/26-27/0451 is in August's GSTR-2B with 1,00,000.00 and
     9,000.00 + 9,000.00. September's books have it under 3 September in three lines, for goods at 5, 18 and 40 %: 22,000.00 + 65,000.00 +
     13,000.00, with 550.00 + 5,850.00 + 2,600.00 of CGST and of SGST. It is named once, with its credit of 18,000.00 and all its lines."""
     one = ROWS[0].replace("05-09-2026", DAY_OF_BOOKING)
