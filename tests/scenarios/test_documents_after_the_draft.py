@@ -67,7 +67,6 @@ from typing import Any
 
 import pytest
 
-from app.agents import AGENTS
 from app.orchestrator import Orchestrator
 from tests.acceptance_support import Harness, upgraded_from_before_later_documents
 from tests.m2_support import document_bytes
@@ -102,6 +101,7 @@ from tests.m3_support import (
     take_step,
     task_as,
     upload_as,
+    while_it_reads,
     withdraw_ok,
 )
 
@@ -295,36 +295,6 @@ def test_a_bas_lists_only_files_nobody_can_read(harness: Harness) -> None:
     assert _listed(ret) == [ids["letter.csv"], waiting]
 
 
-def _while_it_reads(act: Callable[[], object]) -> dict[str, Any]:
-    """The registered agents, with ``act`` done once, when the draft is given the content of its first file
-    (``app.tenant_data.TenantReader``, the only way an agent has to it): somebody uploads while the draft runs."""
-    real = AGENTS["returns_prep"]
-    waiting = [act]
-
-    class Reader:
-        def __init__(self, data: Any) -> None:
-            self._data = data
-
-        def __getattr__(self, name: str) -> Any:
-            return getattr(self._data, name)
-
-        def document_content(self, *args: Any) -> Any:
-            content = self._data.document_content(*args)
-            while waiting:
-                waiting.pop()()
-            return content
-
-    class Interrupted:
-        info = real.info
-
-        def handle(self, ctx: Any, payload: Any) -> Any:
-            result = real.handle(replace(ctx, data=Reader(ctx.data)), payload)
-            assert waiting == [], "the draft read no file"
-            return result
-
-    return {**AGENTS, "returns_prep": Interrupted()}
-
-
 def test_a_file_is_read_or_flagged_or_listed_and_never_two_of_these(harness: Harness) -> None:
     """Golden: in-gstr3b-2026-09 README "Files that do not fit" 27. Source: rule 2. Three drafts, with files uploaded at every point.
     First between the request and the run: Peenya's register, which Intake has looked at, is read; a letter, which it has not, is flagged and
@@ -374,7 +344,7 @@ def test_a_file_is_read_or_flagged_or_listed_and_never_two_of_these(harness: Har
         intake()
         upload("another letter.csv")
 
-    ret = draft(before=lambda: None, agents=_while_it_reads(two_more))
+    ret = draft(before=lambda: None, agents=while_it_reads("returns_prep", two_more))
     read = _amounts(ret, "4(A)(5)")[0]
     assert read in ("45000.00", "46400.00")
     second, other = september.ids["books-2.csv"], september.ids["another letter.csv"]

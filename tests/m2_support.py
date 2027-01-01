@@ -136,6 +136,10 @@ Interfaces (defined by Team 1 for M2; Team 3 builds them):
    ``category``, ``amount``, ``lineage`` and ``suggested_fix`` (non-empty text for the preparer; it
    proposes, never posts). Kind-specific fields and categories are in the scenario modules.
 
+   **Files that were not read** (ISS-0121; rules and cases in tests/scenarios/test_reconciled_without_a_file.py): ``data`` also has
+   ``unread_documents``, the client's uploads that Lodgr does not recognise or this run could not read, also when the run is ``unknown``;
+   an empty list when there are none. The summary says how many they are and what to do. No figure, category or outcome depends on it.
+
    **Money:** every amount is a string with exactly two decimals (``^-?\\d+\\.\\d{2}$``), computed
    with Decimal, compared exactly. Signed bank amounts: + money into the account, - money out.
 
@@ -144,8 +148,8 @@ Interfaces (defined by Team 1 for M2; Team 3 builds them):
    "locator"}`` for connector data. Locators: ``line:<n>`` for CSV (1-based physical line, the
    header is line 1); ``voucher:<n>`` for Tally XML (1-based position of the ``VOUCHER`` element in
    the file); an RFC 6901 JSON Pointer for GSTR-2B (``/data/docdata/b2b/0/inv/1``); ``file`` for a
-   whole file (only in the two red flags of a return that are about files: tests/scenarios/test_documents_not_read.py,
-   tests/scenarios/in/test_documents_that_do_not_fit_in.py); for Xero,
+   whole file (only in ``unread_documents`` and in the two red flags of a return that are about files:
+   tests/scenarios/test_documents_not_read.py, tests/scenarios/in/test_documents_that_do_not_fit_in.py); for Xero,
    ``StatementLines/<StatementLineID>``, ``BankTransactions/<BankTransactionID>`` or
    ``BankTransactions/<id>/LineItems/<index>``. Every source line in scope appears exactly once.
    (``bank`` and ``ledger_vs_feed``: a bank statement line repeated on a later upload is cited in

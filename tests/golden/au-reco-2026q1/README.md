@@ -344,6 +344,13 @@ Rulings and reasons (the full contract is in the test modules' docstrings, India
   may be the balance of another time.
 - **A row with nothing in it stays unreadable**, as before: it may be a payment whose amount is lost.
 
+## ISS-0121 variants (added 2027-01-01)
+
+Rules and cases: `tests/scenarios/test_reconciled_without_a_file.py`. No figure of this dataset is another one.
+
+- A letter beside the golden statement: the reconciliation above, and it names the letter as a file that was not read.
+- The golden statement with `275O.OO` for `2750.00` in line 7, uploaded twice: unknown, as before, and the list has both uploads.
+
 ## ISS-0055 variants (added 2026-12-22, awaiting CPA sign-off)
 
 Feed lines of 25 September with no transaction and no statement line, added to `sim/xero.json` in the

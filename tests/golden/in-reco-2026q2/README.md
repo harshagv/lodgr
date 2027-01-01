@@ -416,6 +416,29 @@ For a CA to confirm: that an invoice whose lines come to exactly what GSTR-2B ha
 GSTR-2B, so that both ways are right (L/07 and L/16); and whether a paisa may lie between the books and GSTR-2B, where a program rounds the tax of
 each line (L/25). GSTN's tool leaves that to the taxpayer, from 0 to 10 for each tax (question 25 of its manual). Lodgr allows nothing.
 
+## 8. A file that was not read (ISS-0121, added 2027-01-01)
+
+The rules are in `tests/scenarios/test_reconciled_without_a_file.py`. A reconciliation that Lodgr makes without one of the client's files is
+what the other files give. That is no error, as nobody can tell what is in the file; but until ISS-0121 the result said nothing of it. Each example
+changes one of the files above, and its figures follow from sections 1 and 2.
+
+**8a, bank, July 2026** (1 to 31 July; opening 5,00,000.00). The bank moves +1,18,000.00, -45,000.00, -30,000.00, -22,420.50 and -590.00, and v2 to
+v5 are all of it but the charges of 590.00.
+
+| The second file | Closing balance | Bank net | Books net | `missing_in_books` | Unexplained |
+|---|---|---|---|---|---|
+| none: one statement, one export | 5,19,989.50 | 19,989.50 | 20,579.50 | -590.00 | 0.00 |
+| the charges (statement line 6), with a column "Branch" | **5,20,579.50** | 20,579.50 | 20,579.50 | nothing | 0.00 |
+| v4 and v5, and the file ends in the middle | 5,19,989.50 | 19,989.50 | 1,18,000.00 - 45,000.00 = **73,000.00** | -590.00, **-30,000.00, -22,420.50** | 19,989.50 - (73,000.00 - 53,010.50) = 0.00 |
+
+**8b, GSTR-2B, September 2026.** Register lines 5, 7 and 8 are in a second file, with a column "Cancelled". Eligible is 18,000.00 + 45,000.00 - 1,800.00 =
+**61,200.00**, without the 1,400.00 of YD/26/3344. That invoice and MT-7802 (10,800.00, in GSTR-2B under the GSTIN of Karnataka) are
+`missing_in_register` beside VL/889 (1,440.00), though both are booked.
+
+**8c, letters for zeros.** One amount of a file that Lodgr recognises: 618000.00 of July's statement (line 2), 35400.00 of September's (line 3), 45000.00 of
+v3 on the bank's ledger, 250000.00 or 40000.00 of the register (lines 3 and 8), 250000 of `b2b/1/inv/0`. The run is unknown, as before, and now has the
+list of all the files that it could not read.
+
 ## Expected outputs
 
 - `expected/classification.json`: doc_type and format Intake must give each document.

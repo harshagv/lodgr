@@ -353,13 +353,14 @@ Interfaces (defined by Team 1 for M3; Team 3 builds them)
 from __future__ import annotations
 
 import contextlib
+import csv
 import hashlib
 import io
 import json
 import os
 import re
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 from unittest import mock
@@ -830,6 +831,37 @@ def during(agent: str, act: Callable[[], object]) -> dict[str, Any]:
     return {**AGENTS, agent: Interrupted()}
 
 
+def while_it_reads(agent: str, act: Callable[[], object]) -> dict[str, Any]:
+    """The registered agents, with ``act`` done once, when ``agent`` is given the content of its first file
+    (``app.tenant_data.TenantReader``, the only way an agent has to it): somebody uploads, or Intake works, while the task
+    runs."""
+    real = AGENTS[agent]
+    waiting = [act]
+
+    class Reader:
+        def __init__(self, data: Any) -> None:
+            self._data = data
+
+        def __getattr__(self, name: str) -> Any:
+            return getattr(self._data, name)
+
+        def document_content(self, *args: Any) -> Any:
+            content = self._data.document_content(*args)
+            while waiting:
+                waiting.pop()()
+            return content
+
+    class Interrupted:
+        info = real.info
+
+        def handle(self, ctx: Any, payload: Any) -> Any:
+            result = real.handle(replace(ctx, data=Reader(ctx.data)), payload)
+            assert waiting == [], f"{agent} read no file"
+            return result
+
+    return {**AGENTS, agent: Interrupted()}
+
+
 # -- the next step of a return in each state --------------------------------------------------------
 
 UNKNOWN_ID = "0" * 32
@@ -953,6 +985,30 @@ def export_again(h: Harness, firm: Firm, return_id: str) -> None:
             201,
             "export again",
         )
+
+
+# -- files that Lodgr cannot read -----------------------------------------------------------------
+
+# A letter among the uploads. None of these words, its name's included, may be in what Lodgr says of it.
+LETTER_NAME = "Letter from ZZZ Kaveri Rao ZZZPK1234Q.csv"
+LETTER = b"Dear Sir\nplease find the invoices of ZZZ Bhadra Interiors, PAN ZZZPK1234Q\n"
+
+
+def words_of_the_letter(said: Any) -> list[str]:
+    text = json.dumps(said, ensure_ascii=False)
+    return [x for x in ("ZZZPK1234Q", "Kaveri", "Bhadra", "Letter", ".csv", "Dear") if x in text]
+
+
+def with_a_column_more(raw: bytes, column: str = "Cancelled") -> bytes:
+    """A CSV that Lodgr does not recognise any more, though nobody can see why from its lines."""
+    header, *rows = csv.reader(io.StringIO(raw.decode()))
+    return "".join(",".join(r) + "\n" for r in ([*header, column], *([*r, "no"] for r in rows))).encode()
+
+
+def books_in_two() -> tuple[bytes, bytes]:
+    """The golden purchase register in two files: lines 2, 3, 4 and 6, and lines 5, 7 and 8."""
+    lines = in_document(PURCHASE_REGISTER).splitlines(keepends=True)
+    return b"".join(lines[i] for i in (0, 1, 2, 3, 5)), b"".join(lines[i] for i in (0, 4, 6, 7))
 
 
 # -- drafts while documents come and go -----------------------------------------------------------

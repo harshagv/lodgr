@@ -52,14 +52,12 @@ Rules (Team 1, 2026-12-31)
    The firm then uploads the same file once more: it is recognised, and the old upload no longer counts (rule 1), so nobody has
    to withdraw it. ``document.received`` with the old document's id does the same without an upload.
 
-NOT COVERED: a match on its own (``reconcile.requested``) says nothing of such files: the decision is about the return. A recognised
-file that belongs to another client.
+A match on its own (``reconcile.requested``) has no flag, as nobody signs it. It names such files in its result: rules and cases in
+tests/scenarios/test_reconciled_without_a_file.py (ISS-0121). NOT COVERED: a recognised file that belongs to another client.
 """
 
 from __future__ import annotations
 
-import csv
-import io
 import json
 import shutil
 from collections.abc import Callable
@@ -78,11 +76,14 @@ from tests.m3_support import (
     GSTR2B,
     IN_DATASET,
     IN_DOCS,
+    LETTER,
+    LETTER_NAME,
     PEOPLE_AU,
     PEOPLE_IN,
     PURCHASE_REGISTER,
     SALES_REGISTER,
     Firm,
+    books_in_two,
     bring_to,
     but_later,
     draft_payload,
@@ -104,17 +105,16 @@ from tests.m3_support import (
     take_step,
     task_as,
     upload_as,
+    with_a_column_more,
     withdraw_ok,
     withdrawn_ids,
+    words_of_the_letter,
 )
 
 CODE = "document_not_read"
 FORMS = {"in": ("GSTR-3B", "2026-09-01", "2026-09-30"), "au": ("BAS", "2026-07-01", "2026-09-30")}
 FIRST = {"in": "3.1(a).taxable_value", "au": "G1"}
 DRAFTS = {"in": (IN_DATASET, "gstr3b_draft.json"), "au": (AU_DATASET, "bas_draft.json")}
-PAN = "ZZZPK1234Q"
-LETTER_NAME = f"Letter from ZZZ Kaveri Rao {PAN}.csv"
-LETTER = f"Dear Sir\nplease find the invoices of ZZZ Bhadra Interiors, PAN {PAN}\n".encode()
 
 
 def _amounts(ret: dict[str, Any]) -> dict[str, str | None]:
@@ -172,17 +172,6 @@ def _golden_files() -> dict[str, bytes]:
     return {name: in_document(name) for name in IN_DOCS}
 
 
-def _with_a_column_more(raw: bytes) -> bytes:
-    header, *rows = csv.reader(io.StringIO(raw.decode()))
-    return "".join(",".join(r) + "\n" for r in ([*header, "Cancelled"], *([*r, "no"] for r in rows))).encode()
-
-
-def _books_in_two() -> tuple[bytes, bytes]:
-    """The golden purchase register in two files: lines 2, 3, 4 and 6, and lines 5, 7 and 8."""
-    lines = in_document(PURCHASE_REGISTER).splitlines(keepends=True)
-    return b"".join(lines[i] for i in (0, 1, 2, 3, 5)), b"".join(lines[i] for i in (0, 4, 6, 7))
-
-
 @pytest.mark.parametrize("jurisdiction", ["in", "au"])
 def test_unknown_file_is_a_red_flag_the_approver_acknowledges(
     harness_factory: Callable[..., Harness], start_simulator: Callable[..., str], jurisdiction: str
@@ -210,8 +199,7 @@ def test_unknown_file_is_a_red_flag_the_approver_acknowledges(
     assert flagged["version"] != before["version"]
     for key in ("outcome", "missing", "notes"):
         assert flagged[key] == before[key]
-    said = json.dumps([flagged, drafts.task["result"]], ensure_ascii=False)
-    assert [word for word in (PAN, "Kaveri", "Bhadra", "Letter", ".csv", "Dear") if word in said] == []
+    assert words_of_the_letter([flagged, drafts.task["result"]]) == []
 
     drafts.withdraw(letter)
     assert (withdrawn_ids(drafts.now()), withdrawn_ids(task_as(drafts.h, drafts.firm.preparer, drafts.task["id"]))) == ([], [])  # fmt: skip
@@ -255,14 +243,14 @@ def test_purchases_in_a_file_lodgr_cannot_read_are_not_missing_in_silence(harnes
     second (YD/26/3344 with IGST 1,400.00, MT-7802, HF-2026-118) has a column "Cancelled". Table 4(A)(5) has IGST 45,000.00 in
     place of 46,400.00, as before: the flag changes no figure, but now it says that a file is not in the return. Without
     the flag nothing did."""
-    first, second = _books_in_two()
+    first, second = books_in_two()
     files = {
         SALES_REGISTER: in_document(SALES_REGISTER),
         GSTR2B: in_document(GSTR2B),
         "books-1.csv": first,
     }
     drafts = _india(harness, files)
-    unread = drafts.upload("books-2.csv", _with_a_column_more(second))
+    unread = drafts.upload("books-2.csv", with_a_column_more(second))
     ret = drafts.draft([unread])
     assert _amounts(ret) == _golden_amounts("in") | {"4(A)(5).integrated_tax": "45000.00"}
     assert (ret["outcome"], ret["missing"]) == ("ok", [])
@@ -276,7 +264,7 @@ def test_flag_stands_on_a_figure_that_is_unknown_or_set_by_hand(harness: Harness
     so Table 3.1 has no figure, and the flag is on the first one all the same. It is there beside ``untraced`` when the
     amount was entered by hand, and alone again when that is cleared. With the register as it should be the figure is
     computed, and the flag is beside ``differs_from_computation`` when it is changed, and there still when it is not."""
-    files = _golden_files() | {SALES_REGISTER: _with_a_column_more(in_document(SALES_REGISTER))}
+    files = _golden_files() | {SALES_REGISTER: with_a_column_more(in_document(SALES_REGISTER))}
     firm = seed_firm(harness, IN_DATASET, PEOPLE_IN)
     ids = put_documents(harness, firm, files)
     drafts = Drafts(harness, firm, "in")
@@ -341,7 +329,7 @@ def test_file_intake_has_not_looked_at_yet_is_flagged_too(harness: Harness) -> N
     """Golden: in-gstr3b-2026-09 README "Files that do not fit" 7. Source: rule 1a; CLAUDE.md non-negotiable 5. The second part of
     the purchases is uploaded and the return is drafted before Intake has run: IGST 45,000.00, and the flag names the
     file, whose ``doc_type`` is null. Once Intake has run, a new draft has the golden figures and no flag."""
-    first, second = _books_in_two()
+    first, second = books_in_two()
     drafts = _india(
         harness,
         {SALES_REGISTER: in_document(SALES_REGISTER), GSTR2B: in_document(GSTR2B), "books-1.csv": first},
