@@ -20,7 +20,7 @@ unreadable here rather than partly counted. The columns of the purchase register
 **Matched or set aside** (ISS-0013). B2B invoices, credit notes and debit notes (``b2b``, ``cdnr``) are
 read in full for the match. Reverse-charge documents (``rev`` "Y" there), amendments, ISD credits and
 imports of goods await a practising CA's ruling: they come back as :class:`SetAside`, with only what names
-them, so no figure of theirs exists that could reach a total. ``rev`` has to say Y or N (in any case,
+them and their date, so no figure of theirs exists that could reach a total. ``rev`` has to say Y or N (in any case,
 spaces around it ignored). Without that, whether a document is ordinary ITC is not known, and the statement
 is unreadable: taking it for N would claim credit on a guess, and for Y would report a reverse charge that
 the statement does not state.
@@ -46,6 +46,7 @@ from app.reconcile.register_totals import Totals
 from app.reconcile.shared import CENT, Lineage, document_ref, line_locator, read_amount, to_cents
 from app.storable import unsendable
 
+Month = tuple[int, int]  # the year and the month in it
 DocumentType = Literal["invoice", "credit_note", "debit_note"]
 SetAsideReason = Literal["reverse_charge", "amendment", "isd", "import_of_goods"]
 TAX_HEADS = ("igst", "cgst", "sgst", "cess")
@@ -73,6 +74,7 @@ class Section:
     number: str  # the key of the document number
     type: DocumentType | Literal["note", "any"]  # note: ``typ`` says which; any: the register has none for it
     set_aside: SetAsideReason | None = None  # None: matched, unless ``rev`` says reverse charge
+    date: str = "dt"  # the key of the document's date
 
 
 SECTIONS = (
@@ -80,9 +82,9 @@ SECTIONS = (
     Section("cdnr", "nt", "ntnum", "note"),
     Section("b2ba", "inv", "inum", "invoice", set_aside="amendment"),
     Section("cdnra", "nt", "ntnum", "note", set_aside="amendment"),
-    Section("isd", "doclist", "docnum", "any", set_aside="isd"),
-    Section("impg", None, "boenum", "any", set_aside="import_of_goods"),
-    Section("impgsez", "boe", "boenum", "any", set_aside="import_of_goods"),
+    Section("isd", "doclist", "docnum", "any", set_aside="isd", date="docdt"),
+    Section("impg", None, "boenum", "any", set_aside="import_of_goods", date="boedt"),
+    Section("impgsez", "boe", "boenum", "any", set_aside="import_of_goods", date="boedt"),
 )
 
 
@@ -166,6 +168,7 @@ class SetAside(Numbered):
     types: tuple[DocumentType, ...]  # what the register can book it as; every type when it has none for it
     document_id: str
     locator: str
+    date: date | None  # None: the statement does not have one that can be read
 
     def lineage(self) -> Lineage:
         return document_ref(self.document_id, self.locator)
@@ -417,6 +420,15 @@ def _tax_document(
     )
 
 
+def _date_if_readable(item: dict[str, Any], key: str) -> date | None:
+    """The date of a document that is set aside. Nothing but advice depends on it (app/reconcile/other_months.py), so without
+    one the statement is read all the same."""
+    try:
+        return parse_dmy(item.get(key), key)
+    except UnreadableDocument:
+        return None
+
+
 def _reverse_charge(item: dict[str, Any], where: str) -> bool:
     rev = item.get("rev")
     flag = rev.strip().upper() if isinstance(rev, str) else ""
@@ -449,6 +461,7 @@ def _section_items(docdata: dict[str, Any], section: Section) -> Iterator[tuple[
 class StatementDocuments:
     """The documents of a GSTR-2B, each on exactly one side, in statement order (section by section)."""
 
+    month: Month
     to_match: list[TaxDocument]
     set_aside: list[SetAside]
 
@@ -459,7 +472,7 @@ def gstr2b_documents(statement: Gstr2b, document_id: str) -> StatementDocuments:
     read = {section.name for section in SECTIONS}
     if any(value not in EMPTY for name, value in statement.docdata.items() if name not in read):
         raise UnreadableDocument("/data/docdata: has a section that Lodgr does not read")
-    found = StatementDocuments([], [])
+    found = StatementDocuments((statement.year, statement.month), [], [])
     for section in SECTIONS:
         for item, gstin, where in _section_items(statement.docdata, section):
             if not isinstance(item, dict):
@@ -473,7 +486,8 @@ def gstr2b_documents(statement: Gstr2b, document_id: str) -> StatementDocuments:
                     continue
                 reason = "reverse_charge"
             number = _document_number(item, section.number, where)
+            day = _date_if_readable(item, section.date)
             found.set_aside.append(
-                SetAside(reason, section.name, number, gstin, types, document_id, locator=where)
+                SetAside(reason, section.name, number, gstin, types, document_id, where, day)
             )
     return found

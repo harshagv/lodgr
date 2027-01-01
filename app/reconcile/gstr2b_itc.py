@@ -41,10 +41,12 @@ reduce the ITC and is not matched (``Pair.credit_note_in_doubt``), the match doe
 is ``unknown``, ``missing`` names each such note, and Table 4(A)(5) of the GSTR-3B has no figure. Pairs and totals
 stay as they are; no figure becomes another one.
 
-**Booked in another month** (ISS-0116; tests/scenarios/in/test_late_invoice_in.py; the user's decision of 2026-12-31,
-until a CA has ruled). The books date an invoice in one month and the supplier reports it in the next. Only register rows
-dated in the period are compared, so its ITC is in neither month's. That stays so. But :func:`look_elsewhere` finds its rows
-in other months, and the finding ``booked_in_another_month``, the summary and the advice of its entry say so.
+**Booked in another month, or reported in one** (ISS-0116, ISS-0149; tests/scenarios/in/test_late_invoice_in.py; the user's
+decisions of 2026-12-31 and 2027-01-01, until a CA has ruled). The books date an invoice in one month and GSTR-2B has it for
+another. Only register rows dated in the period and GSTR-2B for it are compared, so its ITC is in neither month's figure. That stays
+so. But :func:`look_elsewhere` finds the other side (app/reconcile/other_months.py), and the findings ``booked_in_another_month``
+and ``reported_in_another_month``, the summary and the advice of its entry say so, unless a month has it on both sides. A GSTR-2B
+for another month that cannot be read is as if it were not there.
 
 **Several lines** (ISS-0137; tests/scenarios/in/test_document_in_several_lines_in.py; the user's decision of 2027-01-01). Many
 books have an invoice in a line for each tax rate, where GSTR-2B has one set of amounts. The register's lines with one supplier
@@ -71,21 +73,30 @@ resolved by picking one side's figure. It is the period's only while no credit n
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from collections.abc import Collection, Iterable, Iterator, Sequence
-from contextlib import contextmanager
-from dataclasses import dataclass, replace
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager, suppress
+from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import Decimal
 from typing import Any, Literal, NamedTuple
 
 from app.agents.base import AgentContext
-from app.reconcile.document_lines import bookings, group, hand_out, same_documents, together
+from app.reconcile.document_lines import (
+    MatchKey,
+    bookings,
+    group,
+    hand_out,
+    match_key,
+    same_documents,
+    together,
+)
 from app.reconcile.gstr2b_documents import (
     TAX_HEADS,
-    Amounts,
     Gstr2b,
+    Month,
     SetAside,
     SetAsideReason,
+    StatementDocuments,
     TaxDocument,
     UnreadableDocument,
     gstr2b_documents,
@@ -93,6 +104,7 @@ from app.reconcile.gstr2b_documents import (
     read_gstr2b,
     read_purchase_register,
 )
+from app.reconcile.other_months import Elsewhere, Line, OtherMonths, Reported, Why, in_order, month_of
 from app.reconcile.purchase_registers import CombinedRegisters, DocumentKey, combine, document_key
 from app.reconcile.register_fit import withdrawing
 from app.reconcile.shared import Lineage, money
@@ -101,15 +113,36 @@ from app.task_types import DocType, ReconcileRequested
 from app.tenant_data import ClientFacts, DocumentInfo, TenantReader
 
 Category = Literal["matched", "amount_mismatch", "gstin_mismatch", "missing_in_gstr2b", "missing_in_register"]
-Month = tuple[int, int]  # the year and the month in it
 
 WITHDRAWING = withdrawing("purchase")  # in every text below that speaks of withdrawing a register
 
 # Of ITC that is left out only because the books and GSTR-2B have it in different months. Which one takes it is not for
 # Lodgr to say. "Add": who enters this ITC in place of the figure loses the rest of it.
-BY_HAND = (
-    "In which month this ITC is claimed is a question for a practising CA. Until the CA has answered, check that it was "
-    "not claimed already, and then add it by hand to Table 4(A)(5) of the GSTR-3B."
+_CA = (
+    " practising CA has to say in which month this ITC is claimed. Until then, check that it was not claimed already, and "
+    "add it by hand to Table 4(A)(5) of the GSTR-3B."
+)
+_ONCE = " The other month's return can name it too: claim it once."
+BY_HAND = f"A{_CA}"
+CLAIM = BY_HAND + _ONCE
+# The same where the month whose GSTR-2B has it takes this ITC by itself once the books have the right date (rule 11 of
+# tests/scenarios/in/test_late_invoice_in.py): for a document, for one with other amounts, and for several, of which it goes
+# for some. The note on a return has no room for a longer one.
+_AGAIN = f"and upload the register again. {WITHDRAWING} Then"
+_BY_ITSELF = "takes the ITC by itself once it is drafted again."
+_ITS_RETURN = f"the return for the month of the right date {_BY_ITSELF}"
+_ELSE = f"If the date is right, or that return is filed, a{_CA}{_ONCE}"
+DATE_FIRST = (
+    "First compare the date with the supplier's document. If the books have another, say the day of booking, correct it "
+    f"{_AGAIN} {_ITS_RETURN} {_ELSE}"
+)
+DATE_AND_AMOUNTS_FIRST = (
+    "First compare the date and the amounts with the supplier's document. If the books have others, correct them "
+    f"{_AGAIN} {_ITS_RETURN} If the amounts in GSTR-2B are wrong, ask the supplier to amend what they reported. {_ELSE}"
+)
+DATES_FIRST = (
+    "If GSTR-2B dates one in the month it is for, first compare the date with the supplier's document. If the books have "
+    f"another, say the day of booking, correct it {_AGAIN} that month's return {_BY_ITSELF} {_ELSE}"
 )
 
 SUGGESTED_FIX: dict[Category, str] = {
@@ -153,22 +186,78 @@ LINES_WITHOUT_TAX_LEFT_FIX = _OTHER_LINES + (
     "There is no tax on what is left here, so no ITC is missing. Nothing to do if these are exempt goods of the same invoice."
 )
 
+# Of a document that another month has on both sides: for what GSTR-2B has here too, and for what the books have here too.
+_ON_BOTH_SIDES = "GSTR-2B and the purchase register both have this document in {months} already, so it is in the figure there. "
+REPORTED_TWICE_FIX = _ON_BOTH_SIDES + "Do not book it again, and do not add its ITC here."
+BOOKED_TWICE_FIX = _ON_BOTH_SIDES + (
+    "It is booked more than once, and nothing is to be claimed for this row. Compare the rows with the supplier's document, "
+    "and correct the wrong one in the books."
+)
+
+# Where the two have a document in different months, and the amounts differ as well. Then what CLAIM or DATE_FIRST says.
+_OTHER_AMOUNTS = (
+    "Check the supplier's document: correct the register entry, or ask the supplier to amend what they reported. Its ITC is "
+    f"held until both agree. Even then it is not in the figure, because the two have it in different months. {CLAIM}"
+)
+
 # Instead of "missing_in_register", for an invoice or debit note whose ITC is left out because of its month.
 _OTHER_MONTH = "The purchase register has this document, but dates it in {months}, outside the period"
 OTHER_MONTH_FIX = (
     f"{_OTHER_MONTH}. Only register rows dated in the period are compared, so its ITC is not in the figure. Do not book "
-    f"it again. {BY_HAND}"
+    f"it again. {CLAIM}"
 )
-OTHER_MONTH_AND_AMOUNTS_FIX = (
-    f"{_OTHER_MONTH}, and with other amounts. Check the supplier's document: correct the register entry, or ask the "
-    "supplier to amend what they reported. Its ITC is held until both agree. Even then it is not in the figure, because "
-    f"only register rows dated in the period are compared. {BY_HAND}"
-)
+OTHER_MONTH_AND_AMOUNTS_FIX = f"{_OTHER_MONTH}, and with other amounts. {_OTHER_AMOUNTS}"
 DATED_OUTSIDE_FIX = (
     "This GSTR-2B document is not matched with the purchase register, and its date is outside the period. Check whether "
     "the purchase was received and should be booked, or is booked with another number. Booking it with its own date does "
     f"not bring its ITC into the figure, because only register rows dated in the period are compared. {BY_HAND}"
 )
+
+# Instead of "missing_in_gstr2b", by what the client's GSTR-2Bs have of a document that only the books have in the period.
+_ANOTHER_YEAR = "GSTR-2B for {months} has a document like this one, but dates it in another financial year, so it counts as another one. "
+_COMPARE_DATE = "First compare the date with the supplier's document. "
+ONLY_BOOKED_FIX: dict[Line, str] = {
+    "on_both_sides": BOOKED_TWICE_FIX,
+    "in_this_gstr2b": (
+        "GSTR-2B for the period has a document of this supplier with this number, but more than one could be meant, so none "
+        "is paired with this one. Compare them with the supplier's documents: correct the register entry, or ask the "
+        "supplier to amend what they reported. Its ITC is held until both agree."
+    ),
+    "to_claim": (  # then CLAIM or DATE_FIRST
+        "GSTR-2B has this document for {months}, and not for the period. Only GSTR-2B for the period is compared, so its "
+        "ITC is not in the figure. "
+    ),
+    "credit_note": (
+        "GSTR-2B has this credit note for {months}, and not for the period. What to do about it is in the match for "
+        "{months}."
+    ),
+    "not_to_claim": "GSTR-2B has this document for {months}, and not for the period. ",  # then WHY_NOT
+    "another_year": _ANOTHER_YEAR
+    + _COMPARE_DATE
+    + (
+        "If the books have another, say the day of booking, correct it "
+        f"{_AGAIN} {{then}} If the date is right, this document is in no GSTR-2B that Lodgr has."
+    ),
+    "another_year_booked": _ANOTHER_YEAR
+    + ("The purchase register has that one too, so it is in the figure there. ")
+    + _COMPARE_DATE
+    + (
+        "If this is the same document, it is booked more than once, and nothing is to be claimed for this row. If not, it is "
+        "in no GSTR-2B that Lodgr has."
+    ),
+    "look_there_first": (
+        "Lodgr has no GSTR-2B for {months} that it can read. The supplier may have reported this document for that month, so "
+        "look there first. "
+    )
+    + SUGGESTED_FIX["missing_in_gstr2b"],
+    "not_reported": SUGGESTED_FIX["missing_in_gstr2b"],
+}
+WHY_NOT: dict[Why, str] = {
+    "set_aside": "it is set aside, and a person has to decide its ITC: see not_matched in the match for that month. ",
+    "not_available": "no ITC is available for it (itcavl N), so there is none to claim. ",
+    "no_tax": "it has no tax on it, so there is no ITC to claim. ",
+    "other_amounts": "it has other amounts than the register. ",
+}
 
 # Instead of those, for a credit note in doubt: what they say is right where nothing is claimed while one waits.
 _REDUCES_ITC = (
@@ -206,6 +295,7 @@ RegisterFinding = Literal[
     "repeated_documents",
     "number_written_differently",
     "booked_in_another_month",
+    "reported_in_another_month",
     "document_differs",
     "not_on_every_register",
 ]
@@ -223,10 +313,15 @@ REGISTER_FIX: dict[RegisterFinding, str] = {
         "numbers really belong to two documents, correct the wrong one in the books and upload the register "
         f"again. {WITHDRAWING} Then run the match again."
     ),
+    # Then what there is to claim: CLAIM or DATES_FIRST.
     "booked_in_another_month": (
         "These documents are in GSTR-2B for the period, and the purchase register dates them outside it (booked_in). "
         "Only register rows dated in the period are compared, so their ITC (credit) is not in the figure. Do not book "
-        f"them again. {BY_HAND}"
+        "them again. "
+    ),
+    "reported_in_another_month": (
+        "The purchase register has these documents in the period, and GSTR-2B has them for another month (reported_in). "
+        "Only GSTR-2B for the period is compared, so their ITC (credit) is not in the figure. "
     ),
     "document_differs": (
         "The purchase registers do not say the same of this document: its date or amounts differ, or it has more "
@@ -245,29 +340,6 @@ REGISTER_FIX: dict[RegisterFinding, str] = {
 }
 
 
-class Elsewhere:
-    """The rows of one document in the books that are dated in other months than the period's. All GSTR-2B documents with its
-    number share it, so what is asked of the rows is found out once, and not for each of them (ISS-0158)."""
-
-    def __init__(self, rows: Sequence[TaxDocument]) -> None:
-        self._rows = rows
-        self._lines: dict[Amounts, list[Sequence[TaxDocument]]] = defaultdict(list)
-        for lines in group(rows, lambda row: (row.document_id, month_of(row.date))).values():
-            for amounts, those in bookings(lines).items():  # of each register and each month by itself
-                self._lines[amounts].append(those)
-        self._months = {amounts: _months(lines[0] for lines in some) for amounts, some in self._lines.items()}
-        self.months = _months(rows)
-
-    def booked_in(self, amounts: Amounts) -> tuple[Month, ...]:
-        """The months in which the rows are a GSTR-2B document with these amounts."""
-        return self._months.get(amounts, ())
-
-    def booked(self, amounts: Amounts) -> list[TaxDocument]:
-        """The rows that are it then."""
-        those = {id(line) for lines in self._lines.get(amounts, ()) for line in lines}
-        return [row for row in self._rows if id(row) in those]
-
-
 @dataclass(frozen=True)
 class Pair:
     """A document in the books and the GSTR-2B document that goes with it, or one of them alone."""
@@ -277,7 +349,10 @@ class Pair:
     gstr2b: TaxDocument | None
     lines: tuple[TaxDocument, ...] = ()  # of the register, if there are several
     left_over: bool = False  # other lines of this document go with GSTR-2B's
-    elsewhere: Elsewhere | None = None  # its rows in other months (:func:`look_elsewhere`)
+    # What other months have of it (:func:`look_elsewhere`):
+    elsewhere: Elsewhere | None = None  # its rows
+    credited_in: tuple[Month, ...] = ()  # of a GSTR-2B document: the months that have its ITC in their figure
+    reported: Reported | None = None  # of a document that only the books have: what the GSTR-2Bs have
 
     @classmethod
     def of(
@@ -348,10 +423,6 @@ class Pair:
         return self.elsewhere.booked(self.document.amounts) if self.elsewhere and self.itc_left_out else []
 
 
-def _key(doc: TaxDocument) -> tuple[str, str, str]:
-    return (doc.gstin, doc.compared_number, doc.document_type)
-
-
 def _loose_key(doc: TaxDocument) -> tuple[str, date, Decimal, str]:
     return (doc.compared_number, doc.date, doc.amounts.taxable_value, doc.document_type)
 
@@ -400,8 +471,8 @@ def match(register: list[TaxDocument], gstr2b: list[TaxDocument]) -> list[Pair]:
     pairs: list[Pair] = []
     left_register: list[tuple[list[TaxDocument], bool]] = []  # of a document, and whether other lines match
     left_gstr2b: list[TaxDocument] = []
-    by_key = group(gstr2b, _key)
-    for key, rows in group(register, _key).items():
+    by_key = group(gstr2b, match_key)
+    for key, rows in group(register, match_key).items():
         documents = by_key.pop(key, [])
         same = same_documents(rows, documents)
         pairs += [
@@ -430,22 +501,40 @@ def match(register: list[TaxDocument], gstr2b: list[TaxDocument]) -> list[Pair]:
     return sorted(pairs, key=lambda p: position[id(p.rows[0] if p.rows else p.document)])
 
 
-def look_elsewhere(pairs: list[Pair], outside: Iterable[TaxDocument]) -> list[Pair]:
-    """The pairs. Each whose ITC is left out, or whose amounts differ, gets the rows of its document among ``outside``, those of
-    other months."""
+def look_elsewhere(
+    pairs: list[Pair],
+    outside: Iterable[TaxDocument],
+    others: OtherMonths,
+    month_for: Mapping[str, Month],
+    first: date,
+) -> list[Pair]:
+    """The pairs of a period from ``first`` on, and with each that is not matched what other months have of its document.
+    ``outside``: the register rows dated in them. ``month_for``: for which month each GSTR-2B for the period is."""
 
     def wants(pair: Pair) -> bool:
         return pair.itc_left_out or pair.category == "amount_mismatch"
 
+    rows = group(outside, document_key)
     wanted = {document_key(pair.document) for pair in pairs if wants(pair)}
-    if not wanted:
-        return pairs
-    rows = group((row for row in outside if document_key(row) in wanted), document_key)
-    found = {key: Elsewhere(some) for key, some in rows.items()}
-    return [
-        replace(pair, elsewhere=found.get(document_key(pair.document))) if wants(pair) else pair
-        for pair in pairs
-    ]
+    found = {key: Elsewhere(rows[key]) for key in wanted & rows.keys()}
+    # The documents of GSTR-2B for the period, each with the months of it that have its ITC in their figure.
+    here: dict[DocumentKey, set[Month]] = defaultdict(set)
+    for doc, has_itc in ((pair.gstr2b, pair.eligible and pair.amount) for pair in pairs):
+        if doc is not None:
+            here[document_key(doc)] |= {month_for[doc.document_id]} if has_itc else set()
+
+    def with_other_months(pair: Pair) -> Pair:
+        if pair.category == "matched":
+            return pair
+        if (doc := pair.gstr2b) is None:
+            in_gstr2b = document_key(pair.document) in here
+            return replace(pair, reported=others.reported(pair.rows, here=in_gstr2b, first=first))
+        credited = {*others.credited(document_key(doc)), *here[document_key(doc)]}
+        elsewhere = found.get(document_key(pair.document)) if wants(pair) else None
+        credited_in = in_order(credited - {month_for[doc.document_id]})
+        return replace(pair, elsewhere=elsewhere, credited_in=credited_in)
+
+    return [with_other_months(pair) for pair in pairs]
 
 
 # -- Documents awaiting a ruling ------------------------------------------------------------------
@@ -475,14 +564,14 @@ def leave_out(
 ) -> tuple[list[TaxDocument], tuple[NotMatched, ...]]:
     """The register rows left to match, and each set-aside document with the rows that are its own (module
     docstring). One step per row and document, however many share a number."""
-    owner: dict[tuple[str, str, str], int] = {}
+    owner: dict[MatchKey, int] = {}
     for i, document in enumerate(set_aside):
         for document_type in document.types:
             owner.setdefault((document.gstin, document.compared_number, document_type), i)
     left: list[TaxDocument] = []
     rows: dict[int, list[TaxDocument]] = defaultdict(list)
     for row in register:
-        i = owner.get(_key(row), -1)
+        i = owner.get(match_key(row), -1)
         (left if i < 0 else rows[i]).append(row)
     return left, tuple(NotMatched(doc, tuple(rows.get(i, ()))) for i, doc in enumerate(set_aside))
 
@@ -613,9 +702,34 @@ def _side(doc: TaxDocument | None) -> dict[str, str] | None:
     return {"gstin": doc.gstin, "taxable_value": money(doc.amounts.taxable_value)} | heads
 
 
-def _named(several: Iterable[Month]) -> str:
-    """These months, as "August 2026 and October 2026"."""
-    return " and ".join(f"{date(year, month, 1):%B %Y}" for year, month in several)
+def _named(several: Iterable[Month], period: Month | None = None) -> str:
+    """These months, as "August 2026 and October 2026"; with a ``period``, whether each is an earlier or a later one."""
+
+    def named(month: Month) -> str:
+        beside = "" if period is None else f" ({'an earlier' if month < period else 'a later'} month)"
+        return f"{date(*month, 1):%B %Y}{beside}"
+
+    return " and ".join(map(named, several))
+
+
+def _only_booked_fix(pair: Pair, reported: Reported, first: date) -> str:
+    """What to do about a document that only the books have in a period from ``first`` on."""
+    line, months, by_its_date = reported.line, _named(reported.months), reported.by_its_date
+    if line in ("in_this_gstr2b", "look_there_first", "not_reported") and pair.left_over:
+        return LINES_LEFT_FIX if pair.document.amounts.itc else LINES_WITHOUT_TAX_LEFT_FIX
+    if line == "to_claim":
+        months = _named(reported.months, month_of(first))
+    then = _ITS_RETURN if by_its_date else "run the match for that month again."
+    fix = ONLY_BOOKED_FIX[line].format(months=months, then=then)
+    if line == "to_claim":
+        fix += DATE_FIRST if by_its_date else CLAIM
+    elif line == "not_to_claim":
+        for why, text in WHY_NOT.items():
+            if some := reported.why_not.get(why):
+                fix += ("There " if len(reported.months) == 1 else f"For {_named(some)} ") + text
+        if reported.documents:
+            fix += DATE_AND_AMOUNTS_FIRST if by_its_date else _OTHER_AMOUNTS
+    return fix.rstrip()
 
 
 def suggested_fix(pair: Pair, first: date, last: date) -> str:
@@ -623,14 +737,17 @@ def suggested_fix(pair: Pair, first: date, last: date) -> str:
     fix = SUGGESTED_FIX[pair.category]
     if (note := pair.credit_note_in_doubt) is not None:
         fix = CREDIT_NOTE_FIX if first <= note.date <= last else LATE_CREDIT_NOTE_FIX
-    elif pair.left_over:
-        fix = LINES_LEFT_FIX if pair.document.amounts.itc else LINES_WITHOUT_TAX_LEFT_FIX
+    elif pair.credited_in:
+        fix = BOOKED_TWICE_FIX if pair.register else REPORTED_TWICE_FIX
+        fix = fix.format(months=_named(pair.credited_in))
+    elif pair.reported:
+        fix = _only_booked_fix(pair, pair.reported, first)
     elif pair.itc_left_out and pair.elsewhere:
         fix = OTHER_MONTH_FIX if pair.booked_in else OTHER_MONTH_AND_AMOUNTS_FIX
         fix = fix.format(months=_named(pair.booked_in or pair.elsewhere.months))
     elif pair.itc_left_out and not month_of(first) <= month_of(pair.document.date) <= month_of(last):
         fix = DATED_OUTSIDE_FIX
-    if pair.category == "amount_mismatch" and pair.elsewhere:
+    if pair.category == "amount_mismatch" and pair.elsewhere and not pair.credited_in:
         fix = ALSO_IN_ANOTHER_MONTH.format(months=_named(pair.elsewhere.months)) + fix
     return (SEVERAL_LINES.format(count=len(pair.lines)) if pair.lines else "") + fix
 
@@ -656,18 +773,6 @@ def entry(
         seen = SEE_NOT_MATCHED if doc.compared_number in set_aside_numbers else ""
         out["suggested_fix"] = suggested_fix(pair, first, last) + seen
     return out
-
-
-def _booked_elsewhere_view(pair: Pair) -> dict[str, Any]:
-    """A document of the finding ``booked_in_another_month``: the months its rows are dated in, and its ITC."""
-    doc = pair.document
-    return {
-        "gstin": doc.gstin,
-        "document_type": doc.document_type,
-        "document_number": doc.number,
-        "booked_in": [f"{year:04d}-{month:02d}" for year, month in pair.booked_in],
-        "credit": _total_view(itc_total([doc])),
-    }
 
 
 def eligible_pairs(pairs: Iterable[Pair]) -> list[Pair]:
@@ -765,15 +870,6 @@ def months(start: date, end: date) -> list[Month]:
     return found
 
 
-def month_of(day: date) -> Month:
-    return day.year, day.month
-
-
-def _months(rows: Iterable[TaxDocument]) -> tuple[Month, ...]:
-    """The months that these are dated in, each once and in order."""
-    return tuple(sorted({month_of(row.date) for row in rows}))
-
-
 def document_bytes(data: TenantReader, doc: DocumentInfo) -> bytes:
     """The stored document's bytes; a document that is gone is unreadable."""
     content = data.document_content(doc.client_id, doc.id)
@@ -798,10 +894,10 @@ def _readable(doc: DocumentInfo, label: str) -> Iterator[None]:
 
 
 def _register_finding(
-    name: RegisterFinding, cited: Iterable[TaxDocument | SetAside], **extra: Any
+    name: RegisterFinding, cited: Iterable[TaxDocument | SetAside], then: str = "", **extra: Any
 ) -> dict[str, Any]:
     lineage = [document.lineage() for document in cited]
-    return {"finding": name, **extra, "lineage": lineage, "suggested_fix": REGISTER_FIX[name]}
+    return {"finding": name, **extra, "lineage": lineage, "suggested_fix": REGISTER_FIX[name] + then}
 
 
 def _registers_disagree(
@@ -928,30 +1024,36 @@ class Statements:
         not_used: NotUsed | None = None
         if (statement.year, statement.month) not in self.months:
             not_used = "outside_period"
-        elif self.gstin is None or statement.gstin != self.gstin:
+        elif not self.is_own(statement):
             not_used = "other_gstin"
         self.seen[doc.sha256] = statement.days, not_used
         return statement, not_used
+
+    def is_own(self, statement: Gstr2b) -> bool:
+        return self.gstin is not None and statement.gstin == self.gstin
 
 
 @dataclass(frozen=True)
 class Gstr2bRows:
     """The documents of the client's own GSTR-2B statements for the period, those to match and those set
-    aside, the uploads they are read from (one per month; a statement can have no document at all), the
-    months (MM/YYYY) with no such statement, and how many statements for the period's months were not used
-    because their ``data.gstin`` is not the client's (or is absent)."""
+    aside, the uploads they are read from and the month of each (one per month; a statement can have no document at
+    all), the months (MM/YYYY) with no such statement, and how many statements for the period's months were not used
+    because their ``data.gstin`` is not the client's (or is absent). ``others``: the client's own statements for other
+    months, in upload order, but for those whose documents cannot be read."""
 
     rows: list[TaxDocument]
     set_aside: list[SetAside]
-    statements: tuple[str, ...]
+    statements: dict[str, Month]
     absent: list[str]
     not_own: int
+    others: list[StatementDocuments]
 
 
 def _gstr2b_rows(statements: Statements) -> Gstr2bRows:
     """Read every GSTR-2B of the client (an unreadable one makes the run unknown, as its month and
     GSTIN cannot be known), then keep only the statements that the match uses."""
     own: dict[Month, list[tuple[DocumentInfo, Gstr2b]]] = defaultdict(list)
+    others: list[StatementDocuments] = []
     not_own = 0
     for doc in statements.files():
         with _readable(doc, "GSTR-2B"):
@@ -960,6 +1062,9 @@ def _gstr2b_rows(statements: Statements) -> Gstr2bRows:
             own[(statement.year, statement.month)].append((doc, statement))
         elif not_used == "other_gstin":
             not_own += 1  # another registration's statement: no figure, no lineage, not a duplicate
+        elif statements.is_own(statement):
+            with suppress(UnreadableDocument):  # no figure rests on it
+                others.append(gstr2b_documents(statement, doc.id))
     rows: list[TaxDocument] = []
     set_aside: list[SetAside] = []
     for (year, month), found in sorted(own.items()):
@@ -977,8 +1082,8 @@ def _gstr2b_rows(statements: Statements) -> Gstr2bRows:
         rows += documents.to_match
         set_aside += documents.set_aside
     absent = [f"{month:02d}/{year}" for year, month in statements.months if (year, month) not in own]
-    taken = tuple(doc.id for found in own.values() for doc, _ in found)
-    return Gstr2bRows(rows=rows, set_aside=set_aside, statements=taken, absent=absent, not_own=not_own)
+    taken = {doc.id: month for month, found in own.items() for doc, _ in found}
+    return Gstr2bRows(rows, set_aside, taken, absent, not_own, others)
 
 
 def unreadable_statements(statements: Statements) -> list[Unread]:
@@ -996,6 +1101,77 @@ def unreadable_statements(statements: Statements) -> list[Unread]:
 
 
 @dataclass(frozen=True)
+class Named:
+    """A document whose ITC is in no figure only because the books and GSTR-2B have it in different months."""
+
+    document: TaxDocument  # as GSTR-2B has it
+    months: tuple[Month, ...]  # the other ones, in which it is booked or reported
+    cited: tuple[TaxDocument, ...]  # every row and every GSTR-2B document that is it
+    by_its_date: bool = False  # with the right date in the books Lodgr can take its ITC by itself
+
+    def view(self, months: str) -> dict[str, Any]:
+        """As the finding has it, with its months as ``months``."""
+        return {
+            "gstin": self.document.gstin,
+            "document_type": self.document.document_type,
+            "document_number": self.document.number,
+            months: [f"{year:04d}-{month:02d}" for year, month in self.months],
+            "credit": _total_view(itc_total([self.document])),
+        }
+
+
+InAnotherMonth = Literal["booked_in_another_month", "reported_in_another_month"]
+# What its documents have the other months as, and what the summary says of them.
+IN_ANOTHER_MONTH: dict[InAnotherMonth, tuple[str, str]] = {
+    "booked_in_another_month": (
+        "booked_in",
+        " {} document(s) of GSTR-2B are in the purchase register under another month, so their ITC is not in the "
+        "figure. See register_findings.",
+    ),
+    "reported_in_another_month": (
+        "reported_in",
+        " {} document(s) of the purchase register are in GSTR-2B for another month, so their ITC is not in the "
+        "figure. See register_findings.",
+    ),
+}
+
+
+def named_documents(
+    pairs: Iterable[Pair], repeated: Iterable[TaxDocument]
+) -> dict[InAnotherMonth, list[Named]]:
+    """GSTR-2B's documents for the period that the books have in other months, and the books' documents of the period that the
+    GSTR-2Bs for other months have; each once, and none that a month has on both sides. ``repeated``: the rows of the period that
+    are not counted, as a register uploaded earlier has their documents too."""
+    late = {document_key(pair.document): pair for pair in pairs if pair.booked_in and not pair.credited_in}
+    booked = [
+        Named(pair.document, pair.booked_in, (*pair.booked_elsewhere, pair.document))
+        for pair in late.values()
+    ]
+    early = [(pair, pair.reported) for pair in pairs if pair.reported and pair.reported.line == "to_claim"]
+    wanted = {document_key(pair.document) for pair, _ in early}
+    copies = group((row for row in repeated if document_key(row) in wanted), document_key)
+    reported = []
+    for pair, found in early:
+        lines = bookings(pair.rows)
+        its = {
+            line.amounts for amounts in {doc.amounts for doc in found.documents} for line in lines[amounts]
+        }
+        rows = (*pair.rows, *copies.get(document_key(pair.document), ()))
+        cited = (*(row for row in rows if row.amounts in its), *found.documents)
+        reported.append(Named(found.documents[0], found.months, cited, found.by_its_date))
+    named: dict[InAnotherMonth, list[Named]] = {
+        "booked_in_another_month": booked,
+        "reported_in_another_month": reported,
+    }
+    return {name: some for name, some in named.items() if some}
+
+
+def what_to_claim(named: Iterable[Named]) -> str:
+    """What the finding and the note say of these documents, all together."""
+    return DATES_FIRST if any(one.by_its_date for one in named) else CLAIM
+
+
+@dataclass(frozen=True)
 class PeriodMatch:
     """The ITC match of one client's period: both sides and how they paired, without the documents set
     aside. While there are any, or a credit note is in doubt, ``missing`` says so and the match does not give
@@ -1010,15 +1186,11 @@ class PeriodMatch:
     documents: tuple[str, ...] = ()  # the uploads it rests on: registers, GSTR-2Bs
     not_matched: tuple[NotMatched, ...] = ()  # GSTR-2B documents set aside, with their register rows
     lines: tuple[Lineage, ...] = ()  # what ``missing`` is about
+    named: Mapping[InAnotherMonth, list[Named]] = field(default_factory=dict)  # :func:`named_documents`
 
     @property
     def missing(self) -> list[str]:
         return [*rulings(self.not_matched), *credit_notes_in_doubt(self.pairs)]
-
-    @property
-    def booked_elsewhere(self) -> list[Pair]:
-        """The documents of GSTR-2B whose ITC is not here only because the books date them in another month, each once."""
-        return list({document_key(pair.document): pair for pair in self.pairs if pair.booked_in}.values())
 
 
 def _not_own_note(count: int) -> str:
@@ -1048,13 +1220,8 @@ def _written_note(count: int) -> str:
     )
 
 
-def _booked_elsewhere_note(count: int) -> str:
-    if not count:
-        return ""
-    return (
-        f" {count} document(s) of GSTR-2B are in the purchase register under another month, so their ITC is not in the "
-        "figure. See register_findings."
-    )
+def _in_another_month_note(named: Mapping[InAnotherMonth, list[Named]]) -> str:
+    return "".join(IN_ANOTHER_MONTH[name][1].format(len(some)) for name, some in named.items())
 
 
 def match_period(books: Books, statements: Statements, start: date, end: date) -> PeriodMatch:
@@ -1088,9 +1255,14 @@ def match_period(books: Books, statements: Statements, start: date, end: date) -
             awaiting,
         )
     gstr2b = found.rows
+    pairs = match(register, gstr2b)
+    unmatched = (
+        side for pair in pairs if pair.category != "matched" for side in (pair.register, pair.gstr2b)
+    )
+    others = OtherMonths({match_key(side) for side in unmatched if side is not None}, outside, found.others)
     # The ITC of a document set aside is not out for the month alone, so its rows of other months say nothing.
-    outside, _ = leave_out(outside, found.set_aside)
-    pairs = look_elsewhere(match(register, gstr2b), outside)
+    outside, _ = leave_out(others.rows, found.set_aside)
+    pairs = look_elsewhere(pairs, outside, others, found.statements, start)
     return PeriodMatch(
         register=register,
         gstr2b=gstr2b,
@@ -1101,6 +1273,7 @@ def match_period(books: Books, statements: Statements, start: date, end: date) -
         documents=tuple(sorted({*registers.behind, *found.statements})),
         not_matched=not_matched,
         lines=(*awaiting, *credit_note_lines(pairs, (*register, *outside))),
+        named=named_documents(pairs, registers.repeated),
     )
 
 
@@ -1114,12 +1287,10 @@ def register_findings(found: PeriodMatch) -> list[dict[str, Any]]:
         findings.append(
             _register_finding("number_written_differently", cited, documents=[w.view() for w in written])
         )
-    if late := found.booked_elsewhere:
-        cited = dict.fromkeys(
-            document for pair in late for document in (*pair.booked_elsewhere, pair.document)
-        )
-        documents = [_booked_elsewhere_view(pair) for pair in late]
-        findings.append(_register_finding("booked_in_another_month", cited, documents=documents))
+    for name, named in found.named.items():
+        cited = dict.fromkeys(document for one in named for document in one.cited)
+        documents = [one.view(IN_ANOTHER_MONTH[name][0]) for one in named]
+        findings.append(_register_finding(name, cited, what_to_claim(named), documents=documents))
     return findings
 
 
@@ -1150,7 +1321,7 @@ def _prepare(ctx: AgentContext, payload: ReconcileRequested) -> AgentResult:
             + " Prepared for review, not filed."
             + _repeated_note(len(found.repeated))
             + _written_note(len(found.written_differently))
-            + _booked_elsewhere_note(len(found.booked_elsewhere))
+            + _in_another_month_note(found.named)
             + _not_own_note(found.not_own_gstr2b)
         ),
         data={

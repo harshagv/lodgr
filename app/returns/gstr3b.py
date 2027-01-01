@@ -49,7 +49,6 @@ from typing import Any
 from app.masking import mask_text
 from app.reconcile.gstr2b_documents import TAX_HEADS, TaxDocument, UnreadableDocument, own_gstin
 from app.reconcile.gstr2b_itc import (
-    BY_HAND,
     WITHDRAWING,
     Books,
     FilesDoNotFit,
@@ -62,11 +61,12 @@ from app.reconcile.gstr2b_itc import (
     eligible_pairs,
     itc_total,
     match_period,
-    month_of,
     read_books,
     register_findings,
     unreadable_statements,
+    what_to_claim,
 )
+from app.reconcile.other_months import month_of
 from app.reconcile.register_fit import withdrawing
 from app.returns.computation import DraftRequest, FormDraft
 from app.returns.content import DocumentLine, Figure, Flag, Note, NotedDocument, RuleRef, money
@@ -186,7 +186,8 @@ NOT_PREPARED: tuple[str, ...] = (
 )
 
 
-# What a draft says of a finding of the ITC match, with how many rows or documents it is about, and the ITC left out.
+# What a draft says of a finding of the ITC match, with how many rows or documents it is about, and the ITC left out. Of the
+# last two it goes on with what there is to claim (``what_to_claim``).
 MATCH_NOTES = {
     "repeated_documents": (
         "A purchase register was repeated: {} row(s) of documents already on one uploaded earlier, with the same "
@@ -201,9 +202,12 @@ MATCH_NOTES = {
         f"books and upload the register again. {WITHDRAWING} Then draft the return again."
     ),
     "booked_in_another_month": (
-        "{} document(s) in GSTR-2B for the period are in the purchase register under another month, with ITC of INR {} in "
-        "all (see documents). Only register rows dated in the period are compared, so this ITC is not in the figures of "
-        f"Table 4(A)(5). {BY_HAND}"
+        "{} document(s) of GSTR-2B for the period are booked in another month (see documents). Their ITC, INR {} in all, is "
+        "not in the figures. "
+    ),
+    "reported_in_another_month": (
+        "{} document(s) booked in the period are in GSTR-2B for another month (see documents). Their ITC, INR {} in all, is "
+        "not in the figures. "
     ),
 }
 
@@ -266,18 +270,21 @@ class Sales:
 
 def match_notes(found: PeriodMatch) -> tuple[Noted, ...]:
     """What the ITC match says of the purchase registers behind it, for whoever signs the return."""
-    late = itc_total(pair.document for pair in found.booked_elsewhere)
-    about = {
-        "repeated_documents": (len(found.repeated),),
-        "number_written_differently": (len(found.written_differently),),
-        "booked_in_another_month": (len(found.booked_elsewhere), money(sum(late.values(), Decimal()))),
+    messages = {
+        "repeated_documents": MATCH_NOTES["repeated_documents"].format(len(found.repeated)),
+        "number_written_differently": MATCH_NOTES["number_written_differently"].format(
+            len(found.written_differently)
+        ),
     }
+    for code, named in found.named.items():
+        itc = sum(itc_total(one.document for one in named).values(), Decimal())
+        messages[code] = MATCH_NOTES[code].format(len(named), money(itc)) + what_to_claim(named)
     return tuple(
         Noted(
             code=finding["finding"],
-            message=MATCH_NOTES[finding["finding"]].format(*about[finding["finding"]]),
+            message=messages[finding["finding"]],
             lineage=tuple(DocumentLine(**line) for line in finding["lineage"]),
-            documents=_noted_documents(finding) if finding["finding"] == "booked_in_another_month" else None,
+            documents=_noted_documents(finding) if finding["finding"] in found.named else None,
         )
         for finding in register_findings(found)
     )

@@ -131,13 +131,15 @@ class Credit(_Frozen):
 
 
 class NotedDocument(_Frozen):
-    """A document of GSTR-2B that the books have in other months (``booked_in``: "2026-08"), and its ITC, which is not in
-    the figures. ``document_number`` is masked."""
+    """A document whose ITC (``credit``) is not in the figures because the books and GSTR-2B have it in different months: one of
+    GSTR-2B that the books have in other months (``booked_in``: "2026-08"), or one of the books that is in GSTR-2B for other months
+    (``reported_in``). ``document_number`` is masked."""
 
     gstin: str
     document_type: str
     document_number: str
-    booked_in: tuple[str, ...]
+    booked_in: tuple[str, ...] | None = None
+    reported_in: tuple[str, ...] | None = None
     credit: Credit
 
 
@@ -145,7 +147,8 @@ class Note(_Frozen):
     """What whoever reviews or signs a return should know of how the figures ``fields`` were made, though nothing is
     wrong and none of them depends on it (ISS-0106). It is no part of ``ReturnContent``, so of no version, dry run,
     approval or export, and nobody has to acknowledge it. ``message`` never quotes a document. ``documents`` is of
-    ``booked_in_another_month`` alone (ISS-0116); another note is stored and shown without that key."""
+    ``booked_in_another_month`` (ISS-0116) and ``reported_in_another_month`` (ISS-0149) alone; another note is stored and shown
+    without that key."""
 
     code: Annotated[str, StringConstraints(min_length=1, max_length=64)]
     message: Annotated[str, StringConstraints(min_length=1, max_length=1000)]

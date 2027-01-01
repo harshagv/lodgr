@@ -1,7 +1,8 @@
 """An invoice that the supplier reports a month late (ISS-0116): the finding and the note ``booked_in_another_month``.
 
 The contract is tests/scenarios/in/test_late_invoice_in.py. Here: which rows of other months count, runs over other periods
-than a month, each advice followed to its end, and that rows of other months change nothing but what is said.
+than a month, each advice followed to its end, and that rows of other months change nothing but what is said. The other side, a
+document of the books that GSTR-2B has for another month, is in test_other_months.py.
 """
 
 from __future__ import annotations
@@ -29,8 +30,10 @@ from test_reconcile_gstr2b_itc import (
 
 from app.config import Settings
 from app.reconcile.gstr2b_itc import (
+    CLAIM,
     DATED_OUTSIDE_FIX,
     LATE_CREDIT_NOTE_FIX,
+    ONLY_BOOKED_FIX,
     OTHER_MONTH_AND_AMOUNTS_FIX,
     OTHER_MONTH_FIX,
     SEE_NOT_MATCHED,
@@ -40,7 +43,7 @@ from app.reconcile.gstr2b_itc import (
 CODE = "booked_in_another_month"
 AUGUST, SEPTEMBER, OCTOBER = "28-08-2026", "05-09-2026", "03-10-2026"
 LOW, HIGH, WHOLE, EXEMPT = ("400.00", "10.00"), ("600.00", "80.00"), ("1000.00", "90.00"), ("300.00", "0.00")
-NOT_BOOKED, NOT_REPORTED = SUGGESTED_FIX["missing_in_register"], SUGGESTED_FIX["missing_in_gstr2b"]
+NOT_BOOKED = SUGGESTED_FIX["missing_in_register"]
 
 
 def row(day: str, number: str = "L1", kind: str = "Invoice", taxable: str = "1000.00") -> str:
@@ -254,7 +257,10 @@ def test_a_later_month_does_not_take_the_credit_of_this_one(settings: Settings) 
     docs = [*files(late(), [row(AUGUST), row(AUGUST, "I0")])]
     docs.append(stored("g8", "gstr2b", statement("082026", b2b=b2b(inv("I0", dt=AUGUST)))))
     august, september = run(settings, docs, "2026-08-01", "2026-08-31"), run(settings, docs)
-    assert advice(august) == [NOT_REPORTED] and named(august) == []
+    in_september = ONLY_BOOKED_FIX["to_claim"].format(months="September 2026 (a later month)")
+    assert (
+        advice(august) == [in_september + CLAIM] and named(august) == []
+    )  # it has the other finding (ISS-0149)
     assert (eligible(august), eligible(september)) == ("180.00", "180.00")  # I0's, and I1's
     assert named(september) == [("L1", ["2026-08"], "180.00")]
 

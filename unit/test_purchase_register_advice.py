@@ -1,10 +1,10 @@
-"""What a firm is told of its purchase registers, done to its end (ISS-0115: REGISTER_FIX and CREDIT_NOTE_FIX of
-app/reconcile/gstr2b_itc.py, MATCH_NOTES of app/returns/gstr3b.py, and README).
+"""What a firm is told of its purchase registers, done to its end (ISS-0115: REGISTER_FIX, CREDIT_NOTE_FIX and, of a document in
+another month, DATE_FIRST and its like of app/reconcile/gstr2b_itc.py, MATCH_NOTES of app/returns/gstr3b.py, and README).
 
 As test_sales_register_advice.py: each advice is followed here, and Table 4(A)(5) is compared with the credit of the purchases
 there were, which only this file knows; and no text tells a firm to do anything that is not followed here. Whoever changes an
 advice changes it here too, with a firm that follows it. ``booked_in_another_month`` asks for no other register: what it
-advises is followed in test_late_invoice.py.
+advises is followed in test_late_invoice.py. ``reported_in_another_month`` asks for one if the books have a wrong date.
 """
 
 from __future__ import annotations
@@ -23,7 +23,17 @@ from test_reconcile_gstr2b_itc import run
 from test_sales_register_advice import Advice, bullet, says_only, sentence
 
 from app.config import Settings
-from app.reconcile.gstr2b_itc import CREDIT_NOTE, CREDIT_NOTE_FIX, REGISTER_FIX, credit_note_summary
+from app.reconcile.gstr2b_itc import (
+    CLAIM,
+    CREDIT_NOTE,
+    CREDIT_NOTE_FIX,
+    DATE_AND_AMOUNTS_FIRST,
+    DATE_FIRST,
+    DATES_FIRST,
+    ONLY_BOOKED_FIX,
+    REGISTER_FIX,
+    credit_note_summary,
+)
 from app.returns.gstr3b import MATCH_NOTES
 
 A, B = "29ZZZCS1001A1ZG", "27ZZZCM2002B1ZL"
@@ -58,11 +68,16 @@ NOT_BOOKED = (
     "book it as reported (supplier GSTIN, number, date and amounts) and upload the register again. The old one does not fit "
     "with the new one, so it has to be withdrawn.",
 )
-# What each text advises, by the code of the finding, or by the reason why there is no figure.
+DATE = ("the books have another, say the day of booking", "correct it and upload the register again.")
+DATE_AND_AMOUNTS = ("the books have others", "correct them and upload the register again.")
+# What each text advises, by the code of the finding, or by the reason why there is no figure. Of the finding
+# ``reported_in_another_month`` and its note: if the right date can bring the credit, and else nothing.
 ADVICE: dict[str, tuple[Advice, ...]] = {
     "repeated_documents": (),
     "number_written_differently": (NUMBERS,),
     "booked_in_another_month": (),
+    "reported_in_another_month": (DATE,),
+    "an entry": (DATE, DATE_AND_AMOUNTS),
     "document_differs": (WRONG,),
     "not_on_every_register": (PART, OLDER, TWO_SETS, BY_MISTAKE, OVERLAP),
     "credit_note": (NOT_BOOKED,),
@@ -71,6 +86,7 @@ IN_A_NOTE: dict[str, tuple[Advice, ...]] = {
     "repeated_documents": (WRONG_ON_ALL,),
     "number_written_differently": (NUMBERS,),
     "booked_in_another_month": (),
+    "reported_in_another_month": (DATE,),
 }
 IN_README = ADVICE["not_on_every_register"]
 WITHDRAWING = (
@@ -115,6 +131,8 @@ JULY_H, JULY_P = [bought("H/7", 5, 40000, month=7)], [bought("P/7", 8, 31000, mo
 QUARTER_H, QUARTER_P = [*JULY_H, H[0], bought("H/9", 9, 70000, B)], [*JULY_P, *P]
 CORRECTED_H = [H[0], bought("H/9", 9, 71000, B)]
 WRONG_H = [bought("H/1", 2, 6000), *H[1:]]
+# P/7 of 8 July, which its supplier reported in July, booked in September.
+BOOKED_LATE, AND_WRONG = [bought("P/7", 3, 31000)], [bought("P/7", 3, 13000)]
 BY_BRANCH_AND_HALF = {"h": H, "p": P, "to the 15th": [*H[:2], *P[:2]], "from the 16th": [H[2], P[2]]}
 
 FIRMS = {
@@ -225,6 +243,30 @@ FIRMS = {
         uploads={"corrected": H},
         withdraws=("one", "copy"),
     ),
+    "the books have the day of booking": Follows(
+        "reported_in_another_month",
+        DATE,
+        {"p": [*BOOKED_LATE, *P]},
+        [*JULY_P, *P],
+        uploads={"p, corrected": [*JULY_P, *P]},
+        withdraws=("p",),
+    ),
+    "and the entry of that purchase says it too": Follows(
+        "an entry",
+        DATE,
+        {"p": [*BOOKED_LATE, *P]},
+        [*JULY_P, *P],
+        uploads={"p, corrected": [*JULY_P, *P]},
+        withdraws=("p",),
+    ),
+    "the books have the day of booking and a wrong amount": Follows(
+        "an entry",
+        DATE_AND_AMOUNTS,
+        {"p": [*AND_WRONG, *P]},
+        [*JULY_P, *P],
+        uploads={"p, corrected": [*JULY_P, *P]},
+        withdraws=("p",),
+    ),
     "a supplier's credit note was not booked": Follows(
         "credit_note",
         NOT_BOOKED,
@@ -279,13 +321,20 @@ def right(purchases: Purchases, month: int) -> list[str]:
     return [f"{sum((sign * Decimal(line[n]) for sign, line in signed), Decimal()):.2f}" for n in range(7, 11)]
 
 
+def months_of(firm: Follows) -> list[int]:
+    return [7, 9] if any("-07-2026" in line for line in firm.bought) else [9]
+
+
 def told(settings: Settings, firm: Follows) -> list[str]:
-    """What the match and the draft say of the firm's registers, for the finding."""
-    documents = [*registers(firm.registers), gstr2b(firm.bought, 9)]
+    """What the match and the draft of September say of the firm's registers, for the finding."""
+    statements = [gstr2b(firm.bought, month) for month in months_of(firm)]
+    documents = [*registers(firm.registers), *statements]
     match, (result, _) = run(settings, documents), draft(settings, documents)
     texts = [f["suggested_fix"] for f in match.data["register_findings"] if f["finding"] == firm.finding]
     if firm.finding == "credit_note":
         texts = [m["suggested_fix"] for m in match.data["mismatches"] if m["document_type"] == "credit_note"]
+    if firm.finding == "an entry":
+        texts = [m["suggested_fix"] for m in match.data["mismatches"]]
     return texts + [note.message for note in result.notes if note.code == firm.finding]
 
 
@@ -298,7 +347,7 @@ def test_a_firm_that_does_what_it_is_told_gets_the_credit_of_its_purchases(
 
     everything = firm.registers | firm.uploads
     kept = {name: rows for name, rows in everything.items() if name not in firm.withdraws}
-    months = [7, 9] if any("-07-2026" in line for line in firm.bought) else [9]
+    months = months_of(firm)
     for month in months:
         now = right(firm.bought, month)
         assert table_4_a_5(settings, kept, firm.bought, month) == now
@@ -332,7 +381,18 @@ def test_why_the_whole_month_stays_while_a_part_is_missing_and_why_purchases_sta
 def texts() -> dict[str, tuple[str, tuple[Advice, ...]]]:
     found = {name: (text, ADVICE[name]) for name, text in REGISTER_FIX.items()}
     found |= {f"note {name}": (text, IN_A_NOTE[name]) for name, text in MATCH_NOTES.items()}
-    return found | {"credit_note": (CREDIT_NOTE_FIX, ADVICE["credit_note"])}
+    for name in ("booked_in_another_month", "reported_in_another_month"):  # each goes on with one of the two
+        for kind in (name, f"note {name}"):
+            text, advice = found[kind]
+            found[kind] = (text + CLAIM, ())
+            if advice:
+                found[f"{kind}, with a date to compare"] = (text + DATES_FIRST, advice)
+    return found | {
+        "credit_note": (CREDIT_NOTE_FIX, ADVICE["credit_note"]),
+        "an entry": (ONLY_BOOKED_FIX["to_claim"] + DATE_FIRST, (DATE,)),
+        "an entry of another year": (ONLY_BOOKED_FIX["another_year"], (DATE,)),
+        "an entry with other amounts": (DATE_AND_AMOUNTS_FIRST, (DATE_AND_AMOUNTS,)),
+    }
 
 
 @pytest.mark.parametrize("name", texts())

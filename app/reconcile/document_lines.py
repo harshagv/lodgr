@@ -131,6 +131,14 @@ def hand_out(
     return given
 
 
+MatchKey = tuple[str, str, str]
+
+
+def match_key(document: TaxDocument) -> MatchKey:
+    """What a match pairs rows and GSTR-2B documents by: supplier GSTIN, number and type. It does not look at the financial year."""
+    return document.gstin, document.compared_number, document.document_type
+
+
 # The lines in the books, and the GSTR-2B document that they are.
 Found = list[tuple[list[TaxDocument], TaxDocument]]
 
@@ -159,7 +167,7 @@ def _of_one(lines: Iterable[TaxDocument], documents: Iterable[TaxDocument]) -> F
 
 
 def same_documents(rows: Sequence[TaxDocument], documents: Sequence[TaxDocument]) -> Found:
-    """Which lines of the books are which GSTR-2B document: ``rows`` and ``documents`` of one supplier GSTIN, number and type."""
+    """Which lines of the books are which GSTR-2B document: ``rows`` and ``documents`` of one :func:`match_key`."""
     if not documents:
         return []
     # First one line for one document, the first ones in the statement, whatever year the line is of: that is how it was before

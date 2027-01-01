@@ -41,6 +41,7 @@ from app.reconcile.gstr2b_itc import (
     LATE_CREDIT_NOTE_FIX,
     LINES_LEFT_FIX,
     LINES_WITHOUT_TAX_LEFT_FIX,
+    ONLY_BOOKED_FIX,
     SEVERAL_LINES,
     SUGGESTED_FIX,
     WrittenDifferently,
@@ -1110,7 +1111,6 @@ def test_nothing_but_what_is_shown_reads_a_number_as_written() -> None:
         "document_lines.hand_out",  # of equal lines, those that write it as GSTR-2B does
         "gstr2b_documents.compared_number",
         "gstr2b_documents.gstr2b_documents",  # of a Section: under which name the file has it
-        "gstr2b_itc._booked_elsewhere_view",
         "gstr2b_itc._registers_disagree",
         "gstr2b_itc.credit_notes_in_doubt",
         "gstr2b_itc.entry",
@@ -1355,6 +1355,7 @@ def test_what_to_do_about_a_mismatch_is_for_a_credit_note_only_if_it_is_in_doubt
     reported = [note("C1"), note("C2", **late), note("C3", **late), note("C4", itcavl="N"), note("D1", "D")]
     rows = [booked("C3", "Credit Note", taxable="900.00"), booked("C5", "Credit Note"), booked("I1")]
     result = run(settings, one_register(statement(b2b=b2b(inv("I2")), cdnr=cdnr(*reported)), *rows))
+    look_in_august = ONLY_BOOKED_FIX["look_there_first"].format(months="August 2026")  # ISS-0149, rule 10
     assert {m["document_number"]: m["suggested_fix"] for m in result.data["mismatches"]} == {
         "C1": CREDIT_NOTE_FIX,
         "C2": LATE_CREDIT_NOTE_FIX,
@@ -1362,8 +1363,8 @@ def test_what_to_do_about_a_mismatch_is_for_a_credit_note_only_if_it_is_in_doubt
         "C4": SUGGESTED_FIX["missing_in_register"],
         "D1": SUGGESTED_FIX["missing_in_register"],
         "I2": SUGGESTED_FIX["missing_in_register"],
-        "C5": SUGGESTED_FIX["missing_in_gstr2b"],
-        "I1": SUGGESTED_FIX["missing_in_gstr2b"],
+        "C5": look_in_august,
+        "I1": look_in_august,
     }
     assert result.missing == [f"{DOUBT}{A}/{number}" for number in ("C3", "C1", "C2")]
 
@@ -1638,29 +1639,41 @@ def work(what: Callable[[], object]) -> tuple[int, int]:
 def test_many_documents_and_many_lines_of_one_number_take_no_product(settings: Settings) -> None:
     """With three times as many of both, a match and a draft have three times as much to do, and not nine times. So it is for
     invoices, whose lines in other months are named, whether all amounts are equal, none is, or a document is some of the lines
-    together; and for credit notes in doubt, where all lines are cited."""
+    together; and for credit notes in doubt, where all lines are cited. And so it is where September's books have them and the
+    GSTR-2B for August, whether that month has them in its books as well or not (ISS-0149)."""
+    JULY_AND_AUGUST, AUGUST_AND_SEPTEMBER, SEPTEMBER = (7, 8), (8, 9), (9, 9)
 
     def files(
-        size: int, kind: str, booked_at: Callable[[int], int], reported_at: Callable[[int], int]
+        size: int,
+        kind: str,
+        booked_in: tuple[int, int],
+        booked_at: Callable[[int], int],
+        reported_in: int,
+        reported_at: Callable[[int], int],
     ) -> Docs:
         rows = [
-            line("N1", f"{booked_at(i)}.00", "9.00", f"05-{7 + i % 2:02d}-2026", kind)
+            line("N1", f"{booked_at(i)}.00", "9.00", f"05-{booked_in[i % 2]:02d}-2026", kind)
             for i in range(2 * size)
         ]
-        if kind == "Invoice":
-            raw = statement(b2b=b2b(*(inv("N1", txval=reported_at(i), cgst=9, sgst=9) for i in range(size))))
-        else:
-            raw = statement(
-                cdnr=cdnr(*(note("N1", txval=reported_at(i), cgst=9, sgst=9) for i in range(size)))
-            )
-        sales = stored("s", "sales_register", SALES)
-        return [*one_register(raw, line("N2", "100.00", "9.00"), *rows), sales]
+        make = inv if kind == "Invoice" else note
+        items = [make("N1", txval=reported_at(i), cgst=9, sgst=9) for i in range(size)]
+        raw = statement(
+            f"{reported_in:02d}2026", **({"b2b": b2b(*items)} if make is inv else {"cdnr": cdnr(*items)})
+        )
+        docs = one_register(raw, line("N2", "100.00", "9.00"), *rows)
+        if reported_in != 9:
+            docs.append(stored("g9", "gstr2b", statement(b2b=b2b(inv("I1")))))
+        return [*docs, stored("s", "sales_register", SALES)]
 
-    shapes: list[tuple[str, Callable[[int], int], Callable[[int], int]]] = [
-        ("Invoice", lambda i: 100, lambda i: 100),
-        ("Invoice", lambda i: 100 + 2 * i, lambda i: 101 + 2 * i),
-        ("Invoice", lambda i: 100, lambda i: 100 * (i + 2)),
-        ("Credit Note", lambda i: 100 + 2 * i, lambda i: 101 + 2 * i),
+    shapes: list[tuple[str, tuple[int, int], Callable[[int], int], int, Callable[[int], int]]] = [
+        ("Invoice", JULY_AND_AUGUST, lambda i: 100, 9, lambda i: 100),
+        ("Invoice", JULY_AND_AUGUST, lambda i: 100 + 2 * i, 9, lambda i: 101 + 2 * i),
+        ("Invoice", JULY_AND_AUGUST, lambda i: 100, 9, lambda i: 100 * (i + 2)),
+        ("Credit Note", JULY_AND_AUGUST, lambda i: 100 + 2 * i, 9, lambda i: 101 + 2 * i),
+        ("Invoice", SEPTEMBER, lambda i: 100, 8, lambda i: 100),
+        ("Invoice", SEPTEMBER, lambda i: 100 + 2 * i, 8, lambda i: 101 + 2 * i),
+        ("Invoice", AUGUST_AND_SEPTEMBER, lambda i: 100 + i, 8, lambda i: 100 + 2 * i),
+        ("Credit Note", AUGUST_AND_SEPTEMBER, lambda i: 100 + 2 * i, 8, lambda i: 101 + 2 * i),
     ]
     for n, shape in enumerate(shapes):
         some, many = (files(size, *shape) for size in (150, 450))
