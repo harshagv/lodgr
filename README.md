@@ -1,16 +1,16 @@
 # Lodgr
 
 **Agents prepare. You sign.** Self-hosted agents for Chartered Accountant firms in India and CPA
-practices in Australia: document intake, reconciliations, return drafts, statutory calendars and
-notice replies, always reviewed and signed by a qualified human.
+practices in Australia: document intake, reconciliations, return drafts and statutory calendars, for a
+qualified human to review. No return is exported before one has approved it.
 
 > **Status: M3 in progress.** Health Check and Compliance Watchdog (M1), Intake and Reconcile (M2)
 > and Returns Prep drafts with lineage, bearer-token users and four-eyes sign-off (M3) are built
-> and tested against synthetic data only. Notice Desk, Audit Assist and Practice Desk still reply
-> `not_implemented`. Several tax treatments await a practising CA's or CPA's ruling (`issues/open/`),
-> and no rule in `packs/` has been verified by a human yet. Nothing is filed or sent, and production
-> mode is still refused. Lodgr prepares work for a qualified professional; it is not tax or legal
-> advice.
+> and tested against synthetic data only; `GET /api/agents` says what each agent does of its job today.
+> Notice Desk, Audit Assist and Practice Desk still reply `not_implemented`. Several tax treatments
+> await a practising CA's or CPA's ruling (`issues/open/`), and no rule in `packs/` has been verified by
+> a human yet. Nothing is filed or sent, and production mode is still refused. Lodgr prepares work for a
+> qualified professional; it is not tax or legal advice.
 
 ## Run it
 
@@ -22,7 +22,8 @@ make env && make up # Docker + PostgreSQL (demo data)
 ```
 
 Needs Python 3.12. `make dev` needs no accounts, keys or Docker: it uses SQLite under `var/`,
-seeds a demo firm with six synthetic clients, and points every connector at the local simulators.
+seeds a demo firm (`demo-firm`) with six synthetic clients, and points every connector at the local
+simulators. No route or command adds another firm or client yet.
 
 **Upgrading.** Stop Lodgr, and every worker you started yourself, before you start the new version (`make down`,
 or Ctrl-C where `make dev` runs): a worker that still runs the old version goes on computing the old way, and one
@@ -827,8 +828,9 @@ has to fill them in where they apply.
 ## How it is built
 
 Three agent teams with one job each (see `CLAUDE.md` and `agents/`): Team 1 writes tests from
-official sources and hand-checked golden datasets, Team 2 turns failures into issues, Team 3 fixes
-one issue at a time. A change reaches `main` only through the merge gate.
+official sources and golden datasets whose results it worked out by hand (no CA or CPA has checked
+them yet), Team 2 turns failures into issues, Team 3 fixes one issue at a time. A change reaches
+`main` only through the merge gate.
 
 | Milestone | Scope | Status |
 |---|---|---|

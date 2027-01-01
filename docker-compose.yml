@@ -1,5 +1,5 @@
 # `make up`: demo data on PostgreSQL. The API is published on loopback only; put an HTTPS
-# reverse proxy in front for anything beyond this machine. Production mode is refused at M0.
+# reverse proxy in front for anything beyond this machine. Production mode is not available yet.
 #
 # restart: a service that ends is started again, also after a reboot, until `docker compose stop` or
 # `down` (`make down`). After a reboot Docker starts them in no order: one that finds no database yet ends

@@ -339,6 +339,10 @@ class HealthCheckAgent(Agent):
         pricing="Free; lead generation",
         consumes=("health_check.requested",),
         emits=(),
+        today=(
+            "Checks up to 1,000 GSTINs or ABNs in one go: whether each registration is active and, in India, "
+            "whether the GST returns on record were filed on time."
+        ),
     )
 
     def handle(self, ctx: AgentContext, payload: Payload) -> AgentResult:

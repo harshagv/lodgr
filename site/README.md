@@ -24,7 +24,7 @@ make site-dev   # Astro dev server (after make site-data)
 |---|---|
 | Status | `results/acceptance.xml` from the acceptance run, mapped to capabilities in `scripts/build_site_data.py`; open issues' `failing_tests` name the gaps. Put a new test file into its rows there: until then it counts under "Other acceptance checks", and its row can say "Ready" while it fails |
 | Trust hosts, connectors | `Settings.outbound_hosts()` in production and `app.connectors.CONNECTORS` |
-| Agents | `AgentInfo` of each agent in `app.agents.AGENTS`; for one that is built, what it does today (`AGENT_TODAY` in `scripts/build_site_data.py`); the badge and "Not yet" from its rows under Status |
+| Agents | `AgentInfo` of each agent in `app.agents.AGENTS`: what it does today (`today`), or its `job` if it is not built; the badge and "Not yet" from its rows under Status |
 | Compliance calendar | `watchdog.build_calendar` over `packs/` for the synthetic golden calendar clients, month of the build |
 | Screens | synthetic golden datasets in `tests/golden/`, with words for red flags and mismatches from `CODE_WORDS` in `scripts/build_site_data.py`; audit hashes from `app.audit.compute_hash` |
 | Health Check request in "Run it" | the numbers in `sim/data/`, which are all that the simulator of demo mode knows |

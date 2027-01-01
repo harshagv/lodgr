@@ -187,7 +187,7 @@ def _seed() -> int:
 def _bootstrap_partner(args: argparse.Namespace) -> int:
     """Create a firm's first partner and print ``{tenant_id, user_id, token_id, token}`` once on
     stdout (tests/m3_support.py item 3). The only way to create a first user: there is no HTTP route.
-    Runs in any mode, like ``seed``; nothing else ever shows the token again."""
+    Runs in any mode; nothing else ever shows the token again."""
     from pydantic import TypeAdapter, ValidationError
 
     from app import identity

@@ -60,6 +60,11 @@ class IntakeAgent(Agent):
         pricing="Per client per month",
         consumes=("document.received",),
         emits=("document.classified", "notice.received"),
+        today=(
+            "Sorts the files that are uploaded for a client by their structure: bank statements, sales and "
+            "purchase registers as CSV; GSTR-2B and Xero data as JSON; Tally exports as XML. A file that it does "
+            "not recognise stays unknown."
+        ),
     )
 
     def handle(self, ctx: AgentContext, payload: Payload) -> AgentResult:

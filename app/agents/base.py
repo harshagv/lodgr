@@ -25,6 +25,9 @@ class Access(StrEnum):
 
 @dataclass(frozen=True)
 class AgentInfo:
+    """``job`` is what an agent is for, built or not. ``today`` is what it does of that now, and None if it is not built.
+    ``GET /api/agents`` gives both, the site shows them, and unit/test_site_data.py compares ``today`` with the code."""
+
     name: str
     title: str
     job: str
@@ -32,6 +35,7 @@ class AgentInfo:
     pricing: str
     consumes: tuple[str, ...]
     emits: tuple[str, ...] = ()
+    today: str | None = None
 
 
 @dataclass(frozen=True)

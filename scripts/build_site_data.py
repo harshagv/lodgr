@@ -9,8 +9,8 @@ Writes JSON into site/src/data/generated/ (git-ignored; CI regenerates it on eve
                 "Not yet", one with failures is "Partial" and lists the open issues that name them.
 - trust.json    outbound hosts from Settings.outbound_hosts() in production, and every connector
                 from app.connectors with its verified_live flag.
-- agents.json   the eight agents' AgentInfo (job, access, pricing) from app.agents, and for those
-                that are built what they do today (AGENT_TODAY).
+- agents.json   the eight agents' AgentInfo from app.agents: what each is for (job), what it does of
+                that today (null if it is not built), access and pricing.
 - calendar.json one month of obligations from the rule packs, built by the Watchdog for the
                 synthetic golden calendar clients.
 - screens.json  screen mockups filled from the synthetic golden datasets, with words (CODE_WORDS)
@@ -269,22 +269,6 @@ CAPABILITIES: tuple[Capability, ...] = (
 
 OTHER = Capability("other", "Other acceptance checks", {})
 
-# What an agent does today, for its card. AgentInfo.job says what it is for, and much of that is not built: the card of
-# an agent that is not here says "Not built yet" before its job. unit/test_site_data.py compares them with the code.
-AGENT_TODAY: dict[str, str] = {
-    "health_check": "Checks up to 1,000 GSTINs or ABNs in one go: whether each registration is active and, in India, whether "
-    "the GST returns on record were filed on time.",
-    "intake": "Sorts the files that are uploaded for a client by their structure: bank statements, sales and purchase "
-    "registers as CSV; GSTR-2B and Xero data as JSON; Tally exports as XML. A file that it does not recognise stays unknown.",
-    "reconcile": "India: bank statements against the Tally books, and the purchase register against GSTR-2B. Australia: bank "
-    "statements against the Xero feed and ledger. Lists each mismatch with a suggested fix, and changes nothing in the books.",
-    "returns_prep": "India: drafts Tables 3.1(a), (b), (c), (e) and 4(A)(5) of GSTR-3B from the registers and GSTR-2B. Australia: "
-    "drafts labels G1, 1A and 1B of the BAS from Xero. Each figure names its source lines, and each draft lists the tables "
-    "or labels that are left for the preparer. Never files.",
-    "watchdog": "Builds a calendar of due dates for each client from the rule packs and the client's profile and, when asked, "
-    "a digest of what is due within 3 days or has been overdue for up to 30 days.",
-}
-
 # What the page says for a code: for every red flag of a return (FlagCode) and every category of mismatch that a match can
 # give. A code without words stops the build, and unit/test_site_data.py fails before that: the page never shows a code.
 CODE_WORDS: dict[str, str] = {
@@ -430,7 +414,7 @@ def build_agents() -> list[dict[str, Any]]:
             "name": a.info.name,
             "title": a.info.title,
             "job": a.info.job,
-            "today": AGENT_TODAY.get(a.info.name),
+            "today": a.info.today,
             "access": str(a.info.access),
             "pricing": a.info.pricing,
         }

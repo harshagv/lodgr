@@ -16,6 +16,7 @@ from app.api import StartupRefused, create_app
 from app.config import ROOT, ConfigError, Mode, check, load_settings, read_env_file
 from app.connectors import CONNECTORS, Connector, ConnectorNotVerified
 from app.model_adapter import ModelRequest, ModelResponse, ModelUnavailable, get_adapter
+from app.rules_engine import load_pack
 from sim.server import create_sim_app
 
 
@@ -32,10 +33,28 @@ def test_production_is_refused_at_m0(tmp_path: Path) -> None:
         tmp_path, LODGR_MODE="production", LODGR_HOST="0.0.0.0", LODGR_MODEL_PROVIDER="recorded"
     )
     problems = " ".join(check(settings))
-    for expected in ("PostgreSQL", "LODGR_SECRET_KEY", "loopback", "recorded", "not available at M0"):
+    for expected in ("PostgreSQL", "LODGR_SECRET_KEY", "loopback", "recorded", "not available yet"):
         assert expected in problems
     with pytest.raises(StartupRefused):
         create_app(settings)
+
+
+def test_the_refusal_of_production_mode_names_what_is_missing(tmp_path: Path) -> None:
+    """ISS-0176: it still named sign-in and sign-off when they were built. Where one of these fails, the sentence in
+    ``check`` and the docstring of app/config.py are not true any more and change with it."""
+    production = make_settings(tmp_path, LODGR_MODE="production")
+    refusal = check(production)[-1]
+    assert "the rules in packs/ still have to be verified" in refusal
+    packs = [load_pack(production.packs_dir, country) for country in RULE_FILES]
+    assert not all(item.verified for pack in packs for item in (*pack.rules, *pack.calendars))
+    assert "no connector works outside the simulator" in refusal
+    for name in CONNECTORS:
+        with pytest.raises(ConnectorNotVerified):
+            Connector(name, production).base_url()
+    assert "there is no way to add a firm or a client" in refusal
+    makes_one = re.compile(r"(?<!class )(?<![\w.])(Tenant|Client)\(")
+    made_in = [path for path in (ROOT / "app").rglob("*.py") if makes_one.search(path.read_text("utf-8"))]
+    assert made_in == [ROOT / "app" / "seed.py"]  # which only demo mode runs
 
 
 @pytest.mark.parametrize(

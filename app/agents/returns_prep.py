@@ -33,6 +33,11 @@ class ReturnsPrepAgent(Agent):
         pricing="Per return",
         consumes=("return.draft_requested",),
         emits=(),
+        today=(
+            "India: drafts Tables 3.1(a), (b), (c), (e) and 4(A)(5) of GSTR-3B from the registers and GSTR-2B. "
+            "Australia: drafts labels G1, 1A and 1B of the BAS from Xero. Each figure names its source lines, and "
+            "each draft lists the tables or labels that are left for the preparer. Never files."
+        ),
     )
 
     def handle(self, ctx: AgentContext, payload: Payload) -> AgentResult:

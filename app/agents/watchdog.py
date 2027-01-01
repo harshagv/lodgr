@@ -192,6 +192,10 @@ class WatchdogAgent(Agent):
         pricing="Monthly per practice",
         consumes=("calendar.build_requested", "digest.requested"),
         emits=(),
+        today=(
+            "Builds a calendar of due dates for each client from the rule packs and the client's profile and, "
+            "when asked, a digest of what is due within 3 days or has been overdue for up to 30 days."
+        ),
     )
 
     def handle(self, ctx: AgentContext, payload: Payload) -> AgentResult:

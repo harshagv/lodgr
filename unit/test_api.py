@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app import identity
 from app.agents import AGENTS
+from app.agents.base import NotImplementedAgent
 from app.api import _resolve_audit_caller
 from app.identity import MembershipBody, Role
 from app.models import AuditEvent, User
@@ -78,6 +79,15 @@ def test_agents_listing(api: TestClient) -> None:
     assert len(agents) == 8
     assert {a["name"] for a in agents} == set(AGENTS)
     assert all(a["access"] and a["pricing"] for a in agents)
+
+
+def test_the_list_of_agents_says_what_each_one_does_today(api: TestClient) -> None:
+    """ISS-0176: ``job`` is what an agent is for, built or not, and the list gave only that. unit/test_site_data.py
+    compares the words of ``today`` with the code."""
+    for listed in api.get("/api/agents").json():
+        agent = AGENTS[listed["name"]]
+        assert (listed["job"], listed["today"]) == (agent.info.job, agent.info.today)
+        assert (listed["today"] is None) == isinstance(agent, NotImplementedAgent), listed["name"]
 
 
 def test_task_types_listing_has_schemas(api: TestClient) -> None:

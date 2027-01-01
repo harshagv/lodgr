@@ -17,6 +17,11 @@ class ReconcileAgent(Agent):
         pricing="Per entity per month",
         consumes=("document.classified", "reconcile.requested"),
         emits=(),
+        today=(
+            "India: bank statements against the Tally books, and the purchase register against GSTR-2B. "
+            "Australia: bank statements against the Xero feed and ledger. Lists each mismatch with a suggested "
+            "fix, and changes nothing in the books."
+        ),
     )
 
     def handle(self, ctx: AgentContext, payload: Payload) -> AgentResult:

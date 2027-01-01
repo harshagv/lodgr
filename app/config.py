@@ -1,7 +1,8 @@
 """Settings, read once from the environment (and an optional .env file).
 
-Demo mode needs no configuration at all. Production mode is refused at M0: authentication, roles
-and sign-off gates do not exist yet, and pretending otherwise would break non-negotiable 1.
+Demo mode needs no configuration at all. Production mode is refused (``check``). Sign-in, roles and sign-off
+gates are built, but the rules in packs/ are not verified and no connector works outside the simulator, so it
+would refuse every return, calendar and lookup. And only the demo's seed makes a firm and its clients.
 """
 
 from __future__ import annotations
@@ -350,7 +351,8 @@ def check(settings: Settings) -> list[str]:
         if settings.model_provider == "recorded":
             problems.append("the recorded model provider is for tests only")
         problems.append(
-            "production mode is not available at M0: authentication, roles and sign-off gates are"
-            " not built yet. Use LODGR_MODE=demo."
+            "production mode is not available yet: the rules in packs/ still have to be verified by a"
+            " practising CA or CPA, no connector works outside the simulator, and there is no way to add"
+            " a firm or a client. Use LODGR_MODE=demo."
         )
     return problems

@@ -822,11 +822,13 @@ def _routes(app: FastAPI) -> None:
 
     @app.get("/api/agents")
     def agents() -> list[dict[str, Any]]:
+        """What each agent is for (``job``), and what it does of that today (``today``, null for one that is not built)."""
         return [
             {
                 "name": a.info.name,
                 "title": a.info.title,
                 "job": a.info.job,
+                "today": a.info.today,
                 "access": a.info.access.value,
                 "pricing": a.info.pricing,
                 "consumes": list(a.info.consumes),

@@ -39,6 +39,7 @@ from app.models import AuditEvent
 from app.reconcile import HANDLERS, ais_26as, bank, gstr2b_itc, ledger_vs_feed
 from app.returns import bas, gstr3b
 from app.returns.content import FlagCode
+from app.returns.drafting import COMPUTATIONS
 from app.schemas import Outcome
 from app.task_types import HealthCheckRequested
 from scripts import build_site_data as site
@@ -171,7 +172,10 @@ def test_a_card_says_what_its_agent_does_today(generated: Path) -> None:
     rows under Status give its badge and what is not there yet."""
     agents = json.loads((generated / "agents.json").read_text(encoding="utf-8"))
     built = {name for name, agent in AGENTS.items() if not isinstance(agent, NotImplementedAgent)}
-    assert {a["name"] for a in agents if a["today"]} == built == set(site.AGENT_TODAY)
+    assert {a["name"] for a in agents if a["today"]} == built
+    assert {a["name"]: a["today"] for a in agents} == {
+        name: agent.info.today for name, agent in AGENTS.items()
+    }
     assert {cap.agent for cap in site.CAPABILITIES} - {None} == set(AGENTS)
 
 
@@ -195,11 +199,12 @@ def test_the_health_check_example_has_numbers_that_demo_mode_knows(generated: Pa
 
 def test_what_the_cards_name_is_what_the_code_has() -> None:
     """Rows, labels, limits and formats are typed there, some of them also in "How it works", Firms, Run it and Status."""
-    today = site.AGENT_TODAY
+    today = {name: agent.info.today or "" for name, agent in AGENTS.items()}
     assert [row.row for row in gstr3b.ROWS] == ["3.1(a)", "3.1(b)", "3.1(c)", "3.1(e)", "4(A)(5)"]
     assert "Tables 3.1(a), (b), (c), (e) and 4(A)(5) of GSTR-3B" in today["returns_prep"]
     assert [label.field for label in bas.LABELS] == ["G1", "1A", "1B"]
     assert "labels G1, 1A and 1B of the BAS" in today["returns_prep"]
+    assert [drafted for _, drafted in COMPUTATIONS if drafted not in today["returns_prep"]] == []
     window = f"due within {DUE_SOON.days} days or has been overdue for up to {LOOKBACK.days} days"
     assert window in today["watchdog"]
     most = HealthCheckRequested.model_json_schema()["properties"]["identifiers"]["maxItems"]
