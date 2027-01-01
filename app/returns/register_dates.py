@@ -7,14 +7,15 @@ it, and stays as it is. So a date after the 12th reads one way only, and shows w
 looked at, each different one of a file once. Nothing is turned back, and no figure depends on it.
 
 :func:`look_exchanged` and :func:`of_another_year` say it of the dates of one register, for a period. They know nothing of a
-return, so that any form can ask them. :class:`RegisterDates` asks them about all registers of a table.
+return, so that any form can ask them. :class:`RegisterDates` asks them about all registers of a table, and
+:func:`brought_in` says it of one register before anybody knows for which return.
 """
 
 from __future__ import annotations
 
 from calendar import monthrange
 from collections import Counter
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from datetime import date
 from typing import TYPE_CHECKING
 
@@ -46,6 +47,16 @@ def _is_in(period: Period, day: date) -> bool:
     return period[0] <= day <= period[1]
 
 
+def _month_and_quarter(day: date) -> tuple[Period, Period]:
+    """Those that it is in, as a GSTR-3B is for a month or for a quarter."""
+
+    def until_the_end(first: int, last: int) -> Period:
+        return date(day.year, first, 1), date(day.year, last, monthrange(day.year, last)[1])
+
+    of_the_quarter = day.month - (day.month - 1) % 3
+    return until_the_end(day.month, day.month), until_the_end(of_the_quarter, of_the_quarter + 2)
+
+
 def _moves(day: date, other: date, period: Period) -> bool:
     """Whether a line of ``day`` would come into ``period`` or leave it if its date were ``other`` (3)."""
     return _is_in(period, day) != _is_in(period, other)
@@ -56,22 +67,47 @@ def after_the_12th(dates: Iterable[date]) -> Counter[int]:
     return Counter(_month(day) for day in dates if day.day > 12)
 
 
-def look_exchanged(dates: set[date], period: Period, others: Counter[int] | None = None) -> bool:
-    """Whether day and month look exchanged in ``dates``, those of one register (1). ``others``: what :func:`after_the_12th`
-    says of the client's other registers, which counts if this one has no such date (1c)."""
-    count = after_the_12th(dates) or others or Counter()
+def _speaks(dates: Collection[date], count: Counter[int]) -> dict[date, int]:
+    """Of each of ``dates`` 1 if it speaks for the exchange, -1 if against it, and 0 if it says nothing (1a). ``count``: the
+    dates after the 12th to compare with."""
 
     def has_more(month: int, other: int) -> bool:
-        """Whether it has more than three times as many as ``other``, and as each of the two next to that (1a)."""
+        """Whether it has more than three times as many as ``other``, and as each of the two next to that."""
         return count[month] > 3 * max(count[other - 1], count[other], count[other + 1])
 
     def speaks(day: date) -> int:
-        """1 if it speaks for the exchange, -1 if against it, and 0 if it says nothing (1a)."""
         now, then = _month(day), _month(_exchange(day))
         return has_more(then, now) - has_more(now, then)
 
-    moving = [day for day in dates if _moves(day, _exchange(day), period)]
-    return sum(map(speaks, dates)) > 0 or sum(map(speaks, moving)) > 0  # (1b)
+    return {day: speaks(day) for day in dates}
+
+
+def _for_it(speaks: Mapping[date, int], moving: Iterable[date]) -> bool:
+    """Whether more dates speak for the exchange than against it: of all, or of those that it moves (1b)."""
+    return sum(speaks.values()) > 0 or sum(speaks[day] for day in moving) > 0
+
+
+def look_exchanged(dates: set[date], period: Period, others: Counter[int] | None = None) -> bool:
+    """Whether day and month look exchanged in ``dates``, those of one register (1). ``others``: what :func:`after_the_12th`
+    says of the client's other registers, which counts if this one has no such date (1c)."""
+    speaks = _speaks(dates, after_the_12th(dates) or others or Counter())
+    return _for_it(speaks, (day for day in dates if _moves(day, _exchange(day), period)))
+
+
+def brought_in(dates: set[date]) -> set[date]:
+    """Of ``dates``, which are of one register, and which look exchanged for the return of some month or quarter: the days that
+    the exchange brings into it from outside, if they are in a month of which the register has no date. So by its own dates it
+    has nothing for the return of that month, and a draft of it would name these lines (app.returns.later_documents). A
+    wrong year brings in no such day: a register that shows one has more dates in the same month of the right year."""
+    speaks = _speaks(dates, after_the_12th(dates))
+    its_own = set(map(_month, dates))
+    other_days = {day: other for day in dates if (other := _exchange(day)) != day}
+    found: set[date] = set()
+    for period in {period for other in other_days.values() for period in _month_and_quarter(other)}:
+        moving = [day for day, other in other_days.items() if _is_in(period, day) != _is_in(period, other)]
+        if _for_it(speaks, moving):
+            found.update(other_days[day] for day in moving if not _is_in(period, day))
+    return {day for day in found if _month(day) not in its_own}
 
 
 def of_another_year(dates: set[date], period: Period, purchases: bool) -> set[date]:

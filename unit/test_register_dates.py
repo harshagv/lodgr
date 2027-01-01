@@ -17,7 +17,7 @@ from test_register_totals import BOOKS, FIRST, SALES, both, register, row
 from app.config import Settings
 from app.returns.content import DocumentLine, FlagCode
 from app.returns.red_flags import dates_look_wrong
-from app.returns.register_dates import after_the_12th, look_exchanged, of_another_year
+from app.returns.register_dates import after_the_12th, brought_in, look_exchanged, of_another_year
 from app.returns.sales_registers import MOST_REGISTERS
 
 AUGUST, SEPTEMBER = (date(2026, 8, 1), date(2026, 8, 31)), (date(2026, 9, 1), date(2026, 9, 30))
@@ -93,6 +93,23 @@ def test_others_count_only_for_a_register_without_a_date_after_the_12th() -> Non
     assert not look_exchanged(set(days("09-05 20-05")), SEPTEMBER, others)
     assert not look_exchanged(set(days("09-05")), SEPTEMBER, after_the_12th(days("01..12-09")))
     assert not look_exchanged(set(), SEPTEMBER, others)
+
+
+@pytest.mark.parametrize(
+    ("dates", "others"),
+    [
+        ("20-08 24-08 08-05 09-03", "03-09"),  # 5 August too, but it has dates in August
+        ("20-08 24-08 05-08 09-08", ""),
+        ("08-05 09-03", ""),  # nothing shows it
+        # In September nothing speaks for it. From July to September does 12 July, which would leave it; 2 December is against it.
+        ("09-03 12-07 02-12 21-12", "03-09"),
+    ],
+)
+def test_what_the_exchange_brings_into_a_month_that_the_register_has_nothing_of(
+    dates: str, others: str
+) -> None:
+    """Rule 8: of a file that comes after the draft nobody knows yet for which return it is, a month's or a quarter's."""
+    assert brought_in(set(days(dates))) == set(days(others))
 
 
 # -- the year (rule 2) -----------------------------------------------------------------------------

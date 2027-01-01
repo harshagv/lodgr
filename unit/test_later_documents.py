@@ -98,11 +98,32 @@ def test_a_register_that_may_have_been_cut_short_has_no_dates_if_it_is_of_severa
 @REGISTERS
 def test_a_register_of_more_months_than_any_has_gets_no_dates(register: Register, doc_type: DocType) -> None:
     """What is kept has a limit, whatever is in the file, and the file is listed then."""
-    days = [f"{1 + i % 28:02d}-{1 + i % 12:02d}-{2000 + i // 12}" for i in range(MOST_MONTHS + 1)]
+    days = [f"{13 + i % 16:02d}-{1 + i % 12:02d}-{2000 + i // 12}" for i in range(MOST_MONTHS + 1)]
     assert len(dates_of(register(*days[1:]), doc_type) or ()) == MOST_MONTHS
     assert dates_of(register(*days), doc_type) is None
     every_day = [f"{1 + i % 28:02d}-09-2026" for i in range(1000)]
     assert dates_of(register(*every_day), doc_type) == (("2026-09-01", "2026-09-28"),)
+
+    def exchanged(years: int) -> bytes:
+        """Of each year March, May and August, and September if day and month are exchanged."""
+        days = ("09-03", "08-05", "13-08", "14-08")
+        return register(*(f"{day}-{2000 + n}" for n in range(years) for day in days))
+
+    assert len(dates_of(exchanged(MOST_MONTHS // 4), doc_type) or ()) == MOST_MONTHS
+    assert dates_of(exchanged(MOST_MONTHS // 4 + 1), doc_type) is None
+
+
+@REGISTERS
+def test_a_register_whose_dates_look_exchanged_may_have_something_of_other_months(
+    register: Register, doc_type: DocType
+) -> None:
+    """ISS-0145. 8 May is 5 August and 9 March is 3 September, which two dates at the end of August show. Without these
+    nothing looks exchanged: what the client's other registers have is not known here."""
+    march, may = ("2026-03-09", "2026-03-09"), ("2026-05-08", "2026-05-08")
+    august, september = ("2026-08-20", "2026-08-24"), ("2026-09-03", "2026-09-03")
+    content = register("20-08-2026", "24-08-2026", "08-05-2026", "09-03-2026")
+    assert dates_of(content, doc_type) == (march, may, august, september)
+    assert dates_of(register("08-05-2026", "09-03-2026"), doc_type) == (march, may)
 
 
 @pytest.mark.parametrize(

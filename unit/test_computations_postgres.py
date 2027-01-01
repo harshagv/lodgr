@@ -15,6 +15,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select, text
+from test_computations import BOTH
 from test_returns_postgres import (  # noqa: F401 - ``pg`` and ``team`` are fixtures
     CESS,
     OVERLAP,
@@ -265,6 +266,4 @@ def test_a_postgresql_installation_upgrades_by_starting(pg: PG, team: dict[str, 
         ).scalars()
         assert set(TABLES) <= set(guarded)
     with pg.factory() as s:
-        assert [r.revisions for r in s.scalars(select(ReturnComputations))] == [
-            {"GSTR-3B": 6, "gstr2b_itc": 6}
-        ]
+        assert [r.revisions for r in s.scalars(select(ReturnComputations))] == [BOTH]

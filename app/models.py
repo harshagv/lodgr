@@ -97,8 +97,8 @@ class DocumentWithdrawal(Base):
 class DocumentDates(Base):
     """When what is in an upload is dated (append-only; app.returns.later_documents): one row each time Intake looked
     at it, and the last counts. ``dates`` has the first and the last day of each month that the file has something
-    of. It is null when that cannot be told, and for a type of file that no return asks it of. No row for an upload
-    that Intake looked at before ISS-0143.
+    of, or would have if day and month are exchanged in it, where that looks so. It is null when that cannot be told,
+    and for a type of file that no return asks it of. No row for an upload that Intake looked at before ISS-0143.
 
     A separate table rather than a column on ``documents`` because ``init_db`` only creates missing
     tables."""

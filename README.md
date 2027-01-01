@@ -649,9 +649,9 @@ that something may not be in it, or what Lodgr had no figure for. The flag chang
 - **How sure the flag for dates is.** Dates after the 12th cannot be exchanged, so they show which months a register is about,
   and the others are compared with them; if a file has none, with those of the client's other registers of the same kind. This
   is reliable for a shop that sells on most days. With few invoices it can be wrong either way: a right register with five a
-  month has the flag in up to 1 return of 400, with two in 1 of 50, and with one in up to 1 of 8; and about 1 in 10 of those
-  with five that were exchanged do not have it. It does not show for a register with lines in all months from January to
-  December, for a mistyped month, or for rent that is due on the same day of each month.
+  month has the flag in fewer than 1 return of 100, with two in about 1 of 50, and with one in up to 1 of 8; and about 1 in 10
+  of those with five that were exchanged do not have it. It does not show for a register with lines in all months from January
+  to December, for a mistyped month, or for rent that is due on the same day of each month.
 - **What to do when something else left a table or a BAS empty.** The message says what: no register or GSTR-2B for the period,
   more than 60 sales registers, no GSTIN or Xero organisation on record, a credit note that is not matched, or whatever it is.
   Settle it, clear the amounts entered by hand if there are any, and draft again. If that is not possible, because a CA has to
@@ -693,7 +693,8 @@ of them is in the return. So look at this list before you request a review, appr
 - **What is listed:** every file that Lodgr does not recognise or has not looked at yet. For a GSTR-3B also every sales and
   purchase register with a line dated in the period and every GSTR-2B for it, copies too. And every register and GSTR-2B of
   which Lodgr cannot tell the dates: it cannot be read, its last line has a `Total` that is not the sum while its lines are of
-  several months, it has lines of more than 120 months, or it was uploaded before this was added (January 2027).
+  several months, it has lines of more than 120 months, or it was uploaded before this was added (January 2027). And a
+  register that has lines of the period only if day and month of its dates are exchanged, when they look so.
 - **What is not:** a register or GSTR-2B of other months, a bank statement and a ledger export. A BAS takes its figures from
   Xero, so it lists no register and no GSTR-2B either. Lodgr does not work out whether a file would change a figure.
 - **It stops nothing,** and nobody has to acknowledge it. It is in no version, dry run, approval or export, so the approval

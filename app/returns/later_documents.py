@@ -14,7 +14,8 @@ to leave it out would say that nothing came.
 
 from __future__ import annotations
 
-from collections.abc import Collection
+from collections.abc import Collection, Iterable
+from datetime import date
 from itertools import groupby
 from operator import attrgetter
 from typing import Any
@@ -23,6 +24,7 @@ from sqlalchemy import and_, select
 from sqlalchemy.orm import Session
 
 from app.models import Document, DocumentDates, DocumentWithdrawal, Return
+from app.returns.register_dates import brought_in
 from app.schemas import Dates
 from app.task_types import DocType
 from app.withdrawals import utc_text
@@ -51,7 +53,9 @@ MESSAGE = (
 def dates_of(content: bytes, doc_type: DocType) -> Dates | None:
     """When what is in a sales register, a purchase register or a GSTR-2B is dated: the first and the last day of each
     month that it has something of. A GSTR-2B is for a whole month. For a return of whole months that is as good as every
-    single date; for one of a part of a month it may list a file too many, never one too few.
+    single date; for one of a part of a month it may list a file too many, never one too few. Where day and month of a
+    register look exchanged, its lines may be of other months than they say, and these follow with their days: a return that
+    they would come into lists it, as a draft names them there (app.returns.register_dates, ISS-0145).
 
     None when it cannot be told: the file cannot be read; or it has lines of several months and the Total of its last line
     is off, so that lines of any month may have been cut off behind it (a draft flags it then, app.returns.gstr3b); or it has
@@ -77,10 +81,18 @@ def dates_of(content: bytes, doc_type: DocType) -> Dates | None:
             return None
     except UnreadableDocument:
         return None
-    days = sorted({line.date for line in lines})
-    months = [list(of_month) for _, of_month in groupby(days, key=attrgetter("year", "month"))]
-    if len(months) > MOST_MONTHS or (len(months) > 1 and lines[-1].total_off):
+    days = {line.date for line in lines}
+    months = _by_month(days)
+    if len(months) > 1 and lines[-1].total_off:
         return None
+    if len(months) <= MOST_MONTHS:
+        months += _by_month(brought_in(days))
+    return months if len(months) <= MOST_MONTHS else None
+
+
+def _by_month(days: Iterable[date]) -> Dates:
+    """The first and the last of ``days`` in each month."""
+    months = [list(of_month) for _, of_month in groupby(sorted(days), key=attrgetter("year", "month"))]
     return tuple((of_month[0].isoformat(), of_month[-1].isoformat()) for of_month in months)
 
 
