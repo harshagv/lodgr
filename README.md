@@ -704,10 +704,10 @@ of them is in the return. So look at this list before you request a review, appr
   again to find out.
 
 **What a return was made from (India).** `made_from` of a GSTR-3B (`GET /api/returns/{return_id}`) lists the sales registers,
-purchase registers and GSTR-2Bs that its last draft read: in `files` those with something dated in the period, in `left_out`
-the others. Of a register in `files` it has the first and last date, the number of documents and lines, and what they come to,
-less credit notes: the `taxable_value`, or for purchases the `credit`, all taxes together. Look at three things before you
-approve:
+purchase registers and GSTR-2Bs that its last draft read: in `files` those for the period, and in `left_out` those that were
+of no use for it. Of a register in `files` it has the first and last date, the number of documents and lines, and what they
+come to, less credit notes: the `taxable_value`, or for purchases the `credit`, all taxes together. Look at three things
+before you approve:
 
 - **Is every branch there?** If the register of one never came, the tax is too low, and Lodgr cannot know that.
 - **Do the dates reach the end of the month?** A register that ends on the 18th may have been exported too early.
