@@ -5,6 +5,7 @@ milestone: M3
 failing_tests:
 - tests/scenarios/in/test_late_invoice_in.py::test_an_invoice_booked_a_month_after_it_was_reported_is_named
 - tests/scenarios/in/test_late_invoice_in.py::test_a_credit_that_one_month_has_is_not_named_as_missing
+- tests/scenarios/in/test_late_invoice_in.py::test_a_month_has_a_credit_also_by_a_row_of_the_next_financial_year
 - tests/scenarios/in/test_late_invoice_in.py::test_which_documents_of_the_books_are_named
 - tests/scenarios/in/test_late_invoice_in.py::test_what_is_reported_in_another_month_without_a_credit_to_claim_is_not_named
 - tests/scenarios/in/test_late_invoice_in.py::test_the_supplier_is_asked_only_for_what_no_gstr2b_has
@@ -46,10 +47,11 @@ notes: |
   to acknowledge, and no figure changes.
   The month in which the credit is taken stays ISS-0020's question for a CA.
 
-  TEAM 1 (2027-01-01): rules 7 to 12 of tests/scenarios/in/test_late_invoice_in.py, golden in-gstr3b-2026-09 README 50 to 58. The details are Team 1's. In short:
+  TEAM 1 (2027-01-01): rules 7 to 12 of tests/scenarios/in/test_late_invoice_in.py, golden in-gstr3b-2026-09 README 50 to 59. The details are Team 1's. In short:
   - The return and the match of the month that books the document name it if the GSTR-2B of another month, earlier or later, has it with the same amounts and itcavl "Y". Code and finding
     reported_in_another_month, not the one of ISS-0116, with reported_in. Two returns can name one credit, each from its side, and both say that it is claimed once.
-  - A credit that one month has on both sides is missing in none, so neither of the two notes names it. That narrows ISS-0116's note too.
+  - A credit that one month has on both sides is missing in none, so neither of the two notes names it. That narrows ISS-0116's note too. On both sides is what that month's own match pairs, which does
+    not look at the financial year: a trial build that asked document_key() instead named a credit that April's figure had.
   - "Ask the supplier to report it" only where no GSTR-2B that Lodgr has has the document. Credit notes are not named (ISS-0104).
   - No figure, outcome, missing, flag or number in REVISIONS changes.
   ROUTE: fixer, best together with ISS-0150, as they share texts. TO KNOW: Note.message (app/returns/content.py) allows 1,000 characters, and a trial build needed 1,200. unit/test_late_invoice.py and
