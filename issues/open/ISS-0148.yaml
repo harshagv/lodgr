@@ -4,6 +4,7 @@ kind: bug
 milestone: M2
 failing_tests:
 - tests/scenarios/in/test_tally_exports_in.py::test_a_file_with_more_elements_than_any_export_is_unknown
+- tests/scenarios/in/test_tally_exports_in.py::test_a_file_with_elements_deeper_in_each_other_than_any_export_is_no_export
 expected: |
   No upload takes much more memory than an ordinary export of its size. A file with more elements, or more of them in each other, than any export has is unknown, like any other file that cannot be read.
 actual: |
@@ -27,5 +28,22 @@ notes: |
   SEVERITY medium: a client user may upload, and a worker in a container of 1 GB is killed by one such file. Its task then goes to the next worker, until its attempts are used up. No figure and no data of another
   firm is touched.
 
-  ROUTE: Team 1 first (one line in item 4 of tests/m2_support.py, and the case), then a fixer: a limit on the elements and on their nesting in app/xml_files.py. An ordinary export has about 50 bytes for each element, so
-  500,000 in 25 MB, and a nesting of 8: fixer-84 proposes 2.5 million and 100. The id above is NOT YET WRITTEN. No figure changes, so no revision goes up.
+  TEAM 1 HAS WRITTEN THE RULE (2027-01-01): "How much a file may hold" in item 4 of tests/m2_support.py: at most 1,000,000 elements and attributes together, 100 deep; beyond it unknown, or connector.tally. The counts are in
+  README section 6 of in-reco-2026q2: an export of 25 MB has about 600,000, 8 deep. No figure changes, so no number goes up.
+  fixer-84 proposed 2.5 million elements and a depth of 100. That is not enough, as names and attributes cost as much as elements: 1.9 million elements, each with an attribute that has a name of its own, have 25 MB and take 1,050 MB.
+  CHECKED: on f1684b8 both cases fail as they should (1.5 and 0.2 s). A trial build passes them and changes no other result of the suite, and 15 wrong builds are caught.
+  READY for a fixer: app/xml_files.py, the one place; the depth 100 is the one that app/storable.py has for a body of the API.
+  TO MEASURE by whoever builds it, and to write here, as the suite does not: the peak memory of app.document_formats.classify in a process of its own, less what it was before the call, for files of 25 MB. None may take more
+  than about 400 MB, nor longer than an ordinary export (about 1 s). Measured here for read_xml alone:
+                                                                 f1684b8      trial build
+    an ordinary export, the golden vouchers over and over        121 MB       121 MB
+    the same with reserved words (read a second time)            164 MB       166 MB
+    empty elements                                               555 MB        87 MB
+      behind a reserved word, for the second attempt             607 MB       138 MB
+    elements, each with a name of its own                        849 MB       332 MB
+    elements, each with an attribute that has its own name     1,046 MB       280 MB
+    one tag with all the attributes                              726 MB         6 MB
+    each inside the last                                       1,053 MB         1 MB
+    999,000 elements, each with its own name: still read         371 MB       370 MB
+  The one tag needs more than a count, as the parser gives it out only when it has all of it. The trial build handed the file over in pieces of 1 MB and gave up when a tag had not ended for 1 MB (the parser's CurrentByteIndex says
+  where it began).

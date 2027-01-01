@@ -3,10 +3,21 @@ title: 'A reconciliation is ok and says nothing when one of the client''s files 
 kind: bug
 milestone: M2
 failing_tests:
-- unit/test_reconcile_dispatch.py::test_a_result_names_the_files_that_were_not_read
+- tests/scenarios/test_reconciled_without_a_file.py::test_a_letter_is_named_and_changes_nothing_else[bank]
+- tests/scenarios/test_reconciled_without_a_file.py::test_a_letter_is_named_and_changes_nothing_else[gstr2b_itc]
+- tests/scenarios/test_reconciled_without_a_file.py::test_a_letter_is_named_and_changes_nothing_else[ledger_vs_feed]
+- tests/scenarios/test_reconciled_without_a_file.py::test_a_bank_reconciliation_that_lacks_a_file_says_so
+- tests/scenarios/test_reconciled_without_a_file.py::test_a_match_with_gstr2b_that_lacks_a_file_says_so
+- tests/scenarios/test_reconciled_without_a_file.py::test_every_file_that_is_recognised_but_cannot_be_read_is_named[bank-statements]
+- tests/scenarios/test_reconciled_without_a_file.py::test_every_file_that_is_recognised_but_cannot_be_read_is_named[bank-books]
+- tests/scenarios/test_reconciled_without_a_file.py::test_every_file_that_is_recognised_but_cannot_be_read_is_named[gstr2b_itc]
+- tests/scenarios/test_reconciled_without_a_file.py::test_every_file_that_is_recognised_but_cannot_be_read_is_named[ledger_vs_feed]
+- tests/scenarios/test_reconciled_without_a_file.py::test_which_uploads_are_named
+- tests/scenarios/test_reconciled_without_a_file.py::test_a_file_that_intake_has_not_looked_at_yet_is_named
+- tests/scenarios/test_reconciled_without_a_file.py::test_a_file_that_intake_comes_to_during_the_run_is_in_the_result_or_named
 expected: |
-  Who reads the result of a reconciliation sees that the client has files which Lodgr could not read, and which. Lodgr cannot know what is in them, so the result need not be unknown for it: a letter among the
-  uploads must not stop a reconciliation. To be ruled by Team 1.
+  A reconciliation that is run by itself names the files of the client that Lodgr could not read, in data.unread_documents, and its summary says how many they are and what to do. Outcome, figures and categories
+  stay what they are without these files, as Lodgr cannot know what is in them: a letter among the uploads must not stop a reconciliation.
 actual: |
   On 8b0525d through the API, golden data. In each case the second file is not read (doc_type unknown); outcome ok, missing empty, and no word of that file in the summary or the data.
     bank, July 2026, the bank's lines in two files, the second (31 July, charge of 590.00) with a column "Branch": closing balance 520,579.50 in place of 519,989.50, unexplained difference 0.00.
@@ -26,5 +37,15 @@ notes: |
   Found by Team 2 (2027-01-01). Not a duplicate: ISS-0114 is the same for a return and leaves this out on purpose ("NOT COVERED: a match on its own", tests/scenarios/test_documents_not_read.py).
   SEVERITY medium: no figure of a return comes from it (from ISS-0114 on, the return has its flag), but a preparer who trusts an ok result books a payment twice. ISS-0113, ISS-0118 and ISS-0119 make it rarer.
 
-  ROUTE: Team 1 first. PROPOSED: the list of files that ISS-0114 makes for a return, in data.unread_documents, and one sentence in the summary; outcome and totals stay as they are. That needs no word of the
-  user: it is information, and no figure changes. Then a fixer, after ISS-0114, whose code finds the files.
+  TEAM 1 HAS WRITTEN THE RULES (2027-01-01): tests/scenarios/test_reconciled_without_a_file.py, rules 1 to 7; README section 8 of in-reco-2026q2. In short:
+  - Which files: as in the red flag of a return. Those of no type or that Intake has not looked at yet, whatever the period, and those that this run had to read and could not, all of them, where missing may name only
+    the first.
+  - {"document_id", "locator": "file"} for each. The list is there in every run that is ok or unknown, empty if there is no such file. No file name.
+  - At most 400 characters more in the summary, without an id. No flag, no number in REVISIONS, and a stored result stays as it is.
+  - What it costs: a letter or a scanned bill is named in every reconciliation of the client until somebody withdraws it.
+  CHECKED: on f1684b8 the 12 cases fail for want of the list. A trial build passes them and changes no other result of the suite, and 36 wrong builds are caught.
+  READY for a fixer. It is information only, so it needs no word of the user. TO KNOW:
+  - app/queue.py gives all of data to withdrawals.named_documents(). Leave unread_documents out there, or withdrawing a letter flags every reconciliation that named it (rule 6).
+  - The files have to be listed before the run reads the first, as Intake can come to one meanwhile (rule 5); ctx.data.documents_read has what it read.
+  - A summary of more than 4,000 characters fails its task, and the longest today has about 3,450.
+  - app/returns/drafting.py _not_read() decides for a return. One function for both keeps one idea of "not read".
