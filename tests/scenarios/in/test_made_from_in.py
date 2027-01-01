@@ -30,7 +30,8 @@ Rules (Team 1, 2027-01-01)
    | ``first_date``, ``last_date`` | ``2026-09-02``; of a GSTR-2B the first and the last day of its month |
 
 4. **``files``** has each upload with something dated in the period of the return, but for copies (5). A GSTR-2B has the four keys above. A register has
-   them for its lines in the period, and for these lines also
+   them for its lines in the period, and for these lines also the following. Amounts are written as in the figures, ``"295000.00"``, with a minus
+   sign where the credit notes are more.
 
    | key | |
    |---|---|

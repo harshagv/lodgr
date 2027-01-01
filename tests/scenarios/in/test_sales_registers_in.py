@@ -222,7 +222,8 @@ figure and the files are named.
        not withdrawn and has a line dated in the period (item 1). A copy byte for byte is not counted again, unless the file does not
        prove one register (item 8): the same file of one cash line for two shops is two. Registers of other months are not counted.
     b. *The period* is that of the return. 21 branches with a register for each month have 63 in a quarter, so a return for the quarter has no
-       figure in Table 3.1, though a return for each of its months would have one.
+       figure in Table 3.1, though a return for each of its months would have one. Two shops with a register for each day have 62 in
+       a month of 31 days.
     c. ``missing`` has ``limit.sales_registers`` and no register: not one of them is the reason more than another (item 11), so the
        return is not flagged when one is withdrawn. There are no ``register_findings``, also where two of them contradict each other.
        Table 4(A)(5) does not depend on it.
@@ -1698,7 +1699,7 @@ def test_one_register_with_both_sales_settles_a_number_used_twice(harness: Harne
 def test_drafts_from_before_registers_were_added_up_are_older() -> None:
     """Source: the user's decision of 2026-12-25 (ISS-0081: a result made by an older computation is flagged);
     tests/scenarios/test_results_of_older_logic.py item 1: whether there is a figure changes, so the number of GSTR-3B goes up.
-    It is 2 with this change. The flag of ISS-0038 comes after it, with 3 (``FLAG_CODES`` there)."""
+    It is 2 with this change. What comes after it has its number there, in ``FLAG_CODES`` and ``RULED_CHANGES``."""
     from app.computations import REVISIONS
 
     assert REVISIONS["GSTR-3B"] >= 2, "raise it in app.computations, in the commit that adds registers up"
