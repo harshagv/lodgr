@@ -325,6 +325,20 @@ What it costs. 32 and 33: a register with such marks has no figure until they ar
 GSTIN in it and sales on fewer than six days, had a figure and has none until one of the two is withdrawn. 38 and 40: so does a
 register of a quarter that is there twice, if its sales are on 6 to 14 days.
 
+### More than 60 registers (added 2027-01-01, awaiting CA sign-off)
+
+Accepted by the user on 2027-01-01, in the words they were shown: "No sales figures above 60 sales registers per period." Rules: item 13 of
+`tests/scenarios/in/test_sales_registers_in.py`. Each register has one line, a shop's cash sales of a month: 10.00 for each unit of its
+number, and number 703 is the July of shop 3, so 7,030.00. Tax is 9% + 9%. The return is for July to September.
+
+| | Uploaded | Table 3.1(a) | Why |
+|---|---|---|---|
+| 50 | 20 shops with a register for each month, 60 in all: 701 to 720, 801 to 820, 901 to 920 | 10 x (20 x 2,400 + 3 x 210) = **4,86,300.00**; CGST = SGST **43,767.00** | 60 are put together as ever. By month: 1,42,100.00 + 1,62,100.00 + 1,82,100.00 |
+| 50 | beside them an older register for 701, with 7,000.00 | **unknown**, and no register named | 61 are too many, and none is compared. Withdrawn, the table is as in the line before |
+| 50 | one file with 920 and with the sale of a shop 21 to a firm (921), in place of the file for 920 | 4,86,300.00 + 9,210.00 = **4,95,510.00**; CGST = SGST **44,595.90** | 60 again. So too with a copy of that file, which has a customer's GSTIN, and with a register of October |
+| 50 | with a copy of the file for 701 as well | **unknown** | one cash line does not prove one register, so the copy is the 61st |
+| 50 | the same files, for September alone | 1,82,100.00 + 9,210.00 = **1,91,310.00**; CGST = SGST **17,217.90** | 20 have a line in September |
+
 ## Files that do not fit (added 2026-12-31, awaiting CA sign-off)
 
 The user decided on 2026-12-31 what a draft does with files of the client that it cannot use: "Read the register anyway if all
