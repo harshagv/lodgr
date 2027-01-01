@@ -1,0 +1,29 @@
+id: ISS-0160
+title: 'A GSTR-2B that cannot be read is mentioned nowhere on a GSTR-3B for a month without a rule, and one with a date that is none is listed there as read'
+kind: bug
+milestone: M3
+failing_tests:
+- tests/scenarios/test_documents_not_read.py::test_a_gstr2b_that_cannot_be_read_is_flagged_in_a_month_without_a_rule
+expected: |
+  A file that a draft could not read has the flag document_not_read (tests/scenarios/test_documents_not_read.py rule 1b), or the return lists it. made_from names as read only what was read.
+actual: |
+  At 3e863d0 and on the branch after 89e6f43, the draft of a GSTR-3B for March 2026, for which no rule is in effect (they begin in April 2026), with a sales register, a purchase register and a GSTR-2B that all have a
+  value that is none: the flag names the two registers only.
+    GSTR-2B with a return period that is none      in no flag, and neither in made_from nor in later_documents
+    GSTR-2B of 03/2026 with a date that is none    made_from has it among the files of the period, as if it had been read
+  For September 2026 the flag names all three.
+suspected_root_cause: |
+  app/returns/gstr3b.py notes GSTR-2Bs that cannot be read in itc_match(), which runs only if Table 4(A)(5) has a rule. unreadable_statements() would name the first; the second is found out only by reading the documents.
+related:
+- ISS-0114
+- ISS-0126
+severity: low
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  Found by fixer-87 with ISS-0126 (2027-01-02), reproduced by the orchestrator, who added the second. Not a duplicate. The first is older than ISS-0126.
+  SEVERITY low: for such a month Lodgr gives no figure at all, and the return says so; nobody drafts one but by mistake.
+
+  ROUTE: Team 1 first, one sentence: tests/scenarios/in/test_made_from_in.py leaves such a period open (NOT COVERED). PROPOSED: without a rule nothing is read for the table, so made_from has no files for it. Then a fixer.
+  The id above is NOT YET WRITTEN.

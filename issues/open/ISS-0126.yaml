@@ -48,3 +48,12 @@ notes: |
   FOR THE FIXER: it is what the draft read, so it goes with the draft to where it is recorded, as notes does, into a table of its own with a row for each draft. Only the upload times are read with the return. No number in
   REVISIONS goes up.
   ROUTE: a fixer, after ISS-0143 and ISS-0124, which change the same places.
+
+  FIXER-87 (2027-01-02):
+  On main as 67f7325, on top of ISS-0143; 382c340 words README better.
+  WHAT IT MEANS: a GSTR-3B says in made_from which registers and GSTR-2Bs its last draft read, what was left out and why, and what was counted on another register, held or not booked. A BAS says {}, a return from before null until it is drafted again.
+  - It is collected while the draft reads the files; none is read again for it. What was counted on another is what combine() set aside.
+  - It is recorded with each draft (return_made_from, append-only). Only the upload times are read with the return.
+  CHECKED: the 7 failing_tests on both databases. 74,300 sets of damaged or mixed files give the same result as before but for made_from, and no draft was stopped. In 1,621 random drafts through the API the list is as the contract says, and both sums of rule 6 came out whenever there was a figure. 38 wrong builds are caught. A draft of 360,000 lines takes 14.7 seconds (before 14.3), in the same memory.
+  LEFT: nothing. The files of a period without a rule, which the contract does not cover, are listed too.
+  THE ORCHESTRATOR: 270,000 random months against a list made from the text alone, no difference.

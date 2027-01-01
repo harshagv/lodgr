@@ -43,3 +43,14 @@ notes: |
   - README, "Run it", says "The return does not say that a register came after the draft": change it.
 
   ALSO DECIDED BY THE USER on 2027-01-01, as one of ten open points ("Yes, accept all"): late files with nothing for the return's month are not listed (rule 1d).
+
+  FIXER-87 (2027-01-02):
+  On main as 01750d3, with one detail from 67f7325 (ISS-0126): both lists of a return are read with one query.
+  WHAT IT MEANS: a return lists, in every state, each file of the client that its last draft was not told of and that may belong to it. It is no flag and stops nothing.
+  - A draft takes one list of files before it reads the first of them and works from that alone. The list is recorded with the draft (return_documents_told); no times are compared.
+  - Intake finds out once when what is in a register or a GSTR-2B is dated (document_dates): the first and last day of each month, for 120 months at most. A file with more, one that cannot be read and one that may have been cut short have no dates and are always listed.
+  - A return from before says null until it is drafted again.
+  CHECKED: the 8 failing_tests on both databases. Uploads, withdrawals and drafts at once on PostgreSQL (384 drafts, 4,331 openings): each file is read, flagged or listed, never two of these and never none. Returns from before in nine situations say what they said before. 27 wrong builds are caught. Opening a return with 2,000 files takes 3 queries more, with ISS-0126.
+  LEFT: the second part of rule 1c (dates that look exchanged) comes with ISS-0145, in dates_of().
+  THE ORCHESTRATOR: a model of the rule written from the text alone agrees on 4,000 random histories, and Intake never stumbles over some 785,000 files, most of them damaged. What stands under LEFT is built: 738687e, in dates_of()
+  and brought_in(), compared with the contract for 133,000 made-up registers; about 1 in 9,000 checks lists a file that only the return for a quarter would flag, none misses one.
