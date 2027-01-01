@@ -17,12 +17,14 @@ acknowledge.
 Rules
 =====
 
-1. **When a register cannot be read.** One of its cells, in whatever column, has a line break in it (a line feed, a carriage return
-   or both), and somewhere between the commas and line breaks of its text stands, by itself or with spaces around it, a Document
-   Type or a Supply Type of the register: ``Invoice``, ``Credit Note``, ``Debit Note``, ``Taxable``, ``Zero Rated``, ``Nil Rated``,
-   ``Exempted``, ``Non-GST``. It holds for sales and purchase registers. Text that runs from inside one line into another one always
-   has the type of one of the two in it, whatever the order of the columns. So it does not matter how many lines are hidden,
-   which column the marks are in, or whether they are ditto marks, inches or a name in quotation marks.
+1. **When a register cannot be read.** One of its rows has a line break in a cell (a line feed, a carriage return or both), and in a
+   cell of that row, this one or another and in whatever column, stands between commas or line breaks, by itself or with spaces
+   around it, a Document Type or a Supply Type of the register: ``Invoice``, ``Credit Note``, ``Debit Note``, ``Taxable``, ``Zero
+   Rated``, ``Nil Rated``, ``Exempted``, ``Non-GST``. A cell that is nothing but such a word does not count: the row has its own. It
+   holds for sales and purchase registers. Text that runs from inside one line into another one always has the type of one of the two
+   in it, whatever the order of the columns. Two or three marks put it into the cell with the line break, four can divide it
+   among two cells. So it does not matter how many lines are hidden, which column the marks are in, or whether they are ditto
+   marks, inches or a name in quotation marks.
 2. **What is read as before.** Names, addresses, numbers and places over as many lines as they need, with any number of commas,
    with dates, with these words inside a longer text ("Invoice address: ..."), and with quotation marks that are written twice, as a
    spreadsheet writes them.
@@ -33,7 +35,8 @@ Rules
    1), for a purchase register too. In a spreadsheet nobody can see what is wrong with it.
 
 NOT COVERED: hidden lines of which neither the Document Type nor the Supply Type is one that Lodgr knows. If they were not hidden, the
-register could not be read because of them.
+register could not be read because of them. Nor lines in which a mark stands in place of one of the two and the other is then alone in a
+cell of another column: with five marks in two lines and the columns in an odd order that was so in 2 of 1.3 million files.
 """
 
 from __future__ import annotations
@@ -183,8 +186,9 @@ def test_marks_in_any_cell_hide_no_line(clients: Clients) -> None:
     """Golden: in-gstr3b-2026-09 README 32. The marks in each other column that takes any text: the customer's GSTIN, the
     document number, the place of supply and the Total. A name with a mark before it and a comma in it, and inches at the end
     of the next name; ditto marks from a program that puts every name into quotation marks, but writes a mark in it once;
-    a program that writes spaces around every text; one that writes whole rupees; and a hidden line that is a bill of supply,
-    a type that Lodgr does not know. No figure in any of them. Source: rule 1."""
+    a program that writes spaces around every text; one that writes whole rupees; a hidden line that is a bill of supply, a
+    type that Lodgr does not know; and ditto marks for the customer's GSTIN and two more cells of one line and for the name on the
+    next, where the types are in the first cell and the line break is in the second. No figure in any of them. Source: rule 1."""
     columns = ("Customer GSTIN", "Document Number", "Place of Supply", "Total")
     typed: dict[str, dict[tuple[int, str], str]] = {
         column: {(3, column): DITTO, (4, column): DITTO} for column in columns
@@ -211,9 +215,14 @@ def test_marks_in_any_cell_hide_no_line(clients: Clients) -> None:
         (3, "Supply Type"): "Exempted",
         (4, "Customer Name"): DITTO,
     }
+    for two in (("CGST", "SGST"), ("Cess", "Total")):
+        marks = [(3, "Customer GSTIN"), *((3, column) for column in two), (4, "Customer Name")]
+        typed[f"four marks, {two}"] = dict.fromkeys(marks, DITTO)
     for what, cells in typed.items():
         raw = _as_typed(SALES_HEADER, _typed(SOLD, SALES_HEADER, cells))
-        _is_unread(clients.draft({"hosur.csv": raw}), ["hosur.csv"], what)
+        d = clients.draft({"hosur.csv": raw})
+        _is_unread(d, ["hosur.csv"], what)
+        assert re.search(r"\bline 3\b", d.task["summary"]), (what, d.task["summary"])
 
 
 def test_other_registers_give_no_figure_without_the_one_with_the_marks(clients: Clients) -> None:

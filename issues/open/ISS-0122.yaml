@@ -45,3 +45,8 @@ notes: |
   TEAM 1 (2027-01-01): the contract is tests/scenarios/in/test_register_quotes_in.py, its amounts are in the README of in-gstr3b-2026-09, 32 to 34. Rule 1 there says when a register cannot be read (a cell with a line
   break in which one of its types stands by itself), in place of the twelve commas that a reviewer had tried.
   ROUTE: a fixer, together with ISS-0123: one number in REVISIONS for both, GSTR-3B 5 and gstr2b_itc 5. After ISS-0114, 0142 and 0144, which raise GSTR-3B to 3.
+
+  THE RULE IS A LITTLE WIDER (the orchestrator, 2027-01-01, while checking fixer-89's first build 0485ae9 with files of their own). Every way to put two or three marks into two lines beside each other, 171,600 files: no line is
+  lost in silence. With four marks it was 40 of 1.4 million: the type of the hidden line is then in a cell without a line break, beside the one that has it. In plain ditto marks: for the GSTIN, CGST and SGST on one line and for
+  the name on the next, and 72,000.00 of tax is missing again. Rule 1 now looks at every cell of a row that has a line break somewhere; test_marks_in_any_cell_hide_no_line has the case. A trial of it loses none of 1.4 million with
+  four, none of 2.6 million with five or six, and refuses none of 120,000 right registers with names over several lines. The user was told "no figure, and the line is named": this is the same for files that the first wording missed.
