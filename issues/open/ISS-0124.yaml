@@ -3,10 +3,12 @@ title: 'Sales registers: the time of a GSTR-3B draft grows with the cube of thei
 kind: bug
 milestone: M3
 failing_tests:
-- unit/test_sales_registers.py::test_more_registers_than_the_limit_give_no_figure_at_once
+- tests/scenarios/in/test_sales_registers_in.py::test_more_than_sixty_registers_give_no_figure
+- tests/scenarios/test_drafted_without_figure.py::test_the_flag_says_that_there_are_too_many_registers
+- tests/scenarios/test_results_of_older_logic.py::test_a_ruled_change_of_a_figure_raises_the_number[more-than-sixty-sales-registers]
 expected: |
-  A draft takes a time that has a limit, whatever a client uploads. With more sales registers than a firm can sensibly have for one period, Table 3.1 has no figure at once, and the summary says why and what
-  to do: upload one register with all sales, or withdraw those that are not needed.
+  A draft takes a time that has a limit, whatever a client uploads. With more than 60 sales registers for one period Table 3.1 has no figure at once, and the summary and the red flag say why and what to do: put
+  the sales into fewer files, or withdraw those that are not needed. The contract is item 13 of tests/scenarios/in/test_sales_registers_in.py.
 actual: |
   On 8b0525d through the API, July to September 2026, registers of two bills of 0.01 a day in four supply types, 58 KB each. The draft alone, without the uploads:
        registers     time of the draft
@@ -23,6 +25,7 @@ related:
 - ISS-0101
 - ISS-0105
 - ISS-0111
+- ISS-0144
 severity: medium
 needs_human: false
 claimed_by: null
@@ -35,9 +38,13 @@ notes: |
 
   FOR THE USER, one word is enough: "May Lodgr give no sales figures, and say why, when a client has more than 60 sales registers for one period?" RECOMMENDED: yes. Cost: a client with more than 60 branches
   that each upload their own register has to put them into fewer files. Without a limit the draft stays correct and can take minutes to hours.
-  THEN: one sentence and one case of Team 1 in item 6 of the contract (tests/scenarios/in/test_sales_registers_in.py), then a fixer. Not before the limit is agreed: the id above is NOT YET WRITTEN.
   FOR THE FIXER: the limit alone leaves 63 s for 60 registers. fixer-78 has a faster way to compare them, not merged: 60 take 7.8 s and 180 take 36 s, with the same results on 213,000 made-up firms; ordinary
   firms with 60 or more small registers take up to 0.2 s longer. The orchestrator has the change.
 
   DECIDED BY THE USER. The user was asked "Accept all ten open points as I recommend them?" on 2027-01-01, of which this is one, and answered: "Yes, accept all". They had been shown: "No sales figures above 60 sales registers per period."
-  ROUTE: Team 1 now (the sentence and the case), then a fixer, after ISS-0123, on the same files.
+  TEAM 1 (2027-01-01): item 13 has the rule, the README of in-gstr3b-2026-09 the amounts (50). Counted is what the summary of a draft counts today when it says from how many registers the table was put together:
+  each with a line in the period of the return; a copy of a file not again, unless the file does not prove that it is one register. 21 branches with a register a month have 63 in a quarter. Purchase registers
+  need no limit: on 832ceeb 1,000 of them take 0.2 s, 2,000 take 1.3 s.
+  FOR THE FIXER, too: one line in app/returns/gstr3b.py before combine(), so that none is compared, and none of them a reason of the figures. A flag has 400 characters and withdrawing("sale") 295 of them. This fits:
+  "61 sales registers; 60 is the most. Put their sales into fewer files, each once. <withdrawing> Then draft again." GSTR-3B is 6 in REVISIONS.
+  ROUTE: a fixer, after ISS-0122 and 0123 (GSTR-3B 5), on the same files; the second id above needs the flag of ISS-0144.

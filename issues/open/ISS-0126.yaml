@@ -3,10 +3,17 @@ title: 'A return does not say which registers it was made from, nor what was lef
 kind: feature
 milestone: M3
 failing_tests:
-- tests/scenarios/in/test_draft_notes_in.py::test_the_return_lists_the_registers_it_was_made_from
+- tests/scenarios/in/test_made_from_in.py::test_a_return_lists_the_registers_it_was_made_from
+- tests/scenarios/in/test_made_from_in.py::test_documents_on_two_registers_are_counted_on_the_first
+- tests/scenarios/in/test_made_from_in.py::test_a_table_without_a_figure_has_its_files_in_the_list
+- tests/scenarios/in/test_made_from_in.py::test_the_list_has_all_files_of_the_period_and_the_last_ten_others
+- tests/scenarios/in/test_made_from_in.py::test_only_a_draft_changes_the_list_and_nothing_that_is_signed_has_it
+- tests/scenarios/in/test_made_from_in.py::test_a_return_drafted_before_the_list_was_kept_says_so
+- tests/scenarios/in/test_made_from_in.py::test_a_bas_is_made_from_no_files
 expected: |
   The reviewer reads on the return which registers were counted, each with the number of its documents, its first and last date and its total taxable value, and how many uploads of that kind were not counted,
   and why (no line in the period, the same file as another). For Table 4(A)(5): how many documents of the purchase register are held, and their credit. No figure changes, nothing has to be acknowledged.
+  The contract is tests/scenarios/in/test_made_from_in.py.
 actual: |
   On 8b0525d through the API, September 2026.
   1. TABLE 3.1. Uploads: the register of Hosur Road, the one of Peenya, a register that has only August, and Hosur Road's once more, byte for byte. Table 3.1(a) is right,
@@ -22,6 +29,7 @@ related:
 - ISS-0105
 - ISS-0106
 - ISS-0114
+- ISS-0143
 severity: medium
 needs_human: false
 claimed_by: null
@@ -32,7 +40,11 @@ notes: |
 
   FOR THE USER, one word is enough: "Shall each return list the registers that it was made from, and what was left out?" RECOMMENDED: yes. Cost: a few more lines on every return, also
   when all is well. No figure, outcome or flag changes.
-  THEN: Team 1 (the note's code, text and data, in the contract of ISS-0106), then a fixer. The id above is NOT YET WRITTEN.
 
   DECIDED BY THE USER. The user was asked "Accept all ten open points as I recommend them?" on 2027-01-01, of which this is one, and answered: "Yes, accept all". They had been shown: "Each return lists the registers it was made from", and what was left out.
-  ROUTE: Team 1 now, then a fixer.
+  TEAM 1 (2027-01-01): the list is made_from, beside notes and later_documents, and like them in no version, approval or export. The amounts are in the README of in-gstr3b-2026-09, 51 to 54. It has more than the words
+  above: the GSTR-2B files, what a register has of other months, what was counted on another register, and what GSTR-2B has and the books have not. And it has less: of the files with nothing for the period only
+  the ten uploaded last, and the number of the others.
+  FOR THE FIXER: it is what the draft read, so it goes with the draft to where it is recorded, as notes does, into a table of its own with a row for each draft. Only the upload times are read with the return. No number in
+  REVISIONS goes up.
+  ROUTE: a fixer, after ISS-0143 and ISS-0124, which change the same places.
