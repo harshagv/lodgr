@@ -488,7 +488,7 @@ RULED_CHANGES: dict[str, dict[str, int]] = {
     "credit-note-not-matched": {"gstr2b_itc": 3},
     # The user's decision of 2026-12-31: no ITC figure while purchase registers do not fit, whatever the upload order.
     "purchase-registers-that-do-not-fit": {"gstr2b_itc": 4},
-    # Team 1, 2027-01-01; the user has not decided on them yet. No figure from a register in which a quotation mark hides lines
+    # The user's decisions of 2027-01-01. No figure from a register in which a quotation mark hides lines
     # (tests/scenarios/in/test_register_quotes_in.py); the client's own GSTIN is no customer's, and it takes more days to prove one
     # register when they are from more than one month (tests/scenarios/in/test_sales_registers_in.py items 4a and 4b). Built
     # together, one number is enough for them; 3 and 4 of GSTR-3B are in FLAG_CODES.

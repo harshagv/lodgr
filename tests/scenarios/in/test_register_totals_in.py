@@ -4,7 +4,8 @@ Decided by the user on 2027-01-01. They were shown: "Register that was cut short
 amounts. In tests this caught 73 of 93 cuts that go unnoticed today. Firms that round their totals would see it often."; were asked
 "Accept all nine rules as I recommend them?", and answered: "Yes, accept all". The rules below are Team 1's. They go further than
 these words where they look at how the last Total is written (1c), and less far where they let a rupee pass (1a), an
-invoice's total on each of its lines (1b) and a Total that is not there (1d).
+invoice's total on each of its lines (1b) and a Total that is not there (1d). The rupee of 1a was put to the user by itself the same day ("A
+Total may be up to 1.00 off"): "Yes, accept all".
 
 What it is for: a file that breaks off between two cells is no register, and that is a red flag (tests/scenarios/test_documents_not_read.py).
 One that breaks off inside the last cell of a line, its Total, is one: Lodgr sums the lines that are left, and nothing says that others are

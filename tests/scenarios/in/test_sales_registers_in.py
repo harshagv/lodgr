@@ -25,8 +25,10 @@ Sources:
 The rules (Team 1, 2026-12-31)
 ==============================
 
-**Not decided yet.** Two parts are Team 1's of 2027-01-01: that the client's own GSTIN is no customer's (item 4a, and so in item 6),
-and how many days prove one register when they are from more than one month (item 4b). TODO-USER: the user has not seen them.
+**Decided by the user on 2027-01-01:** that the client's own GSTIN is no customer's (item 4a, and so in item 6), and how many days
+prove one register when they are from more than one month (item 4b). They were shown both with the tax that is missing in golden 35 and 38
+and with the cost: if a small register with only such lines, or a quarter's with sales on 6 to 14 days, is uploaded twice, there is no figure
+until one copy is withdrawn. Asked "Accept all ten open points as I recommend them?", they answered: "Yes, accept all".
 
 **What they guard against.** First a tax that is too low, because two different sales are taken for one. Then a tax
 that is too high, because one sale is counted twice. Where the files do not show which it is, Table 3.1 has no

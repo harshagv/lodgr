@@ -4,7 +4,8 @@ Decided by the user on 2027-01-01. They were shown: "Other empty tables filled i
 an unmatched credit note. It means one more flag in those months." Rule 6 was: "Flag for files that don't fit together. It says how many
 files there are, which ones and what to do. It stays when amounts are typed by hand, and goes once the files fit and the return is
 drafted again." They were asked "Accept all nine rules as I recommend them?", and answered: "Yes, accept all". The rules below are Team 1's.
-They go further than these words in one point: a BAS has the flag as well, though it has no tables (1b).
+They go further than these words in one point: a BAS has the flag as well, though it has no tables (1b). That point was put to the user by
+itself the same day ("A BAS gets the flag of rule 9"): "Yes, accept all".
 
 What it is for: while a figure is unknown, ``missing`` says why, and the return cannot be sent for review. As soon as the amounts are
 entered by hand ``missing`` is empty, and each of them only says ``untraced``. Whoever approves 64,400.00 of credit cannot see that Lodgr had

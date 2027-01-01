@@ -269,7 +269,7 @@ nil-rated and exempt supplies may be compared as one, because 3.1(c) has both in
 Sources: CGST Rules rule 46(b), 49(b) and 53(1A)(c): the number of an invoice, a bill of supply or a note is "unique for a
 financial year" (read 2026-12-31 on https://taxinformation.cbic.gov.in, addresses in the test file).
 
-### Registers that gave too little and said nothing (added 2027-01-01, not decided by the user yet, awaiting CA sign-off)
+### Registers that gave too little and said nothing (added 2027-01-01 and accepted by the user that day, awaiting CA sign-off)
 
 Three ways in which Table 3.1 or 4(A)(5) came out too low with nothing on the return to acknowledge: a stray quotation mark (32 to
 34, rules in `tests/scenarios/in/test_register_quotes_in.py`), the client's own GSTIN where a customer's belongs (35 to 37, item 4a of

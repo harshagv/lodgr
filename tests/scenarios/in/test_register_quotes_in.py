@@ -1,6 +1,8 @@
 """A stray quotation mark in a sales or purchase register never hides a line.
 
-Team 1's ruling of 2027-01-01. TODO-USER: the user has not decided on it yet.
+Decided by the user on 2027-01-01. They were shown what goes wrong, the 72,000.00 of tax that is missing in golden 32, the rule ("Lodgr gives
+no figure for such a register and names the line") and its cost ("there is no figure until the marks are replaced by the names"); were
+asked "Accept all ten open points as I recommend them?", of which this is one; and answered: "Yes, accept all". The rules below are Team 1's.
 Sources: CLAUDE.md non-negotiables 4 and 5 (every figure traces to a source line; unknown means unknown). RFC 4180, section 2, items 5
 to 7 (read 2027-01-01): a cell with a quotation mark in it is put into quotation marks, and the mark in it is written twice:
 https://www.rfc-editor.org/rfc/rfc4180

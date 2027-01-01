@@ -3,7 +3,8 @@
 Decided by the user on 2027-01-01. They were shown: "Register that arrives after the draft. The return lists it. Today it goes through
 without a word. Late files that don't matter would be listed too."; were asked "Accept all nine rules as I recommend them?", and
 answered: "Yes, accept all". The rules below are Team 1's. They go further than these words, as other files than registers are listed too
-(1a, 1b), and less far in one point: what has nothing of the return's period is left out (1d).
+(1a, 1b), and less far in one point: what has nothing of the return's period is left out (1d). That point was put to the user by itself the
+same day ("Late files with nothing for the return's month are not listed"): "Yes, accept all".
 
 What it is for: a draft says what was so when it was made (tests/scenarios/test_documents_not_read.py rule 5). The sales of a second shop
 that arrive a day later are in no figure, and the return goes through review, approval and export without a word of them.
