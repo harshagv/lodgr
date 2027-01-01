@@ -39,7 +39,8 @@ _LONGEST_TAG = 1024 * 1024
 # limits more. An export, whose only namespace is "TallyUDF", is far below both.
 # The letters of all names of elements and attributes together, each as often as it is written:
 _MAX_LETTERS_OF_NAMES = MAX_DOCUMENT_BYTES
-# What the parser takes for itself, beside the elements. A million different names are 90 MB.
+# What the parser takes for itself, beside the elements: 75 to 125 bytes for each different name, by its version. So 800,000 of them
+# fit, and no export comes near.
 _MAX_FOR_THE_PARSER = 96 * 1024 * 1024
 
 _PIECE = 1024 * 1024  # what the parser gets at a time

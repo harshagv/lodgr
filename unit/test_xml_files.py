@@ -391,7 +391,10 @@ def test_text_that_is_cut_into_very_many_pieces_is_put_together_once(cut: str) -
 
 
 def test_each_name_is_kept_once(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The library and the parser remember every name that they have seen. Of 100,000 that makes 9 MB beside the elements."""
-    monkeypatch.setattr(xml_files, "_PIECE", 50_000)
+    """Python and the parser each have a list of every name so far. They can forget them only between two pieces of the file.
+    What the parser needs for itself depends on its version, so this compares two runs: 100,000 names are 3.7 MB in each list."""
     raw = f"<a>{''.join(f'<b{i}/>' for i in range(100_000))}</a>".encode()
-    assert _peak(raw) < 24_000_000
+    monkeypatch.setattr(xml_files, "_PIECE", len(raw))
+    at_once = _peak(raw)
+    monkeypatch.setattr(xml_files, "_PIECE", 50_000)
+    assert _peak(raw) < at_once - 6_500_000
