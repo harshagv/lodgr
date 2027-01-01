@@ -12,13 +12,14 @@ from __future__ import annotations
 
 import csv
 import io
+import re
 from collections.abc import Callable, Sequence
 from dataclasses import replace
 from itertools import permutations
 from typing import Any
 
 from tests.acceptance_support import Harness, golden
-from tests.m2_support import document_bytes
+from tests.m2_support import document_bytes, upload_ok
 from tests.m3_support import (
     GSTR2B,
     IN_DATASET,
@@ -200,3 +201,77 @@ def test_file_without_exactly_the_columns_of_a_register_is_not_read_as_one(harne
         "bank.csv": _columns(document_bytes("in-reco-2026q2", "bank_2026-09.csv"), lambda n: range(n)[::-1]),
     }
     assert Clients(harness).doc_types(files) == dict.fromkeys(files, "unknown")
+
+
+NAMES = {name for raw in (SALES, BOOKS) for name in _table(raw)[0]}
+
+
+def _told(summary: str) -> tuple[set[str], set[str], set[int]]:
+    """Which registers, which of Lodgr's columns and which numbers a summary names."""
+    registers = {kind for kind in ("purchase", "sales") if re.search(rf"\b{kind}s?\b", summary.lower())}
+    names = {name for name in NAMES if re.search(rf"\b{name}\b", summary)}
+    return registers, names, {int(number) for number in re.findall(r"\d+", summary)}
+
+
+def test_intake_says_which_column_keeps_a_file_from_being_a_register(harness: Harness) -> None:
+    """Golden: in-gstr3b-2026-09 README "Files that do not fit" 4. Source: tests/m2_support.py item 4, "A file that is nearly a register" (ISS-0141);
+    CLAUDE.md non-negotiable 5. The golden registers, changed: each summary names the register, the columns that are not there and the places of
+    those that are none of it, and nothing from the file. With "Party GSTIN" and "Party Name" nobody can tell sales from purchases, so
+    both are named; so they are for a file with the columns of both. Where the columns are right it is the line, here the last, that is a
+    cell short. Seven columns of a register are enough, the six of the amounts in a price list are not. That one, a register with as many
+    columns of its own beside it, and a bank statement in another order are told what they are told today."""
+    header, *rows = _table(BOOKS)
+    amounts = "Taxable Value,IGST,CGST,SGST,Cess,Total"
+    party = {"Customer GSTIN": "Party GSTIN", "Customer Name": "Party Name"}
+    others = [f"ZZZ Own {n}" for n in range(1, 14)]
+    sales_header, *sales = _table(SALES)
+    files = {
+        "a-column-more.csv": _with(SALES, "Remarks", "paid"),
+        "another-name.csv": _header(SALES, lambda name: {"Taxable Value": "Taxable Amount"}.get(name, name)),
+        "no-cess.csv": _without(BOOKS, "Cess"),
+        "igst-for-cess.csv": _header(BOOKS, lambda name: "IGST" if name == "Cess" else name),
+        "igst-twice.csv": _with(BOOKS, "IGST", "0.00"),
+        "party.csv": _header(_without(SALES, "Supply Type"), lambda name: party.get(name, name)),
+        "both-registers.csv": _csv(
+            [
+                ["Customer GSTIN", "Customer Name", "Supply Type", *header],
+                *(["", "", "Taxable", *r] for r in rows),
+            ]
+        ),
+        "a-cell-short.csv": _csv([header, *rows[:-1], rows[-1][:-1]]),
+        "seven.csv": f"Supplier GSTIN,Bill,{amounts}\n".encode(),
+        "price-list.csv": f"Item,HSN,{amounts}\n".encode(),
+        "as-many-others.csv": _csv([[*sales_header, *others], *([*row, *others] for row in sales)]),
+        "bank.csv": _columns(document_bytes("in-reco-2026q2", "bank_2026-09.csv"), lambda n: range(n)[::-1]),
+    }
+    nobody_knows = {"Supplier GSTIN", "Supplier Name", "Customer GSTIN", "Customer Name", "Supply Type"}
+    seven = {"Supplier Name", "Document Type", "Document Number", "Document Date", "Place of Supply"}
+    want: dict[str, tuple[set[str], set[str], set[int]]] = {
+        "a-column-more.csv": ({"sales"}, set(), {14}),
+        "another-name.csv": ({"sales"}, {"Taxable Value"}, {8}),
+        "no-cess.csv": ({"purchase"}, {"Cess"}, set()),
+        "igst-for-cess.csv": ({"purchase"}, {"Cess"}, {11}),
+        "igst-twice.csv": ({"purchase"}, set(), {13}),
+        "party.csv": ({"purchase", "sales"}, nobody_knows, {1, 2}),
+        "both-registers.csv": ({"purchase", "sales"}, set(), {1, 2, 3, 4, 5}),
+        "a-cell-short.csv": ({"purchase"}, set(), {8}),
+        "seven.csv": ({"purchase"}, seven, {2}),
+    }
+    firm = Clients(harness).client({})
+    uploads = {
+        name: upload_ok(harness, firm.tenant_id, firm.client_id, name, raw) for name, raw in files.items()
+    }
+    harness.drain()
+    tasks = {name: harness.task(firm.tenant_id, str(body["task_id"])) for name, body in uploads.items()}
+    assert {name: _told(task["summary"]) for name, task in tasks.items()} == {
+        name: want.get(name, (set(), set(), set())) for name in files
+    }
+    for name, task in tasks.items():
+        document_id = uploads[name]["document_id"]
+        result = task["result"] or {}
+        assert (task["outcome"], result["missing"]) == ("unknown", [f"document:{document_id}"]), name
+        assert result["data"] == {"document_id": document_id, "doc_type": "unknown", "format": None}, name
+        found = {
+            word for word in ("Remarks", "Amount", "Party", "Bill", "HSN", "ZZZ") if word in task["summary"]
+        }
+        assert found == set(), name

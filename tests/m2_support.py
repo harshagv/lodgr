@@ -80,6 +80,20 @@ Interfaces (defined by Team 1 for M2; Team 3 builds them):
      returns (tests/scenarios/test_documents_not_read.py).
    - As before, a file in which a line has more or fewer cells than the header is not recognised.
 
+   **A file that is nearly a register** (ISS-0141; Team 1, 2027-01-02; case: tests/scenarios/in/test_register_columns_in.py). It stays
+   ``unknown``, with the same outcome, ``data`` and ``missing``, but the summary of its Intake task says what keeps it from being read:
+
+   - which columns of the register are not there, by Lodgr's names, and at which places those stand that are none of it, or are there a
+     second time (the first column is 1). If the columns are right, the first line that has more or fewer cells than the header, as ``line:<n>``
+     counts them. No other number, no name of a column that is there, and **no text from the file**.
+   - **Nearly** is: the first line has **at least seven** of the register's columns, and they are more than half of its own. Six are not enough: Taxable
+     Value, IGST, CGST, SGST, Cess and Total stand in a price list or a summary by HSN code too.
+   - **Which register.** Ten columns are in both. Only Supplier GSTIN and Supplier Name tell purchases, only Customer GSTIN, Customer
+     Name and Supply Type tell sales. With none of these, or with some of both, the summary names both registers and what keeps the file from being each: a firm
+     that is told of its sales that Supplier GSTIN is missing would make purchases of them, and claim their tax.
+   - Any other file that is not recognised keeps the sentence that it has today. The red flag of a return stays as it is too
+     (tests/scenarios/test_documents_not_read.py): it names the file, and the file's task says why.
+
    **What Tally really writes** (Team 1's ruling, 2027-01-01; cases: tests/scenarios/in/test_tally_exports_in.py; golden
    in-reco-2026q2, README section 6). What comes out of Tally itself differs from the examples in Tally's help, and Lodgr could not
    read it. The rules below change no figure: a file that was read is read as before.

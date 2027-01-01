@@ -384,7 +384,7 @@ must acknowledge." The examples are built in the tests from the documents above.
 | 1 | the golden sales and purchase registers with their columns moved, also with a header in small letters, and the GSTR-2B | `expected/gstr3b_draft.json` exactly, the same lines cited | all columns are there |
 | 2 | Hosur Road as ever, Peenya with the header above | 3.1(a) taxable 2,20,000.00 + 92,345.60 = **3,12,345.60**, IGST **20,000.00**, CGST = SGST 7,200.00 + 8,311.10 = **15,511.10** | as example 1 of the section before. Before this rule: 2,20,000.00 and 7,200.00, with 2 x 8,311.10 = 16,622.20 of tax missing and nothing said |
 | 3 | the purchases in two files, lines 2-4 as ever and 5-8 with their columns moved | 4(A)(5) **46,400.00 / 8,100.00 / 8,100.00 / 0.00**, as with one file | the two are the golden register |
-| 4 | a register with a column more ("Cancelled", or an empty one), one missing, or one twice | not read as a register | what its lines mean would be a guess |
+| 4 | a register with a column more ("Cancelled", or an empty one), one missing, or one twice | not read as a register | what its lines mean would be a guess; Intake says which columns these are (ISS-0141) |
 
 **Any other file Lodgr cannot read** (rules and cases: `tests/scenarios/test_documents_not_read.py`). It puts one red
 flag, `document_not_read`, on the first figure of every return of the client, 3.1(a) taxable value. The flag names the file,
