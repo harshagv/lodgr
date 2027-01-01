@@ -39,3 +39,6 @@ notes: |
   Cost: none found. It would be wrong only if a document were booked twice by mistake and the two lines still came to exactly what GSTR-2B has.
   Where the sum differs, one amount_mismatch with the sum would say more than three entries do.
   The id of failing_tests is NOT YET WRITTEN. Then a fixer, after ISS-0115 and ISS-0116 (same file). It changes a figure: REVISIONS goes up for "gstr2b_itc" and "GSTR-3B".
+
+  FROM FIXER-82 (2027-01-01, with ISS-0116), for the fixer: the same in another month. An invoice that August's register has in two lines (600.00 and 400.00) and September's GSTR-2B as one of 1,000.00 is not named
+  as booked in another month, and its entry says "and with other amounts". So Pair.booked_elsewhere in app/reconcile/gstr2b_itc.py needs the same sum.

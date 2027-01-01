@@ -35,3 +35,7 @@ notes: |
   ROUTE: Team 1 first, one sentence and one case in item 12 of the contract (tests/scenarios/in/test_sales_registers_in.py): what is in common, and how many findings of a kind are listed. RECOMMENDED: the
   first 100, and the number of the rest in the text of the last. Then a fixer. Both ids are NOT YET WRITTEN.
   "29" and "29-Karnataka" are one place to a person. That they differ here is Team 1's rule for ISS-0105 (a difference is named, not explained away), and is not asked again.
+
+  FROM FIXER-82 (2027-01-01, with ISS-0115): the same holds for purchase registers (app/reconcile/gstr2b_itc.py, _registers_disagree()). Two registers of 20,000 lines with another amount in every line give 20,000
+  findings document_differs, an answer of 17.2 MB (12.5 MB before ISS-0115, whose text on withdrawing is longer). Two parts of a month of 10 and 11 lines with one purchase in common: the finding cites the other
+  19 lines, and not the one that is on both.

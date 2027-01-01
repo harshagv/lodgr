@@ -1,0 +1,37 @@
+id: ISS-0149
+title: 'GSTR-2B ITC match: an invoice that the supplier reports on time and the firm books a month later is in no return, no return says so, and the advice is to ask the supplier to report it'
+kind: feature
+milestone: M3
+failing_tests:
+- tests/scenarios/in/test_late_invoice_in.py::test_an_invoice_booked_a_month_after_it_was_reported_is_named
+expected: |
+  As for an invoice that the supplier reports a month late (ISS-0116): the run and the GSTR-3B draft of the month it is booked in name it, with the month whose GSTR-2B has it and the credit that is not in the
+  figure. What a mismatch tells the preparer is true.
+actual: |
+  On 7c516e1 through the API, golden in-gstr3b-2026-09. SS/26-27/0451 (CGST and SGST 9,000.00 each) is in August's GSTR-2B, dated 28 August. August is drafted without it, as it is not booked yet. Then it comes
+  with September's register:
+    its date there                      4(A)(5) CGST / SGST of September     September's match on it                   September's draft says
+    03-09-2026, the day of booking      -900.00 / -900.00                    missing_in_gstr2b                         nothing
+    28-08-2026, its own                 -900.00 / -900.00                    nothing                                   nothing
+  The credit of 18,000.00 is in neither draft. In the first case the advice is "The supplier has not reported this document in GSTR-2B for the period [...] Ask the supplier to report it", and August's GSTR-2B
+  has it. August names it (booked_in 2026-09) only once it is run again. In the second case August has the credit once it is drafted again (9,000.00 / 9,000.00), and that it should be is ISS-0143.
+suspected_root_cause: |
+  app/reconcile/gstr2b_itc.py: _gstr2b_rows() reads every GSTR-2B of the client and keeps those of the period's months only. look_elsewhere() goes from the period's GSTR-2B to the register's rows of other
+  months, and nothing goes the other way.
+related:
+- ISS-0020
+- ISS-0116
+- ISS-0143
+severity: medium
+needs_human: true
+claimed_by: null
+attempts: []
+notes: |
+  Found by fixer-82 with ISS-0116 (2027-01-01), reproduced by the orchestrator. Not a duplicate: the contract of ISS-0116 has only the invoice that is reported late. Its rule 5 gives this advice to all, "as
+  Lodgr does not look into the GSTR-2B of other months".
+  SEVERITY medium, as ISS-0116: the figure is too low, never too high, and the advice sends the firm to a supplier who has done their part.
+
+  FOR THE USER, one word is enough: "Shall the return of the month in which an invoice is booked also say that the supplier reported it in an earlier month, and that its credit is not in the figure?"
+  RECOMMENDED: yes, a note and a finding as in ISS-0116. Cost: one more note on a return for each such case, and nobody has to acknowledge it. No figure changes, and no other file has to be read.
+  In which month Table 4(A)(5) takes this credit is the same question for the CA as in ISS-0020.
+  THEN Team 1 (rules 2 and 5 of tests/scenarios/in/test_late_invoice_in.py, and the case above), then a fixer. The id above is NOT YET WRITTEN.

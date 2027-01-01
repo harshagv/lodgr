@@ -1,0 +1,28 @@
+id: ISS-0150
+title: 'GSTR-2B ITC match: where only the date in the books is wrong, the advice is to ask a CA and to enter the credit by hand, and not that the right date brings it by itself'
+kind: bug
+milestone: M3
+failing_tests:
+- tests/scenarios/in/test_late_invoice_in.py::test_a_wrong_date_in_the_books_is_to_be_corrected
+expected: |
+  Where GSTR-2B dates the document inside the period and the books date it in another month, the entry, the finding and the note say first: check the date on the supplier's document. If the one in the books is
+  wrong, correct it there, upload the register again and then withdraw the old one. Then Lodgr takes the credit by itself.
+actual: |
+  On 7c516e1 through the API, golden in-gstr3b-2026-09, GSTR-2B as it is. SS/26-27/0451 is of 05-09-2026 there, and 05-08-2026 in the books by a typing mistake. CGST and SGST of 4(A)(5) are -900.00 each. The
+  note names it, and the advice is "Do not book it again. In which month this ITC is claimed is a question for a practising CA. Until the CA has answered, check that it was not claimed already, and then add it by
+  hand". With the right date in the books the figures are 8,100.00 each, and there is nothing to ask or to enter.
+suspected_root_cause: |
+  The contract: rule 2 of tests/scenarios/in/test_late_invoice_in.py says that the two dates may differ, and rule 5 does not say what to advise then. app/reconcile/gstr2b_itc.py OTHER_MONTH_FIX and REGISTER_FIX,
+  app/returns/gstr3b.py MATCH_NOTES.
+related:
+- ISS-0116
+- ISS-0145
+- ISS-0149
+severity: low
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  Found by fixer-82 with ISS-0116 (2027-01-01), reproduced by the orchestrator. SEVERITY low, wording: who follows the advice gets the right figure too, with a red flag to acknowledge and a question to a CA that
+  nobody needs.
+  ROUTE: Team 1 first, one sentence in rule 5 and the case above, together with ISS-0149. Then a fixer: texts only, no number in REVISIONS. The id above is NOT YET WRITTEN.
