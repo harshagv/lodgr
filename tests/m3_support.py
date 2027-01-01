@@ -291,7 +291,10 @@ Interfaces (defined by Team 1 for M3; Team 3 builds them)
      "format": "json" | "csv"}`` -> **201** export record ``{"export_id", "return_id", "version",
      "approval_id", "dry_run_id", "format", "sha256", "filename"}``, state ``exported``. Needs the
      state ``approved`` or ``exported``, a ``valid`` approval of exactly that version, and a dry
-     run of exactly that version (409 otherwise; 422 when ``dry_run_id`` is absent). Never a
+     run of exactly that version (409 otherwise; 422 when ``dry_run_id`` is absent). The approval
+     counts only while its approver is nobody in ``prepared_by`` and shares no membership number,
+     held now or earlier, with them: 409 until the return is reopened and somebody else has
+     approved it (ISS-0151, USER DECISION of 2027-01-01). Never a
      submission: no portal call, no outbound request. ``GET
      /api/returns/{id}/exports/{export_id}/content`` -> 200 the file (attachment).
 

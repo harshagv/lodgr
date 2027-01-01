@@ -1,11 +1,18 @@
 id: ISS-0145
-title: 'A sales or purchase register whose dates have day and month exchanged gives a figure that is far too low: every line up to the 12th of the month leaves the return, and nothing says so'
+title: 'A register that went through a spreadsheet which reads dates month first loses the sales of the 1st to the 12th: the tax is too low, or too high, and nothing says so'
 kind: bug
 milestone: M3
 failing_tests:
-- tests/scenarios/in/test_register_dates_in.py::test_lines_with_day_and_month_exchanged_are_never_left_out_in_silence
+- tests/scenarios/in/test_register_dates_in.py::test_exchanged_dates_are_a_red_flag_the_approver_acknowledges
+- tests/scenarios/in/test_register_dates_in.py::test_which_dates_look_exchanged
+- tests/scenarios/in/test_register_dates_in.py::test_which_dates_look_as_if_they_had_another_year
+- tests/scenarios/in/test_register_dates_in.py::test_sales_that_the_exchange_brings_into_the_month
+- tests/scenarios/in/test_register_dates_in.py::test_the_flag_says_which_of_two_registers_is_exchanged
+- tests/scenarios/in/test_register_dates_in.py::test_a_small_register_is_compared_with_the_others
+- tests/scenarios/in/test_register_dates_in.py::test_an_exchanged_register_that_came_after_the_draft
 expected: |
-  Lines that fall out of the period because the file has the month first are not left out without a word: what the draft says or asks then is Team 1's rule, which the user sees first.
+  The return has a red flag, dates_look_wrong, if the dates of a register only make sense with day and month exchanged, or if a line has this month and another year. It names the lines, and the approver has to
+  acknowledge it. No figure changes, and Lodgr turns no date back.
 actual: |
   On 38d9831 through the API, September 2026. In each file the date is written MM-DD-YYYY where the day is 12 or less, as a spreadsheet set to the United States saves what it took for a date; the others stay as
   they were (the program could not read them as dates).
@@ -18,10 +25,15 @@ suspected_root_cause: |
   no reader can tell from one line.
 related:
 - ISS-0105
+- ISS-0114
+- ISS-0116
 - ISS-0122
 - ISS-0126
+- ISS-0142
+- ISS-0143
+- ISS-0150
 severity: high
-needs_human: true
+needs_human: false
 claimed_by: null
 attempts: []
 notes: |
@@ -29,5 +41,9 @@ notes: |
   ISS-0122 is about lines that a quotation mark hides.
   SEVERITY high, by agents/team2.md: a tax figure that is too low, in silence. For purchases it is the credit that is too low.
 
-  ROUTE: Team 1 (at work since 2027-01-01, branch tests/2027-01-01-register-dates). THE USER SEES THE RULE BEFORE ANYTHING IS MERGED OR BUILT, as it decides when a tax figure is given. The id above is NOT YET WRITTEN.
-  Then a fixer, in app/returns/sales_register.py, app/reconcile/gstr2b_documents.py and the two places above; not beside ISS-0122, ISS-0127 or ISS-0137. REVISIONS go up (GSTR-3B and gstr2b_itc).
+  DECIDED (2027-01-01): asked "Accept all three: split invoices, swapped-date flag, second look at approvals?", the user answered: "Yes, accept all three". Told before: the rule, an example, and how often a right register is flagged and an exchanged one missed.
+  TEAM 1 HAS WRITTEN THE RULES: tests/scenarios/in/test_register_dates_in.py, rules 1 to 8, with the cost under "How often" and what the dates do not show under "NOT COVERED".
+  CHECKED: a trial build of Team 1 passes all cases but the last one, and 58 wrong builds are caught. A second version of the rules, written by the orchestrator from the text alone, gives the same in all 36 cases and for
+  83,000 made-up registers.
+  READY for a fixer, after ISS-0114 (the place for such flags, app/returns/red_flags.py), ISS-0122 and ISS-0124: the number of GSTR-3B is 7 (FLAG_CODES in tests/scenarios/test_results_of_older_logic.py). gstr2b_itc stays as it is:
+  a match says nothing of these dates. The last of the failing tests needs ISS-0143 too. A GSTR-1 will need the same flag.

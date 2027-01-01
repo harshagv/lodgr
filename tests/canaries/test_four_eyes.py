@@ -9,7 +9,8 @@ any path"). Golden: in-gstr3b-2026-09.
 
 Interfaces: tests/m3_support.py items 1, 2, 6, 7. ``prepared_by`` is everyone who drafted or
 edited any version; approval is refused (403) for each of them and for anyone sharing a
-membership number with them, whatever token or role they hold at approval time.
+membership number with them, whatever token or role they hold at approval time. The export asks
+the rule again for who approved (409).
 """
 
 from __future__ import annotations
@@ -39,6 +40,7 @@ from tests.m3_support import (
     request_review,
     return_id_of,
     seed_firm,
+    to_approved,
     to_review,
 )
 
@@ -214,6 +216,50 @@ def test_a_second_identity_with_the_same_membership_number_is_refused(harness: H
         },
     )
     assert r.status_code == 409
+
+
+@pytest.mark.parametrize("exported_before", [False, True])
+def test_an_approval_by_who_holds_a_preparers_membership_lets_nothing_be_exported(
+    harness: Harness, exported_before: bool
+) -> None:
+    """Source: CLAUDE.md non-negotiable 2 (a person, not an account) and "Approval policy" (the same body and number is the
+    same person); ISS-0151, USER DECISION of 2027-01-01. The partner prepares and the manager approves. Then the manager is
+    given the membership that the partner had when they prepared, so one person may have done both. The export asks the rule
+    again: 409, recorded like every refused export, also for a return that was exported before. What was exported stays.
+    Once the return is reopened and somebody else has approved it, it can be exported."""
+    firm = seed_firm(harness, IN_DATASET, PEOPLE_IN)
+    ingest_in(harness, firm)
+    return_id = return_id_of(
+        request_draft(harness, firm.partner, firm, "GSTR-3B", "2026-09-01", "2026-09-30")
+    )
+    version, run_id, _ = to_approved(harness, firm, return_id)
+    if exported_before:
+        ok(
+            export(harness, firm.preparer, return_id, version, run_id),
+            201,
+            "export, the approver is another person",
+        )
+    before = get_return(harness, firm.partner, return_id)
+
+    for who, role, number in ((firm.partner, "partner", "990011"), (firm.manager, "manager", "990001")):
+        body = {"role": role, "membership_body": "ICAI", "membership_number": number}
+        r = harness.api.patch(f"/api/users/{who.user_id}", headers=firm.partner2.auth, json=body)
+        assert ok(r, 200, f"the {role}'s new membership")["membership_number"] == number
+
+    for fmt in ("json", "csv"):
+        r = export(harness, firm.preparer, return_id, version, run_id, fmt)
+        assert r.status_code == 409, r.text
+        assert "990001" not in r.text
+    refusals = [s for _, action, s, _ in audit_rows(harness) if action == "return.export_refused"]
+    assert refusals == [return_id, return_id]
+    after = get_return(harness, firm.partner, return_id)
+    assert (after["state"], after["exports"]) == (before["state"], before["exports"])
+
+    ok(reopen(harness, firm.preparer, return_id), 200, "reopen")
+    version, run_id = to_review(harness, firm, return_id)
+    assert approve(harness, firm.manager, return_id, version).status_code == 403
+    ok(approve(harness, firm.partner2, return_id, version), 201, "somebody else approves")
+    ok(export(harness, firm.preparer, return_id, version, run_id), 201, "export")
 
 
 def test_approval_is_not_reachable_without_a_token(harness: Harness) -> None:

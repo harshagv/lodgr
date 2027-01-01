@@ -3,7 +3,8 @@ title: 'Four-eyes: an approval that a preparer''s second account gave before ISS
 kind: bug
 milestone: M3
 failing_tests:
-- unit/test_returns_workflow.py::test_an_approval_by_a_preparers_second_account_lets_nothing_be_exported
+- tests/canaries/test_four_eyes.py::test_an_approval_by_who_holds_a_preparers_membership_lets_nothing_be_exported[False]
+- tests/canaries/test_four_eyes.py::test_an_approval_by_who_holds_a_preparers_membership_lets_nothing_be_exported[True]
 expected: |
   "The same body and number is the same person, however formatted" (CLAUDE.md, approval policy). What would be refused as an approval today does not let a return be exported.
 actual: |
@@ -15,13 +16,18 @@ related:
 - ISS-0035
 - ISS-0130
 severity: low
-needs_human: true
-claimed_by: null
+needs_human: false
+claimed_by: fixer-90
 attempts: []
 notes: |
   Found by fixer-85 (2027-01-01) while checking ISS-0130. Read in the code, not tried: an approval from before ISS-0035 (99-0001 beside 990001) is the same case.
   SEVERITY low: only a partner can make such an account, and the log names both users at every start.
-  A DECISION IS NEEDED. Recommended: export() asks four_eyes_refusal() for the user who approved too, and answers 409: reopen the return and have another person approve it. A small change in workflow.py and a test.
-  COST: a firm with such an approval needs a new one. And as the rule looks at every membership a person ever held, a right approval stops counting if its approver is later given a number that a preparer once had.
-  The other way is to leave it, and to tell a firm whose log names two users to look through the approvals of both. What is exported already stays either way.
-  The id in failing_tests is NOT YET WRITTEN.
+  DECIDED (2027-01-01): asked "Accept all three: split invoices, swapped-date flag, second look at approvals?", the user answered: "Yes, accept all three".
+  So export() asks four_eyes_refusal() for the user who approved too, and answers 409: reopen the return and have another person approve it. A small change in workflow.py and a test.
+  COST, told to the user: a firm with such an approval needs a new one. And as the rule looks at every membership a person ever held, a right approval stops counting if its approver is later given a number that a preparer once had.
+  What is exported already stays.
+  NOT ONLY OLD APPROVALS (the orchestrator, while writing the test): it can be done through the API today. The partner prepares, an account with a made-up membership number approves, and only then is that account
+  given the number the partner had. Each step is allowed, and the export is 201.
+  THE TESTS do just that, for a return that was never exported and for one that was. What a second export answers then, 409, is in the contract too: tests/m3_support.py item 7, "Execute".
+  A trial of the fix (three lines in export()) passes both, tests/scenarios/test_refused_sign_offs.py and unit/test_returns_workflow.py. ROUTE: fixer-90, with ISS-0036.
+  The unit test should also cover what the API cannot make any more: an approval in the database by an account whose number is a preparer's in the digits of another script.

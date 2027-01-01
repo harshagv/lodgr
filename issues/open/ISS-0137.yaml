@@ -3,7 +3,14 @@ title: 'GSTR-2B ITC match: a document that the books have in several lines, one 
 kind: bug
 milestone: M2
 failing_tests:
+- tests/scenarios/in/test_document_in_several_lines_in.py::test_credit_of_purchases_in_several_lines_is_in_the_return
+- tests/scenarios/in/test_document_in_several_lines_in.py::test_which_lines_are_the_document
+- tests/scenarios/in/test_document_in_several_lines_in.py::test_lines_of_one_number_in_two_financial_years
+- tests/scenarios/in/test_document_in_several_lines_in.py::test_lines_on_several_registers
+- tests/scenarios/in/test_document_in_several_lines_in.py::test_lines_in_another_month
+- tests/scenarios/in/test_document_in_several_lines_in.py::test_documents_in_lines_that_await_a_person_or_a_ruling
 - tests/scenarios/in/test_itc_match_in.py::test_a_document_booked_in_several_lines_is_matched_by_their_sum
+- tests/scenarios/test_results_of_older_logic.py::test_a_ruled_change_of_a_figure_raises_the_number[purchase-in-several-lines]
 expected: |
   A document whose lines in one register come to exactly what GSTR-2B has for it is matched with it, and all its lines are cited. The sales register is read like that already: "HSR/0102 has two lines, for two
   rates" (tests/scenarios/in/test_sales_registers_in.py). What a mismatch tells the preparer is true.
@@ -24,6 +31,8 @@ related:
 - ISS-0063
 - ISS-0104
 - ISS-0116
+- ISS-0122
+- ISS-0149
 severity: high
 needs_human: false
 claimed_by: null
@@ -38,7 +47,19 @@ notes: |
   figure can come out that both sides do not have. Two equal lines stay "booked twice" where one of them is the document, as today.
   Cost: none found. It would be wrong only if a document were booked twice by mistake and the two lines still came to exactly what GSTR-2B has.
   Where the sum differs, one amount_mismatch with the sum would say more than three entries do.
-  The id of failing_tests is NOT YET WRITTEN. Then a fixer, after ISS-0115 and ISS-0116 (same file). It changes a figure: REVISIONS goes up for "gstr2b_itc" and "GSTR-3B".
+  Then a fixer, after ISS-0115 and ISS-0116 (same file). It changes a figure: REVISIONS goes up for "gstr2b_itc".
 
   FROM FIXER-82 (2027-01-01, with ISS-0116), for the fixer: the same in another month. An invoice that August's register has in two lines (600.00 and 400.00) and September's GSTR-2B as one of 1,000.00 is not named
   as booked in another month, and its entry says "and with other amounts". So Pair.booked_elsewhere in app/reconcile/gstr2b_itc.py needs the same sum.
+
+  DECIDED (2027-01-01): asked "Accept all three: split invoices, swapped-date flag, second look at approvals?", the user answered: "Yes, accept all three". Told before: the rule, an example, and the cost.
+  TEAM 1 HAS WRITTEN THE RULES: tests/scenarios/in/test_document_in_several_lines_in.py, rules 1 to 10. In short: the lines of one register with the same supplier, type, number (capitals do not matter) and financial year
+  are one document. It is matched by all its lines, one, those with tax, or one of several equal sets, and only if they are GSTR-2B's document to the paisa. Otherwise there is one entry with the sum. The date is not compared, as it
+  is not today; lines of another month or on another register are not added.
+  CHECKED: a trial build of Team 1 passes all cases, and 53 wrong builds are caught. A second version of the rules, written by the orchestrator from the text alone, gives the same on 1,037,000 made-up books.
+  READY for a fixer, after ISS-0122 (same readers; 5 is its number for gstr2b_itc, this one's is 6). Best with ISS-0149 and ISS-0150, which are in the same function and need the same sum.
+  UNIT TESTS that the rule makes wrong: four in unit/test_computations.py, for the number; in unit/test_reconcile_gstr2b_itc.py the six register5-missing_in_register cases of
+  test_a_credit_note_of_gstr2b_is_in_doubt_unless_it_is_matched, and test_nothing_but_what_is_shown_reads_a_number_as_written.
+  FOR A CA (neither holds the fix up): whether GSTR-2B's taxable value includes exempt goods on a taxed invoice, both are accepted now; and whether a small difference may be accepted, and which amount is then claimed. GSTN's
+  own tool lets the taxpayer choose 0 to 10 for each tax. Until somebody answers it stays exact.
+  NOT VERIFIED: no real register and no real GSTR-2B was seen.
