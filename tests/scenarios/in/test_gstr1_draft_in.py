@@ -145,11 +145,15 @@ register does not show where a line belongs, the tables it may belong to have no
    *Twelve digits with the year* (point 2 of the user's decision; what it means exactly is Team 1's). One number in ten of twelve digits
    has the check digit of an Aadhaar number. A firm with thirty invoices a month that are numbered 202609010001 and so on would have a
    Table 4A in one month of 24, and it cannot number them again once they are sent. So a number is its own, whatever its check digit, if it
-   is twelve digits and nothing else, and the first four are the calendar year of its own date: the Document Date of the line, for a note
-   too, not the date of the invoice that the note is for. The price: about one in 8,000 Aadhaar numbers begins with the year, and is taken
-   over if somebody uses it as a number. Whatever else has an Aadhaar number in it stays refused: twelve digits that begin with another
-   year (also those of a firm that puts 2026 before its numbers until March 2027, from January on); 2026-0901-0007; 20260901-0007;
-   INV/202609010007.
+   is twelve digits and nothing else, and the first four are the calendar year of its own date, or the year in which the financial year of
+   that date began: on 5 January 2027 both 2027 and 2026, and from 1 April to 31 December only the year itself. Its own date is the Document
+   Date of the line, for a note too, not the date of the invoice that the note is for. The price: about one in 8,000 Aadhaar numbers
+   begins with the year, and is taken over if somebody uses it as a number; from January to March it is two in 8,000. Whatever else has an
+   Aadhaar number in it stays refused: twelve digits that begin with any other year; 2026-0901-0007; 20260901-0007; INV/202609010007.
+
+   *Proposed by Team 1 (2027-01-02), for the user to decide: the year in which the financial year began.* They accepted "the invoice's year", and
+   that is the calendar year. With it alone, a firm that puts 2026 before its numbers until March 2027 has about one in ten of them refused
+   from January on, and so no Table 4A in most of these months.
 
    An entry is ``line.<what>:<document_id>:<lines>``, one for each of these and register, with the numbers of the lines in the file (the
    header is 1), rising, with commas between them. No cell is ever quoted, neither there nor in a summary, a note or a log.
@@ -211,7 +215,8 @@ named, item 7); deemed exports and sales through an e-commerce operator, which l
 used before in the same financial year; a line whose taxes come to one rate by chance though its sales are at two, and one so small that
 its tax is 0.00 (it is named, item 7); tobacco taxed on its retail price, and other rates that the rule leaves out; customers with a UIN
 (embassies, bodies of the UN), whose lines are named as if the GSTIN was wrong. Nor is it said here how much all files of a client may
-hold together (ISS-0161).
+hold together (ISS-0161). Twelve digits that begin with both years of a financial year in two digits each, such as 262700000123, are not
+taken for a number with the year: where the check digit fits, as in the next one, 262700000124, they are still refused.
 """
 
 from __future__ import annotations
@@ -933,10 +938,11 @@ def test_the_number_of_a_document(harness: Harness) -> None:
 def test_twelve_digits_that_begin_with_the_year(harness: Harness) -> None:
     """Item 7. Each of these numbers but one has the check digit of an Aadhaar number, by Verhoeff's method. 202609010007 is the number of
     an invoice of September 2026, in the return and in the exported file as the register has it. With any other year, with the year in the
-    middle, in groups, or with something before or behind it, it is refused. In January 2027 the year is 2027, for a credit note too,
-    whatever its invoice's number was.
+    middle, in groups, or with something before or behind it, it is refused. On 5 January and 31 March 2027 the year is 2027, or 2026, in
+    which that financial year began; on 1 April 2026 it is 2026 alone. For a credit note too, whatever its invoice's number was.
 
-    Source: the user's decision of 2027-01-02, point 2; CGST Rules, rule 46(b)."""
+    Source: the user's decision of 2027-01-02, point 2; CGST Rules, rule 46(b). That 2026 may stand there from January to March 2027 is
+    proposed by Team 1, for the user to decide."""
     filers, number = Filers(harness), "202609010007"
     got = filers.lines(
         sale(FIRM, number, "100.00", half="9.00"),
@@ -959,6 +965,7 @@ def test_twelve_digits_that_begin_with_the_year(harness: Harness) -> None:
         "202709010008",
         "234567890124",
         "312026000121",  # shop 31, 2026, number 121
+        "262700000124",  # 2026-27, number 124
         "2026-0901-0007",
         "20260901-0007",
         "INV/202609010007",
@@ -971,16 +978,19 @@ def test_twelve_digits_that_begin_with_the_year(harness: Harness) -> None:
     }
     assert misread(filers, cases) == {}
 
-    day = {"day": "05-01-2027"}
-    january = register(
-        sale(FIRM, "202701050008", "100.00", half="9.00", **day),
-        sale(FIRM, "202601050007", "100.00", half="9.00", **day),
-        sale(FIRM, "202701050012", "10.00", half="0.90", kind="Credit Note", **day),
-        sale(FIRM, "202612310007", "10.00", half="0.90", kind="Credit Note", **day),
-    )
-    firm = filers.client({REGISTER: january})
-    got = filers.drafted(firm, {}, period=("2027-01-01", "2027-01-31"))
-    assert got.named() == faults(document_number="3,5")
+    years = ("202509010006", "202601050007", "202701050008")  # lines 2 to 4, and as credit notes 5 to 7
+    for day, period, lines in (
+        ("05-01-2027", ("2027-01-01", "2027-01-31"), "2,5"),
+        ("31-03-2027", ("2027-03-01", "2027-03-31"), "2,5"),
+        ("01-04-2026", ("2026-04-01", "2026-04-30"), "2,4,5,7"),
+    ):
+        sold = [
+            sale(FIRM, text, "100.00", half="9.00", kind=kind, day=day)
+            for kind in ("Invoice", "Credit Note")
+            for text in years
+        ]
+        got = filers.drafted(filers.client({REGISTER: register(*sold)}), {}, period=period)
+        assert got.named() == faults(document_number=lines), day
 
 
 def test_notes_that_stay_open(harness: Harness) -> None:
