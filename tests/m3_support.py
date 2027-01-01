@@ -92,7 +92,8 @@ Interfaces (defined by Team 1 for M3; Team 3 builds them)
      token**, never from a header. Missing, unknown or revoked token on any M3 endpoint
      (``/api/me``, ``/api/users*``, ``/api/tokens*``, ``/api/returns*``) -> **401**, even with an
      ``X-Lodgr-Tenant`` header and even when the firm has no users yet (there is no HTTP bootstrap).
-   - Another firm's user, token or return id -> **404** (existence is not revealed).
+   - Another firm's user, token or return id -> **404** (existence is not revealed); whoever's role may not take the step at
+     all gets 403 first, whatever the id (ISS-0131).
 
 3. Bootstrapping the first partner (CLI only, any mode; production is not weakened because no HTTP
    path creates a first user):
@@ -148,7 +149,7 @@ Interfaces (defined by Team 1 for M3; Team 3 builds them)
       "later_documents": [entry, ...] | null, "made_from": {...} | null, "draft_task_id": "<task id>" | null,
       "content": {...}, "prepared_by": [user_id, ...],
       "dry_runs": [{"dry_run_id", "version", "export_sha256"}],
-      "approvals": [approval record], "exports": [export record]}
+      "approvals": [approval record], "exports": [export record], "exports_missing": [...]}
 
    ``content`` = ``{"form", "jurisdiction", "client_id", "registration_id", "period", "currency",
    "pack_version", "figures": [...], "not_prepared": [...]}``. **Version** = lower-case hex SHA-256 of
@@ -310,7 +311,7 @@ Interfaces (defined by Team 1 for M3; Team 3 builds them)
      approval becomes ``invalidated`` (so editing after approval needs a fresh approval).
    - Execute = **export only**: ``POST /api/returns/{id}/exports`` ``{"version", "dry_run_id",
      "format": "json" | "csv"}`` -> **201** export record ``{"export_id", "return_id", "version",
-     "approval_id", "dry_run_id", "format", "sha256", "filename"}``, state ``exported``. Needs the
+     "approval_id", "dry_run_id", "format", "sha256", "filename", "matches_log"}``, state ``exported``. Needs the
      state ``approved`` or ``exported``, a ``valid`` approval of exactly that version, and a dry
      run of exactly that version (409 otherwise; 422 when ``dry_run_id`` is absent). The approval
      counts only while its approver is nobody in ``prepared_by`` and shares no membership number,
@@ -334,7 +335,8 @@ Interfaces (defined by Team 1 for M3; Team 3 builds them)
    ``return.approved``, ``return.reopened``, ``return.exported``; ``actor`` is the user id;
    approval and export events carry the ``version``.
    An export record has ``audit_hash``, the hash of its own event, and ``GET /api/audit/verify?anchor=<hash>`` says whether
-   the log still has it (ISS-0096): defined in tests/canaries/test_audit_anchor.py.
+   the log still has it (ISS-0096). Its ``matches_log`` says whether the record and the file are what that event says, and ``exports_missing``
+   of the return has the exports whose record is gone (ISS-0132). All are defined in tests/canaries/test_audit_anchor.py.
    **Refused approvals and exports** (ISS-0042, USER DECISION of 2026-12-11; cases in
    tests/scenarios/test_refused_sign_offs.py): each 403, 404 or 409 to ``approve`` or ``exports`` is one event,
    ``return.approval_refused`` or ``return.export_refused``, whatever the reason and however often. ``actor`` is the user id,

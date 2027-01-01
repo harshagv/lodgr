@@ -1,7 +1,9 @@
-"""A firm can keep an anchor of the audit log and see later whether the log still goes back to it (ISS-0096).
+"""A firm can keep an anchor of the audit log and see later whether the log still goes back to it (ISS-0096), and whether an
+export is what the log says of it (ISS-0132).
 
 Sources: CLAUDE.md "Audit trail" ("hash-chained, append-only log ... Exportable for peer review and quality-control
-reviews"); app/audit.py ("Removing the newest rows is only detectable against an exported anchor (the last hash)"); ISS-0096.
+reviews"); app/audit.py ("Removing the newest rows is only detectable against an exported anchor (the last hash)"); ISS-0096;
+ISS-0132.
 Golden: in-gstr3b-2026-09.
 
 The rule:
@@ -27,16 +29,35 @@ The rule:
      change only if the hashes after it were not computed anew, and whoever can write to the database can do that.
    - After the newest anchor that a firm kept, events can be gone, changed or made up, also when ``ok`` is true, and no anchor
      says so. The case below asserts that for events that are gone: ``ok`` is no promise about events after the anchor.
+5. **Whether an export is what the log says of it** (ISS-0132; Team 1, 2027-01-02). Whoever can write to the database can change an exported
+   file together with the hash in its record. The chain is sound then and every anchor is found, as the log is what it was. But the log
+   has the event of that export. So every export record has ``matches_log``. It is true only if ``version``, ``approval_id``, ``dry_run_id``,
+   ``format``, ``sha256`` and ``exported_by`` (the event's actor) of the record are what its event says, and ``sha256`` is that of the file as it is
+   stored now. In every other case it is false.
+   - Also if the log has no event of this export that can be read: every export has written one since there are exports. ``audit_hash`` is null then, and
+     tells this case from the other.
+   - If there are several events of one export, the oldest counts. Another one can be added at the end, where it fits into the chain and
+     no anchor shows it.
+   - Whether the log itself is sound is what ``verify`` says.
+6. **An export whose record is gone** (ISS-0132; Team 1, 2027-01-02). A return has ``exports_missing``: of each export that the log has an event of and that has no
+   record, oldest first, ``{"export_id", "version", "format", "sha256", "audit_hash"}`` as the event says; ``[]`` if there is none. With the hash a firm can tell which
+   of the files that it kept it was. An event that does not say these as Lodgr writes them is not listed: ``verify`` shows that it was changed.
+   The return opens whatever an event says.
 
-Why the database is changed by hand here: nothing in the product can remove an event.
+NOT COVERED by 5 and 6: ``filename`` and ``exported_at`` of a record, which its event does not have; changes of the approval and the dry run that it names, and what
+a dry run says of the version exported last; and somebody who computes the chain anew from an event on, which only an anchor shows.
+
+Why the database is changed by hand here: nothing in the product can remove an event, or change an export.
 """
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+import hashlib
+import json
+from collections.abc import Iterator, Sequence
 from typing import Any
 
-from sqlalchemy import create_engine, text
+from sqlalchemy import TextClause, create_engine, text
 
 from tests.acceptance_support import Harness, read_only_connection, without_tables_since_iss_0096
 from tests.m3_support import (
@@ -65,20 +86,24 @@ FROM_THE_NEWEST_EXPORT_ON = """DELETE FROM audit_events WHERE seq >=
     (SELECT max(seq) FROM audit_events WHERE action = 'return.exported')"""
 
 
-def _by_hand(h: Harness, *statements: str) -> None:
-    """What somebody with access to the database can do: change it with the guards of the log out of the way."""
+# The log, the exports, and the two tables that say of each export what its version was made from.
+GUARDED = ("audit_events", "return_exports", "return_documents_used", "return_computations")
+
+
+def _by_hand(h: Harness, *statements: str | TextClause) -> None:
+    """What somebody with access to the database can do: change it with the guards of the log and of the exports out of the way."""
     engine = create_engine(h.settings.database_url)
     try:
         with engine.begin() as conn:
             if conn.dialect.name == "sqlite":
-                guards = text(
-                    "SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'audit_events'"
-                )
-                unlock = [f'DROP TRIGGER "{name}"' for name in conn.execute(guards).scalars().all()]
+                guards = text("SELECT name, tbl_name FROM sqlite_master WHERE type = 'trigger'")
+                unlock = [
+                    f'DROP TRIGGER "{name}"' for name, table in conn.execute(guards).all() if table in GUARDED
+                ]
             else:
-                unlock = ["ALTER TABLE audit_events DISABLE TRIGGER USER"]
+                unlock = [f"ALTER TABLE {table} DISABLE TRIGGER USER" for table in GUARDED]
             for statement in (*unlock, *statements):
-                conn.execute(text(statement))
+                conn.execute(text(statement) if isinstance(statement, str) else statement)
     finally:
         engine.dispose()
 
@@ -202,3 +227,133 @@ def test_an_anchor_of_another_firm_is_one_that_nobody_has(harness: Harness) -> N
     for no_hash in ("", "abc", NOBODYS + "0", "PAN ZZZPK1234Q"):
         r = harness.api.get("/api/audit/verify", headers=firm.partner.auth, params={"anchor": no_hash})
         assert r.status_code == 422, no_hash
+
+
+# -- an export, and what the log says of it (rules 5 and 6, ISS-0132) ---------------------------------
+
+
+def _sql(statement: str, **values: Any) -> TextClause:
+    return text(statement).bindparams(**values)
+
+
+def _event_of(h: Harness, record: dict[str, Any]) -> str:
+    """What the event of this export says, as it is stored."""
+    query = "SELECT CAST(data AS TEXT) FROM audit_events WHERE hash = :hash"
+    with read_only_connection(h.settings.database_url) as conn:
+        return str(conn.execute(text(query), {"hash": record["audit_hash"]}).scalar_one())
+
+
+def _says(hash_: str, data: str) -> str:
+    """The event with this hash says something else. (Written out, as PostgreSQL takes no bound text for a JSON column.)"""
+    return f"UPDATE audit_events SET data = '{data}' WHERE hash = '{hash_}'"  # noqa: S608
+
+
+def _exported_twice(h: Harness, firm: Firm, return_id: str) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The same version exported with two approvals and two dry runs."""
+    [first] = _exported(h, firm, return_id)
+    ok(reopen(h, firm.preparer, return_id), 200, "reopen")
+    [second] = _exported(h, firm, return_id)
+    assert first["version"] == second["version"]
+    assert all(first[key] != second[key] for key in ("approval_id", "dry_run_id", "audit_hash"))
+    return first, second
+
+
+def _changed_in_the_database(
+    h: Harness, firm: Firm, first: dict[str, Any], second: dict[str, Any]
+) -> Iterator[tuple[str, str | None]]:
+    """Every way in which the first export is not what the log says, one at a time: what was changed, and the ``audit_hash`` that the
+    record then has. Each is put right again before the next."""
+    anchor = first["audit_hash"]
+    content = export_content(h, firm.viewer, first["return_id"], first["export_id"]).content
+    wrong = content.replace(b'"submitted_to_portal":false', b'"submitted_to_portal":true')
+    assert wrong != content
+    another = {"content": wrong, "sha256": hashlib.sha256(wrong).hexdigest()}
+
+    def record(**columns: Any) -> TextClause:
+        names = ", ".join(f"{name} = :{name}" for name in columns)
+        return _sql(f"UPDATE return_exports SET {names} WHERE id = :id", id=first["export_id"], **columns)  # noqa: S608
+
+    changes: dict[str, dict[str, Any]] = {
+        "the file": {"content": wrong},
+        "the file and its hash": another,
+        "version": {"version": NOBODYS},
+        "approval": {"approval_id": second["approval_id"]},
+        "dry run": {"dry_run_id": second["dry_run_id"]},
+        "format": {"format": "csv"},
+        "who exported it": {"exported_by": firm.partner.user_id},
+    }
+    as_it_was = first | {"content": content}
+    for what, columns in changes.items():
+        _by_hand(h, record(**columns))
+        yield what, anchor
+        _by_hand(h, record(**{name: as_it_was[name] for name in columns}))
+
+    said = _event_of(h, first)
+    another_event = """INSERT INTO audit_events (tenant_id, at, actor, action, subject, data, prev_hash, hash)
+        SELECT tenant_id, at, actor, action, subject, data, hash, :new FROM audit_events WHERE hash = :old"""
+    _by_hand(
+        h,
+        record(**another),
+        _sql(another_event, new=NOBODYS, old=anchor),
+        _says(NOBODYS, json.dumps(json.loads(said) | {"sha256": another["sha256"]})),
+    )
+    yield "the file and its hash, and a later event that says so", anchor
+    without = "DELETE FROM audit_events WHERE hash = :hash"
+    _by_hand(h, _sql(without, hash=NOBODYS), record(content=content, sha256=first["sha256"]))
+
+    _by_hand(h, _says(anchor, said[:-1] + ', "sha256": "' + first["sha256"] + '"}'))
+    yield "a name twice in the event", None
+    _by_hand(h, _sql(without, hash=anchor))
+    yield "the event is gone", None
+
+
+def test_a_return_says_which_export_is_not_what_the_log_says(harness: Harness) -> None:
+    """Golden: in-gstr3b-2026-09, exported with one approval and, after it was reopened, with another. Source: ISS-0132; rule 5. The first
+    export or its event is changed in the database, each time in another way. The return says so of that export, and of the second one that it
+    is sound. With another file and its hash in the record the log verifies all the same, and the anchor is found: nothing else shows it."""
+    firm, return_id = india_draft(harness)
+    first, second = _exported_twice(harness, firm, return_id)
+
+    def shown() -> list[tuple[Any, Any]]:
+        exports = get_return(harness, firm.viewer, return_id)["exports"]
+        return [(export.get("matches_log", "no such key"), export["audit_hash"]) for export in exports]
+
+    sound = [(True, _anchor(first)), (True, _anchor(second))]
+    assert shown() == sound
+    seen = []
+    for what, audit_hash in _changed_in_the_database(harness, firm, first, second):
+        assert shown() == [(False, audit_hash), sound[1]], what
+        if what == "the file and its hash":
+            found = _verify(harness, firm.partner, first["audit_hash"])
+            assert (found["ok"], found["anchor_found"]) == (True, True)
+        seen.append(what)
+    assert len(seen) == 10
+
+
+def test_a_return_names_an_export_whose_record_is_gone(harness: Harness) -> None:
+    """Golden: in-gstr3b-2026-09, exported as JSON and as CSV. Source: ISS-0132; rule 6. The records are deleted, one after the other: the
+    return has one export fewer and names it, with the hash that its file had. An event that somebody changed is no export that Lodgr can
+    name: with half of a character, a number or other text for the version the return opens, and that text stands nowhere in it."""
+    firm, return_id = india_draft(harness)
+    records = _exported(harness, firm, return_id, ("json", "csv"))
+    named = [{k: r[k] for k in ("export_id", "version", "format", "sha256", "audit_hash")} for r in records]
+
+    def shown() -> tuple[list[dict[str, Any]], Any]:
+        ret = get_return(harness, firm.viewer, return_id)
+        return ret["exports"], ret.get("exports_missing", "no such key")
+
+    assert shown() == (records, [])
+    for n, record in enumerate(records, start=1):
+        _by_hand(
+            harness,
+            _sql("DELETE FROM return_documents_used WHERE export_id = :id", id=record["export_id"]),
+            _sql("DELETE FROM return_computations WHERE export_id = :id", id=record["export_id"]),
+            _sql("DELETE FROM return_exports WHERE id = :id", id=record["export_id"]),
+        )
+        assert shown() == (records[n:], named[:n])
+
+    said = json.loads(_event_of(harness, records[1]))
+    for other in (r'"\ud800"', "5", '"PAN ZZZPK1234Q"'):
+        data = json.dumps(said | {"version": "?"}).replace('"?"', other)
+        _by_hand(harness, _says(records[1]["audit_hash"], data))
+        assert shown() == ([], named[:1]), other
