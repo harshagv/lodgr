@@ -23,13 +23,18 @@ from app.reconcile.statement_run import (
 
 # A shorter statement can make an ok run unknown: where another file has lines without balances on its first or
 # last day, nothing tells one payment from two there (ISS-0095). Before and after the period that does no harm.
-_BEST = "Best is one for the whole period, with a day before it and a day after it (days with lines)"
+_WHOLE = (
+    "that holds whole days, for the whole period, with a day before it and a day after it (days with lines)"
+)
+_BEST = f"Best is one {_WHOLE}"
 STATEMENT_FIX = {
     BREAK: (
         "The later balance does not follow from the earlier one. Check whether a statement between these "
-        "two lines is missing, and upload it; or whether one of the two statements is of another bank "
-        "account. A partner or manager can withdraw a statement that does not belong here, with a reason; "
-        "then run this again."
+        "two lines is missing, and upload it. Or one of the two statements, or another one with a line "
+        "between them, lacks lines (upload it again with all its lines) or is of another bank account: a "
+        "partner or manager can withdraw the incomplete one, or the one that does not belong here, with a "
+        "reason. Then run this again. If the balances still do not run on, the cause is elsewhere: upload a "
+        f"statement with all its balances {_WHOLE}, and withdraw each other statement whose lines are all on it."
     ),
     UNSETTLED: (
         "These lines are on two statements with the same date and amount, and the stated balances do not "
@@ -38,7 +43,8 @@ STATEMENT_FIX = {
         "an earlier day and goes on past these lines to one of a later day. Or a partner or manager can "
         "withdraw a statement, with a reason: one that is a repeat or of another account (check with the "
         "client), or each one without balances, once a statement with balances has all its lines. Then run "
-        "this again."
+        "this again. If it is still unknown then, withdraw each other statement too whose lines are all on "
+        "the one with balances."
     ),
     EMPTY: (
         "No uploaded bank statement has a line in the period. Upload the statement for the period; if the "
@@ -54,7 +60,8 @@ STATEMENT_FIX = {
         "a shorter one, from a line of an earlier day than these to one of a later day, is mostly enough, "
         "but can make the run unknown. If it cannot start earlier and end later, Lodgr may not be able to "
         "tell its lines from second payments: then a partner or manager also has to withdraw each statement "
-        "without balances whose lines are all on it, with a reason."
+        "without balances whose lines are all on it, with a reason. If the run is still unknown then, "
+        "withdraw each other statement too whose lines are all on it."
     ),
     ORDER: (
         "These lines of one day run on in more than one order, so the balance before or after them is not "
@@ -81,7 +88,8 @@ _INDIA_FIX = {
         f"lines of these days. {_BEST}; a shorter one is mostly enough if it starts with a line of an earlier "
         "day and goes on past these lines to one of a later day. Or a partner or manager can withdraw a "
         "statement, with a reason: one that is a repeat or of another account (check with the client). Then "
-        "run this again."
+        "run this again. If it is still unknown then, withdraw each other statement too whose lines are all "
+        "on the one you uploaded."
     ),
     ORDER: (
         "These lines of one day run on in more than one order, so the balance before or after them is not "
@@ -91,10 +99,11 @@ _INDIA_FIX = {
     ),
 }
 _BREAK_IN_ONE_FILE = (
-    "These two rows are in the same file, and the later balance does not follow from the earlier one, so lines "
-    "between them are missing from the file. Export the statement again with all its lines and upload it. The "
-    "incomplete file stays in the way until a partner or manager withdraws it, with a reason; then run this "
-    "again."
+    "These two rows are in the same file, and the later balance does not follow from the earlier one. Mostly "
+    "lines between them are missing from the file: export the statement again with all its lines and upload it. "
+    "The incomplete file stays in the way until a partner or manager withdraws it, with a reason. Or another "
+    "statement that has a line between these rows is of another bank account, or this file is: withdraw the one "
+    "that does not belong here. Then run this again."
 )
 # A task summary holds 4000 characters: past these counts it names each date once, then only the first.
 MAX_BREAKS_NAMED = 40
