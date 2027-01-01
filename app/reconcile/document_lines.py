@@ -79,11 +79,20 @@ def together(lines: Sequence[TaxDocument]) -> TaxDocument:
     return replace(lines[0], date=min(line.date for line in lines), amounts=amounts)
 
 
-def bookings(lines: Sequence[TaxDocument], document: TaxDocument) -> list[TaxDocument]:
-    """Those of these lines of one document that are the GSTR-2B ``document``, of every booking if it is there more than once."""
-    counts = Counter(line.amounts for line in lines)
-    way = next((way for way in ways(counts) if way.amounts == document.amounts), None)
-    return [line for line in lines if line.amounts in way.one_set] if way else []
+def bookings(lines: Sequence[TaxDocument]) -> dict[Amounts, Sequence[TaxDocument]]:
+    """For all amounts with which a GSTR-2B document is these lines of one document: the lines that are it, of every booking if
+    it is there more than once. So each of many GSTR-2B documents with one number can look its lines up (ISS-0158)."""
+    equal = group(lines, lambda line: line.amounts)
+    taxed = [line for line in lines if line.amounts.itc]
+    found: dict[Amounts, Sequence[TaxDocument]] = {}
+    for way in ways({amounts: len(some) for amounts, some in equal.items()}):
+        if way.amounts in found:
+            continue
+        if len(way.one_set) == 1:
+            found[way.amounts] = equal[next(iter(way.one_set))]
+        else:  # all of them, or those with tax
+            found[way.amounts] = lines if len(way.one_set) == len(equal) else taxed
+    return found
 
 
 def group[T](items: Iterable[T], key: Callable[[T], Hashable]) -> dict[Any, list[T]]:

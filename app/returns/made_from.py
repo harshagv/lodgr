@@ -166,5 +166,5 @@ def not_booked(found: PeriodMatch) -> Entry:
     """The invoices and debit notes of GSTR-2B with credit to take that the registers do not have (6), but for those that
     they date in another month: of these there is a note."""
     return PURCHASES.documents(
-        [pair.document for pair in found.pairs if pair.itc_left_out and not pair.booked_elsewhere]
+        [pair.document for pair in found.pairs if pair.itc_left_out and not pair.booked_in]
     )

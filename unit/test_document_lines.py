@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import time
 from collections import Counter
+from collections.abc import Sequence
 from datetime import date
 from decimal import Decimal
 from random import Random
@@ -47,7 +48,7 @@ def total(text: str, number: str = "N1", day: date = APRIL) -> TaxDocument:
     return one(sum(v for v, _ in values), sum(t for _, t in values), number, day)
 
 
-def places(lines: list[TaxDocument]) -> list[int]:
+def places(lines: Sequence[TaxDocument]) -> list[int]:
     return sorted(int(line.locator.removeprefix("line:")) for line in lines)
 
 
@@ -117,6 +118,8 @@ def test_the_choice_is_rule_2_of_the_contract_in_any_order_of_the_lines() -> Non
         ]
         expected = rule_2(lines, reported)
         assert got == ([expected] if expected else []), (lines, reported)
+        every = bookings(books(" ".join(lines))).get(one(*reported).amounts, [])  # of each booking
+        assert places(every) == [n for n, x in enumerate(lines, 2) if expected and x in expected]
         size = "none" if expected is None else "all" if expected.total() == len(lines) else "some"
         seen[size] += 1
     assert min(seen[size] for size in ("none", "all", "some")) > 800
@@ -181,13 +184,30 @@ def test_together_is_the_sums_the_first_number_and_the_earliest_date() -> None:
     assert together(lines[:1]) is lines[0]
 
 
-def test_every_booking_of_a_document_is_found() -> None:
-    lines = books("5 exempt 18 5 18 exempt")
-    assert places(bookings(lines, total("5 18 exempt"))) == [2, 3, 4, 5, 6, 7]
-    assert places(bookings(books("18 free"), total("18"))) == [2, 3]  # all lines together come to it
-    assert places(bookings(lines, total("5 18"))) == [2, 4, 5, 6]
-    assert places(bookings(books("18 5 18"), total("18"))) == [2, 4]
-    assert bookings(books("5 18 5"), total("5 18")) == []
+@pytest.mark.parametrize(
+    ("lines", "found"),
+    [
+        (
+            "5 exempt 18 5 18 exempt",
+            {
+                "5 exempt 18 5 18 exempt": [2, 3, 4, 5, 6, 7],
+                "5": [2, 5],
+                "18": [4, 6],
+                "exempt": [3, 7],
+                "5 18 5 18": [2, 4, 5, 6],
+                "5 exempt 18": [2, 3, 4, 5, 6, 7],
+                "5 18": [2, 4, 5, 6],
+            },
+        ),
+        ("18 free", {"18": [2, 3], "free": [3]}),  # all lines together come to it
+        ("5 18 5", {"5 18 5": [2, 3, 4], "5": [2, 4], "18": [3]}),  # and not "5 18"
+        ("18 18 18", {"18 18 18": [2, 3, 4], "18": [2, 3, 4]}),
+        ("18 18 exempt", {"18 18 exempt": [2, 3, 4], "18": [2, 3], "exempt": [4], "18 18": [2, 3]}),
+    ],
+)
+def test_every_booking_of_a_document_is_found(lines: str, found: dict[str, list[int]]) -> None:
+    got = {amounts: places(some) for amounts, some in bookings(books(lines)).items()}
+    assert got == {total(reported).amounts: taken for reported, taken in found.items()}
 
 
 def test_many_thousand_lines_of_one_document_take_no_search() -> None:

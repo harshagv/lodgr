@@ -9,6 +9,8 @@ from __future__ import annotations
 import ast
 import hashlib
 import json
+import sys
+import tracemalloc
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -19,6 +21,7 @@ from random import Random
 from typing import Any
 
 import pytest
+from test_gstr3b import SALES, draft
 
 import app
 from app.agents.base import AgentContext
@@ -40,6 +43,7 @@ from app.reconcile.gstr2b_itc import (
     LINES_WITHOUT_TAX_LEFT_FIX,
     SEVERAL_LINES,
     SUGGESTED_FIX,
+    WrittenDifferently,
     credit_notes_in_doubt,
     match,
     months,
@@ -1605,3 +1609,83 @@ def test_a_credit_note_in_several_lines_cites_every_line_wherever_it_is_named(se
     raw = statement(cdnr=cdnr(note("C1", cgst=0, sgst=0)))
     assert run(settings, one_register(raw, untaxed, thirds[1])).missing == [f"{DOUBT}{A}/C1"]
     assert run(settings, one_register(raw, untaxed, untaxed)).missing == []
+
+
+# -- ISS-0158: many lines and many documents with one number ---------------------------------------
+
+
+def work(what: Callable[[], object]) -> tuple[int, int]:
+    """How many calls ``what`` makes, and the most memory that it takes at one time. Counted, as a time is never the same twice."""
+    calls = 0
+
+    def count(_frame: object, event: str, _arg: object) -> None:
+        nonlocal calls
+        calls += event in ("call", "c_call")
+
+    sys.setprofile(count)
+    try:
+        what()
+    finally:
+        sys.setprofile(None)
+    tracemalloc.start()
+    try:
+        what()
+        return calls, tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+
+
+def test_many_documents_and_many_lines_of_one_number_take_no_product(settings: Settings) -> None:
+    """With three times as many of both, a match and a draft have three times as much to do, and not nine times. So it is for
+    invoices, whose lines in other months are named, whether all amounts are equal, none is, or a document is some of the lines
+    together; and for credit notes in doubt, where all lines are cited."""
+
+    def files(
+        size: int, kind: str, booked_at: Callable[[int], int], reported_at: Callable[[int], int]
+    ) -> Docs:
+        rows = [
+            line("N1", f"{booked_at(i)}.00", "9.00", f"05-{7 + i % 2:02d}-2026", kind)
+            for i in range(2 * size)
+        ]
+        if kind == "Invoice":
+            raw = statement(b2b=b2b(*(inv("N1", txval=reported_at(i), cgst=9, sgst=9) for i in range(size))))
+        else:
+            raw = statement(
+                cdnr=cdnr(*(note("N1", txval=reported_at(i), cgst=9, sgst=9) for i in range(size)))
+            )
+        sales = stored("s", "sales_register", SALES)
+        return [*one_register(raw, line("N2", "100.00", "9.00"), *rows), sales]
+
+    shapes: list[tuple[str, Callable[[int], int], Callable[[int], int]]] = [
+        ("Invoice", lambda i: 100, lambda i: 100),
+        ("Invoice", lambda i: 100 + 2 * i, lambda i: 101 + 2 * i),
+        ("Invoice", lambda i: 100, lambda i: 100 * (i + 2)),
+        ("Credit Note", lambda i: 100 + 2 * i, lambda i: 101 + 2 * i),
+    ]
+    for n, shape in enumerate(shapes):
+        some, many = (files(size, *shape) for size in (150, 450))
+        for what in (run, draft):
+            what(settings, some)  # for all that is made only once
+            little, much = (work(lambda what=what, docs=docs: what(settings, docs)) for docs in (some, many))
+            for unit, a, b in zip(("calls", "bytes"), little, much, strict=True):
+                assert b < 3.5 * a, f"shape {n}, {what.__name__}: {a} {unit}, then {b}"
+
+
+def test_how_gstr2b_writes_a_number_is_looked_up_in_the_books_and_not_searched_for() -> None:
+    """Counted is how often two numbers are compared. Sixty rows and sixty documents write one number in ways of their own."""
+    compared = 0
+
+    class Number(str):
+        def __eq__(self, other: object) -> bool:
+            nonlocal compared
+            compared += 1
+            return super().__eq__(other)
+
+        __hash__ = str.__hash__
+
+    ways = ["".join(c.lower() if i >> n & 1 else c for n, c in enumerate("ABCDEF")) for i in range(60)]
+    rows = tuple(doc(Number(way), locator=f"line:{i}") for i, way in enumerate(ways))
+    theirs = tuple(doc(Number(way), locator=f"/{i}") for i, way in enumerate([*reversed(ways), "abcdef"]))
+    view = WrittenDifferently(rows, theirs).view()
+    assert (view["register"], view["gstr2b"]) == (ways, "abcdef")
+    assert compared < 4 * len(ways)

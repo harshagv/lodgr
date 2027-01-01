@@ -82,6 +82,7 @@ from app.agents.base import AgentContext
 from app.reconcile.document_lines import bookings, group, hand_out, same_documents, together
 from app.reconcile.gstr2b_documents import (
     TAX_HEADS,
+    Amounts,
     Gstr2b,
     SetAside,
     SetAsideReason,
@@ -100,6 +101,7 @@ from app.task_types import DocType, ReconcileRequested
 from app.tenant_data import ClientFacts, DocumentInfo, TenantReader
 
 Category = Literal["matched", "amount_mismatch", "gstin_mismatch", "missing_in_gstr2b", "missing_in_register"]
+Month = tuple[int, int]  # the year and the month in it
 
 WITHDRAWING = withdrawing("purchase")  # in every text below that speaks of withdrawing a register
 
@@ -243,6 +245,29 @@ REGISTER_FIX: dict[RegisterFinding, str] = {
 }
 
 
+class Elsewhere:
+    """The rows of one document in the books that are dated in other months than the period's. All GSTR-2B documents with its
+    number share it, so what is asked of the rows is found out once, and not for each of them (ISS-0158)."""
+
+    def __init__(self, rows: Sequence[TaxDocument]) -> None:
+        self._rows = rows
+        self._lines: dict[Amounts, list[Sequence[TaxDocument]]] = defaultdict(list)
+        for lines in group(rows, lambda row: (row.document_id, month_of(row.date))).values():
+            for amounts, those in bookings(lines).items():  # of each register and each month by itself
+                self._lines[amounts].append(those)
+        self._months = {amounts: _months(lines[0] for lines in some) for amounts, some in self._lines.items()}
+        self.months = _months(rows)
+
+    def booked_in(self, amounts: Amounts) -> tuple[Month, ...]:
+        """The months in which the rows are a GSTR-2B document with these amounts."""
+        return self._months.get(amounts, ())
+
+    def booked(self, amounts: Amounts) -> list[TaxDocument]:
+        """The rows that are it then."""
+        those = {id(line) for lines in self._lines.get(amounts, ()) for line in lines}
+        return [row for row in self._rows if id(row) in those]
+
+
 @dataclass(frozen=True)
 class Pair:
     """A document in the books and the GSTR-2B document that goes with it, or one of them alone."""
@@ -252,10 +277,7 @@ class Pair:
     gstr2b: TaxDocument | None
     lines: tuple[TaxDocument, ...] = ()  # of the register, if there are several
     left_over: bool = False  # other lines of this document go with GSTR-2B's
-    # Its rows in other months (:func:`look_elsewhere`), and those of them that are GSTR-2B's document: only the month
-    # keeps its ITC out.
-    elsewhere: tuple[TaxDocument, ...] = ()
-    booked_elsewhere: tuple[TaxDocument, ...] = ()
+    elsewhere: Elsewhere | None = None  # its rows in other months (:func:`look_elsewhere`)
 
     @classmethod
     def of(
@@ -314,6 +336,16 @@ class Pair:
         if doc is None or self.category != "missing_in_register" or doc.document_type == "credit_note":
             return False
         return doc.itc_available and doc.amounts.itc > 0
+
+    @property
+    def booked_in(self) -> tuple[Month, ...]:
+        """The other months in which the books have this GSTR-2B document, if nothing but the month keeps its ITC out."""
+        return self.elsewhere.booked_in(self.document.amounts) if self.elsewhere and self.itc_left_out else ()
+
+    @property
+    def booked_elsewhere(self) -> list[TaxDocument]:
+        """Its rows there."""
+        return self.elsewhere.booked(self.document.amounts) if self.elsewhere and self.itc_left_out else []
 
 
 def _key(doc: TaxDocument) -> tuple[str, str, str]:
@@ -400,7 +432,7 @@ def match(register: list[TaxDocument], gstr2b: list[TaxDocument]) -> list[Pair]:
 
 def look_elsewhere(pairs: list[Pair], outside: Iterable[TaxDocument]) -> list[Pair]:
     """The pairs. Each whose ITC is left out, or whose amounts differ, gets the rows of its document among ``outside``, those of
-    other months. Which of them are GSTR-2B's document is asked of each register and each month by itself."""
+    other months."""
 
     def wants(pair: Pair) -> bool:
         return pair.itc_left_out or pair.category == "amount_mismatch"
@@ -409,17 +441,11 @@ def look_elsewhere(pairs: list[Pair], outside: Iterable[TaxDocument]) -> list[Pa
     if not wanted:
         return pairs
     rows = group((row for row in outside if document_key(row) in wanted), document_key)
-
-    def with_rows(pair: Pair) -> Pair:
-        found = rows.get(document_key(pair.document), []) if wants(pair) else []
-        booked: set[int] = set()
-        if pair.itc_left_out:
-            for lines in group(found, lambda row: (row.document_id, month_of(row.date))).values():
-                booked.update(id(line) for line in bookings(lines, pair.document))
-        named = tuple(row for row in found if id(row) in booked)
-        return replace(pair, elsewhere=tuple(found), booked_elsewhere=named) if found else pair
-
-    return [with_rows(pair) for pair in pairs]
+    found = {key: Elsewhere(some) for key, some in rows.items()}
+    return [
+        replace(pair, elsewhere=found.get(document_key(pair.document))) if wants(pair) else pair
+        for pair in pairs
+    ]
 
 
 # -- Documents awaiting a ruling ------------------------------------------------------------------
@@ -501,11 +527,15 @@ def credit_notes_in_doubt(pairs: Iterable[Pair]) -> list[str]:
 
 def credit_note_lines(pairs: Iterable[Pair], booked: Iterable[TaxDocument]) -> list[Lineage]:
     """Where credit notes in doubt are: in GSTR-2B, and every row that may be theirs, those that they are paired with and
-    those of ``booked``, register rows of any month, with the same number."""
+    those of ``booked``, register rows of any month, with the same number. Each once, however many notes have that number
+    (ISS-0158)."""
     notes = [(doc, pair.rows) for pair in pairs if (doc := pair.credit_note_in_doubt) is not None]
     wanted = {document_key(doc) for doc, _ in notes}
     rows = group((row for row in booked if document_key(row) in wanted), document_key) if wanted else {}
-    return [side.lineage() for doc, own in notes for side in (doc, *own, *rows.get(document_key(doc), ()))]
+    cited = dict.fromkeys(
+        side for doc, own in notes for side in (doc, *own, *rows.pop(document_key(doc), ()))
+    )
+    return [side.lineage() for side in cited]
 
 
 def credit_note_summary(missing: Iterable[str]) -> str:
@@ -534,12 +564,12 @@ class WrittenDifferently:
 
     def view(self) -> dict[str, Any]:
         """How each side writes the number. If GSTR-2B has it in several ways, one that no register has."""
-        register = list(dict.fromkeys(row.number for row in self.rows))
+        register = dict.fromkeys(row.number for row in self.rows)
         gstr2b = [doc.number for doc in self.gstr2b]
         return {
             "gstin": self.rows[0].gstin,
             "document_type": self.rows[0].document_type,
-            "register": register,
+            "register": list(register),
             "gstr2b": next((n for n in gstr2b if n not in register), gstr2b[0] if gstr2b else None),
         }
 
@@ -583,9 +613,9 @@ def _side(doc: TaxDocument | None) -> dict[str, str] | None:
     return {"gstin": doc.gstin, "taxable_value": money(doc.amounts.taxable_value)} | heads
 
 
-def _named_months(rows: Iterable[TaxDocument]) -> str:
-    """The months that these rows are dated in, as "August 2026 and October 2026"."""
-    return " and ".join(dict.fromkeys(f"{day:%B %Y}" for day in sorted(row.date for row in rows)))
+def _named(several: Iterable[Month]) -> str:
+    """These months, as "August 2026 and October 2026"."""
+    return " and ".join(f"{date(year, month, 1):%B %Y}" for year, month in several)
 
 
 def suggested_fix(pair: Pair, first: date, last: date) -> str:
@@ -596,12 +626,12 @@ def suggested_fix(pair: Pair, first: date, last: date) -> str:
     elif pair.left_over:
         fix = LINES_LEFT_FIX if pair.document.amounts.itc else LINES_WITHOUT_TAX_LEFT_FIX
     elif pair.itc_left_out and pair.elsewhere:
-        fix = OTHER_MONTH_FIX if pair.booked_elsewhere else OTHER_MONTH_AND_AMOUNTS_FIX
-        fix = fix.format(months=_named_months(pair.booked_elsewhere or pair.elsewhere))
+        fix = OTHER_MONTH_FIX if pair.booked_in else OTHER_MONTH_AND_AMOUNTS_FIX
+        fix = fix.format(months=_named(pair.booked_in or pair.elsewhere.months))
     elif pair.itc_left_out and not month_of(first) <= month_of(pair.document.date) <= month_of(last):
         fix = DATED_OUTSIDE_FIX
     if pair.category == "amount_mismatch" and pair.elsewhere:
-        fix = ALSO_IN_ANOTHER_MONTH.format(months=_named_months(pair.elsewhere)) + fix
+        fix = ALSO_IN_ANOTHER_MONTH.format(months=_named(pair.elsewhere.months)) + fix
     return (SEVERAL_LINES.format(count=len(pair.lines)) if pair.lines else "") + fix
 
 
@@ -635,7 +665,7 @@ def _booked_elsewhere_view(pair: Pair) -> dict[str, Any]:
         "gstin": doc.gstin,
         "document_type": doc.document_type,
         "document_number": doc.number,
-        "booked_in": sorted({row.date.isoformat()[:7] for row in pair.booked_elsewhere}),
+        "booked_in": [f"{year:04d}-{month:02d}" for year, month in pair.booked_in],
         "credit": _total_view(itc_total([doc])),
     }
 
@@ -725,9 +755,9 @@ class FilesDoNotFit(MatchUnknown):
         self.named = named
 
 
-def months(start: date, end: date) -> list[tuple[int, int]]:
+def months(start: date, end: date) -> list[Month]:
     """Every (year, month) with at least one day in ``start``..``end``."""
-    found: list[tuple[int, int]] = []
+    found: list[Month] = []
     year, month = start.year, start.month
     while (year, month) <= (end.year, end.month):
         found.append((year, month))
@@ -735,8 +765,13 @@ def months(start: date, end: date) -> list[tuple[int, int]]:
     return found
 
 
-def month_of(day: date) -> tuple[int, int]:
+def month_of(day: date) -> Month:
     return day.year, day.month
+
+
+def _months(rows: Iterable[TaxDocument]) -> tuple[Month, ...]:
+    """The months that these are dated in, each once and in order."""
+    return tuple(sorted({month_of(row.date) for row in rows}))
 
 
 def document_bytes(data: TenantReader, doc: DocumentInfo) -> bytes:
@@ -916,7 +951,7 @@ class Gstr2bRows:
 def _gstr2b_rows(statements: Statements) -> Gstr2bRows:
     """Read every GSTR-2B of the client (an unreadable one makes the run unknown, as its month and
     GSTIN cannot be known), then keep only the statements that the match uses."""
-    own: dict[tuple[int, int], list[tuple[DocumentInfo, Gstr2b]]] = defaultdict(list)
+    own: dict[Month, list[tuple[DocumentInfo, Gstr2b]]] = defaultdict(list)
     not_own = 0
     for doc in statements.files():
         with _readable(doc, "GSTR-2B"):
@@ -983,9 +1018,7 @@ class PeriodMatch:
     @property
     def booked_elsewhere(self) -> list[Pair]:
         """The documents of GSTR-2B whose ITC is not here only because the books date them in another month, each once."""
-        return list(
-            {document_key(pair.document): pair for pair in self.pairs if pair.booked_elsewhere}.values()
-        )
+        return list({document_key(pair.document): pair for pair in self.pairs if pair.booked_in}.values())
 
 
 def _not_own_note(count: int) -> str:
