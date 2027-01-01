@@ -81,6 +81,7 @@ NUMBERS = {
     "N-11": ("", PAN, "/CN"),
     "N-12": ("INV/", AADHAAR, ""),
     "n-12": ("inv/", AADHAAR, ""),
+    "N-13": ("", PAN, "/13"),
 }
 ORDINARY = "SS/26-27/0451"  # in both
 STEEL, TOOLS, OTHER_TOOLS = "29ZZZCS1001A1ZG", "27ZZZCM2002B1ZL", "29ZZZCM2002B1ZH"  # of in-reco-2026q2
@@ -191,6 +192,7 @@ PURCHASES = HEADER + "".join(
         booked(STEEL, "N-08", "08-09-2026", "8000.00", "720.00"),
         booked(STEEL, "n-09", "09-09-2026", "9000.00", "810.00"),
         booked(STEEL, "N-10", "28-08-2026", "10000.00", "900.00"),
+        booked(STEEL, "N-13", "29-09-2026", "13000.00", "1170.00"),
     ]
 )
 STATEMENT = statement(
@@ -210,14 +212,19 @@ STATEMENT = statement(
     },
     note="N-11",
 )
+# The supplier reported the last of these purchases a month late.
+OCTOBER = statement(
+    {STEEL: [reported(inum="N-13", dt="29-09-2026", txval=13000, cgst=1170, sgst=1170)]}, note="CN/10"
+).replace(b'"092026"', b'"102026"')
 
 
 def test_an_identifier_as_a_document_number_in_a_match(harness: Harness, logged: io.StringIO) -> None:
     """Every place in the result of a match: matched, each of the four mismatches, set aside for a ruling, written in small letters in the
-    books, and booked in another month. The same files with harmless numbers give the same result in all else, the two numbers that end
-    alike are two documents, and the amount whose digits would do for a TFN is there. In ``missing`` it is masked as ever, and in the same way."""
+    books, booked in another month, and reported for another month (ISS-0149). The same files with harmless numbers give the same result in
+    all else, the two numbers that end alike are two documents, and the amount whose digits would do for a TFN is there. In ``missing`` it is
+    masked as ever, and in the same way."""
     filers = Filers(harness)
-    files = {"books.csv": PURCHASES.encode(), "gstr2b.json": STATEMENT}
+    files = {"books.csv": PURCHASES.encode(), "gstr2b.json": STATEMENT, "gstr2b for October.json": OCTOBER}
     plain_firm, firm = filers.client(files), filers.client(with_identities(files))
     plain = reconciled(harness, plain_firm, "gstr2b_itc", SEPTEMBER)
     task = reconciled(harness, firm, "gstr2b_itc", SEPTEMBER)
@@ -231,7 +238,7 @@ def test_an_identifier_as_a_document_number_in_a_match(harness: Harness, logged:
         *(("matched.document_number", number) for number in ("N-01", "N-02", "N-03", "n-09")),
         *(
             ("mismatches.document_number", number)
-            for number in ("N-04", "N-05", "N-06", "N-07", "N-10", "N-11")
+            for number in ("N-04", "N-05", "N-06", "N-07", "N-10", "N-11", "N-13")
         ),
     ]
     assert {place for place, _ in places} == {
@@ -250,34 +257,33 @@ def test_an_identifier_as_a_document_number_in_a_match(harness: Harness, logged:
 
 
 def test_an_identifier_on_registers_that_do_not_fit(harness: Harness, logged: io.StringIO) -> None:
-    """Two registers that do not say the same of a document: the finding names the document, for purchases in the match and for sales in the
-    draft of the GSTR-3B."""
+    """Two registers that do not say the same of a document, and of which one lacks another document: the first finding names the document that
+    differs, for purchases in the match and for sales in the draft of the GSTR-3B. The second one names no document; once it says what the
+    registers have in common (ISS-0134), the numbers are masked there too."""
     filers = Filers(harness)
     other = PURCHASES.replace("2000.00,0.00,180.00,180.00", "2000.01,0.00,180.00,180.00")
-    sales = [sale(FIRM, "N-02", "100.00", half="9.00"), sale(FIRM, "N-02", "100.01", half="9.00")]
+    sales = [sale(FIRM, number, "100.00", half="9.00") for number in ("N-01", "N-02", "N-03")]
     files = {
         "books.csv": PURCHASES.encode(),
-        "other books.csv": other.encode(),
+        "other books.csv": "".join(x for x in other.splitlines(keepends=True) if "N-05" not in x).encode(),
         "gstr2b.json": STATEMENT,
-        "one.csv": register(sales[0]),
-        "two.csv": register(sales[1]),
+        "one.csv": register(*sales),
+        "two.csv": register(sales[0], sale(FIRM, "N-02", "100.01", half="9.00")),
     }
     firms = filers.client(files), filers.client(with_identities(files))
-    found = {}
-    for what, act in {
-        "match": lambda firm: reconciled(harness, firm, "gstr2b_itc", SEPTEMBER),
-        "draft": lambda firm: filers.drafted(firm, files, "GSTR-3B").task,
-    }.items():
+    for act in (
+        lambda firm: reconciled(harness, firm, "gstr2b_itc", SEPTEMBER),
+        lambda firm: filers.drafted(firm, files, "GSTR-3B").task,
+    ):
         plain, mine = (act(firm) for firm in firms)
         findings = [
             by_file(firm, task["result"]["data"]["register_findings"])
             for firm, task in zip(firms, (plain, mine), strict=True)
         ]
-        found[what] = list(numbers_shown(findings[1], findings[0]))
-        (finding,) = findings[1]
-        assert (finding["finding"], len(finding["lineage"])) == ("document_differs", 2)
+        shown = list(numbers_shown(findings[1], findings[0]))
+        assert [x["finding"] for x in findings[1]] == ["document_differs", "not_on_every_register"]
+        assert shown[0] == ("document_number", "N-02") and len(findings[1][0]["lineage"]) == 2
         assert leaks(task=mine) == {}
-    assert found == {"match": [("document_number", "N-02")], "draft": [("document_number", "N-02")]}
     assert leaks(log=logged.getvalue(), audit_log=audit_text(harness)) == {}
 
 
