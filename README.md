@@ -384,6 +384,16 @@ its columns:
 - **`Total` is in no figure.** It is the sum of the line's amounts, or of all lines of the document, and may be rounded to a
   whole rupee or left empty. A return has a red flag for the lines where it is anything else, because a file that was cut
   short can look like that (see "Red flags of a draft").
+- **A quotation mark (") at the start of a cell hides lines** if somebody only typed it, in whatever column. The cell runs on to
+  the next mark, over commas and ends of lines. So two ditto marks for "the same customer" hide the amounts of the first of
+  the two lines and every line between them. Lodgr does not read such a file, and the summary of the draft's task
+  (`GET /api/tasks/{task_id}`) says on which line the cell begins; the names of the columns are line 1. Look at that line in a
+  text editor, as a spreadsheet does not show what is wrong. Put the name itself in place of every such mark, upload the file
+  again, and only then withdraw the old one. Names and addresses over several lines are read, and so are the marks that a
+  spreadsheet writes itself. But if a sale or purchase has such an address, a document type or a supply type may not stand
+  alone in it, or in another of its cells, between commas or on a line (`Peenya, Invoice, Bengaluru`). Matches and drafts from
+  before this was added (January 2027) left hidden lines out without a word. Lodgr flags them (see "Results of an older
+  computation").
 - **How to see that a file was not recognised.** In the list of the client's documents
   (`GET /api/clients/{client_id}/documents`) its `doc_type` is `unknown`. Nothing in it counts. A return that is drafted then
   has a red flag for it, also if there is another register for the month (see "Red flags of a draft"); a
@@ -580,10 +590,12 @@ be in it, or what Lodgr had no figure for. The flag changes nothing else: no amo
   to do, and its `lineage` has the `document_id` of each and, for a line, where it is in the file (`line:3`; the header is
   line 1): open the file with `GET /api/clients/{client_id}/documents/{document_id}/content`. To approve, they name the figure
   in `acknowledged_flags`, once for all of its flags. The export has the name of the flag, not the files.
-- **What to do with a file that was not read.** Open it. If it belongs in the return, upload it in a form that Lodgr reads
-  (see "What a purchase or sales register has to look like (India)"). Then have a partner or manager withdraw the one that
-  cannot be read, and draft the return again. If it has nothing to do with a return, a letter for example, withdraw it too:
-  until then every draft for this client has the flag. If Lodgr had only not looked at it yet, draft again.
+- **What to do with a file that was not read.** Open it. What is wrong in a register or GSTR-2B, and where, is in the summary
+  of the draft's task, for up to five files of each table; a match says it of the first. If the file belongs in the return,
+  upload it in a form that Lodgr reads (see "What a purchase or sales register has to look like (India)"). Then have a partner
+  or manager withdraw the one that cannot be read, and draft the return again. If it has nothing to do with a return, a letter
+  for example, withdraw it too: until then every draft for this client has the flag. If Lodgr had only not looked at it yet,
+  draft again.
 - **What to do with files that do not fit:** see "Several purchase registers for a month" and "Several sales registers for a
   month". Of two different GSTR-2Bs for one month, withdraw the one that is not the portal's.
 - **What to do about a `Total` that is not the sum.** If a file breaks off inside the last cell of a line, Lodgr can still read

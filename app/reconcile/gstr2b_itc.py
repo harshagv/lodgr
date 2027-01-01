@@ -70,7 +70,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
-from typing import Any, Literal
+from typing import Any, Literal, NamedTuple
 
 from app.agents.base import AgentContext
 from app.reconcile.gstr2b_documents import (
@@ -622,6 +622,14 @@ class MatchUnknown(Exception):
         self.lines = tuple(lines)
 
 
+class CannotBeRead(MatchUnknown):
+    """There is no match because an upload cannot be read. ``why`` says what is wrong in it, and where."""
+
+    def __init__(self, summary: str, document_id: str, why: str) -> None:
+        super().__init__(summary, [f"document:{document_id}"])
+        self.why = why
+
+
 class FilesDoNotFit(MatchUnknown):
     """There is no match because uploads of one ``doc_type`` contradict each other: purchase registers, or GSTR-2Bs for one
     month. ``named`` are those a person has to decide between, and ``missing`` names just these."""
@@ -680,10 +688,11 @@ def _readable(doc: DocumentInfo, label: str) -> Iterator[None]:
         yield
     except UnreadableDocument as exc:
         wrong_file = "A partner or manager can withdraw it if it is the wrong file."
-        raise MatchUnknown(
+        raise CannotBeRead(
             f"The {label} document {doc.id} could not be read ({exc}), so no ITC figure was prepared. A person needs "
             f"to look at it. {WITHDRAWING if doc.doc_type == 'purchase_register' else wrong_file}",
-            [f"document:{doc.id}"],
+            doc.id,
+            str(exc),
         ) from None
 
 
@@ -727,20 +736,32 @@ def _registers_disagree(
     )
 
 
+class Unread(NamedTuple):
+    """An upload that a figure needs and that cannot be read. ``why`` says what is wrong in it, and where."""
+
+    doc_type: DocType
+    document_id: str
+    why: str
+
+
 @dataclass(frozen=True)
 class Books:
     """The client's purchase registers, each different file read once, by first upload: before anything is decided, so that
-    a draft can tell of all of them whatever the match comes to (ISS-0114, ISS-0142)."""
+    a draft can tell of all of them whatever the match comes to (ISS-0114, ISS-0122, ISS-0142)."""
 
     documents: list[DocumentInfo]
     rows: list[list[TaxDocument]]  # of each of ``documents``, and none of one that cannot be read
     uploads: list[tuple[str, int]]  # every upload, and which of ``documents`` it is
-    unreadable: dict[int, MatchUnknown]  # which of ``documents`` cannot be read, and what a match says then
+    unreadable: dict[int, CannotBeRead]  # which of ``documents`` cannot be read, and what a match says then
 
     @property
-    def unread(self) -> list[str]:
+    def unread(self) -> list[Unread]:
         """Every upload that cannot be read."""
-        return [document_id for document_id, i in self.uploads if i in self.unreadable]
+        return [
+            Unread("purchase_register", document_id, self.unreadable[i].why)
+            for document_id, i in self.uploads
+            if i in self.unreadable
+        ]
 
 
 def read_books(data: TenantReader, client_id: str) -> Books:
@@ -755,12 +776,12 @@ def read_books(data: TenantReader, client_id: str) -> Books:
                 documents.append(doc)
             uploads.append((doc.id, index[doc.sha256]))
     rows: list[list[TaxDocument]] = [[] for _ in documents]
-    unreadable: dict[int, MatchUnknown] = {}
+    unreadable: dict[int, CannotBeRead] = {}
     for i, doc in enumerate(documents):
         try:
             with _readable(doc, "purchase register"):
                 rows[i] = read_purchase_register(document_bytes(data, doc), doc.id)
-        except MatchUnknown as unknown:
+        except CannotBeRead as unknown:
             unreadable[i] = unknown
     return Books(documents, rows, uploads, unreadable)
 
@@ -828,7 +849,7 @@ def _gstr2b_rows(data: TenantReader, client_id: str, gstin: str | None, start: d
     return Gstr2bRows(rows=rows, set_aside=set_aside, statements=taken, absent=absent, not_own=not_own)
 
 
-def unreadable_statements(data: TenantReader, client: ClientFacts, start: date, end: date) -> list[str]:
+def unreadable_statements(data: TenantReader, client: ClientFacts, start: date, end: date) -> list[Unread]:
     """Every GSTR-2B that a match of the period has to read and cannot, in upload order. :func:`match_period` stops at the
     first of them, or before it at registers; a return tells of them all (ISS-0114)."""
     gstin, wanted = own_gstin(client.registration_id), months(start, end)
@@ -841,8 +862,8 @@ def unreadable_statements(data: TenantReader, client: ClientFacts, start: date, 
             own = gstin is not None and statement.gstin == gstin
             if own and (statement.year, statement.month) in wanted:
                 gstr2b_documents(statement, doc.id)
-        except UnreadableDocument:
-            found.append(doc.id)
+        except UnreadableDocument as why:
+            found.append(Unread("gstr2b", doc.id, str(why)))
     return found
 
 

@@ -28,7 +28,8 @@ the draft's task says of a source (``Told``) comes the same way.
 (:func:`_flags`): for files that contradict each other (``Gap.do_not_fit``) and for anything else that leaves it empty, on the
 first figure that is unknown for it; and for register lines whose Total is not the sum of the line, which the readers
 mark, on its first figure, whatever the table comes to. Files that cannot be read are only named here
-(``FormDraft.unread``): their flag is one for the whole return.
+(``FormDraft.unread``): their flag is one for the whole return. What is wrong in them, and on which line, the draft's
+task says (:func:`not_read`, ISS-0122).
 """
 
 from __future__ import annotations
@@ -49,6 +50,7 @@ from app.reconcile.gstr2b_itc import (
     FilesDoNotFit,
     MatchUnknown,
     PeriodMatch,
+    Unread,
     credit_note_summary,
     document_bytes,
     eligible_pairs,
@@ -59,6 +61,7 @@ from app.reconcile.gstr2b_itc import (
     register_findings,
     unreadable_statements,
 )
+from app.reconcile.register_fit import withdrawing
 from app.returns.computation import DraftRequest, FormDraft
 from app.returns.content import DocumentLine, Figure, Flag, Note, NotedDocument, RuleRef, money
 from app.returns.red_flags import documents_do_not_fit, drafted_without_figure, total_is_not_the_sum
@@ -73,6 +76,7 @@ from app.returns.sales_registers import (
 from app.returns.sales_registers import register_findings as sales_register_findings
 from app.returns.sales_registers import remark as sales_registers_remark
 from app.rules_engine import Rule, schema
+from app.task_types import DocType
 from app.withdrawals import named_documents
 
 # Figure columns -> the source amount they sum (``Amounts`` attributes / ITC tax heads).
@@ -287,14 +291,40 @@ def sales_notes(found: CombinedRegisters, findings: Iterable[dict[str, Any]]) ->
     )
 
 
+# Of so many files for a table that could not be read the summary says which they are, and why; the others it only counts.
+NAMED = 5
+# How it calls them, and what it says of withdrawing them.
+KINDS: dict[DocType, tuple[str, str]] = {
+    "sales_register": ("sales register", withdrawing("sale")),
+    "purchase_register": ("purchase register", withdrawing("purchase")),
+    "gstr2b": (
+        "GSTR-2B",
+        "A partner or manager can withdraw a GSTR-2B that is the wrong file, with a reason.",
+    ),
+}
+
+
+def not_read(table: str, files: Sequence[Unread]) -> str:
+    """What the summary of the draft's task says of files that could not be read, so that ``table`` has no figure, with a space
+    before it. Of each it says the line or the place that is wrong: a spreadsheet may not show it (ISS-0122)."""
+    each = [f"{KINDS[file.doc_type][0]} document {file.document_id} ({file.why})" for file in files[:NAMED]]
+    if len(files) > NAMED:
+        each.append(f"{len(files) - NAMED} more, which the red flag of the return names")
+    ways_out = dict.fromkeys(KINDS[file.doc_type][1] for file in files)
+    return (
+        f" Table {table} has no figure, as {len(files)} file(s) could not be read: {'; '.join(each)}. A person needs to look "
+        f"at each one. {' '.join(ways_out)}"
+    )
+
+
 class Sources:
     """The client's period data, each source read at most once. What there is to say of the files themselves is collected
-    while they are read: ``unread``, the uploads that could not be read, all of them, though a source's ``missing`` names
-    only the first; and the register lines whose Total is off (:meth:`off_totals`)."""
+    while they are read, by the table they are for: ``unread``, the uploads that could not be read, all of them, though a
+    source's ``missing`` names only the first; and the register lines whose Total is off (:meth:`off_totals`)."""
 
     def __init__(self, request: DraftRequest) -> None:
         self._request = request
-        self.unread: list[str] = []
+        self.unread: dict[str, list[Unread]] = {TABLE_3_1: [], TABLE_4A5: []}
         self._off_totals: dict[str, list[DocumentLine]] = {TABLE_3_1: [], TABLE_4A5: []}
 
     def off_totals(self, table: str) -> list[DocumentLine]:
@@ -326,7 +356,7 @@ class Sources:
         again is not read again, unless two shops could have the same one."""
         r = self._request
         registers: list[list[SalesLine]] = []
-        unread: list[str] = []
+        unread = self.unread[TABLE_3_1]
         seen: set[str] = set()  # files that were read
         settled: set[str] = set()  # those of them that count once at most, however often they were uploaded
         for doc in r.data.documents(r.client.id):
@@ -334,8 +364,8 @@ class Sources:
                 continue
             try:
                 lines = read_sales_register(document_bytes(r.data, doc), doc.id)
-            except UnreadableDocument:
-                unread.append(doc.id)
+            except UnreadableDocument as why:
+                unread.append(Unread("sales_register", doc.id, str(why)))
                 continue
             if doc.sha256 not in seen:
                 seen.add(doc.sha256)
@@ -346,8 +376,8 @@ class Sources:
             if not in_period or prove_one_register(lines):
                 settled.add(doc.sha256)
         if unread:
-            self.unread += unread
-            return Gap((f"document:{unread[0]}",), (unread[0],))
+            first = unread[0].document_id
+            return Gap((f"document:{first}",), (first,))
         if not registers:
             return Gap(("document.sales_register",))
         found = combine(registers, (r.period_start, r.period_end))
@@ -366,7 +396,7 @@ class Sources:
     def books(self) -> Books:
         """The client's purchase registers, for the ITC match."""
         found = read_books(self._request.data, self._request.client.id)
-        self.unread += found.unread
+        self.unread[TABLE_4A5] += found.unread
         for register in found.rows:
             self._look_at_totals(TABLE_4A5, register)
         return found
@@ -382,7 +412,9 @@ class Sources:
         except MatchUnknown as unknown:
             named = named_documents(None, unknown.missing)
             if named:  # files stopped it, perhaps before it came to a GSTR-2B that cannot be read
-                self.unread += unreadable_statements(r.data, r.client, r.period_start, r.period_end)
+                self.unread[TABLE_4A5] += unreadable_statements(
+                    r.data, r.client, r.period_start, r.period_end
+                )
             flag = None
             if isinstance(unknown, FilesDoNotFit):
                 flag = documents_do_not_fit(unknown.doc_type, unknown.named)
@@ -534,13 +566,15 @@ def compute(request: DraftRequest) -> FormDraft:
     for table, rows in tables.items():
         for field, flag in _flags(table, rows, sources):
             flags[field].append(flag)
+    said = [source.remark for source in told]
+    said += [not_read(table, files) for table, files in sources.unread.items() if files]
     return FormDraft(
         figures=tuple(figure.flagged(*flags[figure.field]) for figure in figures),
         not_prepared=NOT_PREPARED,
         missing=tuple(dict.fromkeys(missing)),
         documents=tuple(sorted({document_id for ids in behind.values() for document_id in ids})),
         documents_by_figure=behind,
-        remark="".join(source.remark for source in told) + credit_note_summary(missing),
+        remark="".join(said) + credit_note_summary(missing),
         notes=tuple(
             Note(
                 code=note.code,
@@ -552,5 +586,5 @@ def compute(request: DraftRequest) -> FormDraft:
             for note, fields in noted.items()
         ),
         register_findings=tuple(finding for source in told for finding in source.findings),
-        unread=tuple(sources.unread),
+        unread=tuple(file.document_id for files in sources.unread.values() for file in files),
     )

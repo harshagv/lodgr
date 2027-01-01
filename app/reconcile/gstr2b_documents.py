@@ -6,8 +6,9 @@ field; anything that does not have the expected shape raises :class:`UnreadableD
 message names a line or a JSON Pointer but never quotes the document, so the caller can report
 "unknown" without guessing a value. Free text (supplier and trade names, place of supply, the
 register's ``Total``) is never read into a figure, so text a client or supplier wrote cannot change
-the match. Of a ``Total`` a row only says whether it is the sum of the row (``total_off``, ISS-0142).
-Money is ``Decimal`` from the exact text of the document, never a float.
+the match. It can leave it without one: a register is unreadable if such a text has other lines of it inside
+(:func:`refuse_hidden_lines`). Of a ``Total`` a row only says whether it is the sum of the row (``total_off``,
+ISS-0142). Money is ``Decimal`` from the exact text of the document, never a float.
 
 Layouts: tests/golden/in-reco-2026q2/README.md and tests/m2_support.py item 4. The GSTR-2B field
 names there are not yet verified against an official GSTN schema (ISS-0011 notes), so only the sections
@@ -197,7 +198,34 @@ def parse_dmy(value: Any, where: str) -> date:
     raise UnreadableDocument(f"{where}: the date is not a DD-MM-YYYY date")
 
 
-# -- Purchase register (CSV) ----------------------------------------------------------------------
+# -- Purchase register (CSV), with what the reader of the sales register (app.returns.sales_register) shares --
+
+SUPPLY_TYPES = frozenset({"Taxable", "Zero Rated", "Nil Rated", "Exempted", "Non-GST"})  # of a sales register
+_TYPES_OF_A_LINE = SUPPLY_TYPES.union(REGISTER_TYPES)
+_LINE_BREAK = re.compile(r"\r\n|\r|\n")
+
+
+def refuse_hidden_lines(row: list[str], line: int) -> None:
+    """Refuse a register if ``row``, which begins on ``line`` of the file, has lines hidden in it (ISS-0122).
+
+    A quotation mark at the start of a cell opens it, and all up to the next mark is its text, commas and line breaks too. So
+    a ditto mark for "the same customer" on two lines makes one name of everything between them, and what is left has the right
+    number of cells. The row then has the Document Type or the Supply Type of the other line too, by itself between commas or
+    line breaks, whatever the order of the columns. Mostly that is in the cell with the line break, but four marks can bring it
+    into another one. A name or an address has such a word only in a longer text, and a cell that is nothing else is the row's own.
+
+    Named is the line on which the cell with the word begins, and not the row: a cell before it may run over lines as well. Only
+    a row that takes more than one line of the file can have lines hidden in it, so the readers call this for no other."""
+    for cell in row:
+        if "," in cell or "\n" in cell or "\r" in cell:
+            inside = _LINE_BREAK.split(cell)
+            if cell.strip() not in _TYPES_OF_A_LINE and any(
+                text.strip() in _TYPES_OF_A_LINE for each in inside for text in each.split(",")
+            ):
+                raise UnreadableDocument(
+                    f"line {line}: a cell that begins there runs on into the next ones, as after a stray quotation mark"
+                )
+            line += len(inside) - 1
 
 
 def register_money(value: str, where: str) -> Decimal:
@@ -225,6 +253,8 @@ def read_purchase_register(raw: bytes, document_id: str) -> list[TaxDocument]:
             where = f"line {line}"
             if len(row) != len(PURCHASE_REGISTER_HEADER):
                 raise UnreadableDocument(f"{where}: wrong number of columns")
+            if end > line:
+                refuse_hidden_lines(row, line)
             cells = in_order(row)
             gstin, _name, kind, number, when, _pos, *money = cells
             if kind.strip() not in REGISTER_TYPES:

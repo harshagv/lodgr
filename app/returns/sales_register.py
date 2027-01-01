@@ -8,9 +8,10 @@ up to ``MAX_DOCUMENT_BYTES`` and validated field by field like the purchase regi
 (app.reconcile.gstr2b_documents): anything off-shape raises ``UnreadableDocument`` naming a line,
 never quoting it. A figure is made of the Document Type, Document Date, Supply Type and the five money
 columns. The customer's GSTIN, the document number and the place of supply are free text: they are taken as
-they are, never make a file unreadable, and only tell which lines two registers have in common
-(app.returns.sales_registers, ISS-0105). The customer's name is not read, and of ``Total`` only whether it is the sum of
-the line (``total_off``, ISS-0142).
+they are, and only tell which lines two registers have in common (app.returns.sales_registers, ISS-0105). The
+customer's name is not read, and of ``Total`` only whether it is the sum of the line (``total_off``, ISS-0142).
+Nothing that is written in these makes a file unreadable, unless a stray quotation mark has brought other lines of
+the register into it (``refuse_hidden_lines``, ISS-0122).
 """
 
 from __future__ import annotations
@@ -25,20 +26,21 @@ from functools import cached_property
 from app.document_formats import SALES_REGISTER_HEADER, cells_in_order
 from app.identifiers import gstin_is_valid
 from app.reconcile.gstr2b_documents import (
+    SUPPLY_TYPES,
     Amounts,
     Numbered,
     UnreadableDocument,
     check_size,
     in_capitals,
     parse_dmy,
+    refuse_hidden_lines,
     register_money,
 )
 from app.reconcile.register_totals import Totals
 from app.reconcile.shared import Lineage, document_ref
 
-# The values the register's enumerated columns may hold; any other value makes the file unreadable.
+# The values the register's enumerated columns may hold (with SUPPLY_TYPES); any other value makes the file unreadable.
 DOCUMENT_TYPES = frozenset({"Invoice", "Credit Note", "Debit Note"})
-SUPPLY_TYPES = frozenset({"Taxable", "Zero Rated", "Nil Rated", "Exempted", "Non-GST"})
 _FIRST_ZEROS = re.compile(r"(?<![0-9])0+(?=[0-9])")  # of a group of digits, but for its last digit
 
 
@@ -97,6 +99,8 @@ def read_sales_register(raw: bytes, document_id: str) -> list[SalesLine]:
             where = f"line {line}"
             if len(row) != len(SALES_REGISTER_HEADER):
                 raise UnreadableDocument(f"{where}: wrong number of columns")
+            if end > line:
+                refuse_hidden_lines(row, line)
             cells = in_order(row)
             gstin, _name, kind, number, when, place, supply, *money = cells
             amounts = Amounts(*(register_money(v, where) for v in money[:-1]))

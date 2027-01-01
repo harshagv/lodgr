@@ -265,8 +265,8 @@ NOTES: dict[Finding, str] = {
 
 
 def _shown(number: str) -> str:
-    """A number as a finding has it: any text can stand in that column, also lines of the file between two stray quotation
-    marks. No longer than a document number is, and with U+FFFD for what a text in the database or on a screen cannot be."""
+    """A number as a finding has it: any text can stand in that column, and over several lines. No longer than a document
+    number is, and with U+FFFD for what a text in the database or on a screen cannot be."""
     return _CONTROL.sub("\ufffd", number[:MAX_DOCUMENT_NUMBER])
 
 
