@@ -1,0 +1,24 @@
+id: ISS-0171
+title: 'A match with GSTR-2B over more than 35 years, for example with a mistyped year, fails for want of room in its summary, in place of saying that GSTR-2Bs are missing'
+kind: bug
+milestone: M2
+failing_tests:
+- unit/test_reconcile_gstr2b_itc.py::test_a_period_of_many_years_is_unknown_and_not_an_error
+expected: |
+  The run is unknown, and its summary says how many months have no GSTR-2B, with the first and the last, in at most 4,000 characters.
+actual: |
+  On 89e6f43, one purchase register, no GSTR-2B, kind gstr2b_itc:
+    1991-01-01 to 2026-09-30   unknown, summary of 3,960 characters
+    1926-09-01 to 2026-09-30   ValidationError "summary: String should have at most 4000 characters"; the task is queued again
+suspected_root_cause: |
+  match_period() in app/reconcile/gstr2b_itc.py writes every month without a GSTR-2B into the summary, and nothing limits the period.
+related:
+- ISS-0121
+severity: low
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  Found by fixer-94 with ISS-0121, seen again by the orchestrator (2027-01-02). SEVERITY low: nothing wrong is given out, but the error does not say that the year is mistyped.
+  ROUTE: a fixer, Team 1 need write nothing. The id above is NOT YET WRITTEN. With a short summary here, the limit in app/reconcile/unread.py and test_a_summary_without_room_stays_as_it_is can go.
+  LOOK AT THE SAME TIME at every other text that names each month or each file of a run.

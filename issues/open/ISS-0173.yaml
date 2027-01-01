@@ -1,0 +1,29 @@
+id: ISS-0173
+title: 'Rule packs: a folder of rule files that Lodgr may not read counts as empty; a client then has no deadlines, and nothing says so'
+kind: bug
+milestone: M1
+failing_tests:
+- unit/test_rules_engine.py::test_a_folder_that_cannot_be_listed_is_named
+expected: |
+  Lodgr does not start and names the folder, as it does for a file that it cannot read (ISS-0162).
+actual: |
+  On 465178d, with a copy of packs/ in LODGR_PACKS_DIR and the calendar of in-ret-narmada, 60 days from 2026-09-01. With the folder as it is there are 6 obligations, GSTR-1 and GSTR-3B for three months.
+  - in/gst may not be read (chmod 000): check-config finds no problem, 17 of India's 29 rules are loaded, and the calendar has 0 obligations and no flag.
+  - in/ may not be read: 0 rules, 0 obligations, no flag, and the outcome is "ok".
+  - in/gst is a link to a folder elsewhere: also 17 rules.
+suspected_root_cause: |
+  load_pack() in app/rules_engine/loader.py finds the files with pack_dir.rglob("*.y*ml"). In Python 3.12 that passes over a folder it may not list without an error, and does not follow links to folders.
+related:
+- ISS-0155
+- ISS-0162
+severity: medium
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  Found by fixer-93 with ISS-0162, seen again by the orchestrator (2027-01-02): 17 of 29, 0 and 17 rules, and no problem named. SEVERITY medium, not high: a deadline is missing without a word, but it
+  takes a folder with the wrong permissions, for example packs copied with umask 077 by another user; the image of docker-compose.yml has its own packs.
+
+  ROUTE: a fixer. The id is NOT YET WRITTEN (unit/, rename freely).
+  FOR THE FIXER: Path.walk() has on_error, which can raise a PackError with the folder's name; since ISS-0162 check() reports it. Follow links to folders or refuse them. app/rules_engine needs 100 %
+  branch coverage. Beside it: if the folder ABOVE LODGR_PACKS_DIR may not be entered, check() still ends with a PermissionError traceback (packs_dir.is_dir()).

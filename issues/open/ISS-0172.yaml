@@ -1,0 +1,24 @@
+id: ISS-0172
+title: 'A Tally voucher whose DATE has fewer than eight digits is read as a date all the same: 2026112 counts as 2 November and could be 12 January'
+kind: bug
+milestone: M2
+failing_tests:
+- unit/test_reconcile_bank.py::test_a_voucher_date_that_is_not_eight_digits_cannot_be_read
+expected: |
+  Such an export cannot be read: the run is unknown and names it, as for any other date that is none.
+actual: |
+  On 89e6f43, kind bank for 2026, a statement line of 12/01/2026 and an export with one voucher of the same amount, DATE 2026112: outcome ok, missing_in_books on 2026-01-12 and missing_in_bank on
+  2026-11-02. "202611" is read as 1 January.
+suspected_root_cause: |
+  bank_vouchers() in app/reconcile/tally.py: strptime with "%Y%m%d" also takes a month and a day of one digit.
+related:
+- ISS-0118
+severity: low
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  Found by fixer-94 with the random check of ISS-0121, seen again by the orchestrator (2027-01-02). SEVERITY low: the format has eight digits (YYYYMMDD), so it takes a file that was edited or that
+  another program wrote.
+  ROUTE: a fixer, Team 1 need write nothing. The id above is NOT YET WRITTEN. An export that was read before and is not read any more gives unknown in place of a result: a number in REVISIONS goes up
+  only if a figure or a red flag can change (agents/team3.md).

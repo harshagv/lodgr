@@ -49,3 +49,12 @@ notes: |
   - The files have to be listed before the run reads the first, as Intake can come to one meanwhile (rule 5); ctx.data.documents_read has what it read.
   - A summary of more than 4,000 characters fails its task, and the longest today has about 3,450.
   - app/returns/drafting.py _not_read() decides for a return. One function for both keeps one idea of "not read".
+
+  BUILT by fixer-94 (2027-01-02), 5a1b152. bank, gstr2b_itc and ledger_vs_feed have data.unread_documents in every run that is ok or unknown, and the summary says in about 300 characters how many files they are and what to do.
+  - In one place for the three kinds: app/reconcile/unread.py, called by app/agents/reconcile.py. What "not read" means is files_not_read() in app/tenant_data.py, for a return too.
+  - The files are listed and held before the run reads the first (hold_documents()). app/withdrawals.py leaves the list out of what a result used.
+  - A run that stops because a fact is missing lists the bank statements that it could not read as well. A bank run that stops at the statements or before leaves the Tally exports to the next run.
+  CHECKED: the 12 cases, SQLite and PostgreSQL. 13,500 random runs against rule 1, and for 9,000 the rest of the result is what it was. 26 wrong builds caught. Longest summary 3,965 characters.
+  COST: nothing for a run that is ok; one that cannot read a file reads those of its kind twice (0.6 s in place of 0.3 s with 50,000 lines). A letter is listed until somebody withdraws it (README).
+  CHECKED BY THE ORCHESTRATOR: read against the rules, and 1,800 random runs on the old and the new code: only the list and its sentence in the summary differ.
+  NOT_RECOGNISED is in one place since the merge (app/task_types.py).

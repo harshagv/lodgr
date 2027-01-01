@@ -3,7 +3,11 @@ title: 'bootstrap-partner: an entry of the firm in the audit log that cannot be 
 kind: bug
 milestone: M3
 failing_tests:
-- unit/test_identity.py::test_a_firm_whose_log_cannot_be_read_is_refused_and_told_why
+- unit/test_identity.py::test_a_firm_whose_log_cannot_be_read_is_refused_and_told_why[sqlite]
+- unit/test_identity.py::test_a_firm_whose_log_cannot_be_read_is_refused_and_told_why[postgres]
+- unit/test_identity.py::test_only_the_firms_own_entries_have_to_be_readable[sqlite]
+- unit/test_identity.py::test_only_the_firms_own_entries_have_to_be_readable[postgres]
+- unit/test_identity.py::test_no_column_of_an_entry_may_be_unreadable
 expected: |
   "bootstrap-partner refused: ..." with the reason, as for every other refusal.
 actual: |
@@ -25,3 +29,8 @@ notes: |
 
   ROUTE: a fixer, Team 1 need write nothing. READY. The id is NOT YET WRITTEN (unit/, rename freely, then update this list).
   FOR THE FIXER: the refusal says that the log of the firm cannot be read, and to look at GET /api/audit/verify. It holds only for the firm's own entries.
+
+  FIXER-93 (2027-01-02, 465178d): built. bootstrap-partner reads the firm's entries itself, as the check of the log does, and refuses with the reason if one cannot be read, whatever kind it is. No other firm's entry is read or
+  mentioned, and no partner is made. Before, some changed entries let the command make a partner for a firm that had had one, and which ones depended on the database. CHECKED: the command as a process beside 10 kinds of entries on
+  SQLite and 8 on PostgreSQL, before and after; 9 wrong builds caught on both. 200,000 entries of one firm take 1.7 s (SQLite) and 2.0 s (PostgreSQL). LEFT: an entry that was changed but can be read counts as what it says now.
+  CHECKED BY THE ORCHESTRATOR: read. The refusal is final: Lodgr cannot repair an entry, that takes a backup.

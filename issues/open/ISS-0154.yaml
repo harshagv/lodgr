@@ -3,7 +3,7 @@ title: 'Draft of a return: in about one of 3,500 the summary shows "Recorded as 
 kind: bug
 milestone: M3
 failing_tests:
-- unit/test_returns_prep.py::test_the_short_version_in_the_summary_is_never_masked
+- unit/test_returns_workflow.py::test_the_short_version_of_a_return_is_never_masked
 expected: |
   The twelve characters of the version stand in the summary of every draft, so that a person can compare them with the return.
 actual: |
@@ -24,3 +24,8 @@ notes: |
 
   ROUTE: a fixer, Team 1 need write nothing. The id is NOT YET WRITTEN (unit/, rename freely, then update this list). NOT A WAY OUT: to let the masker pass twelve digits behind certain words, as a real number could
   stand there. For example: show the version so that it cannot be twelve digits in one piece, or leave it out of the sentence, as data has it.
+
+  BUILT by fixer-94 (2027-01-02), adb466b. The summary of a draft and the name of an exported file show the twelve characters joined to a "v" (short_version() in app/returns/content.py). The masker is as it was. Exports made
+  before keep their names.
+  CHECKED: 400,000 random versions, 117 masked before and none now; 400,000 that begin with twelve digits, 31,984 before and none now. 7 wrong builds caught. These two places were the only ones with a part of a version.
+  CHECKED BY THE ORCHESTRATOR: read; a return says its version whole beside it, as before.

@@ -3,7 +3,9 @@ title: 'Rule packs: Lodgr starts although a rule file is broken; then a client''
 kind: bug
 milestone: M1
 failing_tests:
-- unit/test_config.py::test_a_broken_rule_file_is_a_problem_of_the_start
+- unit/test_config_connectors_sim.py::test_a_broken_rule_file_is_a_problem_of_the_start
+- unit/test_config_connectors_sim.py::test_a_deployment_for_one_country_needs_no_folder_of_the_other[in]
+- unit/test_config_connectors_sim.py::test_a_deployment_for_one_country_needs_no_folder_of_the_other[au]
 expected: |
   `python -m app check-config` and the start of Lodgr say which rule file to correct, as for every other setting that cannot work.
 actual: |
@@ -24,3 +26,8 @@ notes: |
 
   ROUTE: a fixer, Team 1 need write nothing. READY. The id is NOT YET WRITTEN (unit/, rename freely, then update this list).
   FOR THE FIXER: check() can load both packs and add the PackError to its problems; it says already which file and what is wrong (ISS-0155). Both together take about 0.01 s with libyaml.
+
+  FIXER-93 (2027-01-02, 8054236): built. check() reads the rule files of both countries (pack_problems() in app/config.py) and has the first fault of each among its problems, with the name of the file. So check-config, the API,
+  the worker and make dev name it and do not start, and the database stays untouched. A missing folder of one country is no problem; with neither in/ nor au/ Lodgr does not start. CHECKED: each command as a process with right,
+  broken and missing files, before and after; 9 wrong builds caught; the API answers 0.526 s after its start, 0.516 s before. LEFT: a folder that may not be listed still counts as empty (issue of its own).
+  CHECKED BY THE ORCHESTRATOR: read; the folder that may not be listed is ISS-0173.
