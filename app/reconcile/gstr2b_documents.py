@@ -7,8 +7,9 @@ message names a line or a JSON Pointer but never quotes the document, so the cal
 "unknown" without guessing a value. Free text (supplier and trade names, place of supply, the
 register's ``Total``) is never read into a figure, so text a client or supplier wrote cannot change
 the match. It can leave it without one: a register is unreadable if such a text has other lines of it inside
-(:func:`refuse_hidden_lines`). Of a ``Total`` a row only says whether it is the sum of the row (``total_off``,
-ISS-0142). Money is ``Decimal`` from the exact text of the document, never a float.
+(:func:`refuse_hidden_lines`) or is longer than ``csv`` reads (:func:`refuse_long_cell`). Of a ``Total`` a row only
+says whether it is the sum of the row (``total_off``, ISS-0142). Money is ``Decimal`` from the exact text of the
+document, never a float.
 
 Layouts: tests/golden/in-reco-2026q2/README.md and tests/m2_support.py item 4. The GSTR-2B field
 names there are not yet verified against an official GSTN schema (ISS-0011 notes), so only the sections
@@ -36,9 +37,10 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import Decimal, InvalidOperation
-from typing import Any, Literal
+from itertools import islice
+from typing import Any, Literal, NoReturn
 
-from app.document_formats import PURCHASE_REGISTER_HEADER, cells_in_order
+from app.document_formats import PURCHASE_REGISTER_HEADER, cell_too_long, cells_in_order
 from app.documents import MAX_DOCUMENT_BYTES
 from app.reconcile.register_totals import Totals
 from app.reconcile.shared import CENT, Lineage, document_ref, line_locator, read_amount, to_cents
@@ -229,6 +231,18 @@ def refuse_hidden_lines(row: list[str], line: int) -> None:
             line += len(inside) - 1
 
 
+def refuse_long_cell(text: io.StringIO, line: int, last: int) -> NoReturn:
+    """Refuse a register with a cell that is longer than ``csv`` reads (``cell_too_long``). Its row begins on ``line`` of the file
+    ``text``, and on line ``last`` the cell became too long.
+
+    Mostly two stray quotation marks are that far apart. Then what was read of the row has hidden lines in it, and the line that
+    is named is the one that would be if the second mark were nearer. For any other cell it is that of the row."""
+    text.seek(0)
+    for row in csv.reader(islice(text, line - 1, last - 1)):
+        refuse_hidden_lines(row, line)
+    raise UnreadableDocument(f"line {line}: a cell of the row that begins there is longer than Lodgr reads")
+
+
 def register_money(value: str, where: str) -> Decimal:
     amount = read_amount(value.strip(), REGISTER_MONEY)
     if amount is None:
@@ -239,8 +253,10 @@ def register_money(value: str, where: str) -> Decimal:
 def read_purchase_register(raw: bytes, document_id: str) -> list[TaxDocument]:
     """Every row of a purchase register CSV, with ``line:<n>`` locators (header = line 1)."""
     check_size(raw)
+    end = 0
     try:
-        reader = csv.reader(io.StringIO(raw.decode("utf-8-sig"), newline=""), strict=True)
+        text = io.StringIO(raw.decode("utf-8-sig"), newline="")
+        reader = csv.reader(text, strict=True)
         in_order = cells_in_order(next(reader, ()), PURCHASE_REGISTER_HEADER)
         if in_order is None:
             raise UnreadableDocument("line 1: not the purchase register header")
@@ -273,7 +289,9 @@ def read_purchase_register(raw: bytes, document_id: str) -> list[TaxDocument]:
                     locator=line_locator(line),
                 )
             )
-    except (UnicodeDecodeError, csv.Error):
+    except (UnicodeDecodeError, csv.Error) as fault:
+        if cell_too_long(fault):
+            refuse_long_cell(text, end + 1, reader.line_num)
         raise UnreadableDocument("the file is not a well-formed UTF-8 CSV") from None
     for i in totals.off((row.document_type, row.gstin, row.compared_number) for row in rows):
         rows[i] = replace(rows[i], total_off=True)

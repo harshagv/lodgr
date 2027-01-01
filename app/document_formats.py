@@ -10,8 +10,9 @@ its layout stands.
 
 Documents are untrusted input. They are read only up to ``MAX_CLASSIFY_BYTES``; XML is parsed only
 by :mod:`app.xml_files`, with DTDs forbidden (so no external entities and no entity expansion); a parse
-error of any kind means "not this format". :func:`classify` returns a format only when exactly one
-detector matches: no match, or more than one, is unknown, never a guess.
+error of any kind means "not this format", but for a cell of a register that is too long (:func:`cell_too_long`).
+:func:`classify` returns a format only when exactly one detector matches: no match, or more than one, is unknown,
+never a guess.
 """
 
 from __future__ import annotations
@@ -91,25 +92,37 @@ def cells_in_order(
     return itemgetter(*(names.index(name) for name in wanted))
 
 
+def cell_too_long(fault: Exception) -> bool:
+    """Whether ``csv`` stopped because a cell has more than 131,072 characters. Python says so only in words.
+
+    Two stray quotation marks in a register make one cell of all lines between them, and those can have more. It is a register all
+    the same, and its reader names the line: were it unknown, the client's other registers would give a figure without it
+    (ISS-0156). A bank statement with such a cell stays unknown."""
+    return isinstance(fault, csv.Error) and "field limit" in str(fault)
+
+
 class Content:
-    """One document's bytes with lazily parsed views; a view is None when the bytes are not that
-    kind of file (or are malformed), so each family is parsed at most once per document."""
+    """One document's bytes with lazily parsed views; a view is None (the header of a CSV: empty) when the bytes are not
+    that kind of file (or are malformed), so each family is parsed at most once per document."""
 
     def __init__(self, raw: bytes) -> None:
         self.raw = raw
 
     @cached_property
-    def csv_header(self) -> tuple[str, ...] | None:
-        """The header row of a well-formed UTF-8 CSV in which every non-blank row has the header's
-        width (a truncated or ragged file has none)."""
+    def csv_header(self) -> tuple[tuple[str, ...], bool]:
+        """The header row of a well-formed UTF-8 CSV in which every non-blank row has the header's width (a truncated or
+        ragged file has none), and whether that is so of the whole file, or only up to a cell that is too long."""
+        header, whole = None, True
         try:
             rows = csv.reader(io.StringIO(self.raw.decode("utf-8-sig"), newline=""), strict=True)
             header = next(rows, None)
             if not header or any(row and len(row) != len(header) for row in rows):
-                return None
-        except (UnicodeDecodeError, csv.Error):
-            return None
-        return tuple(cell.strip() for cell in header)
+                return (), True
+        except (UnicodeDecodeError, csv.Error) as fault:
+            if not header or not cell_too_long(fault):
+                return (), True
+            whole = False
+        return tuple(cell.strip() for cell in header), whole
 
     @cached_property
     def json(self) -> Any:
@@ -127,17 +140,20 @@ class Content:
 
 def is_bank_csv(content: Content) -> bool:
     """A bank statement CSV: the header row is one of the known bank layouts."""
-    return content.csv_header in BANK_CSV_HEADERS
+    header, whole = content.csv_header
+    return whole and header in BANK_CSV_HEADERS
 
 
 def is_purchase_register_csv(content: Content) -> bool:
     """Lodgr's purchase register CSV: the 12 columns of the register, in any order."""
-    return cells_in_order(content.csv_header or (), PURCHASE_REGISTER_HEADER) is not None
+    header, _whole = content.csv_header
+    return cells_in_order(header, PURCHASE_REGISTER_HEADER) is not None
 
 
 def is_sales_register_csv(content: Content) -> bool:
     """Lodgr's sales register CSV: the 13 columns of the register, in any order."""
-    return cells_in_order(content.csv_header or (), SALES_REGISTER_HEADER) is not None
+    header, _whole = content.csv_header
+    return cells_in_order(header, SALES_REGISTER_HEADER) is not None
 
 
 def is_tally_xml(content: Content) -> bool:

@@ -11,7 +11,7 @@ columns. The customer's GSTIN, the document number and the place of supply are f
 they are, and only tell which lines two registers have in common (app.returns.sales_registers, ISS-0105). The
 customer's name is not read, and of ``Total`` only whether it is the sum of the line (``total_off``, ISS-0142).
 Nothing that is written in these makes a file unreadable, unless a stray quotation mark has brought other lines of
-the register into it (``refuse_hidden_lines``, ISS-0122).
+the register into it (``refuse_hidden_lines``, ISS-0122) or it is longer than ``csv`` reads (``refuse_long_cell``, ISS-0156).
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ from dataclasses import dataclass, field, replace
 from datetime import date
 from functools import cached_property
 
-from app.document_formats import SALES_REGISTER_HEADER, cells_in_order
+from app.document_formats import SALES_REGISTER_HEADER, cell_too_long, cells_in_order
 from app.identifiers import gstin_is_valid
 from app.reconcile.gstr2b_documents import (
     SUPPLY_TYPES,
@@ -34,6 +34,7 @@ from app.reconcile.gstr2b_documents import (
     in_capitals,
     parse_dmy,
     refuse_hidden_lines,
+    refuse_long_cell,
     register_money,
 )
 from app.reconcile.register_totals import Totals
@@ -87,8 +88,10 @@ def _member(value: str, allowed: frozenset[str], column: str, where: str) -> str
 def read_sales_register(raw: bytes, document_id: str, own_gstin: str | None = None) -> list[SalesLine]:
     """Every line of a sales register CSV, with ``line:<n>`` locators. ``own_gstin``: the client's, in capitals."""
     check_size(raw)
+    end = 0
     try:
-        reader = csv.reader(io.StringIO(raw.decode("utf-8-sig"), newline=""), strict=True)
+        text = io.StringIO(raw.decode("utf-8-sig"), newline="")
+        reader = csv.reader(text, strict=True)
         in_order = cells_in_order(next(reader, ()), SALES_REGISTER_HEADER)
         if in_order is None:
             raise UnreadableDocument("line 1: not the sales register header")
@@ -122,7 +125,9 @@ def read_sales_register(raw: bytes, document_id: str, own_gstin: str | None = No
                     own_gstin=own_gstin,
                 )
             )
-    except (UnicodeDecodeError, csv.Error):
+    except (UnicodeDecodeError, csv.Error) as fault:
+        if cell_too_long(fault):
+            refuse_long_cell(text, end + 1, reader.line_num)
         raise UnreadableDocument("the file is not a well-formed UTF-8 CSV") from None
     for i in totals.off((line.document_type, line.customer, line.compared_number) for line in lines):
         lines[i] = replace(lines[i], total_off=True)

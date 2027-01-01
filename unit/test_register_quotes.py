@@ -1,5 +1,5 @@
 """Lines of a register that a stray quotation mark hides (ISS-0122: ``app.reconcile.gstr2b_documents.refuse_hidden_lines``, its
-two callers, what the summary of a draft says of it, and README).
+two callers, what the summary of a draft says of it, and README), also if its marks are far apart (ISS-0156).
 
 The contract, with the golden figures, is tests/scenarios/in/test_register_quotes_in.py. Here: each of the eight words, in
 every place where one can stand; the line that is named; and what has to be read as before.
@@ -11,8 +11,9 @@ import csv
 import io
 import re
 import uuid
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import date
+from functools import partial
 from itertools import combinations, product
 
 import pytest
@@ -22,7 +23,7 @@ from test_sales_register_advice import WITHDRAWING, says_only
 
 from app.config import Settings
 from app.document_formats import PURCHASE_REGISTER_HEADER, SALES_REGISTER_HEADER, classify
-from app.reconcile import gstr2b_documents
+from app.reconcile import bank_statement_in, gstr2b_documents, ledger_vs_feed_sources
 from app.reconcile.gstr2b_documents import REGISTER_TYPES, UnreadableDocument, read_purchase_register
 from app.reconcile.register_fit import withdrawing
 from app.returns import sales_register
@@ -44,7 +45,8 @@ def ordinary(register: str, rows: int = 6) -> Table:
     table = [list(HEADERS[register])]
     for n in range(2, rows + 2):
         money = [f"{n}00.00", "0.00", f"{9 * n}.00", f"{9 * n}.00", "0.00", f"{118 * n}.00"]
-        table.append([GSTIN, "ZZZ Kabini", "Invoice", f"K/{n}", f"{n:02d}-09-2026", "29", *supply, *money])
+        day = f"{(n - 1) % 28 + 1:02d}-09-2026"
+        table.append([GSTIN, "ZZZ Kabini", "Invoice", f"K/{n}", day, "29", *supply, *money])
     return table
 
 
@@ -280,6 +282,133 @@ def test_the_types_of_a_line_are_those_of_the_registers() -> None:
     assert gstr2b_documents._TYPES_OF_A_LINE == DOCUMENT_TYPES | SUPPLY_TYPES
 
 
+# -- Marks that are far apart (ISS-0156) -------------------------------------------------------------
+
+LONGEST = 131_072  # characters: ``csv`` stops at a longer cell. That is about 1,300 lines of a register.
+FAR = 1_903  # the line of the second mark, if the first is on line 3
+
+
+def far_marks(
+    register: str, column: str, cells: dict[tuple[int, str], str] | None = None, end: str = "\n"
+) -> bytes:
+    """Two marks in this column, and nothing else in quotation marks between them."""
+    marks = {(3, column): DITTO, (FAR, column): DITTO}
+    raw = as_typed(typed(ordinary(register, rows=2_000), marks | (cells or {})), end)
+    assert len(raw.split(b'"')[-2]) > LONGEST
+    return raw
+
+
+@pytest.mark.parametrize("end", ENDS, ids=["lf", "crlf", "cr"])
+@pytest.mark.parametrize("register", HEADERS)
+def test_marks_that_are_far_apart_leave_the_file_a_register(register: str, end: str) -> None:
+    """In each column."""
+    assert len(values(register, as_typed(ordinary(register, rows=2_000), end))) == 2_000
+    for column in HEADERS[register]:
+        assert hides(refused(register, far_marks(register, column, end=end)), 3), column
+
+
+@pytest.mark.parametrize("register", HEADERS)
+def test_the_same_is_said_of_marks_that_are_just_near_enough(register: str) -> None:
+    """The longest cell that ``csv`` reads, one character less and one more."""
+    table, name, said = ordinary(register, rows=1_100), name_of(register), set()
+    marks = {(3, name): DITTO, (1_003, name): DITTO}
+    between = len(as_typed(typed(table, marks)).split(b'"')[1])
+    for length in (LONGEST - 1, LONGEST, LONGEST + 1, LONGEST + 2):
+        raw = as_typed(typed(table, marks | {(1_002, name): "ZZZ Kabini" + "x" * (length - between)}))
+        assert len(raw.split(b'"')[1]) == length
+        said.add(refused(register, raw))
+    assert len(said) == 1 and hides(said.pop(), 3)
+
+
+@pytest.mark.parametrize("end", ENDS, ids=["lf", "crlf", "cr"])
+@pytest.mark.parametrize("register", HEADERS)
+def test_of_marks_far_apart_too_the_line_is_that_of_the_cell(register: str, end: str) -> None:
+    """An address over three lines stands before them in the row, or in a row before it, and an empty line before all."""
+    address, name = f'"ZZZ Kabini,{end}12, 4th Cross,{end}Peenya"', name_of(register)
+    for cells, line in (
+        ({(3, name): address}, 5),
+        ({(2, name): address}, 5),
+        ({(2, name): address, (3, name): address}, 7),
+    ):
+        raw = far_marks(register, "Place of Supply", cells, end)
+        assert hides(refused(register, raw), line), (cells, line)
+        header, rest = raw.split(end.encode(), 1)
+        assert hides(refused(register, header + 2 * end.encode() + rest), line + 1), (cells, line)
+
+
+@pytest.mark.parametrize("register", HEADERS)
+def test_what_comes_behind_such_a_cell_is_not_looked_at(register: str) -> None:
+    """One mark far from the end of the file that nobody closes; the second mark in another column; a line with a cell less. Near
+    marks leave no register in any of these, and then only a red flag names the file. That is as it was."""
+    table, name = ordinary(register, rows=2_000), name_of(register)
+    for first, is_register in ((3, True), (1_990, False)):
+        for marks in ({(first, name): DITTO}, {(first, name): DITTO, (1_995, "Total"): DITTO}):
+            raw = as_typed(typed(table, marks))
+            if is_register:
+                assert hides(refused(register, raw), first)
+            else:
+                assert classify(raw) is None
+    cut = far_marks(register, name).removesuffix(b"\n").rpartition(b",")[0]
+    assert hides(refused(register, cut), 3)
+    assert classify(as_typed(table).removesuffix(b"\n").rpartition(b",")[0]) is None
+
+
+@pytest.mark.parametrize("register", HEADERS)
+def test_a_cell_that_is_long_without_a_hidden_line(register: str) -> None:
+    """As long as ``csv`` reads it is read. A longer one is a fault of the register, on the line on which its row begins."""
+    table, name = ordinary(register), name_of(register)
+    lines = "ZZZ Kabini,\n" * 20_000
+    for text in ("x" * LONGEST, lines[:LONGEST]):
+        raw = as_it_should_be(typed(table, {(3, name): text}))
+        assert values(register, raw) == values(register, as_it_should_be(table))
+    for cells in (
+        {(3, name): "x" * (LONGEST + 1)},
+        {(3, name): lines},
+        {(3, name): "ZZZ Kabini,\nPeenya", (3, "Total"): "1" * (LONGEST + 1)},
+    ):
+        said = refused(register, as_it_should_be(typed(table, cells)))
+        assert said == "line 3: a cell of the row that begins there is longer than Lodgr reads"
+
+
+@pytest.mark.parametrize(
+    ("header", "read"),
+    [
+        (bank_statement_in.INDIA_HEADER, bank_statement_in.parse_statement),
+        (ledger_vs_feed_sources.AU_BANK_HEADER, partial(ledger_vs_feed_sources.parse_statement, "s")),
+    ],
+    ids=["india", "australia"],
+)
+def test_a_bank_statement_with_marks_far_apart_stays_unknown(
+    header: tuple[str, ...], read: Callable[[bytes], list[object]]
+) -> None:
+    """The lines between the marks would be missing without a word (ISS-0146). Its reader refuses it as well, as before."""
+    line = ["03/09/2026", "ZZZ Kabini", *["4711", "03/09/2026"] * (len(header) == 7), "", "1.00", "1.00"]
+    table = [list(header), *(list(line) for _ in range(5_000))]
+    found = classify(as_typed(table))
+    assert found is not None and found.doc_type == "bank_statement"
+    assert len(read(as_typed(table))) == 5_000
+    marked = as_typed(typed(table, {(3, header[1]): DITTO, (4_900, header[1]): DITTO}))
+    assert classify(marked) is None
+    with pytest.raises(ValueError):
+        read(marked)
+
+
+@pytest.mark.parametrize("register", HEADERS)
+def test_a_file_that_is_no_register_stays_unknown(register: str) -> None:
+    """A register that has a line with a cell less before the marks, one with a header that is too long, and one that is not in
+    UTF-8; and another table."""
+    raw = far_marks(register, name_of(register))
+    for broken in (
+        raw.replace(b"ZZZ Kabini,", b"", 1),
+        raw.replace(b"GSTIN,", b"GSTIN" + b" " * LONGEST + b",", 1),
+        raw.replace(b"Kabini", "Kabini é".encode("latin-1")),
+        raw.replace(b"Document Type,", b"Kind,", 1),
+    ):
+        assert broken != raw and classify(broken) is None
+        with pytest.raises(UnreadableDocument):
+            READERS[register](broken, "r")
+
+
 # -- What a draft says of it ------------------------------------------------------------------------
 
 TABLE = {"sales_register": "3.1(a)", "purchase_register": "4(A)(5)"}
@@ -317,6 +446,7 @@ def test_the_summary_of_a_draft_names_the_line(settings: Settings, register: str
     wrong_date = spoilt(register, {(4, "Document Date"): "31-09-2026"})
     for raw, says in (
         (ditto_marks(register), "line 3: a cell that begins there "),
+        (far_marks(register, name_of(register)), "line 3: a cell that begins there "),
         (wrong_date, "line 4: the date is not "),
     ):
         for files in ([raw], [raw, good], [good, raw]):
