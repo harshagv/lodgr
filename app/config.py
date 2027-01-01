@@ -274,6 +274,29 @@ def capacity_problems(settings: Settings) -> list[str]:
     return problems
 
 
+def pack_problems(packs_dir: Path) -> list[str]:
+    """What is wrong with the rule files (ISS-0162): of each country the first fault, with the name of the file. Lodgr
+    reads them each time it needs a rule, so without this a fault is first met by whoever saves a client's profile.
+
+    A deployment for one country need not have the folder of the other."""
+    from app.rules_engine import PackError, load_pack  # local imports: only a start needs them
+    from app.task_types import Jurisdiction
+
+    if not packs_dir.is_dir():
+        return [f"LODGR_PACKS_DIR does not exist: {packs_dir}"]
+    countries = [country.value for country in Jurisdiction]
+    there = [country for country in countries if os.path.isdir(packs_dir / country)]
+    if not there:
+        return [f"LODGR_PACKS_DIR has no folder of a country ({', '.join(countries)}): {packs_dir}"]
+    problems = []
+    for country in there:
+        try:
+            load_pack(packs_dir, country)
+        except PackError as exc:
+            problems.append(f"LODGR_PACKS_DIR {packs_dir} cannot be used: {exc}")
+    return problems
+
+
 def check(settings: Settings) -> list[str]:
     """Return every problem with ``settings``; an empty list means the app may start."""
     from app.documents import DocumentKeyError, parse_key  # local import: documents imports settings
@@ -298,8 +321,7 @@ def check(settings: Settings) -> list[str]:
             f" (got {budget:g})"
         )
     problems.extend(capacity_problems(settings))
-    if not settings.packs_dir.is_dir():
-        problems.append(f"LODGR_PACKS_DIR does not exist: {settings.packs_dir}")
+    problems.extend(pack_problems(settings.packs_dir))
     if settings.document_key:
         try:
             parse_key(settings.document_key)

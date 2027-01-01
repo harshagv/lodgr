@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import re
+import shutil
+import subprocess
 from pathlib import Path
 
 import httpx
@@ -7,8 +10,9 @@ import pytest
 from conftest import make_settings
 from fastapi.testclient import TestClient
 
+from app import __main__ as command_line
 from app.api import StartupRefused, create_app
-from app.config import ConfigError, Mode, check, load_settings, read_env_file
+from app.config import ROOT, ConfigError, Mode, check, load_settings, read_env_file
 from app.connectors import CONNECTORS, Connector, ConnectorNotVerified
 from app.model_adapter import ModelRequest, ModelResponse, ModelUnavailable, get_adapter
 from sim.server import create_sim_app
@@ -58,6 +62,70 @@ def test_config_parse_errors(tmp_path: Path) -> None:
     env.write_text("not a pair\n", encoding="utf-8")
     with pytest.raises(ConfigError):
         read_env_file(env)
+
+
+RULE_FILES = {"in": "in/gst/gstr1_monthly.yaml", "au": "au/gst/bas_quarterly.yaml"}
+
+
+def _packs(tmp_path: Path, *countries: str) -> Path:
+    """A folder with the rule files of these countries."""
+    packs = tmp_path / "packs"
+    packs.mkdir()
+    for country in countries:
+        shutil.copytree(ROOT / "packs" / country, packs / country)
+    return packs
+
+
+def _spoil(packs: Path, name: str) -> str:
+    """Write a date that cannot be into one of the files. What is to be said of it then."""
+    file, dated = packs / name, re.compile(r"^effective_from: .*$", re.MULTILINE)
+    spoiled, count = dated.subn("effective_from: 2026-02-30", file.read_text("utf-8"))
+    assert count == 1
+    file.write_text(spoiled, "utf-8")
+    return f"LODGR_PACKS_DIR {packs} cannot be used: {name}: ValueError: day is out of range for month"
+
+
+def test_a_broken_rule_file_is_a_problem_of_the_start(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """ISS-0162: before, Lodgr started, no profile could be saved, and only the error of a task named the file. Every way
+    to start names it now, in both countries, and does nothing else: no process, no work, no table."""
+    packs = _packs(tmp_path, "in", "au")
+    shutil.copy(packs / RULE_FILES["in"], packs / "au")
+    problems = [
+        _spoil(packs, RULE_FILES["in"]),
+        f"LODGR_PACKS_DIR {packs} cannot be used: au/gstr1_monthly.yaml: jurisdiction 'in' in the 'au' pack",
+    ]
+    settings = make_settings(tmp_path, LODGR_MODE="demo", LODGR_PACKS_DIR=str(packs))
+    assert check(settings) == problems
+    with pytest.raises(StartupRefused) as refused:
+        create_app(settings)
+    assert str(refused.value) == "; ".join(problems)
+    command_line._set_up_tables(settings)
+
+    def started(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("it starts")
+
+    monkeypatch.setattr(command_line, "load_settings", lambda: settings)
+    monkeypatch.setattr(command_line, "_until_stopped", started)
+    monkeypatch.setattr(subprocess, "Popen", started)
+    printed = [f"PROBLEM: {problem}" for problem in problems]
+    for command in ("check-config", "worker", "dev"):
+        assert (command_line.main([command]), capsys.readouterr().err.splitlines()) == (1, printed), command
+    assert not (tmp_path / "lodgr.db").exists()
+
+
+@pytest.mark.parametrize("country", RULE_FILES)
+def test_a_deployment_for_one_country_needs_no_folder_of_the_other(tmp_path: Path, country: str) -> None:
+    """It starts if its own files are right. They are read at every start, and without any there is nothing to start."""
+    packs = _packs(tmp_path, country)
+    settings = make_settings(tmp_path, LODGR_PACKS_DIR=str(packs))
+    assert check(settings) == []
+    create_app(settings)
+    problem = _spoil(packs, RULE_FILES[country])
+    assert check(settings) == [problem]
+    shutil.rmtree(packs / country)
+    assert check(settings) == [f"LODGR_PACKS_DIR has no folder of a country (in, au): {packs}"]
 
 
 def test_settings_repr_hides_the_secret_key(tmp_path: Path) -> None:
