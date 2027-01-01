@@ -5,7 +5,7 @@ form: GSTR-1
 frequency: monthly
 threshold: {invoice_value_above: "100000.00", currency: INR}
 effective_from: 2026-04-01
-effective_to: null
+effective_to: 2027-03-31
 source: https://gstcouncil.gov.in/sites/default/files/2024-09/central-tax-12-2024-11072024.pdf
 source_excerpt: "in sub-rule (4), with effect from 1st day of August, 2024, for the words 'two and a half lakh rupees' wherever they occur, the words 'one lakh rupees' shall be substituted"
 checked_on: 2027-01-01
@@ -22,3 +22,7 @@ notes: >-
   Table 7B takes the same lines up to the limit, so its rows use this rule too. A register line can be the
   sum of many sales; a row here takes it for one invoice, and a note of the draft says so. Computation
   rule (no due date). Contract, golden data and what was read on 2027-01-01: see table_4a.yaml.
+  Ends with the return of March 2027: a changed FORM GSTR-1 is planned from the return period of April 2027. The
+  GST Council recommended it on 8 October 2026; CBIC's draft was open for comments until 30 November 2026 and is
+  not notified as far as could be found on 2027-01-02, when it was read: https://static.mygov.in/static/resources/s3fs-public/2026-10/mygov_1793130975_58d46cae.pdf
+  (paragraph 7; Annexure B, pages 22 to 40). See table_4a.yaml.

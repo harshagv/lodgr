@@ -60,3 +60,15 @@ cases:
     period: [2026-10-01, 2026-12-31]
     profile: { gst_registered: true, gst_scheme: qrmp, principal_place_of_business_state: Karnataka }
     expect: { none: true }
+  - name: monthly, April 2027 is due as ever, though the table rules end before it (packs/README.md "GSTR-1 and GSTR-3B from April 2027")
+    rule_id: in.gst.gstr3b.monthly.due
+    period: [2027-04-01, 2027-04-30]
+    expect: { due_date: 2027-05-20, form: GSTR-3B }
+  - name: QRMP 22nd-day group, April-June quarter of 2027, likewise
+    rule_id: in.gst.gstr3b.qrmp.group_22.due
+    period: [2027-04-01, 2027-06-30]
+    expect: { due_date: 2027-07-22 }
+  - name: QRMP 24th-day group, April-June quarter of 2027, likewise
+    rule_id: in.gst.gstr3b.qrmp.group_24.due
+    period: [2027-04-01, 2027-06-30]
+    expect: { due_date: 2027-07-24 }

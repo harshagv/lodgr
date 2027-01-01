@@ -4,7 +4,7 @@ title: GSTR-1 Table 8, nil rated, exempted and non-GST outward supplies
 form: GSTR-1
 frequency: monthly
 effective_from: 2026-04-01
-effective_to: null
+effective_to: 2027-03-31
 source: https://cbic-gst.gov.in/pdf/central-tax/ct26-2022.pdf
 source_excerpt: "Supplies having no tax liability (Nil rated, exempted and non-GST supplies) shall be reported."
 checked_on: 2027-01-01
@@ -18,3 +18,7 @@ notes: >-
   8C inter-State to unregistered persons, 8D intra-State to unregistered persons. Such a line with a tax, or
   a credit or debit note for such a supply, leaves the table without rows and totals. Computation rule (no
   due date). Contract, golden data and what was read on 2027-01-01: see table_4a.yaml.
+  Ends with the return of March 2027: a changed FORM GSTR-1 is planned from the return period of April 2027. The
+  GST Council recommended it on 8 October 2026; CBIC's draft was open for comments until 30 November 2026 and is
+  not notified as far as could be found on 2027-01-02, when it was read: https://static.mygov.in/static/resources/s3fs-public/2026-10/mygov_1793130975_58d46cae.pdf
+  (paragraph 7; Annexure B, pages 22 to 40). See table_4a.yaml.

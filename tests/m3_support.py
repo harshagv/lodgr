@@ -359,7 +359,8 @@ Interfaces (defined by Team 1 for M3; Team 3 builds them)
       in the JSON export.
 
     The red flags about a client's files stand once, on its first figure, and ``made_from`` has the key ``sales_register`` alone (item 11 of the
-    first of these files, and test_gstr1_flags_in.py). Helpers: tests/gstr1_support.py. Golden: in-gstr1-2026-09.
+    first of these files, and test_gstr1_flags_in.py). From April 2027 on neither a GSTR-1 nor a GSTR-3B has figures
+    (test_forms_from_april_2027_in.py). Helpers: tests/gstr1_support.py. Golden: in-gstr1-2026-09.
 """
 
 from __future__ import annotations

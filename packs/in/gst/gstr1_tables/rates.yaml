@@ -9,7 +9,7 @@ threshold:
   others_off_by_at_least_times: 10
   currency: INR
 effective_from: 2026-04-01
-effective_to: null
+effective_to: 2027-03-31
 source: https://courier.cbic.gov.in/ECCS/advisory/2025/NOTIFICATION%20NO.%209_2025-INTEGRATED%20TAX%20(RATE)%20-1759486719.pdf
 source_excerpt: "(i) 5 per cent. ... Schedule I, (ii) 18 per cent. ... Schedule II, (iii) 40 per cent. ... (iv) 3 per cent. ... (v) 0.25 per cent. ... (vi) 1.50 per cent."
 checked_on: 2027-01-01
@@ -28,3 +28,8 @@ notes: >-
   taxed on its retail price since, and special cases such as 0.1, 1, 6, 7.5 and 12 per cent. With 12 in the
   list, a line with sales at 5 and at 18 per cent could pass for one at 12. Computation rule (no due date).
   Contract, golden data and what was read on 2027-01-01: see table_4a.yaml.
+  Ends with the return of March 2027: a changed FORM GSTR-1 is planned from the return period of April 2027. The
+  GST Council recommended it on 8 October 2026; CBIC's draft was open for comments until 30 November 2026 and is
+  not notified as far as could be found on 2027-01-02, when it was read: https://static.mygov.in/static/resources/s3fs-public/2026-10/mygov_1793130975_58d46cae.pdf
+  (paragraph 7; Annexure B, pages 22 to 40). See table_4a.yaml.
+  The draft has no rates. These end because no table is left that they are for.

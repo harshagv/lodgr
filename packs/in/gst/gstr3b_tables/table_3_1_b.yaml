@@ -4,7 +4,7 @@ title: GSTR-3B Table 3.1(b), outward taxable supplies (zero rated)
 form: GSTR-3B
 frequency: monthly
 effective_from: 2026-04-01
-effective_to: null
+effective_to: 2027-03-31
 source: https://tutorial.gst.gov.in/userguide/returns/GSTR3B.htm
 source_excerpt: "FAQ 6, Table 3.1 (b): 6A, 6B, 9A, 9B, 9C ... Negative values may arise in these tables due to credit notes and downward amendment of outward supplies."
 checked_on: 2026-12-07
@@ -17,6 +17,12 @@ notes: >-
   without payment of IGST); each column is the sum over those rows, invoices and debit notes adding
   and credit notes subtracting, a note in the period of its own Document Date (CGST Act s.34(2) and
   (4); ISS-0038, added 2026-12-07; the FAQ maps GSTR-1 9A-9C to 3.1(b)). Computation rule (no due date): it fixes which source lines feed this GSTR-3B row and has no due block, so the calendar ignores it. Semantics are pinned by tests/rules/in/gstr3b_tables.yaml (effectivity) and golden in-gstr3b-2026-09 (figures). Columns: the GSTN page Create_and_Submit_GSTR3B.htm says Table 3.1 is entered as "Total Taxable value, Integrated Tax, Central Tax, State/UT Tax and CESS"; every column is drafted. Only the current GSTN pages (read 2026-12-02) were checked, so periods before FY 2026-27 are not encoded.
+  Ends with the return of March 2027: a changed FORM GSTR-3B is planned from the return period of April 2027. The
+  GST Council recommended it on 8 October 2026; CBIC's draft was open for comments until 30 November 2026 and is
+  not notified as far as could be found on 2027-01-02, when it was read: https://static.mygov.in/static/resources/s3fs-public/2026-10/mygov_1793130975_58d46cae.pdf
+  (paragraph 7; rule 61(1A) and (1B), pages 16 to 18; Table 4, pages 70 and 71). Table 3.1 is the same in it, but
+  its figures have to be those of FORM GSTR-1 (rule 61(1A)). Until it is notified and
+  encoded, no version governs a period from April 2027 on, and a draft has no figures.
 computes:
   kind: sales_register_rows
   document_types: {Invoice: add}

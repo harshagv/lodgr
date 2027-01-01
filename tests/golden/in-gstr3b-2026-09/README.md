@@ -73,6 +73,9 @@ Not prepared in this pass (named in `not_prepared`, never shown as 0.00): 3.1(d)
 charge (the register has no reverse-charge column), 3.1.1, 3.2, 4(A)(1)-(4), 4(B)(1), 4(B)(2),
 4(C), 4(D)(1), 4(D)(2), 5, 5.1, 6.1 (payment of tax and ITC set-off).
 
+The same documents dated in March 2027 give the same 24 figures. Dated in April 2027 they give none: the table rules end with March 2027, as a
+changed form is planned for the returns after it (`tests/scenarios/in/test_forms_from_april_2027_in.py`; the user's decision of 2027-01-02).
+
 ## Expected export (`expected/gstr3b_export.json`)
 
 The JSON export for the approved version, with `return_id`/`version` replaced by placeholders and

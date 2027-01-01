@@ -4,7 +4,7 @@ title: GSTR-1 Table 4A, taxable supplies to registered persons (other than rever
 form: GSTR-1
 frequency: monthly
 effective_from: 2026-04-01
-effective_to: null
+effective_to: 2027-03-31
 source: https://cbic-gst.gov.in/pdf/central-tax/ct26-2022.pdf
 source_excerpt: "Supplies made to registered persons including supplies made through e-commerce operator attracting TCS u/s 52, but excluding supplies attracting tax on reverse charge basis, shall be reported."
 checked_on: 2027-01-01
@@ -24,6 +24,13 @@ notes: >-
   tests/scenarios/in/test_gstr1_draft_in.py; figures and rows are pinned by golden in-gstr1-2026-09.
   Read on 2027-01-01: Notifications 26/2022, 12/2024 and 05/2026-Central Tax (the last changes neither rule 46
   nor rule 59 nor this form), the CGST Rules as of 1 January 2022, and the list of GSTN's advisories of 2025 and
-  2026. The Rules as consolidated today could not be opened. The 57th GST Council (8 October 2026)
-  recommended changes of GSTR-1 from the return of April 2027: read this file again before that period.
-  Periods before FY 2026-27 were not checked and are not encoded.
+  2026. The Rules as consolidated today could not be opened. Periods before FY 2026-27 were not checked and are
+  not encoded.
+  Ends with the return of March 2027. The GST Council (57th meeting, 8 October 2026) recommended a changed FORM
+  GSTR-1, to be brought into force from the return period of April 2027. CBIC's draft of it was open for comments
+  until 30 November 2026 (read 2027-01-02, paragraph 7 and Annexure B, pages 22 to 40:
+  https://static.mygov.in/static/resources/s3fs-public/2026-10/mygov_1793130975_58d46cae.pdf).
+  It has rows of their own for supplies through an e-commerce operator (4E, 5C, 7A2, 7B2), to a SEZ for other than
+  authorised operations (4F) and under rule 54(1A) (4D); Table 6 asks for goods or services, and 9B for the table
+  that a note belongs to. No notification of it was found on 2027-01-02. Until it is notified and encoded, no
+  version governs a period from April 2027 on, and a draft has no figures.

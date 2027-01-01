@@ -134,6 +134,7 @@ a test run: `app.config.load_settings({"LODGR_MODE": "test", "DATABASE_URL": "sq
   empty, what is named) and `test_gstr1_sign_off_in.py` (dry run, approval, export);
   `tests/m3_support.py` item 12 is the short form. Quarterly filers, amendments, GSTR-1A and Tables 12
   and 13 are not in it. `test_gstr1_flags_in.py` has the red flags about a client's files, which a GSTR-3B has too.
+  `test_forms_from_april_2027_in.py` is about both forms: no figures for a period after March 2027, until the new forms are in the rules.
 - `tests/gstr1_support.py` makes registers line by line (`sale`, `register`), and clients of one firm in one app (`Filers`), so that a
   case costs a client and not a server. Every draft that it makes is checked on the way: the version is the hash of the content, a table
   is known as a whole or not at all, a row has its keys and cites lines, a text that tells to upload a register again says how the old one is

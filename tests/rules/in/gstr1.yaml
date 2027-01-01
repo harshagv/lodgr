@@ -63,3 +63,11 @@ cases:
     period: [2026-10-01, 2026-12-31]
     profile: { gst_registered: true, gst_scheme: monthly }
     expect: { none: true }
+  - name: monthly, April 2027 is due as ever, though the table rules end before it (packs/README.md "GSTR-1 and GSTR-3B from April 2027")
+    rule_id: in.gst.gstr1.monthly.due
+    period: [2027-04-01, 2027-04-30]
+    expect: { due_date: 2027-05-11, form: GSTR-1 }
+  - name: quarterly (QRMP), April-June quarter of 2027, likewise
+    rule_id: in.gst.gstr1.qrmp.due
+    period: [2027-04-01, 2027-06-30]
+    expect: { due_date: 2027-07-13 }

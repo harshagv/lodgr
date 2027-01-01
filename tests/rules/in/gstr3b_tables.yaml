@@ -2,6 +2,7 @@
 # ("Computation rules"). Source: https://tutorial.gst.gov.in/userguide/returns/GSTR3B.htm
 # (question 6, the table-wise auto-population list). The figures these rules produce are pinned by
 # golden in-gstr3b-2026-09 (tests/scenarios/in/test_gstr3b_draft_in.py).
+# The form ends with the return of March 2027 (packs/README.md "GSTR-1 and GSTR-3B from April 2027").
 kind: computation
 rules:
   - in.gst.gstr3b.table_3_1_a
@@ -50,11 +51,55 @@ cases:
     rule_id: in.gst.gstr3b.table_4_a_5
     period: [2026-09-01, 2026-09-30]
     expect: { in_effect: true, version_effective_from: 2026-04-01, form: GSTR-3B }
-  - name: 4(A)(5) still in force for March 2027 (effective_to is null)
+  - name: 4(A)(5) in March 2027, the last month of this form
     rule_id: in.gst.gstr3b.table_4_a_5
     period: [2027-03-01, 2027-03-31]
     expect: { in_effect: true, version_effective_from: 2026-04-01 }
   - name: 4(A)(5) March 2026 not encoded
     rule_id: in.gst.gstr3b.table_4_a_5
     period: [2026-03-01, 2026-03-31]
+    expect: { in_effect: false }
+  - name: 3.1(a) in March 2027, the last month of this form
+    rule_id: in.gst.gstr3b.table_3_1_a
+    period: [2027-03-01, 2027-03-31]
+    expect: { in_effect: true, version_effective_from: 2026-04-01 }
+  - name: 3.1(a) in April 2027, for which a new form is planned (not encoded, never guessed)
+    rule_id: in.gst.gstr3b.table_3_1_a
+    period: [2027-04-01, 2027-04-30]
+    expect: { in_effect: false }
+  - name: 3.1(b) in March 2027, the last month of this form
+    rule_id: in.gst.gstr3b.table_3_1_b
+    period: [2027-03-01, 2027-03-31]
+    expect: { in_effect: true, version_effective_from: 2026-04-01 }
+  - name: 3.1(b) in April 2027, for which a new form is planned (not encoded, never guessed)
+    rule_id: in.gst.gstr3b.table_3_1_b
+    period: [2027-04-01, 2027-04-30]
+    expect: { in_effect: false }
+  - name: 3.1(c) in March 2027, the last month of this form
+    rule_id: in.gst.gstr3b.table_3_1_c
+    period: [2027-03-01, 2027-03-31]
+    expect: { in_effect: true, version_effective_from: 2026-04-01 }
+  - name: 3.1(c) in April 2027, for which a new form is planned (not encoded, never guessed)
+    rule_id: in.gst.gstr3b.table_3_1_c
+    period: [2027-04-01, 2027-04-30]
+    expect: { in_effect: false }
+  - name: 3.1(e) in March 2027, the last month of this form
+    rule_id: in.gst.gstr3b.table_3_1_e
+    period: [2027-03-01, 2027-03-31]
+    expect: { in_effect: true, version_effective_from: 2026-04-01 }
+  - name: 3.1(e) in April 2027, for which a new form is planned (not encoded, never guessed)
+    rule_id: in.gst.gstr3b.table_3_1_e
+    period: [2027-04-01, 2027-04-30]
+    expect: { in_effect: false }
+  - name: 4(A)(5) in April 2027, for which a new form is planned (not encoded, never guessed)
+    rule_id: in.gst.gstr3b.table_4_a_5
+    period: [2027-04-01, 2027-04-30]
+    expect: { in_effect: false }
+  - name: 3.1(a) in the quarter January to March 2027
+    rule_id: in.gst.gstr3b.table_3_1_a
+    period: [2027-01-01, 2027-03-31]
+    expect: { in_effect: true, version_effective_from: 2026-04-01 }
+  - name: 3.1(a) in the quarter April to June 2027
+    rule_id: in.gst.gstr3b.table_3_1_a
+    period: [2027-04-01, 2027-06-30]
     expect: { in_effect: false }

@@ -79,6 +79,9 @@ bill). Lines 10 and 11, of other months, are in `made_from` (`outside_period`: 2
 
 Not prepared, each with its reason and never as 0.00: 4B, 6C, 9A, 9C, 10, 11, 12, 13, 14, 14A, 15 and 15A.
 
+The same register dated in March 2027 gives the same totals and rows. Dated in April 2027 it gives none
+(`tests/scenarios/in/test_forms_from_april_2027_in.py`).
+
 ## Beside the GSTR-3B of the same register
 
 | GSTR-3B | from the GSTR-1 | |

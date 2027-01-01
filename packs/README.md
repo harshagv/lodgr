@@ -196,14 +196,14 @@ Computation fixtures carry `kind: computation` and cases with `expect: { in_effe
 false, version_effective_from?, form? }`; `tests/rules/test_computation_rules.py` runs them through
 `RulePack.active`, and checks that every GSTR-3B table rule, BAS label rule and the BAS rounding
 rule the drafts use carries a `computes:` block of the right kind. The first pass added (all `verified_on: null`): `in.gst.gstr3b.table_3_1_a`,
-`table_3_1_b`, `table_3_1_c`, `table_3_1_e`, `table_4_a_5` (effective 2026-04-01) and
+`table_3_1_b`, `table_3_1_c`, `table_3_1_e`, `table_4_a_5` (effective 2026-04-01 to 2027-03-31) and
 `au.gst.bas.label_g1`, `label_1a`, `label_1b`, `whole_dollars` (effective 2026-07-01). Earlier
 periods were not checked, so they are not encoded.
 
 ## GSTR-1 tables (2027-01-01)
 
 `packs/in/gst/gstr1_tables/` has a computation rule for each table that a GSTR-1 draft fills (4A, 5, 6A, 6B, 7, 8, 9B) and one for the
-rates, all `verified_on: null` and effective 2026-04-01; earlier periods were not checked. A GSTR-1 has rows and not a fixed list of
+rates, all `verified_on: null` and effective 2026-04-01 to 2027-03-31; earlier periods were not checked. A GSTR-1 has rows and not a fixed list of
 figures, so none of them has a `computes:` block: which line goes into which table is in `notes`, with its source, and in the docstring of
 `tests/scenarios/in/test_gstr1_draft_in.py`. The numbers among these rules are data, in `threshold`, and the code has none of them:
 
@@ -215,4 +215,13 @@ figures, so none of them has a `computes:` block: which line goes into which tab
 | | `others_off_by_at_least_times` | and how many times as far it must then be from every other rate |
 
 Amounts and rates are in quotation marks, so that YAML makes no binary fractions of them. Both rules are read for the period's last day,
-as every rule is. What the 57th GST Council recommended for returns from April 2027 is not in them: read them again before that.
+as every rule is.
+
+## GSTR-1 and GSTR-3B from April 2027
+
+The table rules of both forms (`gstr1_tables/`, `gstr3b_tables/`) end on 2027-03-31: new forms are planned from the return period of April
+2027. The GST Council recommended them on 8 October 2026. [CBIC's draft](https://static.mygov.in/static/resources/s3fs-public/2026-10/mygov_1793130975_58d46cae.pdf)
+was open for comments until 30 November 2026, and no notification was found on 2027-01-02. Until the forms are notified and encoded as new versions
+(`effective_from: 2027-04-01`), a draft for a later period has no figures and says so
+(`tests/scenarios/in/test_forms_from_april_2027_in.py`; the user's decision of 2027-01-02). The due dates go on: these returns have to be
+filed all the same.

@@ -4,6 +4,7 @@
 # (https://gstcouncil.gov.in/sites/default/files/2024-09/central-tax-12-2024-11072024.pdf); for the rates
 # Notification 9/2025-Integrated Tax (Rate). The figures and rows these rules give are pinned by golden
 # in-gstr1-2026-09 (tests/scenarios/in/test_gstr1_draft_in.py).
+# The form ends with the return of March 2027 (packs/README.md "GSTR-1 and GSTR-3B from April 2027").
 kind: computation
 rules:
   - in.gst.gstr1.rates
@@ -83,3 +84,67 @@ cases:
     rule_id: in.gst.gstr1.table_4a
     period: [2026-04-01, 2026-04-30]
     expect: { in_effect: true, version_effective_from: 2026-04-01 }
+  - name: the rates in March 2027, the last month of this form
+    rule_id: in.gst.gstr1.rates
+    period: [2027-03-01, 2027-03-31]
+    expect: { in_effect: true, version_effective_from: 2026-04-01 }
+  - name: the rates in April 2027, for which a new form is planned (not encoded, never guessed)
+    rule_id: in.gst.gstr1.rates
+    period: [2027-04-01, 2027-04-30]
+    expect: { in_effect: false }
+  - name: 4A in March 2027, the last month of this form
+    rule_id: in.gst.gstr1.table_4a
+    period: [2027-03-01, 2027-03-31]
+    expect: { in_effect: true, version_effective_from: 2026-04-01 }
+  - name: 4A in April 2027, for which a new form is planned (not encoded, never guessed)
+    rule_id: in.gst.gstr1.table_4a
+    period: [2027-04-01, 2027-04-30]
+    expect: { in_effect: false }
+  - name: 5 in March 2027, the last month of this form
+    rule_id: in.gst.gstr1.table_5
+    period: [2027-03-01, 2027-03-31]
+    expect: { in_effect: true, version_effective_from: 2026-04-01 }
+  - name: 5 in April 2027, for which a new form is planned (not encoded, never guessed)
+    rule_id: in.gst.gstr1.table_5
+    period: [2027-04-01, 2027-04-30]
+    expect: { in_effect: false }
+  - name: 6A in March 2027, the last month of this form
+    rule_id: in.gst.gstr1.table_6a
+    period: [2027-03-01, 2027-03-31]
+    expect: { in_effect: true, version_effective_from: 2026-04-01 }
+  - name: 6A in April 2027, for which a new form is planned (not encoded, never guessed)
+    rule_id: in.gst.gstr1.table_6a
+    period: [2027-04-01, 2027-04-30]
+    expect: { in_effect: false }
+  - name: 6B in March 2027, the last month of this form
+    rule_id: in.gst.gstr1.table_6b
+    period: [2027-03-01, 2027-03-31]
+    expect: { in_effect: true, version_effective_from: 2026-04-01 }
+  - name: 6B in April 2027, for which a new form is planned (not encoded, never guessed)
+    rule_id: in.gst.gstr1.table_6b
+    period: [2027-04-01, 2027-04-30]
+    expect: { in_effect: false }
+  - name: 7 in March 2027, the last month of this form
+    rule_id: in.gst.gstr1.table_7
+    period: [2027-03-01, 2027-03-31]
+    expect: { in_effect: true, version_effective_from: 2026-04-01 }
+  - name: 7 in April 2027, for which a new form is planned (not encoded, never guessed)
+    rule_id: in.gst.gstr1.table_7
+    period: [2027-04-01, 2027-04-30]
+    expect: { in_effect: false }
+  - name: 8 in March 2027, the last month of this form
+    rule_id: in.gst.gstr1.table_8
+    period: [2027-03-01, 2027-03-31]
+    expect: { in_effect: true, version_effective_from: 2026-04-01 }
+  - name: 8 in April 2027, for which a new form is planned (not encoded, never guessed)
+    rule_id: in.gst.gstr1.table_8
+    period: [2027-04-01, 2027-04-30]
+    expect: { in_effect: false }
+  - name: 9B in March 2027, the last month of this form
+    rule_id: in.gst.gstr1.table_9b
+    period: [2027-03-01, 2027-03-31]
+    expect: { in_effect: true, version_effective_from: 2026-04-01 }
+  - name: 9B in April 2027, for which a new form is planned (not encoded, never guessed)
+    rule_id: in.gst.gstr1.table_9b
+    period: [2027-04-01, 2027-04-30]
+    expect: { in_effect: false }

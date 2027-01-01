@@ -4,7 +4,7 @@ title: GSTR-3B Table 4(A)(5), ITC available - all other ITC
 form: GSTR-3B
 frequency: monthly
 effective_from: 2026-04-01
-effective_to: null
+effective_to: 2027-03-31
 source: https://tutorial.gst.gov.in/userguide/returns/GSTR3B.htm
 source_excerpt: "4A (5) ITC Available – All other ITC - Supplies from registered persons other than reverse charge ... 4A(5) = (a) – (b) – (c) ... System shall auto-populate on net basis"
 checked_on: 2026-12-02
@@ -22,5 +22,11 @@ notes: >-
   The integrated, central, state/UT tax and cess columns are drafted (Table 4 has no taxable value).
   Only the current GSTN pages (read 2026-12-02) were checked, so periods before FY 2026-27 are not
   encoded.
+  Ends with the return of March 2027: a changed FORM GSTR-3B is planned from the return period of April 2027. The
+  GST Council recommended it on 8 October 2026; CBIC's draft was open for comments until 30 November 2026 and is
+  not notified as far as could be found on 2027-01-02, when it was read: https://static.mygov.in/static/resources/s3fs-public/2026-10/mygov_1793130975_58d46cae.pdf
+  (paragraph 7; rule 61(1A) and (1B), pages 16 to 18; Table 4, pages 70 and 71). In it reclaimed credit moves
+  from this row to a new 4(AA), and the credit has to be that of FORM GSTR-2B (rule 61(1B)). Until it is notified and
+  encoded, no version governs a period from April 2027 on, and a draft has no figures.
 computes:
   kind: eligible_itc

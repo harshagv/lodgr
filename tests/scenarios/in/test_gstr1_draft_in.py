@@ -49,7 +49,8 @@ register does not show where a line belongs, the tables it may belong to have no
    - No register has a line in the month: every figure is unknown, ``missing`` is ``document.sales_register``. The summary says that a
      month without sales needs a GSTR-1 as well (a nil return), which the firm files on the portal: Lodgr cannot tell such a month from a
      register that has not come yet.
-   - No version of one of the eight rules for the period: every figure is unknown, ``missing`` has ``rule.<id>`` for each that has none.
+   - No version of one of the eight rules for the period: every figure is unknown, ``missing`` has ``rule.<id>`` for each that has none. That
+     is so before April 2026 and from April 2027 on (test_forms_from_april_2027_in.py, which also has what the summary says then).
 2. **The lines are those of Table 3.1 of the GSTR-3B**, found by the same rules (tests/scenarios/in/test_sales_registers_in.py): of all
    sales registers that are not withdrawn, put together, the lines dated in the month. Where a register cannot be read, registers do not
    fit, or there are more than 200 of them, every figure is unknown, with the same entries in ``missing``. ``register_findings`` of the
