@@ -38,3 +38,11 @@ notes: |
 
   ROUTE: a fixer, Team 1 need write nothing, as nothing that is said changes. The id is NOT YET WRITTEN (unit/, rename freely, then update this list). To show: the same result as before for random books and statements, and time and memory
   for the files above and for some of 25 MB. Count what is made rather than measure time in the unit test.
+
+  FIXER-91 (2027-01-02), 264dec6 on main: the rows of a document in other months are one object, which all its GSTR-2B documents share; each line beside credit notes in doubt is listed once; how GSTR-2B writes a number is looked up
+  and not searched for (a third place, not named above).
+  CHECKED: 51,000 made-up clients have the same match and the same draft, word for word. Before and after: credit notes, 3,000 lines and 1,500 documents, draft 16.5 s and 3,098 MB, now 0.04 s and 9 MB; invoices, 8,000 and 4,000,
+  match 70 s, now 0.16 s. Files of 25 MB (300,000 lines, 185,000 documents) 5.5 to 7.0 s and up to 1,098 MB, as much as an ordinary pair of such files. 18 wrong builds are caught. The unit test counts calls and bytes, not time.
+  THE ORCHESTRATOR: 99,500 more clients without a difference; nine shapes of 8,000 lines and 4,000 documents with one number (equal, all different, in 320 months, in spellings of their own, of another supplier) at most 0.23 s and 26 MB.
+  Joined with ISS-0126 the test found a fourth place, not_booked() in app/returns/made_from.py; it is in the same commit.
+  LEFT: an ordinary pair of files of 25 MB takes 8 to 10 s and about 1.1 GB in the match, as before. That is the size of the files, not their form.
