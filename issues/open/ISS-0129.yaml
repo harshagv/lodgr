@@ -24,3 +24,5 @@ notes: |
 
   ROUTE: a fixer. READY, Team 1 need write nothing; the id is NOT YET WRITTEN (unit/, rename freely, then update this list).
   FOR THE FIXER, tried by the reviewer: keep what stands before the first ";" and mask it. What is stored already stays as it is; say so in the resolution.
+
+  BUILT by fixer-90 (2027-01-01) in app/api.py: of the content type only what stands before the first ";" is kept, masked like the file name. Read by the orchestrator; what is stored already stays as it is.

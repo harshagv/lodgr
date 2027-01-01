@@ -37,3 +37,7 @@ notes: |
   app/reconcile/gstr2b_documents.py with ISS-0122 and ISS-0127.
 
   ALSO DECIDED BY THE USER on 2027-01-01, as one of ten open points ("Yes, accept all"): a Total may be up to 1.00 off (rule 1a).
+
+  BUILT by fixer-81 (2027-01-01): app/reconcile/register_totals.py is the one rule for both registers, applied while they are read; the flag is raised in app/returns/gstr3b.py, one for each table.
+  CHECKED BY THE ORCHESTRATOR with their own version of rule 1, written from the contract: 221,879 random registers (1.2 million lines, a third of them cut short, Totals in nine ways of writing), the same lines every time. Then
+  261 drafts through the API on the build before and after: the flag names the lines of rule 2 and no others, and nothing but the flag differs.
