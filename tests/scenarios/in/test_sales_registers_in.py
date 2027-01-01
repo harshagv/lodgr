@@ -169,7 +169,8 @@ figure and the files are named.
    once more changes nothing.
 8. **The same file twice,** byte for byte, is one register, as ever, and is not mentioned; ``missing`` names its first upload.
    Unless the whole file, of whatever dates, does not prove one register (item 4): two shops can have the same file of one
-   cash line, or of a bill each week from July to September. Then each upload is a register, and they do not fit.
+   cash line, or of a bill each week from July to September. Then each upload is a register, and their lines in the period are compared
+   like those of any two registers: for a return of one month, six totals of that month are enough (4b).
 9. **Lines of one register are never merged,** not even equal ones: that register does book the document twice. This is also
    the way for a firm that really has given one number to two sales: one register with both.
 10. **Credit and debit notes** are documents like invoices, and do in several registers what they do in one (ISS-0038 rules

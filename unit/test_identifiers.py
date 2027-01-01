@@ -3,7 +3,6 @@ from __future__ import annotations
 import pytest
 
 from app.identifiers import (
-    abn_adds_up,
     abn_is_valid,
     acn_is_valid,
     gstin_check_char,
@@ -86,14 +85,16 @@ def test_invalid_abns(abn: str) -> None:
 
 
 @pytest.mark.parametrize(
-    ("nine", "pairs"),
+    ("nine", "fit"),
     [("900000022", [0, 89]), ("900000031", [2, 91]), ("900000011", [36]), ("900000026", [13])],
 )
-def test_an_abn_does_not_begin_with_zero(nine: str, pairs: list[int]) -> None:
-    """Nor does it have to. ``pairs`` are the check digits that fit ``nine`` by the sum: there is always one from 10 to 99,
-    and one in nine has another with a 0 in front (ISS-0083)."""
-    assert [pair for pair in range(100) if abn_adds_up(f"{pair:02}{nine}")] == pairs
-    assert [pair for pair in range(100) if abn_is_valid(f" {pair:02} {nine}")] == pairs[-1:]
+def test_an_abn_does_not_begin_with_zero(nine: str, fit: list[int]) -> None:
+    """Nor does it have to: of the pairs of check digits that fit ``nine`` by the sum, one is always 10 to 99. One in nine
+    numbers has another with a 0 in front (ISS-0083)."""
+    weights = (10, 1, 3, 5, 7, 9, 11, 13, 15, 17, 19)
+    sums = [sum(w * int(d) for w, d in zip(weights, f"{pair:02}{nine}", strict=True)) for pair in range(100)]
+    assert [pair for pair in range(100) if sums[pair] % 89 == 10] == fit  # one less in the first place
+    assert [pair for pair in range(100) if abn_is_valid(f" {pair:02} {nine}")] == fit[-1:]
 
 
 @pytest.mark.parametrize("acn", ["876543001", "876 543 190", "000000019", "900000008"])

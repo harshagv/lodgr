@@ -35,8 +35,9 @@ Rules
    1), for a purchase register too. In a spreadsheet nobody can see what is wrong with it.
 
 NOT COVERED: hidden lines of which neither the Document Type nor the Supply Type is one that Lodgr knows. If they were not hidden, the
-register could not be read because of them. Nor lines in which a mark stands in place of one of the two and the other is then alone in a
-cell of another column: with five marks in two lines and the columns in an odd order that was so in 2 of 1.3 million files.
+register could not be read because of them. Nor lines of which each type is alone in a cell of another column or has a mark in its place.
+That takes four marks or more and columns in an unusual order: with four it was so in 10 of 2.4 million sales registers and in 57 of 1.6 million
+purchase registers, and nearly all of these have the red flag for their Total (tests/scenarios/in/test_register_totals_in.py).
 """
 
 from __future__ import annotations
