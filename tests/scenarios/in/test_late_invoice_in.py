@@ -737,7 +737,9 @@ def test_what_is_reported_in_another_month_without_a_credit_to_claim_is_not_name
         lambda row: row.replace("9000.00,9000.00,0.00,118000.00", "0.00,0.00,0.00,100000.00"), DAY_OF_BOOKING
     )
     less = _books(
-        lambda row: row.replace("100000.00,0.00,9000.00,9000.00", "90000.00,0.00,8100.00,8100.00"),
+        lambda row: row.replace(
+            "100000.00,0.00,9000.00,9000.00,0.00,118000.00", "90000.00,0.00,8100.00,8100.00,0.00,106200.00"
+        ),
         DAY_OF_BOOKING,
     )
     no_itc = "no ITC|no tax|without tax|not available|itcavl"
