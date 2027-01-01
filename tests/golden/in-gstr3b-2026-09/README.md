@@ -119,6 +119,30 @@ anything beyond s.34 timing (e.g. the s.34(2) proviso on incidence passed on), a
 place-of-supply mismatch leaves the 3.1(a) figure computed with the flag or makes it unknown (the
 test pins only the flag).
 
+## Dates that look wrong (added 2027-01-01, not decided by the user yet, awaiting CA sign-off)
+
+A spreadsheet that reads dates month first takes `02-09-2026` for 9 February. Saved as DD-MM-YYYY again, which is all that Lodgr reads, the
+date is `09-02-2026`. `18-09-2026` stays, as there is no month 18. So the sales from the 1st to the 12th leave September's return, but for
+those of the 9th, and sales on the 9th of another month come into it. Proposed rules and cases:
+`tests/scenarios/in/test_register_dates_in.py`. The first figure of the table has the red flag `dates_look_wrong`, which cites the lines that the other date
+would bring into the return or take out of it. **No figure changes because of it.** The tests build the files from the documents here and in the next
+section; where nothing else is said a line is 1,000.00, CGST = SGST 90.00. Hosur Road's sales of September, and what becomes of their dates:
+
+    HSR/0101, 02-09-2026, 60,000.00      09-02-2026      HSR/0103, 18-09-2026, 75,000.00 zero-rated  18-09-2026
+    HSR/0102, 04-09-2026, 1,40,000.00    09-04-2026      cash sales, 30-09-2026, 20,000.00           30-09-2026
+
+| | Uploaded | Draft for September | Why |
+|---|---|---|---|
+| 41 | the golden sales and purchase registers, both exchanged, and the golden GSTR-2B | 3.1(a) 48,305.08 + 15,432.10 = **63,737.18** / 0.00 / **5,736.35** / **5,736.35**, 3.1(b) **0.00**, 4(A)(5) **1,400.00 / -900.00 / -900.00** / 0.00. Flags: lines 2, 3 and 5 of the sales, 2 to 4 of the purchases | those are the lines from the 3rd to the 12th. In place of 4,89,237.68 / 33,390.09 / 27,336.35 / 27,336.35 that is 33,390.09 + 2 x 21,600.00 = **76,590.09** of tax too little, and 45,000.00 + 2 x 9,000.00 = 63,000.00 of credit |
+| 42 | a shop with a sale on each day from 1 April to 9 October; the same exchanged | **30,000.00**, CGST = SGST 2,700.00, no flag; exchanged **25,000.00** and 2,250.00, a flag for 17 lines | the eleven sales of 1 to 12 September but the 9th are gone, and the six of 9 April, May, June, July, August and October are there. The 9 September is the same both ways |
+| 43 | the register of 42, of which only the lines of September were exchanged | **19,000.00** and 1,710.00, a flag for the same 17 lines | eleven sales are gone and none has come. The six lines on the 9th of another month are right, but look like the eleven |
+| 44 | small registers | flagged: the second of 18-09 and 09-02; the last three of 18-09, 09-02, 09-04 and 05-09. Not flagged: 18-09, 09-02 and 05-09; 16-09, 18-09, 25-09, 20-05 and 09-05; 03-09 and 08-09 alone | a date after the 12th reads one way only. 09-02 belongs to September if that month has more than three times as many of these as January, February and March each. 05-09 speaks against it: it is where the others are |
+| 45 | a register from April on with a sale on the 2nd, 9th and 20th of each month, exchanged | September **7,000.00** and 630.00 in place of 3,000.00 and 270.00; August **1,000.00** and 90.00 in place of 3,000.00 and 270.00; July to September 9,000.00, which is right, but for three sales of other months that stand for three of these | 09-04 to 09-08 are 4 to 8 September now, and 02-09 is 9 February. So a return can also come out too high: here 2 x 360.00 = **720.00** of tax |
+| 46 | Hosur Road's register as it is and exchanged | **no figure**, both named, as ever with registers that do not fit; the flag cites lines 2 to 4 of the exchanged one. That one withdrawn: **2,20,000.00 / 20,000.00 / 7,200.00 / 7,200.00**, no flag | by itself the exchanged one gives 20,000.00 / 0.00 / 1,800.00 / 1,800.00, so 20,000.00 + 2 x 5,400.00 = **30,800.00** of tax is missing |
+| 47 | registers with a line of another year | flagged: 02-09-2062 and 18-09-2025 beside 05-09, 18-09 and 25-09; the one line of this September in a register of September 2025; a purchase of 18-09-2027; two lines of 18-09, 25-09, 09-02 and 21-09-2027, the one exchanged and the other of another year. Not flagged: a register from September 2025 to September 2026; a purchase of 15-09-2025; two days of 2027 beside two of 2026 | in January a date typed without its year gets the new one. A bill can come a year late, but not a year early |
+| 48 | Hosur Road's register, and a small branch's with two sales of 3 and 5 September, exchanged | **2,20,000.00 / 20,000.00 / 7,200.00 / 7,200.00**, with a flag for the two lines. The right one in its place: **2,22,000.00 / 20,000.00 / 7,380.00 / 7,380.00**, no flag | the small one has no date after the 12th to compare with, but Hosur Road's are all of August and September |
+| 49 | after the golden draft: two registers of August, the second exchanged and with a sale of 3 September in it (09-03-2026) | `expected/gstr3b_draft.json`. `later_documents` lists the second; drafted again: the same figures, and a flag for that line | neither has a line of September as it stands |
+
 ## Several sales registers for one month (ISS-0105, added 2026-12-31, awaiting CA sign-off)
 
 The user decided on 2026-12-31 that several sales registers for one month are added up. The rules are in

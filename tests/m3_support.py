@@ -191,6 +191,9 @@ Interfaces (defined by Team 1 for M3; Team 3 builds them)
      tests/scenarios/in/test_register_totals_in.py), ``drafted_without_figure`` (why a table or a BAS had no figure for any other reason;
      on the first figure that has none, also once its amounts are entered by hand; the user's decision of 2027-01-01, rules in
      tests/scenarios/test_drafted_without_figure.py).
+     Proposed by Team 1 on 2027-01-01, the user has not decided on it yet: ``dates_look_wrong`` (GSTR-3B: lines of a register that
+     are in the period or out of it only because day and month look exchanged, or the year looks wrong; on the first figure of the
+     register's table, known or not, the lines in ``lineage``; rules in tests/scenarios/in/test_register_dates_in.py).
      Never a silent number:
      every non-null ``amount`` is either equal to ``computed_amount`` or flagged.
    ``not_prepared``: the rows/labels this pass does not draft (GSTR-3B 3.1(d), 3.1.1, 3.2, 4(A)(1)-
