@@ -360,6 +360,57 @@ def test_references_without_end_do_not_hold_the_worker_up(company: Company) -> N
     assert found == dict(zip(files, ["ledger_export", "unknown", "unknown", "ledger_export"], strict=True))
 
 
+# -- how much a file may hold (ISS-0148) ------------------------------------------------------------
+
+RESERVED_WORD = "<VOUCHERTYPENAME>&#4; Not Applicable</VOUCHERTYPENAME>"
+ELEVEN = '<a b="" c="" d="" e="" f="" g="" h="" i="" j="" k=""/>'  # an element and ten attributes
+
+
+def _holds(inside: str) -> bytes:
+    """An envelope with a voucher, which is an export whatever else is in it."""
+    return f"<ENVELOPE><VOUCHER/>{inside}</ENVELOPE>".encode()
+
+
+def _nested(depth: int) -> str:
+    """Elements in each other that make a file ``depth`` deep, the envelope being the first."""
+    return "<a>" * (depth - 1) + "</a>" * (depth - 1)
+
+
+def test_a_file_with_more_elements_than_any_export_is_unknown(company: Company) -> None:
+    """Source: tests/m2_support.py item 4, "How much a file may hold": at most 1,000,000 elements and attributes together (ISS-0148); CLAUDE.md
+    "Data protection": an upload is untrusted. Golden: in-reco-2026q2 README section 6, where an export of 25 MB has about 600,000. The files
+    have 4 to 6 MB and no fault but this: 1,100,000 empty elements; 100,000 elements with ten attributes each, which
+    is as much; and the same behind a reserved word, for which the file is read a second time. One with 880,000 is an export, also with
+    the reserved word at its end, where all of them have been read once before."""
+    files = {
+        "elements.xml": _holds("<a/>" * 1_100_000),
+        "attributes.xml": _holds(ELEVEN * 100_000),
+        "attributes-behind-a-reserved-word.xml": _holds(RESERVED_WORD + ELEVEN * 100_000),
+        "fewer-before-a-reserved-word.xml": _holds(ELEVEN * 80_000 + RESERVED_WORD),
+    }
+    want = dict.fromkeys(files, "unknown") | {"fewer-before-a-reserved-word.xml": "ledger_export"}
+    assert company.types(files) == want
+
+
+def test_a_file_with_elements_deeper_in_each_other_than_any_export_is_no_export(
+    harness_factory: Callable[..., Harness], start_simulator: Callable[[Path], str], tmp_path: Path
+) -> None:
+    """Source: tests/m2_support.py item 4, "How much a file may hold": at most 100 deep (ISS-0148). Golden: in-reco-2026q2, whose exports are 7
+    and 8 deep. A file that is 100 deep is an export, one of 101 is ``unknown``, also behind a reserved word. So it is with the
+    answer that Tally gives to a program: the golden one with such elements beside its vouchers is no books, and ``connector.tally`` is missing."""
+    answer = _change(NO_WORDS, (" <BODY>\n", f" {_nested(101)}\n <BODY>\n"))
+    (tmp_path / "tally.json").write_text(json.dumps({"deep": {"export_xml": answer}}), encoding="utf-8")
+    company = Company(harness_factory(LODGR_SIM_URL=start_simulator(tmp_path)))
+    files = {
+        "100.xml": _holds(_nested(100)),
+        "101.xml": _holds(_nested(101)),
+        "101-behind-a-reserved-word.xml": _holds(RESERVED_WORD + _nested(101)),
+    }
+    assert company.types(files) == dict.fromkeys(files, "unknown") | {"100.xml": "ledger_export"}
+    task, _ = company.reconcile(None, tally_company="deep")
+    assert (task["outcome"], (task["result"] or {}).get("missing")) == ("unknown", ["connector.tally"])
+
+
 # -- the envelope ----------------------------------------------------------------------------------
 
 FAILED = """<ENVELOPE>

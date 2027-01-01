@@ -99,6 +99,12 @@ Interfaces (defined by Team 1 for M2; Team 3 builds them):
    - **Nothing else is repaired.** As before, all of these are ``unknown``: a file that is cut off, a tag that is not closed, a bare ``&``, a
      DTD or an entity, bytes that its encoding does not have, such a character inside a tag, and a reference that would only come into
      being if something were taken out (``&#&#4;65;``). The stored bytes, their ``size`` and their ``sha256`` are those of the upload.
+   - **How much a file may hold** (ISS-0148). At most **1,000,000 elements and attributes together**, and elements at most **100 deep** in each
+     other, the ``ENVELOPE`` being the first. With more it is ``unknown`` like any other file that cannot be read; as the answer of the
+     connector, ``connector.tally`` is missing. Without a limit one upload takes about 1 GB of a worker's memory. No export comes near: 25 MB,
+     the most that an upload may have, hold about 600,000, 8 deep (README section 6). Whoever lets larger files in raises the number too.
+     Reading has to stop at the limit, as a count of the finished tree comes too late. So a file with one tag, comment or instruction of
+     more than 1 MB may be refused as well: a parser hands such a thing over only when it has all of it.
    - **Which envelope is an export.** One with at least one ``VOUCHER``, whatever its header says. The file that a person exports has
      ``TALLYREQUEST`` there; the answer that Tally gives to a program has ``VERSION`` and ``STATUS`` and no ``TALLYREQUEST``
      (https://help.tallysolutions.com/xml-integration/). If ``HEADER/STATUS`` is there, it has to be 1. Anything else (0; Tally's help also

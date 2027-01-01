@@ -294,6 +294,17 @@ The reserved words stand in the elements in which the public exports have them: 
 masters. Lodgr reads none of these elements. **Not verified:** the files were not made with Tally. In which object exactly each element stands, and
 what else a real export has, only a real one can show.
 
+**How much of it an upload can hold** (ISS-0148). Counted in the files above with a script of Team 1's own, not with Lodgr. An upload has at most 25 MB
+(26,214,400 bytes), so an export as dense as these has about 600,000 elements and attributes. The limit is 1,000,000, or 26 bytes for each; Tally writes the
+name of an element twice, and a line break and spaces before it. Its help says nothing of the size of an export. **Not verified:** how many a real export
+has for its size.
+
+| File | Bytes | Elements | Attributes | Deep | Bytes for each | In 25 MB |
+|---|---|---|---|---|---|---|
+| `documents/tally_daybook_2026q2.xml` | 11,781 | 247 | 28 | 7 | 42.8 | 611,914 |
+| `documents/tally_daybook_2026q2_reserved_words.xml` | 19,560 | 366 | 48 | 8 | 47.2 | 554,845 |
+| `sim/tally.json`, `narmada-hardware-as-tally-answers` | 18,904 | 355 | 42 | 7 | 47.6 | 550,525 |
+
 What the tests change, and what comes of it (rupees, dates of section 1):
 
 | Change | Expected |
