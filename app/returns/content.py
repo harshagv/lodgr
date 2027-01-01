@@ -73,6 +73,7 @@ class FlagCode(StrEnum):
     GST_CODING_UNCHECKED = "gst_coding_unchecked"  # a BAS line whose account is not in the chart
     DOCUMENT_NOT_READ = "document_not_read"  # files of the client that Lodgr could not read
     DOCUMENTS_DO_NOT_FIT = "documents_do_not_fit"  # files that contradict each other: a table is empty
+    TOTAL_IS_NOT_THE_SUM = "total_is_not_the_sum"  # register lines: perhaps the file was cut short
 
 
 class _Frozen(BaseModel):

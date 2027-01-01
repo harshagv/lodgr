@@ -9,7 +9,8 @@ up to ``MAX_DOCUMENT_BYTES`` and validated field by field like the purchase regi
 never quoting it. A figure is made of the Document Type, Document Date, Supply Type and the five money
 columns. The customer's GSTIN, the document number and the place of supply are free text: they are taken as
 they are, never make a file unreadable, and only tell which lines two registers have in common
-(app.returns.sales_registers, ISS-0105). The customer's name and ``Total`` are not read.
+(app.returns.sales_registers, ISS-0105). The customer's name is not read, and of ``Total`` only whether it is the sum of
+the line (``total_off``, ISS-0142).
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ from __future__ import annotations
 import csv
 import io
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from datetime import date
 from functools import cached_property
 
@@ -32,6 +33,7 @@ from app.reconcile.gstr2b_documents import (
     parse_dmy,
     register_money,
 )
+from app.reconcile.register_totals import Totals
 from app.reconcile.shared import Lineage, document_ref
 
 # The values the register's enumerated columns may hold; any other value makes the file unreadable.
@@ -58,6 +60,7 @@ class SalesLine(Numbered):
     number: str  # trimmed; empty when there is none
     customer: str  # the Customer GSTIN column, trimmed and in capitals: a GSTIN, "URP", nothing, any text
     place_of_supply: str  # trimmed
+    total_off: bool = field(default=False, compare=False)  # whether its Total is not the sum of its amounts
 
     @cached_property
     def registered_customer(self) -> bool:
@@ -85,6 +88,7 @@ def read_sales_register(raw: bytes, document_id: str) -> list[SalesLine]:
         if in_order is None:
             raise UnreadableDocument("line 1: not the sales register header")
         lines: list[SalesLine] = []
+        totals = Totals()
         end = reader.line_num
         for row in reader:
             line, end = end + 1, reader.line_num
@@ -94,13 +98,15 @@ def read_sales_register(raw: bytes, document_id: str) -> list[SalesLine]:
             if len(row) != len(SALES_REGISTER_HEADER):
                 raise UnreadableDocument(f"{where}: wrong number of columns")
             cells = in_order(row)
-            gstin, _name, kind, number, when, place, supply, taxable, igst, cgst, sgst, cess, _total = cells
+            gstin, _name, kind, number, when, place, supply, *money = cells
+            amounts = Amounts(*(register_money(v, where) for v in money[:-1]))
+            totals.add(kind, money, amounts)
             lines.append(
                 SalesLine(
                     document_type=_member(kind, DOCUMENT_TYPES, "Document Type", where),
                     supply_type=_member(supply, SUPPLY_TYPES, "Supply Type", where),
                     date=parse_dmy(when, where),
-                    amounts=Amounts(*(register_money(v, where) for v in (taxable, igst, cgst, sgst, cess))),
+                    amounts=amounts,
                     document_id=document_id,
                     locator=f"line:{line}",
                     number=number.strip(),
@@ -110,4 +116,6 @@ def read_sales_register(raw: bytes, document_id: str) -> list[SalesLine]:
             )
     except (UnicodeDecodeError, csv.Error):
         raise UnreadableDocument("the file is not a well-formed UTF-8 CSV") from None
+    for i in totals.off((line.document_type, line.customer, line.compared_number) for line in lines):
+        lines[i] = replace(lines[i], total_off=True)
     return lines

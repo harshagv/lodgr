@@ -44,7 +44,8 @@ def sales(*rows: str) -> bytes:
 
 def line(supply: str, taxable: str, cgst: str = "0.00", igst: str = "0.00", **kw: str) -> str:
     kind, when = kw.get("kind", "Invoice"), kw.get("when", "05-09-2026")
-    return f"{A},ZZZ Buyer,{kind},S1,{when},29,{supply},{taxable},{igst},{cgst},{cgst},0.00,0.00"
+    total = sum(map(Decimal, (taxable, igst, cgst, cgst)))
+    return f"{A},ZZZ Buyer,{kind},S1,{when},29,{supply},{taxable},{igst},{cgst},{cgst},0.00,{total}"
 
 
 SALES = sales(
@@ -806,7 +807,9 @@ CREDIT_NOTE = SALES.replace(
     b"Invoice,S1,05-09-2026,29,Zero Rated", b"Credit Note,S1,05-09-2026,29,Zero Rated"
 )
 OTHER_SALES = stored("s2", "sales_register", sales(line("Taxable", "1.00")))
-OTHER_BOOKS = PURCHASES.replace(b"1000.00,0.00,90.00,90.00", b"100.00,0.00,9.00,9.00")
+OTHER_BOOKS = PURCHASES.replace(
+    b"1000.00,0.00,90.00,90.00,0.00,1180.00", b"100.00,0.00,9.00,9.00,0.00,118.00"
+)
 WITH_ISD = statement(isd=[{"ctin": A, "doclist": [{"docnum": "X1"}]}])
 
 

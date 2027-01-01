@@ -24,24 +24,27 @@ Table 3.1 is unknown and ``missing`` names those that do not. One register is su
 row's result (``Noted``), known or not, and :func:`compute` makes one note of it for all the rows that have it. What
 the draft's task says of a source (``Told``) comes the same way.
 
-**Red flags about files** (ISS-0114; app.returns.red_flags). Files that contradict each other are a flag of the gap they
-leave (``Gap.flags``), and :func:`compute` puts it on the first figure that is unknown for it. Files that cannot be read
-are only named here (``FormDraft.unread``): their flag is one for the whole return.
+**Red flags** (ISS-0114, ISS-0142; app.returns.red_flags). A table has one of a kind, on one of its figures
+(:func:`_flags`): for files that contradict each other (``Gap.do_not_fit``), on the first figure that is unknown for it; and
+for register lines whose Total is not the sum of the line, which the readers mark, on its first figure, whatever the
+table comes to. Files that cannot be read are only named here (``FormDraft.unread``): their flag is one for the whole return.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections import defaultdict
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from functools import cached_property
 from typing import Any
 
 from app.masking import mask_text
-from app.reconcile.gstr2b_documents import TAX_HEADS, UnreadableDocument
+from app.reconcile.gstr2b_documents import TAX_HEADS, TaxDocument, UnreadableDocument
 from app.reconcile.gstr2b_itc import (
     BY_HAND,
     WITHDRAWING,
+    Books,
     FilesDoNotFit,
     MatchUnknown,
     PeriodMatch,
@@ -50,12 +53,14 @@ from app.reconcile.gstr2b_itc import (
     eligible_pairs,
     itc_total,
     match_period,
+    month_of,
+    read_books,
     register_findings,
-    unreadable_documents,
+    unreadable_statements,
 )
 from app.returns.computation import DraftRequest, FormDraft
 from app.returns.content import DocumentLine, Figure, Flag, Note, NotedDocument, RuleRef, money
-from app.returns.red_flags import documents_do_not_fit
+from app.returns.red_flags import documents_do_not_fit, total_is_not_the_sum
 from app.returns.rules import missing_rule
 from app.returns.sales_register import SalesLine, read_sales_register
 from app.returns.sales_registers import (
@@ -85,9 +90,13 @@ AMOUNTS = ("taxable_value", *TAX_HEADS)
 # the eligible ITC of the GSTR-2B match.
 type RowComputes = type[schema.SalesRegisterRows] | type[schema.EligibleItc]
 
+TABLE_3_1 = "3.1"  # made of the sales registers
+TABLE_4A5 = "4(A)(5)"  # made of the purchase registers and GSTR-2B
+
 
 @dataclass(frozen=True)
 class Row:
+    table: str
     row: str
     label: str
     rule_id: str
@@ -98,6 +107,7 @@ class Row:
 # The rows this pass drafts, in the order their figures are listed (tests/m3_support.py item 6).
 ROWS: tuple[Row, ...] = (
     Row(
+        TABLE_3_1,
         "3.1(a)",
         "Outward taxable supplies (other than zero rated, nil rated and exempted)",
         "in.gst.gstr3b.table_3_1_a",
@@ -105,6 +115,7 @@ ROWS: tuple[Row, ...] = (
         schema.SalesRegisterRows,
     ),
     Row(
+        TABLE_3_1,
         "3.1(b)",
         "Outward taxable supplies (zero rated)",
         "in.gst.gstr3b.table_3_1_b",
@@ -112,6 +123,7 @@ ROWS: tuple[Row, ...] = (
         schema.SalesRegisterRows,
     ),
     Row(
+        TABLE_3_1,
         "3.1(c)",
         "Other outward supplies (nil rated, exempted)",
         "in.gst.gstr3b.table_3_1_c",
@@ -119,6 +131,7 @@ ROWS: tuple[Row, ...] = (
         schema.SalesRegisterRows,
     ),
     Row(
+        TABLE_3_1,
         "3.1(e)",
         "Non-GST outward supplies",
         "in.gst.gstr3b.table_3_1_e",
@@ -126,6 +139,7 @@ ROWS: tuple[Row, ...] = (
         schema.SalesRegisterRows,
     ),
     Row(
+        TABLE_4A5,
         "4(A)(5)",
         "ITC available: all other ITC",
         "in.gst.gstr3b.table_4_a_5",
@@ -197,13 +211,13 @@ class Told:
 @dataclass(frozen=True)
 class Gap:
     """Why a row cannot be computed: the ``missing`` entries, the uploads that are the reason, if any are, and the red
-    flags for it."""
+    flag for files that do not fit together, if it is that."""
 
     missing: tuple[str, ...]
     documents: tuple[str, ...] = ()
     notes: tuple[Noted, ...] = ()
     told: Told | None = None
-    flags: tuple[Flag, ...] = ()
+    do_not_fit: Flag | None = None
 
 
 @dataclass(frozen=True)
@@ -272,12 +286,36 @@ def sales_notes(found: CombinedRegisters, findings: Iterable[dict[str, Any]]) ->
 
 
 class Sources:
-    """The client's period data, each source read at most once and only when a row needs it. ``unread`` collects the
-    uploads that could not be read, all of them, though a source's ``missing`` names only the first."""
+    """The client's period data, each source read at most once. What there is to say of the files themselves is collected
+    while they are read: ``unread``, the uploads that could not be read, all of them, though a source's ``missing`` names
+    only the first; and the register lines whose Total is off (:meth:`off_totals`)."""
 
     def __init__(self, request: DraftRequest) -> None:
         self._request = request
         self.unread: list[str] = []
+        self._off_totals: dict[str, list[DocumentLine]] = {TABLE_3_1: [], TABLE_4A5: []}
+
+    def off_totals(self, table: str) -> list[DocumentLine]:
+        """The lines to tell of in the registers that ``table`` is made of. These are read for it if no row asked for them,
+        because no rule is in effect: somebody will enter the amounts by hand then, and from the same registers."""
+        _ = self.sales if table == TABLE_3_1 else self.books
+        return self._off_totals[table]
+
+    def _look_at_totals(self, table: str, register: Sequence[SalesLine] | Sequence[TaxDocument]) -> None:
+        """Collect the lines of one register whose Total is off: those dated in the period, and the last of the file, as
+        lines of the period may have been cut off behind it. None of a register with lines of one other month only: what
+        was cut off there was most likely of that month, and its return tells of it (ISS-0142)."""
+        r = self._request
+
+        def in_period(line: SalesLine | TaxDocument) -> bool:
+            return r.period_start <= line.date <= r.period_end
+
+        if any(map(in_period, register)) or len({month_of(line.date) for line in register}) > 1:
+            self._off_totals[table] += [
+                DocumentLine(document_id=line.document_id, locator=line.locator)
+                for line in register
+                if line.total_off and (in_period(line) or line is register[-1])
+            ]
 
     @cached_property
     def sales(self) -> Sales | Gap:
@@ -287,7 +325,8 @@ class Sources:
         r = self._request
         registers: list[list[SalesLine]] = []
         unread: list[str] = []
-        settled: set[str] = set()  # files that count once at most, however often they were uploaded
+        seen: set[str] = set()  # files that were read
+        settled: set[str] = set()  # those of them that count once at most, however often they were uploaded
         for doc in r.data.documents(r.client.id):
             if doc.doc_type != "sales_register" or doc.sha256 in settled:
                 continue
@@ -296,6 +335,9 @@ class Sources:
             except UnreadableDocument:
                 unread.append(doc.id)
                 continue
+            if doc.sha256 not in seen:
+                seen.add(doc.sha256)
+                self._look_at_totals(TABLE_3_1, lines)
             in_period = [line for line in lines if r.period_start <= line.date <= r.period_end]
             if in_period:
                 registers.append(in_period)
@@ -311,12 +353,21 @@ class Sources:
         told = Told(findings, sales_registers_remark(found))
         if found.concerned:
             named = tuple(registers[i][0].document_id for i in found.concerned)
-            flags = (documents_do_not_fit("sales_register", named),)
+            flag = documents_do_not_fit("sales_register", named)
             return Gap(
-                tuple(f"document:{document_id}" for document_id in named), named, told=told, flags=flags
+                tuple(f"document:{document_id}" for document_id in named), named, told=told, do_not_fit=flag
             )
         behind = tuple(registers[i][0].document_id for i in found.behind)
         return Sales(found.lines, behind, sales_notes(found, findings), told)
+
+    @cached_property
+    def books(self) -> Books:
+        """The client's purchase registers, for the ITC match."""
+        found = read_books(self._request.data, self._request.client.id)
+        self.unread += found.unread
+        for register in found.rows:
+            self._look_at_totals(TABLE_4A5, register)
+        return found
 
     @cached_property
     def itc_match(self) -> PeriodMatch | Gap:
@@ -325,15 +376,15 @@ class Sources:
         supplier's credit note is not matched (ISS-0104)."""
         r = self._request
         try:
-            found = match_period(r.data, r.client, r.period_start, r.period_end)
+            found = match_period(r.data, r.client, self.books, r.period_start, r.period_end)
         except MatchUnknown as unknown:
             named = named_documents(None, unknown.missing)
-            if named:  # files stopped it, perhaps before it came to others that cannot be read
-                self.unread += unreadable_documents(r.data, r.client, r.period_start, r.period_end)
-            flags: tuple[Flag, ...] = ()
+            if named:  # files stopped it, perhaps before it came to a GSTR-2B that cannot be read
+                self.unread += unreadable_statements(r.data, r.client, r.period_start, r.period_end)
+            flag = None
             if isinstance(unknown, FilesDoNotFit):
-                flags = (documents_do_not_fit(unknown.doc_type, unknown.named),)
-            return Gap(tuple(unknown.missing), tuple({*unknown.documents, *named}), flags=flags)
+                flag = documents_do_not_fit(unknown.doc_type, unknown.named)
+            return Gap(tuple(unknown.missing), tuple({*unknown.documents, *named}), do_not_fit=flag)
         return Gap(tuple(found.missing), found.documents, match_notes(found)) if found.missing else found
 
 
@@ -416,6 +467,18 @@ def _figures(row: Row, rules: tuple[RuleRef, ...], total: Total | None) -> list[
     return figures
 
 
+def _flags(
+    table: str, rows: Sequence[tuple[str, Total | Gap]], sources: Sources
+) -> Iterator[tuple[str, Flag]]:
+    """The red flags of ``table``, one of a kind, each with the figure it is on. ``rows``: the first figure of each of its
+    rows, and what the row came to."""
+    gaps = [(field, result) for field, result in rows if isinstance(result, Gap)]
+    do_not_fit = [(field, gap.do_not_fit) for field, gap in gaps if gap.do_not_fit is not None]
+    yield from do_not_fit[:1]
+    if off := sources.off_totals(table):
+        yield rows[0][0], total_is_not_the_sum(off)
+
+
 def compute(request: DraftRequest) -> FormDraft:
     """The GSTR-3B figures this pass drafts, for ``request``'s client and period, and the uploads behind each: those
     it was computed with, or why it is unknown."""
@@ -425,7 +488,7 @@ def compute(request: DraftRequest) -> FormDraft:
     behind: dict[str, tuple[str, ...]] = {}
     noted: dict[Noted, list[str]] = {}
     told: dict[Told, None] = {}  # each once, in the order of the rows
-    raised: dict[Flag, str] = {}  # each on one figure, by its field
+    tables: dict[str, list[tuple[str, Total | Gap]]] = defaultdict(list)  # as _flags takes them
     for row in ROWS:
         lookup = request.rule(row.rule_id)
         rule, ref = lookup.rule, lookup.ref
@@ -443,21 +506,21 @@ def compute(request: DraftRequest) -> FormDraft:
         if isinstance(result, Gap):
             drafted = _figures(row, rules, None)
             missing += result.missing
-            for flag in result.flags:
-                raised.setdefault(flag, drafted[0].field)
         else:
             drafted = _figures(row, rules, result)
+        tables[row.table].append((drafted[0].field, result))
         figures += drafted
         behind |= {figure.field: tuple(sorted(result.documents)) for figure in drafted}
         for note in result.notes:
             noted.setdefault(note, []).extend(figure.field for figure in drafted)
         if result.told is not None:
             told[result.told] = None
+    flags: dict[str, list[Flag]] = defaultdict(list)
+    for table, rows in tables.items():
+        for field, flag in _flags(table, rows, sources):
+            flags[field].append(flag)
     return FormDraft(
-        figures=tuple(
-            figure.flagged(*(flag for flag, field in raised.items() if field == figure.field))
-            for figure in figures
-        ),
+        figures=tuple(figure.flagged(*flags[figure.field]) for figure in figures),
         not_prepared=NOT_PREPARED,
         missing=tuple(dict.fromkeys(missing)),
         documents=tuple(sorted({document_id for ids in behind.values() for document_id in ids})),

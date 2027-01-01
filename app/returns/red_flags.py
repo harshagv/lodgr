@@ -1,5 +1,6 @@
-"""The red flags that a draft raises about files of the client (ISS-0114): one entry for each reason, with what it says. The
-contracts are tests/scenarios/test_documents_not_read.py and tests/scenarios/in/test_documents_that_do_not_fit_in.py.
+"""The red flags that a draft raises about files of the client (ISS-0114, ISS-0142): one function for each, with what it
+says. The contracts are tests/scenarios/test_documents_not_read.py, and in tests/scenarios/in/
+test_documents_that_do_not_fit_in.py and test_register_totals_in.py.
 
 Such a flag is about the return or one of its tables, not about the lines of one figure. It stands on one figure, known or
 not (``Figure.flagged``), so that an approver reads it once. Whoever raises it says on which: app.returns.drafting for the
@@ -50,6 +51,17 @@ def documents_do_not_fit(doc_type: DocType, documents: Sequence[str]) -> Flag:
     way_out = withdrawing(on_them) if on_them else _NOT_THE_PORTALS
     message = f"{len(documents)} {files} do not fit together, so {table} was left empty. {way_out} Then draft again."
     return _about_files(FlagCode.DOCUMENTS_DO_NOT_FIT, message, documents)
+
+
+def total_is_not_the_sum(lines: Sequence[DocumentLine]) -> Flag:
+    """``lines`` are of registers of one table, and the Total of each is not the sum of its amounts."""
+    message = (
+        f"{len(lines)} register line(s) have a Total that is not the sum of their amounts. Check that the file is whole: what "
+        "was cut off at its end is not in this return. If lines are missing or amounts are wrong, upload the right file and "
+        "draft again; if the two do not fit, Lodgr says how to replace the old one. Freight or a round-off in a Total look the "
+        "same. No Total is used for a figure."
+    )
+    return Flag(code=FlagCode.TOTAL_IS_NOT_THE_SUM, message=message, lineage=tuple(lines))
 
 
 def _about_files(code: FlagCode, message: str, documents: Sequence[str]) -> Flag:

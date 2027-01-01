@@ -378,7 +378,10 @@ its columns:
   type `Taxable`, `Zero Rated`, `Nil Rated`, `Exempted` or `Non-GST`. Every purchase needs a supplier GSTIN of 15 characters
   and a document number. If one line has anything else there, the whole file cannot be read: the figures that need it stay
   empty, and `missing` names the file, as does a red flag of the return (see "Red flags of a draft"). What is in
-  the other columns, `Total` among them, is not checked.
+  the other columns is not checked.
+- **`Total` is in no figure.** It is the sum of the line's amounts, or of all lines of the document, and may be rounded to a
+  whole rupee or left empty. A return has a red flag for the lines where it is anything else, because a file that was cut
+  short can look like that (see "Red flags of a draft").
 - **How to see that a file was not recognised.** In the list of the client's documents
   (`GET /api/clients/{client_id}/documents`) its `doc_type` is `unknown`. Nothing in it counts. A return that is drafted then
   has a red flag for it, also if there is another register for the month (see "Red flags of a draft"); a
@@ -558,25 +561,34 @@ them:
   "Results of an older computation"). It does not look for the months concerned: if a GSTR-3B was already filed
   for a month whose GSTR-2B has an invoice or note with `rev` "Y", check its ITC with the CA.
 
-**Red flags of a draft.** If a client has files that Lodgr could not read, or files that contradict each other, a
-draft has a red flag for them. The approver has to acknowledge it, so nobody approves the return without having been told that
-something is not in it. The flag changes nothing else: no amount, and not what `missing` says.
+**Red flags of a draft.** If a client has files that Lodgr could not read, files that contradict each other, or a register
+that may have been cut short, a draft has a red flag for them. The approver has to acknowledge it, so nobody approves the
+return without having been told that something may not be in it. The flag changes nothing else: no amount, and not what
+`missing` says.
 
 | Red flag | It is on | It names |
 |---|---|---|
 | `document_not_read` | the first figure of the return: `3.1(a).taxable_value` of a GSTR-3B, `G1` of a BAS | every file of the client that Lodgr does not recognise (`doc_type` `unknown`) or had not looked at yet, whatever it is about, because Lodgr cannot tell which return it belongs to; and every register and GSTR-2B that this draft had to read and could not |
 | `documents_do_not_fit` (GSTR-3B) | the first figure of a table that is empty for it: one for Table 3.1, one for Table 4(A)(5) | the sales registers, purchase registers or different GSTR-2Bs for one month that contradict each other, the same as `missing` |
+| `total_is_not_the_sum` (GSTR-3B) | the first figure of a table, known or not: one for Table 3.1 and its sales registers, one for Table 4(A)(5) and its purchase registers | the lines whose `Total` is not the sum of the line: those dated in the period, and the last line of the file |
 
-- **What the approver sees.** `flags` of the figure has the flag. Its `message` says how many files there are and what to do,
-  and its `lineage` has the `document_id` of each: open it with
-  `GET /api/clients/{client_id}/documents/{document_id}/content`. To approve, they name the figure in `acknowledged_flags`,
-  once for all of its flags. The export has the name of the flag, not the files.
+- **What the approver sees.** `flags` of the figure has the flag. Its `message` says how many files or lines there are and what
+  to do, and its `lineage` has the `document_id` of each and, for a line, where it is in the file (`line:3`; the header is
+  line 1): open the file with `GET /api/clients/{client_id}/documents/{document_id}/content`. To approve, they name the figure
+  in `acknowledged_flags`, once for all of its flags. The export has the name of the flag, not the files.
 - **What to do with a file that was not read.** Open it. If it belongs in the return, upload it in a form that Lodgr reads
   (see "What a purchase or sales register has to look like (India)"). Then have a partner or manager withdraw the one that
   cannot be read, and draft the return again. If it has nothing to do with a return, a letter for example, withdraw it too:
   until then every draft for this client has the flag. If Lodgr had only not looked at it yet, draft again.
 - **What to do with files that do not fit:** see "Several purchase registers for a month" and "Several sales registers for a
   month". Of two different GSTR-2Bs for one month, withdraw the one that is not the portal's.
+- **What to do about a `Total` that is not the sum.** If a file breaks off inside the last cell of a line, Lodgr can still read
+  it and sums the lines that are left; only that `Total` shows it. So open the file and see whether it is whole. If it is not,
+  or an amount is wrong, upload the right one, have a partner or manager withdraw the old one, and draft again; until then the
+  flag stays. Otherwise the reason is something else, such as freight, tax collected at source, a larger round-off or commas in
+  the number. What is only in the `Total` is in no figure. The flag is not there for a difference of up to 1.00, for the total
+  of a document on each of its lines, for `Total` left empty (but on the last line alone), or for a register with lines of one
+  other month only. A file that breaks off at the end of a line does not show it: compare the number of lines with the books.
 - **It stays until the next draft,** whatever is entered by hand, changed or cleared. So whoever approves amounts that were
   entered for a table still sees that the files for it contradict each other.
 - **Withdrawing a file that was not recognised** stops no return, because none used it. One that `missing` names is why a
@@ -585,8 +597,8 @@ something is not in it. The flag changes nothing else: no amount, and not what `
 - **If several registers or GSTR-2Bs cannot be read,** the flag names all of them, and `missing` the first for each table.
 - **Not flagged:** a file that Lodgr recognises and this return does not need, such as a bank statement; and an old upload, if
   Lodgr recognises the same file on another one. A reconciliation does not have these flags.
-- **Drafts from before this was added (January 2027)** have neither flag, GSTR-3B and BAS alike. Lodgr stops them until they
-  are redrafted (see "Results of an older computation").
+- **Drafts from before this was added (January 2027)** have none of these flags, GSTR-3B and BAS alike. Lodgr stops them until
+  they are redrafted (see "Results of an older computation").
 
 **Notes on a return.** `notes` of a return (`GET /api/returns/{return_id}`) says what whoever reviews or approves it should
 know of how its figures were made, though nothing is wrong. Today a GSTR-3B draft notes for Table 4(A)(5) that a

@@ -715,12 +715,25 @@ def _registers_disagree(
     )
 
 
-def _register_rows(
-    data: TenantReader, client_id: str, start: date, end: date
-) -> tuple[CombinedRegisters, list[TaxDocument]]:
-    """Rows dated in the period from every purchase register, each document once; and all rows of other months. Raises
-    :class:`MatchUnknown` when a register is unreadable (whatever its period) or registers disagree."""
-    documents: list[DocumentInfo] = []  # each different file, by first upload
+@dataclass(frozen=True)
+class Books:
+    """The client's purchase registers, each different file read once, by first upload: before anything is decided, so that
+    a draft can tell of all of them whatever the match comes to (ISS-0114, ISS-0142)."""
+
+    documents: list[DocumentInfo]
+    rows: list[list[TaxDocument]]  # of each of ``documents``, and none of one that cannot be read
+    uploads: list[tuple[str, int]]  # every upload, and which of ``documents`` it is
+    unreadable: dict[int, MatchUnknown]  # which of ``documents`` cannot be read, and what a match says then
+
+    @property
+    def unread(self) -> list[str]:
+        """Every upload that cannot be read."""
+        return [document_id for document_id, i in self.uploads if i in self.unreadable]
+
+
+def read_books(data: TenantReader, client_id: str) -> Books:
+    """Read every purchase register of the client, also after one that cannot be read."""
+    documents: list[DocumentInfo] = []
     index: dict[str, int] = {}
     uploads: list[tuple[str, int]] = []
     for doc in data.documents(client_id):
@@ -729,17 +742,27 @@ def _register_rows(
                 index[doc.sha256] = len(documents)
                 documents.append(doc)
             uploads.append((doc.id, index[doc.sha256]))
-    registers: list[list[TaxDocument]] = []
-    outside: list[TaxDocument] = []
-    for doc in documents:
-        with _readable(doc, "purchase register"):
-            rows = read_purchase_register(document_bytes(data, doc), doc.id)
-        registers.append([row for row in rows if start <= row.date <= end])
-        outside += [row for row in rows if not month_of(start) <= month_of(row.date) <= month_of(end)]
-    found = combine(registers)
+    rows: list[list[TaxDocument]] = [[] for _ in documents]
+    unreadable: dict[int, MatchUnknown] = {}
+    for i, doc in enumerate(documents):
+        try:
+            with _readable(doc, "purchase register"):
+                rows[i] = read_purchase_register(document_bytes(data, doc), doc.id)
+        except MatchUnknown as unknown:
+            unreadable[i] = unknown
+    return Books(documents, rows, uploads, unreadable)
+
+
+def _register_rows(books: Books, start: date, end: date) -> tuple[CombinedRegisters, list[TaxDocument]]:
+    """Rows dated in the period from every purchase register, each document once; and all rows of other months. Raises
+    :class:`MatchUnknown` when a register is unreadable (whatever its period) or registers disagree."""
+    for unknown in books.unreadable.values():
+        raise unknown
+    found = combine([[row for row in rows if start <= row.date <= end] for rows in books.rows])
     if not found.agreed:
-        raise _registers_disagree(found, documents, uploads)
-    return found, outside
+        raise _registers_disagree(found, books.documents, books.uploads)
+    first, last = month_of(start), month_of(end)
+    return found, [row for rows in books.rows for row in rows if not first <= month_of(row.date) <= last]
 
 
 @dataclass(frozen=True)
@@ -793,23 +816,22 @@ def _gstr2b_rows(data: TenantReader, client_id: str, gstin: str | None, start: d
     return Gstr2bRows(rows=rows, set_aside=set_aside, statements=taken, absent=absent, not_own=not_own)
 
 
-def unreadable_documents(data: TenantReader, client: ClientFacts, start: date, end: date) -> tuple[str, ...]:
-    """Every upload that a match of the period has to read and cannot, in upload order. :func:`match_period` stops at the
-    first of them, or before it at registers that do not fit; a return tells of them all (ISS-0114)."""
+def unreadable_statements(data: TenantReader, client: ClientFacts, start: date, end: date) -> list[str]:
+    """Every GSTR-2B that a match of the period has to read and cannot, in upload order. :func:`match_period` stops at the
+    first of them, or before it at registers; a return tells of them all (ISS-0114)."""
     gstin, wanted = own_gstin(client.registration_id), months(start, end)
     found = []
     for doc in data.documents(client.id):
+        if doc.doc_type != "gstr2b":
+            continue
         try:
-            if doc.doc_type == "purchase_register":
-                read_purchase_register(document_bytes(data, doc), doc.id)
-            elif doc.doc_type == "gstr2b":
-                statement = read_gstr2b(document_bytes(data, doc))
-                own = gstin is not None and statement.gstin == gstin
-                if own and (statement.year, statement.month) in wanted:
-                    gstr2b_documents(statement, doc.id)
+            statement = read_gstr2b(document_bytes(data, doc))
+            own = gstin is not None and statement.gstin == gstin
+            if own and (statement.year, statement.month) in wanted:
+                gstr2b_documents(statement, doc.id)
         except UnreadableDocument:
             found.append(doc.id)
-    return tuple(found)
+    return found
 
 
 @dataclass(frozen=True)
@@ -875,12 +897,14 @@ def _booked_elsewhere_note(count: int) -> str:
     )
 
 
-def match_period(data: TenantReader, client: ClientFacts, start: date, end: date) -> PeriodMatch:
-    """Read the client's purchase register rows and its own GSTR-2B documents for ``start``..``end``
-    through the firm-scoped ``data`` and match them. Raises :class:`MatchUnknown` when a side is
+def match_period(
+    data: TenantReader, client: ClientFacts, books: Books, start: date, end: date
+) -> PeriodMatch:
+    """Read the client's own GSTR-2B documents for ``start``..``end`` through the firm-scoped ``data`` and match them with
+    the rows of its purchase registers, ``books``. Raises :class:`MatchUnknown` when a side is
     absent or unreadable, the purchase registers disagree, or the client has no GSTIN on record. Shared
     by the Reconcile kind below and the GSTR-3B draft (Table 4(A)(5))."""
-    registers, outside = _register_rows(data, client.id, start, end)
+    registers, outside = _register_rows(books, start, end)
     gstin = own_gstin(client.registration_id)
     # Read the statements even without a GSTIN, so an unreadable one is still reported.
     found = _gstr2b_rows(data, client.id, gstin, start, end)
@@ -943,7 +967,7 @@ def _prepare(ctx: AgentContext, payload: ReconcileRequested) -> AgentResult:
     if client is None:
         raise MatchUnknown("This firm has no client with that id, so nothing was reconciled.", ["client"])
     first, last = payload.period_start, payload.period_end
-    found = match_period(ctx.data, client, first, last)
+    found = match_period(ctx.data, client, read_books(ctx.data, client.id), first, last)
     register, gstr2b, pairs = found.register, found.gstr2b, found.pairs
     not_matched = [n.view() for n in found.not_matched]
     set_aside_numbers = {n.document.compared_number for n in found.not_matched}

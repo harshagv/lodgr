@@ -6,7 +6,8 @@ field; anything that does not have the expected shape raises :class:`UnreadableD
 message names a line or a JSON Pointer but never quotes the document, so the caller can report
 "unknown" without guessing a value. Free text (supplier and trade names, place of supply, the
 register's ``Total``) is never read into a figure, so text a client or supplier wrote cannot change
-the match. Money is ``Decimal`` from the exact text of the document, never a float.
+the match. Of a ``Total`` a row only says whether it is the sum of the row (``total_off``, ISS-0142).
+Money is ``Decimal`` from the exact text of the document, never a float.
 
 Layouts: tests/golden/in-reco-2026q2/README.md and tests/m2_support.py item 4. The GSTR-2B field
 names there are not yet verified against an official GSTN schema (ISS-0011 notes), so only the sections
@@ -30,13 +31,14 @@ import io
 import json
 import re
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Any, Literal
 
 from app.document_formats import PURCHASE_REGISTER_HEADER, cells_in_order
 from app.documents import MAX_DOCUMENT_BYTES
+from app.reconcile.register_totals import Totals
 from app.reconcile.shared import CENT, Lineage, document_ref, line_locator, read_amount, to_cents
 from app.storable import unfit, unsendable
 
@@ -133,6 +135,7 @@ class TaxDocument(Numbered):
     document_id: str
     locator: str  # ``line:<n>`` or an RFC 6901 JSON Pointer
     itc_available: bool = True  # GSTR-2B ``itcavl``; always True for a register row
+    total_off: bool = field(default=False, compare=False)  # whether its Total is not the sum of its amounts
 
     @property
     def sign(self) -> int:
@@ -213,6 +216,7 @@ def read_purchase_register(raw: bytes, document_id: str) -> list[TaxDocument]:
         if in_order is None:
             raise UnreadableDocument("line 1: not the purchase register header")
         rows: list[TaxDocument] = []
+        totals = Totals()
         end = reader.line_num
         for row in reader:
             line, end = end + 1, reader.line_num
@@ -222,23 +226,26 @@ def read_purchase_register(raw: bytes, document_id: str) -> list[TaxDocument]:
             if len(row) != len(PURCHASE_REGISTER_HEADER):
                 raise UnreadableDocument(f"{where}: wrong number of columns")
             cells = in_order(row)
-            gstin, _name, kind, number, when, _pos, taxable, igst, cgst, sgst, cess, _total = cells
+            gstin, _name, kind, number, when, _pos, *money = cells
             if kind.strip() not in REGISTER_TYPES:
                 raise UnreadableDocument(f"{where}: Document Type is not Invoice, Credit Note or Debit Note")
-            money = [register_money(v, where) for v in (taxable, igst, cgst, sgst, cess)]
+            amounts = Amounts(*(register_money(v, where) for v in money[:-1]))
+            totals.add(kind, money, amounts)
             rows.append(
                 TaxDocument(
                     gstin=_gstin(gstin, where),
                     number=_number(number, where),
                     document_type=REGISTER_TYPES[kind.strip()],
                     date=parse_dmy(when, where),
-                    amounts=Amounts(*money),
+                    amounts=amounts,
                     document_id=document_id,
                     locator=line_locator(line),
                 )
             )
     except (UnicodeDecodeError, csv.Error):
         raise UnreadableDocument("the file is not a well-formed UTF-8 CSV") from None
+    for i in totals.off((row.document_type, row.gstin, row.compared_number) for row in rows):
+        rows[i] = replace(rows[i], total_off=True)
     return rows
 
 
