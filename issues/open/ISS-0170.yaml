@@ -1,0 +1,30 @@
+id: ISS-0170
+title: 'Sales register: a second layout with the rate, reverse charge, HSN code, unit and quantity, and places written as 29-Karnataka, once the new form of the GSTR-1 is notified'
+kind: feature
+milestone: M3
+failing_tests:
+- tests/scenarios/in/test_gstr1_second_layout_in.py::test_the_second_layout_fills_the_tables_that_need_more_columns
+expected: |
+  Beside today's 13 columns a sales register may have the rate, reverse charge, HSN code, unit and quantity, and "29-Karnataka" is read as the place 29. Then a GSTR-1 can have Table 4B (reverse charge), Table 12 (HSN), rates that Lodgr cannot tell
+  from the tax (tobacco taxed on its retail price), and the rate of an export without tax. Today's layout stays valid for both returns.
+actual: |
+  These tables are named as not prepared, such lines leave their table empty, and "29-Karnataka" is no State code (line.place_of_supply). The firm enters them on the portal.
+suspected_root_cause: |
+  One header only: SALES_REGISTER_HEADER in app/document_formats.py, read by app/returns/sales_register.py.
+related:
+- ISS-0038
+- ISS-0164
+- ISS-0167
+- ISS-0169
+severity: low
+needs_human: true
+claimed_by: null
+attempts: []
+notes: |
+  DECIDED BY THE USER (2027-01-02), the fourth of seven points: "Extra columns (rate, reverse charge, HSN, unit, quantity, "29-Karnataka") come later, once the new form is official." Asked "Accept the twelve GSTR-1 rules and the seven points, with
+  200 registers as the limit?", they answered: "Yes, accept all".
+  SEVERITY low: nothing wrong is given out. The tables are named with their reason and never 0.00.
+
+  WAITS FOR the notification of the new form, planned for the returns from April 2027 on (sources: packs/README.md, "GSTR-1 and GSTR-3B from April 2027"). CBIC's draft has more columns still: whether goods or services were sold, and for a credit or
+  debit note the table that it belongs to. To write the layout before would mean to write it twice.
+  WHAT FOLLOWS when it comes: Team 1 reads the notification, writes the layout, the rules from that month on and golden data, and the user sees them before a merge, as figures depend on them. The id above is NOT YET WRITTEN.

@@ -155,3 +155,4 @@ notes: |
     register does the same.
   TWO MORE POINTS FOR THE CA, from the contract of ISS-0105 (README of golden in-gstr3b-2026-09, "Several sales registers for one month"): 1. one invoice number beside one customer's GSTIN is one supply and
   counts once (rule 46(b) of the CGST Rules); 2. nil-rated and exempt supplies may be compared as one, as both are in 3.1(c).
+  TEAM 1 (2027-01-02): FLAG_CODES expects GSTR-3B 9 with this flag now, not 8: 8 is the limit of 200 sales registers (ISS-0166), which is built before it.

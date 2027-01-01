@@ -1,0 +1,86 @@
+id: ISS-0164
+title: 'GSTR-1: the return of a client who files monthly is drafted from the sales registers, with a row for each document and rate'
+kind: feature
+milestone: M3
+failing_tests:
+- tests/scenarios/in/test_gstr1_draft_in.py::test_the_golden_register_fills_every_table
+- tests/scenarios/in/test_gstr1_draft_in.py::test_credit_and_debit_notes_are_listed
+- tests/scenarios/in/test_gstr1_draft_in.py::test_the_order_of_the_lines_changes_nothing
+- tests/scenarios/in/test_gstr1_draft_in.py::test_who_the_customer_is
+- tests/scenarios/in/test_gstr1_draft_in.py::test_the_limit_of_table_5
+- tests/scenarios/in/test_gstr1_draft_in.py::test_an_invoice_with_several_lines
+- tests/scenarios/in/test_gstr1_draft_in.py::test_sales_without_tax_in_table_8
+- tests/scenarios/in/test_gstr1_draft_in.py::test_zero_rated_sales
+- tests/scenarios/in/test_gstr1_draft_in.py::test_the_place_of_supply_is_a_state
+- tests/scenarios/in/test_gstr1_draft_in.py::test_the_tax_fits_the_place
+- tests/scenarios/in/test_gstr1_draft_in.py::test_the_rate_of_a_line
+- tests/scenarios/in/test_gstr1_draft_in.py::test_every_other_rate_is_ten_times_as_far
+- tests/scenarios/in/test_gstr1_draft_in.py::test_the_number_of_a_document
+- tests/scenarios/in/test_gstr1_draft_in.py::test_twelve_digits_that_begin_with_the_year
+- tests/scenarios/in/test_gstr1_draft_in.py::test_notes_that_stay_open
+- tests/scenarios/in/test_gstr1_draft_in.py::test_everything_that_is_wrong_is_named_at_once
+- tests/scenarios/in/test_gstr1_draft_in.py::test_lines_that_are_in_no_table
+- tests/scenarios/in/test_gstr1_draft_in.py::test_what_the_draft_notes
+- tests/scenarios/in/test_gstr1_draft_in.py::test_who_gets_a_draft
+- tests/scenarios/in/test_gstr1_draft_in.py::test_a_client_without_a_gstin
+- tests/scenarios/in/test_gstr1_draft_in.py::test_several_registers
+- tests/scenarios/in/test_gstr1_draft_in.py::test_more_than_two_hundred_registers
+- tests/scenarios/in/test_gstr1_draft_in.py::test_gstr1_says_the_same_as_gstr3b
+- tests/scenarios/in/test_gstr1_draft_in.py::test_a_withdrawn_register
+- tests/scenarios/in/test_gstr1_draft_in.py::test_another_preparer_drafts_the_same_version
+- tests/scenarios/in/test_gstr1_sign_off_in.py::test_from_the_draft_to_the_export_with_four_eyes
+- tests/scenarios/in/test_gstr1_sign_off_in.py::test_nothing_is_entered_by_hand
+- tests/scenarios/in/test_gstr1_sign_off_in.py::test_an_empty_table_stops_the_return_until_the_register_is_corrected
+- tests/scenarios/in/test_gstr1_sign_off_in.py::test_a_corrected_customer_is_another_version
+- tests/scenarios/in/test_gstr1_sign_off_in.py::test_an_approved_return_whose_register_is_withdrawn
+- tests/scenarios/in/test_gstr1_flags_in.py::test_a_file_that_could_not_be_read_is_a_red_flag
+- tests/scenarios/in/test_gstr1_flags_in.py::test_files_that_came_after_the_draft_are_listed
+- tests/canaries/test_gstr1_rows.py::test_an_identifier_as_a_document_number
+- tests/canaries/test_gstr1_rows.py::test_an_identifier_in_any_other_cell
+- tests/canaries/test_gstr1_rows.py::test_another_firm_never_reads_a_row
+- tests/canaries/test_gstr1_rows.py::test_an_instruction_in_a_cell_does_nothing
+- tests/scenarios/in/test_gstr1_made_up_firms_in.py::test_every_sale_is_in_one_row_whatever_the_order
+- tests/rules/test_computation_rules.py::test_gstr1_drafts_read_the_limit_and_the_rates_from_the_rule_version
+- tests/scenarios/in/test_forms_from_april_2027_in.py::test_a_gstr1_has_figures_up_to_march_2027
+expected: |
+  return.draft_requested for a GSTR-1 and a whole month of a client who files monthly gives a return with 34 totals (Tables 4A, 5, 6A, 6B, 7A, 7B, 8 and 9B) and content.rows, each row with the lines of the register behind it, in agreement with
+  Table 3.1 of the GSTR-3B. A line whose table is not clear leaves every table empty that it may belong to, and missing names it. Nothing is entered by hand. Dry run, approval, JSON and CSV as for every form, with the rows. Contract: the
+  docstrings of tests/scenarios/in/test_gstr1_draft_in.py (items 1 to 10, and of 11 all but the red flags, which are ISS-0165) and test_gstr1_sign_off_in.py. Rules: packs/in/gst/gstr1_tables/. Golden: in-gstr1-2026-09.
+actual: |
+  "Drafting GSTR-1 (in) is not supported yet. Nothing was drafted." A firm types the whole return into the portal, and since July 2025 the portal fills Table 3.1 of the GSTR-3B from it.
+suspected_root_cause: |
+  Not built: COMPUTATIONS in app/returns/drafting.py has no such form, and the content of a return (app/returns/content.py) has figures and no rows.
+related:
+- ISS-0038
+- ISS-0105
+- ISS-0126
+- ISS-0143
+- ISS-0161
+- ISS-0165
+- ISS-0166
+- ISS-0167
+- ISS-0168
+- ISS-0169
+- ISS-0170
+severity: medium
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  DECIDED BY THE USER (2027-01-02). They were shown twelve rules in short, a worked example and seven points with their cost, were asked "Accept the twelve GSTR-1 rules and the seven points, with 200 registers as the limit?", and answered: "Yes,
+  accept all". The seven points are in the docstring of test_gstr1_draft_in.py; what it says in more detail than they were shown is Team 1's.
+  OPEN, for a CA (items 5 and 8): whether a note to a consumer belongs into Table 7 or 9B, and whether a rounded total counts at 1,00,000.00. The contract says what Lodgr does until somebody answers.
+  ISS-0038 does not stand in the way: Table 9B lists the notes, and a line whose tax does not fit its place is named. When notes count in 3.1 of the GSTR-3B, item 10 (the two returns agree) gets them too: ask Team 1.
+  SEVERITY medium: nothing wrong is given out today, as nothing is drafted. Built wrongly it would be high: a wrong tax figure, or a customer without the credit.
+
+  ROUTE: a fixer, AFTER ISS-0166 (a case has 200 registers) and ISS-0168 (the canary looks at the details of the draft's task). Then ISS-0165; do not release one without the other. The largest piece. Two commits make it easier to review: rows,
+  versions, dry run and export with the golden register first, then what is wrong with a line.
+  FILES: a new module in app/returns/ for the computation; app/returns/drafting.py, computation.py, content.py (rows), export.py, workflow.py (409 for PATCH, report.rows), later_documents.py (READ_FOR: without an entry every GET of such a return is a
+  KeyError); app/agents/returns_prep.py (not_implemented for a quarter); app/computations.py (GSTR-1: 1); gstr3b.py and sales_registers.py where a text says "Table 3.1"; README.md; unit/. Not side by side with anything else in these.
+  FOR THE FIXER
+  - Take the sales from Sources.sales (app/returns/gstr3b.py), not by a second way to put registers together. made_from is what Registers.view() gives.
+  - content.rows only in a GSTR-1: another key in a GSTR-3B or a BAS changes its versions.
+  - A GSTR-1 and a GSTR-3B share the reading of the registers: a fix there raises both numbers in REVISIONS from now on. Say so beside them.
+  - The limit of Table 5 and the rates come from the version of the rule that is in effect, never from the code.
+  - Two unit tests change: unit/test_returns.py:360 takes GSTR-1 as its form that is not supported (24Q would do), and unit/test_reconcile_gstr2b_itc.py:1109 lists every function that reads a number as it is written.
+  - Size, on a throwaway build: 5,000 lines take 0.4 s and 1.6 MB of content, 20,000 lines 2.1 s and 6.4 MB.

@@ -1,0 +1,33 @@
+id: ISS-0167
+title: 'GSTR-1 and GSTR-3B from April 2027 on have no figures until the new forms are in the rules, and the draft has to say so'
+kind: feature
+milestone: M3
+failing_tests:
+- tests/scenarios/in/test_forms_from_april_2027_in.py::test_a_gstr3b_without_rules_says_so
+- tests/scenarios/in/test_forms_from_april_2027_in.py::test_a_gstr1_without_rules_says_so
+expected: |
+  The summary of the draft's task says in one sentence that Lodgr has the rules for this form only up to March 2027 (for a period before the first one: only from April 2026 on), so no figure was worked out, and that the return is made on the
+  GST portal. It does not tell to upload, correct or withdraw a file, as that changes nothing. Item 3 of the contract in tests/scenarios/in/test_forms_from_april_2027_in.py.
+actual: |
+  The rules of both forms end with March 2027, so April has no figure. But all that the summary says is "Drafted GSTR-3B for 2027-04-01/2027-04-30: 24 figures (24 unknown); 15 rows not prepared in this pass." The reason is in
+  missing (rule.in.gst.gstr3b.table_3_1_a and four more) and in the red flags: "no rule is in effect for the period".
+suspected_root_cause: |
+  Not built: no draft says why no rule is in effect. What a rule is missing for is known in app/returns/rules.py (lookup_rule) and not passed on.
+related:
+- ISS-0025
+- ISS-0144
+- ISS-0164
+severity: medium
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  DECIDED BY THE USER (2027-01-02), the sixth of seven points: "From the April 2027 return on there is no GSTR-1 or GSTR-3B draft until the new forms are in the rules." Asked "Accept the twelve GSTR-1 rules and the seven points, with 200 registers
+  as the limit?", they answered: "Yes, accept all".
+  SEVERITY medium: no wrong figure is given out, but a firm looks for a mistake in its files where there is none. It matters from 1 May 2027 on.
+
+  WHAT IS DONE: the 13 table rules in packs/in/gst/gstr1_tables/ and gstr3b_tables/ have effective_to 2027-03-31. The due dates go on. Sources: packs/README.md, "GSTR-1 and GSTR-3B from April 2027". When the new forms are notified, Team 1 writes
+  new versions of these rules; if it is for another month, the last day changes too.
+  ROUTE: a fixer. The first case can be built at once, the second needs ISS-0164.
+  FILES: app/returns/drafting.py (one place for every form; the month is that of the versions which missing names), app/returns/red_flags.py (:48, "no rule is in effect for the period"), README.md (:658 tells to enter the amounts by hand if no rule
+  is in effect: wrong for a form that has changed), unit/. A BAS has the same gap before its first rule (July 2026); nobody has ruled on it, and the same sentence would do.

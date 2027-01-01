@@ -1,0 +1,36 @@
+id: ISS-0168
+title: 'A PAN, Aadhaar number, TFN or bank account number that stands in a file as the number of a document is shown unmasked in the details of a task'
+kind: bug
+milestone: M3
+failing_tests:
+- tests/canaries/test_task_details.py::test_an_identifier_as_a_document_number_in_a_match
+- tests/canaries/test_task_details.py::test_an_identifier_on_registers_that_do_not_fit
+- tests/canaries/test_task_details.py::test_an_identifier_written_differently_on_two_sales_registers
+expected: |
+  Such a number is masked in result.data of a task as in its summary and missing, and in the database too; what stands beside it stays ("••••••234Q/01"). Nothing else of the result changes: documents are compared by what the files say, and an
+  amount is never masked. The line in lineage leads to the document. Contract: tests/canaries/test_task_details.py.
+actual: |
+  A purchase register and a GSTR-2B with the invoice ZZZPK1234Q: data.matched[].document_number is "ZZZPK1234Q". The same for an Aadhaar number, a TFN and "A/C-001234567890" in mismatches, not_matched and register_findings of the match, and in
+  register_findings of a GSTR-3B's draft.
+suspected_root_cause: |
+  complete() in app/queue.py masks summary and missing and leaves data as it is, which was open until 2027-01-02 (ISS-0007). The numbers go into it in app/reconcile/gstr2b_itc.py and app/returns/sales_registers.py.
+related:
+- ISS-0007
+- ISS-0094
+- ISS-0105
+- ISS-0149
+- ISS-0164
+severity: medium
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  DECIDED BY THE USER (2027-01-02), the fifth of seven points: "Identity numbers used as invoice numbers are also hidden in the details of a task." Asked "Accept the twelve GSTR-1 rules and the seven points, with 200 registers as the limit?",
+  they answered: "Yes, accept all".
+  SEVERITY medium, not high: whoever can read the task can open the file with the number. Logs, the audit log, returns and exports do not have it.
+
+  ROUTE: a fixer, BEFORE ISS-0164: the canary of the GSTR-1 looks at the details as well.
+  FILES: app/reconcile/gstr2b_itc.py, where a number is put into a result: entry(), NotMatched.view(), WrittenDifferently.view(), _booked_elsewhere_view(), _registers_disagree(), and what ISS-0149 adds;
+  app/returns/sales_registers.py, _shown(): mask first, then cut to 64 characters; app/queue.py, the docstring of complete(); unit/ (test_late_invoice.py:294 expects a PAN as it is in the result of a match: masked from now on).
+  NOT THIS WAY: mask_data() over all of data takes 876543210.00 for a TFN. Masking where the files are read makes two documents one if they end alike.
+  REVISIONS stay as they are: no figure changes. Results from before keep what they have.

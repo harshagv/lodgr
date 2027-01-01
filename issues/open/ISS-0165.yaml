@@ -1,0 +1,34 @@
+id: ISS-0165
+title: 'GSTR-1: files that were not read or do not fit together, totals that are not the sum and dates that look wrong are red flags on it, as on the GSTR-3B of the month'
+kind: feature
+milestone: M3
+failing_tests:
+- tests/scenarios/in/test_gstr1_flags_in.py::test_sales_registers_that_left_the_return_empty_are_a_red_flag
+- tests/scenarios/in/test_gstr1_flags_in.py::test_a_total_that_is_not_the_sum_is_a_red_flag
+- tests/scenarios/in/test_gstr1_flags_in.py::test_dates_that_look_wrong_are_a_red_flag
+- tests/scenarios/in/test_gstr1_flags_in.py::test_a_return_from_before_the_flags_is_an_older_one
+expected: |
+  document_not_read, documents_do_not_fit, total_is_not_the_sum and dates_look_wrong stand once on a GSTR-1, on 4A.taxable_value, known or not, and say what the GSTR-3B of the month says of the sales registers. Purchase registers and GSTR-2Bs are in none
+  of them, and no flag says that somebody has to enter figures. Contract: item 11 of tests/scenarios/in/test_gstr1_draft_in.py and the cases in test_gstr1_flags_in.py.
+actual: |
+  With ISS-0164 alone there is none of these flags, where the GSTR-3B of the same month has them. Two registers that contradict each other leave every table empty, and only missing names them. A line with a Total of 241.00 for amounts of 236.00,
+  which may be a file that broke off, and a register whose dates went through a spreadsheet, so that sales are in another month, are mentioned nowhere. (A file of no known kind has its flag already, as every form has it.)
+suspected_root_cause: |
+  The flags are built for the GSTR-3B, by table (_flags() in app/returns/gstr3b.py), and for the BAS.
+related:
+- ISS-0086
+- ISS-0114
+- ISS-0142
+- ISS-0144
+- ISS-0145
+- ISS-0164
+severity: medium
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  DECIDED BY THE USER (2027-01-02), as one of the twelve rules of ISS-0164: a GSTR-1 has the red flags that they accepted for the GSTR-3B on 2027-01-01.
+  SEVERITY medium: an approver does not see that sales may be missing. DO NOT RELEASE the GSTR-1 without it.
+
+  ROUTE: a fixer, the same as for ISS-0164 and right after it, in a commit of its own. GSTR-1 becomes 2 in REVISIONS (app/computations.py): a new red flag raises the number (ISS-0086).
+  FILES: the module of the GSTR-1, app/returns/drafting.py, app/computations.py, README.md ("Red flags of a draft"), unit/. Use what is there: Sources.off_totals(), wrong_dates() and unread, documents_do_not_fit() in app/returns/red_flags.py.

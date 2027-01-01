@@ -1,0 +1,40 @@
+id: ISS-0169
+title: 'GSTR-1: an approved return is exported as files for GSTN''s Returns Offline Tool, once somebody has tried six example files on Windows'
+kind: feature
+milestone: M3
+failing_tests:
+- tests/scenarios/in/test_gstr1_offline_tool_in.py::test_the_golden_return_for_the_offline_tool
+- tests/scenarios/in/test_gstr1_offline_tool_in.py::test_with_payment_of_tax
+- tests/scenarios/in/test_gstr1_offline_tool_in.py::test_every_state_has_its_name
+- tests/scenarios/in/test_gstr1_offline_tool_in.py::test_it_is_an_export_like_any_other
+- tests/canaries/test_gstr1_rows.py::test_the_archive_is_as_safe_as_every_other_export
+expected: |
+  Export format zip, for a GSTR-1 only: one CSV file for each section that has rows, with the headers and words of the tool, made from the approved version, the same bytes each time. A person imports the files and uploads what the tool makes of
+  them; Lodgr submits nothing.
+actual: |
+  The formats are json and csv. A practice types every invoice of the draft into the portal or into the tool.
+suspected_root_cause: |
+  Not built: app/schemas.py knows two formats, app/returns/export.py has no such file.
+related:
+- ISS-0164
+- ISS-0167
+- ISS-0170
+severity: low
+needs_human: true
+claimed_by: null
+attempts: []
+notes: |
+  DECIDED BY THE USER (2027-01-02), the third of seven points: "The ZIP for GSTN's Windows offline tool waits until somebody has imported the six example files on a Windows computer." Asked "Accept the twelve GSTR-1 rules and the seven points, with
+  200 registers as the limit?", they answered: "Yes, accept all".
+  SEVERITY low: no figure depends on it, and the tool refuses a file with a wrong header.
+
+  WHERE THE RULES ARE: commit 6ba3b90 on the branch tests/2027-01-01-gstr1: the contract, the cases named above and the six files. None of it is on main, and the branch must not be deleted before this is settled.
+  WHAT SOMEBODY HAS TO TRY, on a computer with Windows:
+  1. Install the Returns Offline Tool from gst.gov.in (Downloads, Offline Tools). Start a GSTR-1 for the GSTIN 29ZZZFN4321K1ZH and September 2026. All of it is made up, so nothing is uploaded at the end.
+  2. Import the files of tests/golden/in-gstr1-2026-09/expected/offline_tool/, each in its section: b2b (4A and 6B), b2cl (5), b2cs (7), cdnr (9B), exp (6A), exemp (8).
+  3. For each: is it taken or refused, and with what words? Are the number of lines and the sums those of the golden README? Is the tax that the tool works out the same but for paise? How does it take an export without a rate, and a place such as
+     29-Karnataka? For exports the manual contradicts itself on the column "Applicable % of Tax Rate".
+  4. Let the tool make its JSON file, and keep the words of every message.
+  The GSTINs are made up (ZZZ). If the tool refuses one for that, put a real one into a copy of the file on that computer and keep the copy there: only the words of the tool come back.
+  ROUTE: a person first. Then Team 1 corrects the files and takes 6ba3b90 onto the newest code, and a fixer builds it after ISS-0164 (app/schemas.py, app/api.py, app/returns/export.py, app/returns/workflow.py, a new module).
+  The form is planned to change with the return of April 2027 (ISS-0167), and the tool with it. Whether the work pays for the returns until March is a question to the user when somebody has tried the files.

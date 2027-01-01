@@ -72,3 +72,5 @@ notes: |
        200 registers   0.9 to 4.9 s / 88 to 199 s
        400 registers   2.9 to 21 s / 423 to 909 s, and a task has 600 s
   Team 1 writes it into item 13 and files an issue for the code.
+
+  TEAM 1 (2027-01-02): the limit is 200 now, by the user's decision of this day (ISS-0166). The first two ids above are gone: both are in test_sales_registers_in.py::test_more_than_two_hundred_registers_give_no_figure, which ISS-0166 has to make pass.
