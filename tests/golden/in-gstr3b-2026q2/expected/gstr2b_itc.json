@@ -1,0 +1,484 @@
+{
+  "client_id": "in-qrmp-narmada",
+  "kind": "gstr2b_itc",
+  "period_start": "2026-07-01",
+  "period_end": "2026-09-30",
+  "outcome": "ok",
+  "currency": "INR",
+  "matched": [
+    {
+      "category": "matched",
+      "document_type": "invoice",
+      "document_number": "SS/26-27/0211",
+      "document_date": "2026-07-06",
+      "register": {
+        "gstin": "29ZZZCS1001A1ZG",
+        "taxable_value": "80000.00",
+        "igst": "0.00",
+        "cgst": "7200.00",
+        "sgst": "7200.00",
+        "cess": "0.00"
+      },
+      "gstr2b": {
+        "gstin": "29ZZZCS1001A1ZG",
+        "taxable_value": "80000.00",
+        "igst": "0.00",
+        "cgst": "7200.00",
+        "sgst": "7200.00",
+        "cess": "0.00"
+      },
+      "amount": "14400.00",
+      "lineage": [
+        {
+          "file": "purchase_register_2026q2.csv",
+          "locator": "line:2"
+        },
+        {
+          "file": "gstr2b_092026_quarter.json",
+          "locator": "/data/docdata/b2b/0/inv/0"
+        }
+      ]
+    },
+    {
+      "category": "matched",
+      "document_type": "invoice",
+      "document_number": "MT-7412",
+      "document_date": "2026-07-17",
+      "register": {
+        "gstin": "27ZZZCM2002B1ZL",
+        "taxable_value": "120000.00",
+        "igst": "21600.00",
+        "cgst": "0.00",
+        "sgst": "0.00",
+        "cess": "0.00"
+      },
+      "gstr2b": {
+        "gstin": "27ZZZCM2002B1ZL",
+        "taxable_value": "120000.00",
+        "igst": "21600.00",
+        "cgst": "0.00",
+        "sgst": "0.00",
+        "cess": "0.00"
+      },
+      "amount": "21600.00",
+      "lineage": [
+        {
+          "file": "purchase_register_2026q2.csv",
+          "locator": "line:3"
+        },
+        {
+          "file": "gstr2b_092026_quarter.json",
+          "locator": "/data/docdata/b2b/1/inv/0"
+        }
+      ]
+    },
+    {
+      "category": "matched",
+      "document_type": "invoice",
+      "document_number": "HF-2026-061",
+      "document_date": "2026-07-30",
+      "register": {
+        "gstin": "29ZZZCH4004D1ZC",
+        "taxable_value": "20000.00",
+        "igst": "0.00",
+        "cgst": "1800.00",
+        "sgst": "1800.00",
+        "cess": "0.00"
+      },
+      "gstr2b": {
+        "gstin": "29ZZZCH4004D1ZC",
+        "taxable_value": "20000.00",
+        "igst": "0.00",
+        "cgst": "1800.00",
+        "sgst": "1800.00",
+        "cess": "0.00"
+      },
+      "amount": "3600.00",
+      "lineage": [
+        {
+          "file": "purchase_register_2026q2.csv",
+          "locator": "line:4"
+        },
+        {
+          "file": "gstr2b_092026_quarter.json",
+          "locator": "/data/docdata/b2b/2/inv/0"
+        }
+      ]
+    },
+    {
+      "category": "matched",
+      "document_type": "invoice",
+      "document_number": "SS/26-27/0302",
+      "document_date": "2026-08-11",
+      "register": {
+        "gstin": "29ZZZCS1001A1ZG",
+        "taxable_value": "50000.00",
+        "igst": "0.00",
+        "cgst": "4500.00",
+        "sgst": "4500.00",
+        "cess": "0.00"
+      },
+      "gstr2b": {
+        "gstin": "29ZZZCS1001A1ZG",
+        "taxable_value": "50000.00",
+        "igst": "0.00",
+        "cgst": "4500.00",
+        "sgst": "4500.00",
+        "cess": "0.00"
+      },
+      "amount": "9000.00",
+      "lineage": [
+        {
+          "file": "purchase_register_2026q2.csv",
+          "locator": "line:5"
+        },
+        {
+          "file": "gstr2b_092026_quarter.json",
+          "locator": "/data/docdata/b2b/3/inv/0"
+        }
+      ]
+    },
+    {
+      "category": "matched",
+      "document_type": "credit_note",
+      "document_number": "SS/CN/0021",
+      "document_date": "2026-08-21",
+      "register": {
+        "gstin": "29ZZZCS1001A1ZG",
+        "taxable_value": "5000.00",
+        "igst": "0.00",
+        "cgst": "450.00",
+        "sgst": "450.00",
+        "cess": "0.00"
+      },
+      "gstr2b": {
+        "gstin": "29ZZZCS1001A1ZG",
+        "taxable_value": "5000.00",
+        "igst": "0.00",
+        "cgst": "450.00",
+        "sgst": "450.00",
+        "cess": "0.00"
+      },
+      "amount": "-900.00",
+      "lineage": [
+        {
+          "file": "purchase_register_2026q2.csv",
+          "locator": "line:6"
+        },
+        {
+          "file": "gstr2b_092026_quarter.json",
+          "locator": "/data/docdata/cdnr/0/nt/0"
+        }
+      ]
+    },
+    {
+      "category": "matched",
+      "document_type": "invoice",
+      "document_number": "SS/26-27/0451",
+      "document_date": "2026-09-05",
+      "register": {
+        "gstin": "29ZZZCS1001A1ZG",
+        "taxable_value": "100000.00",
+        "igst": "0.00",
+        "cgst": "9000.00",
+        "sgst": "9000.00",
+        "cess": "0.00"
+      },
+      "gstr2b": {
+        "gstin": "29ZZZCS1001A1ZG",
+        "taxable_value": "100000.00",
+        "igst": "0.00",
+        "cgst": "9000.00",
+        "sgst": "9000.00",
+        "cess": "0.00"
+      },
+      "amount": "18000.00",
+      "lineage": [
+        {
+          "file": "purchase_register_2026q2.csv",
+          "locator": "line:8"
+        },
+        {
+          "file": "gstr2b_092026_quarter.json",
+          "locator": "/data/docdata/b2b/4/inv/0"
+        }
+      ]
+    },
+    {
+      "category": "matched",
+      "document_type": "invoice",
+      "document_number": "MT-7781",
+      "document_date": "2026-09-08",
+      "register": {
+        "gstin": "27ZZZCM2002B1ZL",
+        "taxable_value": "250000.00",
+        "igst": "45000.00",
+        "cgst": "0.00",
+        "sgst": "0.00",
+        "cess": "0.00"
+      },
+      "gstr2b": {
+        "gstin": "27ZZZCM2002B1ZL",
+        "taxable_value": "250000.00",
+        "igst": "45000.00",
+        "cgst": "0.00",
+        "sgst": "0.00",
+        "cess": "0.00"
+      },
+      "amount": "45000.00",
+      "lineage": [
+        {
+          "file": "purchase_register_2026q2.csv",
+          "locator": "line:9"
+        },
+        {
+          "file": "gstr2b_092026_quarter.json",
+          "locator": "/data/docdata/b2b/5/inv/0"
+        }
+      ]
+    },
+    {
+      "category": "matched",
+      "document_type": "invoice",
+      "document_number": "YD/26/3344",
+      "document_date": "2026-09-18",
+      "register": {
+        "gstin": "07ZZZCD6006F1ZC",
+        "taxable_value": "7777.77",
+        "igst": "1400.00",
+        "cgst": "0.00",
+        "sgst": "0.00",
+        "cess": "0.00"
+      },
+      "gstr2b": {
+        "gstin": "07ZZZCD6006F1ZC",
+        "taxable_value": "7777.77",
+        "igst": "1400.00",
+        "cgst": "0.00",
+        "sgst": "0.00",
+        "cess": "0.00"
+      },
+      "amount": "1400.00",
+      "lineage": [
+        {
+          "file": "purchase_register_2026q2.csv",
+          "locator": "line:11"
+        },
+        {
+          "file": "gstr2b_092026_quarter.json",
+          "locator": "/data/docdata/b2b/9/inv/0"
+        }
+      ]
+    },
+    {
+      "category": "matched",
+      "document_type": "credit_note",
+      "document_number": "SS/CN/0032",
+      "document_date": "2026-09-20",
+      "register": {
+        "gstin": "29ZZZCS1001A1ZG",
+        "taxable_value": "10000.00",
+        "igst": "0.00",
+        "cgst": "900.00",
+        "sgst": "900.00",
+        "cess": "0.00"
+      },
+      "gstr2b": {
+        "gstin": "29ZZZCS1001A1ZG",
+        "taxable_value": "10000.00",
+        "igst": "0.00",
+        "cgst": "900.00",
+        "sgst": "900.00",
+        "cess": "0.00"
+      },
+      "amount": "-1800.00",
+      "lineage": [
+        {
+          "file": "purchase_register_2026q2.csv",
+          "locator": "line:12"
+        },
+        {
+          "file": "gstr2b_092026_quarter.json",
+          "locator": "/data/docdata/cdnr/1/nt/0"
+        }
+      ]
+    }
+  ],
+  "mismatches": [
+    {
+      "category": "missing_in_gstr2b",
+      "document_type": "invoice",
+      "document_number": "KP/0788",
+      "document_date": "2026-08-25",
+      "register": {
+        "gstin": "33ZZZFK3003C1ZJ",
+        "taxable_value": "40000.00",
+        "igst": "7200.00",
+        "cgst": "0.00",
+        "sgst": "0.00",
+        "cess": "0.00"
+      },
+      "gstr2b": null,
+      "amount": "7200.00",
+      "lineage": [
+        {
+          "file": "purchase_register_2026q2.csv",
+          "locator": "line:7"
+        }
+      ]
+    },
+    {
+      "category": "amount_mismatch",
+      "document_type": "invoice",
+      "document_number": "KP/0915",
+      "document_date": "2026-09-12",
+      "register": {
+        "gstin": "33ZZZFK3003C1ZJ",
+        "taxable_value": "12345.60",
+        "igst": "2222.21",
+        "cgst": "0.00",
+        "sgst": "0.00",
+        "cess": "0.00"
+      },
+      "gstr2b": {
+        "gstin": "33ZZZFK3003C1ZJ",
+        "taxable_value": "13245.60",
+        "igst": "2384.21",
+        "cgst": "0.00",
+        "sgst": "0.00",
+        "cess": "0.00"
+      },
+      "amount": "162.00",
+      "lineage": [
+        {
+          "file": "purchase_register_2026q2.csv",
+          "locator": "line:10"
+        },
+        {
+          "file": "gstr2b_092026_quarter.json",
+          "locator": "/data/docdata/b2b/6/inv/0"
+        }
+      ]
+    },
+    {
+      "category": "gstin_mismatch",
+      "document_type": "invoice",
+      "document_number": "MT-7802",
+      "document_date": "2026-09-22",
+      "register": {
+        "gstin": "27ZZZCM2002B1ZL",
+        "taxable_value": "60000.00",
+        "igst": "10800.00",
+        "cgst": "0.00",
+        "sgst": "0.00",
+        "cess": "0.00"
+      },
+      "gstr2b": {
+        "gstin": "29ZZZCM2002B1ZH",
+        "taxable_value": "60000.00",
+        "igst": "0.00",
+        "cgst": "5400.00",
+        "sgst": "5400.00",
+        "cess": "0.00"
+      },
+      "amount": "10800.00",
+      "lineage": [
+        {
+          "file": "purchase_register_2026q2.csv",
+          "locator": "line:13"
+        },
+        {
+          "file": "gstr2b_092026_quarter.json",
+          "locator": "/data/docdata/b2b/8/inv/0"
+        }
+      ]
+    },
+    {
+      "category": "missing_in_gstr2b",
+      "document_type": "invoice",
+      "document_number": "HF-2026-118",
+      "document_date": "2026-09-28",
+      "register": {
+        "gstin": "29ZZZCH4004D1ZC",
+        "taxable_value": "40000.00",
+        "igst": "0.00",
+        "cgst": "3600.00",
+        "sgst": "3600.00",
+        "cess": "0.00"
+      },
+      "gstr2b": null,
+      "amount": "7200.00",
+      "lineage": [
+        {
+          "file": "purchase_register_2026q2.csv",
+          "locator": "line:14"
+        }
+      ]
+    },
+    {
+      "category": "missing_in_register",
+      "document_type": "invoice",
+      "document_number": "VL/889",
+      "document_date": "2026-09-15",
+      "register": null,
+      "gstr2b": {
+        "gstin": "29ZZZPV5005E1Z2",
+        "taxable_value": "8000.00",
+        "igst": "0.00",
+        "cgst": "720.00",
+        "sgst": "720.00",
+        "cess": "0.00"
+      },
+      "amount": "1440.00",
+      "lineage": [
+        {
+          "file": "gstr2b_092026_quarter.json",
+          "locator": "/data/docdata/b2b/7/inv/0"
+        }
+      ]
+    }
+  ],
+  "totals": {
+    "register_itc": {
+      "igst": "88222.21",
+      "cgst": "24750.00",
+      "sgst": "24750.00",
+      "cess": "0.00",
+      "total": "137722.21"
+    },
+    "gstr2b_itc": {
+      "igst": "70384.21",
+      "cgst": "27270.00",
+      "sgst": "27270.00",
+      "cess": "0.00",
+      "total": "124924.21"
+    },
+    "eligible_itc": {
+      "igst": "68000.00",
+      "cgst": "21150.00",
+      "sgst": "21150.00",
+      "cess": "0.00",
+      "total": "110300.00"
+    },
+    "itc_on_hold": {
+      "igst": "20222.21",
+      "cgst": "3600.00",
+      "sgst": "3600.00",
+      "cess": "0.00",
+      "total": "27422.21"
+    }
+  },
+  "register_findings": [
+    {
+      "finding": "one_gstr2b_for_the_quarter",
+      "in_gstr2b": 5,
+      "in_books": 6,
+      "lineage": [
+        {
+          "file": "gstr2b_092026_quarter.json",
+          "locator": "/data/rtnprd"
+        }
+      ]
+    }
+  ]
+}

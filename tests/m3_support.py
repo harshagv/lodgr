@@ -242,6 +242,8 @@ Interfaces (defined by Team 1 for M3; Team 3 builds them)
    - ``reported_in_another_month`` (ISS-0149, the user's decision of 2027-01-01; rules 7 to 9 there) names invoices of the period's books whose
      credit is not in the figure because the GSTR-2B of another month has them. It has ``documents`` too, and no other note has. Two
      returns can name one credit, each from its side: it is claimed once.
+   - PROPOSED, and not decided (ISS-0138): a fifth finding, ``one_gstr2b_for_the_quarter``, where the figure of a quarter rests on one GSTR-2B
+     (tests/scenarios/in/test_quarterly_gstr2b_in.py rule 3).
    - It has the first two of these of its sales registers when several were put together (ISS-0105;
      tests/scenarios/in/test_sales_registers_in.py item 12): ``fields`` are then the twenty of Table 3.1, and how each number is
      written is in the draft's task. They stand beside those of the match, so one code can be there twice, once for each table.

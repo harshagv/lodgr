@@ -166,6 +166,8 @@ Interfaces (defined by Team 1 for M2; Team 3 builds them):
      of the client's own GSTIN covers a month, the month is missing as ``document.gstr2b``. A
      client with no ``registration_id`` on record cannot be matched at all: outcome ``unknown``,
      ``missing`` includes ``client.registration_id`` (never assumed to match).
+     PROPOSED, and not decided (ISS-0138): for a quarter of a client that files by the quarter the one of the last month is enough
+     (tests/scenarios/in/test_quarterly_gstr2b_in.py).
    - ``ledger_vs_feed`` (Australia): ``bank_statement`` lines vs the Xero bank feed and bank
      transactions from the ``xero`` connector for ``profile.xero_organisation``.
 

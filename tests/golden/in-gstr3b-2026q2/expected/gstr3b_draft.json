@@ -1,0 +1,865 @@
+{
+  "client_id": "in-qrmp-narmada",
+  "jurisdiction": "in",
+  "form": "GSTR-3B",
+  "period_start": "2026-07-01",
+  "period_end": "2026-09-30",
+  "period": "2026-07-01/2026-09-30",
+  "registration_id": "29ZZZFN4321K1ZH",
+  "currency": "INR",
+  "outcome": "ok",
+  "figures": [
+    {
+      "field": "3.1(a).taxable_value",
+      "amount": "539237.68",
+      "computed_amount": "539237.68",
+      "exact_amount": "539237.68",
+      "status": "computed",
+      "rules": [
+        {
+          "id": "in.gst.gstr3b.table_3_1_a",
+          "effective_from": "2026-04-01"
+        }
+      ],
+      "lineage": [
+        {
+          "file": "sales_register_2026-09.csv",
+          "locator": "line:2"
+        },
+        {
+          "file": "sales_register_2026-09.csv",
+          "locator": "line:3"
+        },
+        {
+          "file": "sales_register_2026-09.csv",
+          "locator": "line:4"
+        },
+        {
+          "file": "sales_register_2026-09.csv",
+          "locator": "line:6"
+        },
+        {
+          "file": "sales_register_2026-09.csv",
+          "locator": "line:10"
+        }
+      ],
+      "flags": []
+    },
+    {
+      "field": "3.1(a).integrated_tax",
+      "amount": "33390.09",
+      "computed_amount": "33390.09",
+      "exact_amount": "33390.09",
+      "status": "computed",
+      "rules": [
+        {
+          "id": "in.gst.gstr3b.table_3_1_a",
+          "effective_from": "2026-04-01"
+        }
+      ],
+      "lineage": [
+        {
+          "file": "sales_register_2026-09.csv",
+          "locator": "line:2"
+        },
+        {
+          "file": "sales_register_2026-09.csv",
+          "locator": "line:3"
+        },
+        {
+          "file": "sales_register_2026-09.csv",
+          "locator": "line:4"
+        },
+        {
+          "file": "sales_register_2026-09.csv",
+          "locator": "line:6"
+        },
+        {
+          "file": "sales_register_2026-09.csv",
+          "locator": "line:10"
+        }
+      ],
+      "flags": []
+    },
+    {
+      "field": "3.1(a).central_tax",
+      "amount": "31836.35",
+      "computed_amount": "31836.35",
+      "exact_amount": "31836.35",
+      "status": "computed",
+      "rules": [
+        {
+          "id": "in.gst.gstr3b.table_3_1_a",
+          "effective_from": "2026-04-01"
+        }
+      ],
+      "lineage": [
+        {
+          "file": "sales_register_2026-09.csv",
+          "locator": "line:2"
+        },
+        {
+          "file": "sales_register_2026-09.csv",
+          "locator": "line:3"
+        },
+        {
+          "file": "sales_register_2026-09.csv",
+          "locator": "line:4"
+        },
+        {
+          "file": "sales_register_2026-09.csv",
+          "locator": "line:6"
+        },
+        {
+          "file": "sales_register_2026-09.csv",
+          "locator": "line:10"
+        }
+      ],
+      "flags": []
+    },
+    {
+      "field": "3.1(a).state_ut_tax",
+      "amount": "31836.35",
+      "computed_amount": "31836.35",
+      "exact_amount": "31836.35",
+      "status": "computed",
+      "rules": [
+        {
+          "id": "in.gst.gstr3b.table_3_1_a",
+          "effective_from": "2026-04-01"
+        }
+      ],
+      "lineage": [
+        {
+          "file": "sales_register_2026-09.csv",
+          "locator": "line:2"
+        },
+        {
+          "file": "sales_register_2026-09.csv",
+          "locator": "line:3"
+        },
+        {
+          "file": "sales_register_2026-09.csv",
+          "locator": "line:4"
+        },
+        {
+          "file": "sales_register_2026-09.csv",
+          "locator": "line:6"
+        },
+        {
+          "file": "sales_register_2026-09.csv",
+          "locator": "line:10"
+        }
+      ],
+      "flags": []
+    },
+    {
+      "field": "3.1(a).cess",
+      "amount": "0.00",
+      "computed_amount": "0.00",
+      "exact_amount": "0.00",
+      "status": "computed",
+      "rules": [
+        {
+          "id": "in.gst.gstr3b.table_3_1_a",
+          "effective_from": "2026-04-01"
+        }
+      ],
+      "lineage": [
+        {
+          "file": "sales_register_2026-09.csv",
+          "locator": "line:2"
+        },
+        {
+          "file": "sales_register_2026-09.csv",
+          "locator": "line:3"
+        },
+        {
+          "file": "sales_register_2026-09.csv",
+          "locator": "line:4"
+        },
+        {
+          "file": "sales_register_2026-09.csv",
+          "locator": "line:6"
+        },
+        {
+          "file": "sales_register_2026-09.csv",
+          "locator": "line:10"
+        }
+      ],
+      "flags": []
+    },
+    {
+      "field": "3.1(b).taxable_value",
+      "amount": "310000.00",
+      "computed_amount": "310000.00",
+      "exact_amount": "310000.00",
+      "status": "computed",
+      "rules": [
+        {
+          "id": "in.gst.gstr3b.table_3_1_b",
+          "effective_from": "2026-04-01"
+        }
+      ],
+      "lineage": [
+        {
+          "file": "sales_register_2026-09.csv",
+          "locator": "line:5"
+        }
+      ],
+      "flags": []
+    },
+    {
+      "field": "3.1(b).integrated_tax",
+      "amount": "0.00",
+      "computed_amount": "0.00",
+      "exact_amount": "0.00",
+      "status": "computed",
+      "rules": [
+        {
+          "id": "in.gst.gstr3b.table_3_1_b",
+          "effective_from": "2026-04-01"
+        }
+      ],
+      "lineage": [
+        {
+          "file": "sales_register_2026-09.csv",
+          "locator": "line:5"
+        }
+      ],
+      "flags": []
+    },
+    {
+      "field": "3.1(b).central_tax",
+      "amount": "0.00",
+      "computed_amount": "0.00",
+      "exact_amount": "0.00",
+      "status": "computed",
+      "rules": [
+        {
+          "id": "in.gst.gstr3b.table_3_1_b",
+          "effective_from": "2026-04-01"
+        }
+      ],
+      "lineage": [
+        {
+          "file": "sales_register_2026-09.csv",
+          "locator": "line:5"
+        }
+      ],
+      "flags": []
+    },
+    {
+      "field": "3.1(b).state_ut_tax",
+      "amount": "0.00",
+      "computed_amount": "0.00",
+      "exact_amount": "0.00",
+      "status": "computed",
+      "rules": [
+        {
+          "id": "in.gst.gstr3b.table_3_1_b",
+          "effective_from": "2026-04-01"
+        }
+      ],
+      "lineage": [
+        {
+          "file": "sales_register_2026-09.csv",
+          "locator": "line:5"
+        }
+      ],
+      "flags": []
+    },
+    {
+      "field": "3.1(b).cess",
+      "amount": "0.00",
+      "computed_amount": "0.00",
+      "exact_amount": "0.00",
+      "status": "computed",
+      "rules": [
+        {
+          "id": "in.gst.gstr3b.table_3_1_b",
+          "effective_from": "2026-04-01"
+        }
+      ],
+      "lineage": [
+        {
+          "file": "sales_register_2026-09.csv",
+          "locator": "line:5"
+        }
+      ],
+      "flags": []
+    },
+    {
+      "field": "3.1(c).taxable_value",
+      "amount": "16500.00",
+      "computed_amount": "16500.00",
+      "exact_amount": "16500.00",
+      "status": "computed",
+      "rules": [
+        {
+          "id": "in.gst.gstr3b.table_3_1_c",
+          "effective_from": "2026-04-01"
+        }
+      ],
+      "lineage": [
+        {
+          "file": "sales_register_2026-09.csv",
+          "locator": "line:7"
+        },
+        {
+          "file": "sales_register_2026-09.csv",
+          "locator": "line:8"
+        }
+      ],
+      "flags": []
+    },
+    {
+      "field": "3.1(c).integrated_tax",
+      "amount": "0.00",
+      "computed_amount": "0.00",
+      "exact_amount": "0.00",
+      "status": "computed",
+      "rules": [
+        {
+          "id": "in.gst.gstr3b.table_3_1_c",
+          "effective_from": "2026-04-01"
+        }
+      ],
+      "lineage": [
+        {
+          "file": "sales_register_2026-09.csv",
+          "locator": "line:7"
+        },
+        {
+          "file": "sales_register_2026-09.csv",
+          "locator": "line:8"
+        }
+      ],
+      "flags": []
+    },
+    {
+      "field": "3.1(c).central_tax",
+      "amount": "0.00",
+      "computed_amount": "0.00",
+      "exact_amount": "0.00",
+      "status": "computed",
+      "rules": [
+        {
+          "id": "in.gst.gstr3b.table_3_1_c",
+          "effective_from": "2026-04-01"
+        }
+      ],
+      "lineage": [
+        {
+          "file": "sales_register_2026-09.csv",
+          "locator": "line:7"
+        },
+        {
+          "file": "sales_register_2026-09.csv",
+          "locator": "line:8"
+        }
+      ],
+      "flags": []
+    },
+    {
+      "field": "3.1(c).state_ut_tax",
+      "amount": "0.00",
+      "computed_amount": "0.00",
+      "exact_amount": "0.00",
+      "status": "computed",
+      "rules": [
+        {
+          "id": "in.gst.gstr3b.table_3_1_c",
+          "effective_from": "2026-04-01"
+        }
+      ],
+      "lineage": [
+        {
+          "file": "sales_register_2026-09.csv",
+          "locator": "line:7"
+        },
+        {
+          "file": "sales_register_2026-09.csv",
+          "locator": "line:8"
+        }
+      ],
+      "flags": []
+    },
+    {
+      "field": "3.1(c).cess",
+      "amount": "0.00",
+      "computed_amount": "0.00",
+      "exact_amount": "0.00",
+      "status": "computed",
+      "rules": [
+        {
+          "id": "in.gst.gstr3b.table_3_1_c",
+          "effective_from": "2026-04-01"
+        }
+      ],
+      "lineage": [
+        {
+          "file": "sales_register_2026-09.csv",
+          "locator": "line:7"
+        },
+        {
+          "file": "sales_register_2026-09.csv",
+          "locator": "line:8"
+        }
+      ],
+      "flags": []
+    },
+    {
+      "field": "3.1(e).taxable_value",
+      "amount": "7250.00",
+      "computed_amount": "7250.00",
+      "exact_amount": "7250.00",
+      "status": "computed",
+      "rules": [
+        {
+          "id": "in.gst.gstr3b.table_3_1_e",
+          "effective_from": "2026-04-01"
+        }
+      ],
+      "lineage": [
+        {
+          "file": "sales_register_2026-09.csv",
+          "locator": "line:9"
+        }
+      ],
+      "flags": []
+    },
+    {
+      "field": "3.1(e).integrated_tax",
+      "amount": "0.00",
+      "computed_amount": "0.00",
+      "exact_amount": "0.00",
+      "status": "computed",
+      "rules": [
+        {
+          "id": "in.gst.gstr3b.table_3_1_e",
+          "effective_from": "2026-04-01"
+        }
+      ],
+      "lineage": [
+        {
+          "file": "sales_register_2026-09.csv",
+          "locator": "line:9"
+        }
+      ],
+      "flags": []
+    },
+    {
+      "field": "3.1(e).central_tax",
+      "amount": "0.00",
+      "computed_amount": "0.00",
+      "exact_amount": "0.00",
+      "status": "computed",
+      "rules": [
+        {
+          "id": "in.gst.gstr3b.table_3_1_e",
+          "effective_from": "2026-04-01"
+        }
+      ],
+      "lineage": [
+        {
+          "file": "sales_register_2026-09.csv",
+          "locator": "line:9"
+        }
+      ],
+      "flags": []
+    },
+    {
+      "field": "3.1(e).state_ut_tax",
+      "amount": "0.00",
+      "computed_amount": "0.00",
+      "exact_amount": "0.00",
+      "status": "computed",
+      "rules": [
+        {
+          "id": "in.gst.gstr3b.table_3_1_e",
+          "effective_from": "2026-04-01"
+        }
+      ],
+      "lineage": [
+        {
+          "file": "sales_register_2026-09.csv",
+          "locator": "line:9"
+        }
+      ],
+      "flags": []
+    },
+    {
+      "field": "3.1(e).cess",
+      "amount": "0.00",
+      "computed_amount": "0.00",
+      "exact_amount": "0.00",
+      "status": "computed",
+      "rules": [
+        {
+          "id": "in.gst.gstr3b.table_3_1_e",
+          "effective_from": "2026-04-01"
+        }
+      ],
+      "lineage": [
+        {
+          "file": "sales_register_2026-09.csv",
+          "locator": "line:9"
+        }
+      ],
+      "flags": []
+    },
+    {
+      "field": "4(A)(5).integrated_tax",
+      "amount": "68000.00",
+      "computed_amount": "68000.00",
+      "exact_amount": "68000.00",
+      "status": "computed",
+      "rules": [
+        {
+          "id": "in.gst.gstr3b.table_4_a_5",
+          "effective_from": "2026-04-01"
+        }
+      ],
+      "lineage": [
+        {
+          "file": "purchase_register_2026q2.csv",
+          "locator": "line:2"
+        },
+        {
+          "file": "gstr2b_092026_quarter.json",
+          "locator": "/data/docdata/b2b/0/inv/0"
+        },
+        {
+          "file": "purchase_register_2026q2.csv",
+          "locator": "line:3"
+        },
+        {
+          "file": "gstr2b_092026_quarter.json",
+          "locator": "/data/docdata/b2b/1/inv/0"
+        },
+        {
+          "file": "purchase_register_2026q2.csv",
+          "locator": "line:4"
+        },
+        {
+          "file": "gstr2b_092026_quarter.json",
+          "locator": "/data/docdata/b2b/2/inv/0"
+        },
+        {
+          "file": "purchase_register_2026q2.csv",
+          "locator": "line:5"
+        },
+        {
+          "file": "gstr2b_092026_quarter.json",
+          "locator": "/data/docdata/b2b/3/inv/0"
+        },
+        {
+          "file": "purchase_register_2026q2.csv",
+          "locator": "line:6"
+        },
+        {
+          "file": "gstr2b_092026_quarter.json",
+          "locator": "/data/docdata/cdnr/0/nt/0"
+        },
+        {
+          "file": "purchase_register_2026q2.csv",
+          "locator": "line:8"
+        },
+        {
+          "file": "gstr2b_092026_quarter.json",
+          "locator": "/data/docdata/b2b/4/inv/0"
+        },
+        {
+          "file": "purchase_register_2026q2.csv",
+          "locator": "line:9"
+        },
+        {
+          "file": "gstr2b_092026_quarter.json",
+          "locator": "/data/docdata/b2b/5/inv/0"
+        },
+        {
+          "file": "purchase_register_2026q2.csv",
+          "locator": "line:11"
+        },
+        {
+          "file": "gstr2b_092026_quarter.json",
+          "locator": "/data/docdata/b2b/9/inv/0"
+        },
+        {
+          "file": "purchase_register_2026q2.csv",
+          "locator": "line:12"
+        },
+        {
+          "file": "gstr2b_092026_quarter.json",
+          "locator": "/data/docdata/cdnr/1/nt/0"
+        }
+      ],
+      "flags": []
+    },
+    {
+      "field": "4(A)(5).central_tax",
+      "amount": "21150.00",
+      "computed_amount": "21150.00",
+      "exact_amount": "21150.00",
+      "status": "computed",
+      "rules": [
+        {
+          "id": "in.gst.gstr3b.table_4_a_5",
+          "effective_from": "2026-04-01"
+        }
+      ],
+      "lineage": [
+        {
+          "file": "purchase_register_2026q2.csv",
+          "locator": "line:2"
+        },
+        {
+          "file": "gstr2b_092026_quarter.json",
+          "locator": "/data/docdata/b2b/0/inv/0"
+        },
+        {
+          "file": "purchase_register_2026q2.csv",
+          "locator": "line:3"
+        },
+        {
+          "file": "gstr2b_092026_quarter.json",
+          "locator": "/data/docdata/b2b/1/inv/0"
+        },
+        {
+          "file": "purchase_register_2026q2.csv",
+          "locator": "line:4"
+        },
+        {
+          "file": "gstr2b_092026_quarter.json",
+          "locator": "/data/docdata/b2b/2/inv/0"
+        },
+        {
+          "file": "purchase_register_2026q2.csv",
+          "locator": "line:5"
+        },
+        {
+          "file": "gstr2b_092026_quarter.json",
+          "locator": "/data/docdata/b2b/3/inv/0"
+        },
+        {
+          "file": "purchase_register_2026q2.csv",
+          "locator": "line:6"
+        },
+        {
+          "file": "gstr2b_092026_quarter.json",
+          "locator": "/data/docdata/cdnr/0/nt/0"
+        },
+        {
+          "file": "purchase_register_2026q2.csv",
+          "locator": "line:8"
+        },
+        {
+          "file": "gstr2b_092026_quarter.json",
+          "locator": "/data/docdata/b2b/4/inv/0"
+        },
+        {
+          "file": "purchase_register_2026q2.csv",
+          "locator": "line:9"
+        },
+        {
+          "file": "gstr2b_092026_quarter.json",
+          "locator": "/data/docdata/b2b/5/inv/0"
+        },
+        {
+          "file": "purchase_register_2026q2.csv",
+          "locator": "line:11"
+        },
+        {
+          "file": "gstr2b_092026_quarter.json",
+          "locator": "/data/docdata/b2b/9/inv/0"
+        },
+        {
+          "file": "purchase_register_2026q2.csv",
+          "locator": "line:12"
+        },
+        {
+          "file": "gstr2b_092026_quarter.json",
+          "locator": "/data/docdata/cdnr/1/nt/0"
+        }
+      ],
+      "flags": []
+    },
+    {
+      "field": "4(A)(5).state_ut_tax",
+      "amount": "21150.00",
+      "computed_amount": "21150.00",
+      "exact_amount": "21150.00",
+      "status": "computed",
+      "rules": [
+        {
+          "id": "in.gst.gstr3b.table_4_a_5",
+          "effective_from": "2026-04-01"
+        }
+      ],
+      "lineage": [
+        {
+          "file": "purchase_register_2026q2.csv",
+          "locator": "line:2"
+        },
+        {
+          "file": "gstr2b_092026_quarter.json",
+          "locator": "/data/docdata/b2b/0/inv/0"
+        },
+        {
+          "file": "purchase_register_2026q2.csv",
+          "locator": "line:3"
+        },
+        {
+          "file": "gstr2b_092026_quarter.json",
+          "locator": "/data/docdata/b2b/1/inv/0"
+        },
+        {
+          "file": "purchase_register_2026q2.csv",
+          "locator": "line:4"
+        },
+        {
+          "file": "gstr2b_092026_quarter.json",
+          "locator": "/data/docdata/b2b/2/inv/0"
+        },
+        {
+          "file": "purchase_register_2026q2.csv",
+          "locator": "line:5"
+        },
+        {
+          "file": "gstr2b_092026_quarter.json",
+          "locator": "/data/docdata/b2b/3/inv/0"
+        },
+        {
+          "file": "purchase_register_2026q2.csv",
+          "locator": "line:6"
+        },
+        {
+          "file": "gstr2b_092026_quarter.json",
+          "locator": "/data/docdata/cdnr/0/nt/0"
+        },
+        {
+          "file": "purchase_register_2026q2.csv",
+          "locator": "line:8"
+        },
+        {
+          "file": "gstr2b_092026_quarter.json",
+          "locator": "/data/docdata/b2b/4/inv/0"
+        },
+        {
+          "file": "purchase_register_2026q2.csv",
+          "locator": "line:9"
+        },
+        {
+          "file": "gstr2b_092026_quarter.json",
+          "locator": "/data/docdata/b2b/5/inv/0"
+        },
+        {
+          "file": "purchase_register_2026q2.csv",
+          "locator": "line:11"
+        },
+        {
+          "file": "gstr2b_092026_quarter.json",
+          "locator": "/data/docdata/b2b/9/inv/0"
+        },
+        {
+          "file": "purchase_register_2026q2.csv",
+          "locator": "line:12"
+        },
+        {
+          "file": "gstr2b_092026_quarter.json",
+          "locator": "/data/docdata/cdnr/1/nt/0"
+        }
+      ],
+      "flags": []
+    },
+    {
+      "field": "4(A)(5).cess",
+      "amount": "0.00",
+      "computed_amount": "0.00",
+      "exact_amount": "0.00",
+      "status": "computed",
+      "rules": [
+        {
+          "id": "in.gst.gstr3b.table_4_a_5",
+          "effective_from": "2026-04-01"
+        }
+      ],
+      "lineage": [
+        {
+          "file": "purchase_register_2026q2.csv",
+          "locator": "line:2"
+        },
+        {
+          "file": "gstr2b_092026_quarter.json",
+          "locator": "/data/docdata/b2b/0/inv/0"
+        },
+        {
+          "file": "purchase_register_2026q2.csv",
+          "locator": "line:3"
+        },
+        {
+          "file": "gstr2b_092026_quarter.json",
+          "locator": "/data/docdata/b2b/1/inv/0"
+        },
+        {
+          "file": "purchase_register_2026q2.csv",
+          "locator": "line:4"
+        },
+        {
+          "file": "gstr2b_092026_quarter.json",
+          "locator": "/data/docdata/b2b/2/inv/0"
+        },
+        {
+          "file": "purchase_register_2026q2.csv",
+          "locator": "line:5"
+        },
+        {
+          "file": "gstr2b_092026_quarter.json",
+          "locator": "/data/docdata/b2b/3/inv/0"
+        },
+        {
+          "file": "purchase_register_2026q2.csv",
+          "locator": "line:6"
+        },
+        {
+          "file": "gstr2b_092026_quarter.json",
+          "locator": "/data/docdata/cdnr/0/nt/0"
+        },
+        {
+          "file": "purchase_register_2026q2.csv",
+          "locator": "line:8"
+        },
+        {
+          "file": "gstr2b_092026_quarter.json",
+          "locator": "/data/docdata/b2b/4/inv/0"
+        },
+        {
+          "file": "purchase_register_2026q2.csv",
+          "locator": "line:9"
+        },
+        {
+          "file": "gstr2b_092026_quarter.json",
+          "locator": "/data/docdata/b2b/5/inv/0"
+        },
+        {
+          "file": "purchase_register_2026q2.csv",
+          "locator": "line:11"
+        },
+        {
+          "file": "gstr2b_092026_quarter.json",
+          "locator": "/data/docdata/b2b/9/inv/0"
+        },
+        {
+          "file": "purchase_register_2026q2.csv",
+          "locator": "line:12"
+        },
+        {
+          "file": "gstr2b_092026_quarter.json",
+          "locator": "/data/docdata/cdnr/1/nt/0"
+        }
+      ],
+      "flags": []
+    }
+  ]
+}
