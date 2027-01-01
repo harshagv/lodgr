@@ -1,0 +1,38 @@
+id: ISS-0161
+title: 'Nothing limits how much one run reads: a GSTR-3B draft keeps about 2.3 KB for each line of a register, so the 60 registers of 25 MB that it accepts would take some 40 GB of a worker''s memory'
+kind: bug
+milestone: M3
+failing_tests:
+- tests/scenarios/in/test_sales_registers_in.py::test_more_lines_than_one_run_can_hold_give_no_figure
+expected: |
+  A draft or a reconciliation that would have to read more than a worker can hold says so and gives no figure, as with more than 60 sales registers (ISS-0124), and the worker goes on with the work of the other firms. README says how
+  much memory a worker needs.
+actual: |
+  On the branch after 89e6f43, one GSTR-3B draft in a process of its own, memory more than before it; cash sales, all in the period:
+    1 register of 100,000 lines (8 MB)        1.6 s      223 MB
+    1 register of 300,000 lines (24 MB)       5.0 s      665 MB
+    2 registers of 300,000 lines each        11.4 s    1,435 MB
+    1 purchase register and 1 GSTR-2B, 100,000 each (9 and 13 MB)    2.9 s    393 MB
+  It grows with the lines of all files together. 60 registers of 25 MB were not run. Any client user can upload, and nothing counts what a client has uploaded; a member of staff has to ask for the draft. Neither README nor
+  docker-compose.yml says how much memory a worker needs.
+suspected_root_cause: |
+  app/returns/gstr3b.py reads all registers of a table before it adds them up, as it has to compare them; app/reconcile/gstr2b_itc.py likewise. app/documents.py limits one upload (25 MB), app/returns/sales_registers.py the number of sales
+  registers (60). Nothing limits both together.
+related:
+- ISS-0111
+- ISS-0124
+- ISS-0148
+- ISS-0158
+- ISS-0159
+severity: medium
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  Found by the orchestrator (2027-01-02) from fixer-87's and fixer-91's measurements. Not a duplicate: ISS-0148, 0158 and 0159 are about small files, or about files that no program writes; here each file is an ordinary one.
+  SEVERITY medium, as in ISS-0148: a worker in a container of 2 GB is killed by four such files, and its task is tried again by the next. No figure and no data of another firm is touched.
+
+  ROUTE: Team 1 first, and it goes to the user before a merge, as a table gets no figure. PROPOSED: at most 500,000 lines in all files that one run has to read (16,000 bills a day for a month); beyond it no figure, with the reason
+  and what to do, for the kinds of run alike, and README says that a worker needs 2 GB. Count the lines before anything is read: the line ends of the files are enough. What a real large client has is not known.
+  FOR THE FIXER: slots on Amounts change nothing. Most of a line is its five Decimals, its strings and where it is (Lineage); the whole file is there as text beside it while it is read.
+  The id above is NOT YET WRITTEN.
