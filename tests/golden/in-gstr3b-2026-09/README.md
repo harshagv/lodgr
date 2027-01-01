@@ -339,6 +339,27 @@ number, and number 703 is the July of shop 3, so 7,030.00. Tax is 9% + 9%. The r
 | 50 | with a copy of the file for 701 as well | **unknown** | one cash line does not prove one register, so the copy is the 61st |
 | 50 | the same files, for September alone | 1,82,100.00 + 9,210.00 = **1,91,310.00**; CGST = SGST **17,217.90** | 20 have a line in September |
 
+### What a return was made from (added 2027-01-01, awaiting CA sign-off)
+
+Accepted by the user on 2027-01-01, in the words they were shown: "Each return lists the registers it was made from", and what was left
+out. Rules: `tests/scenarios/in/test_made_from_in.py`. The list (`made_from`) changes no figure. Of September each of these files has:
+
+| File | Documents | Lines | First and last date | They come to | Of other months |
+|---|---|---|---|---|---|
+| Hosur Road | 4 | 5 | 2 and 30 September | 60,000.00 + 1,00,000.00 + 40,000.00 + 75,000.00 + 20,000.00 = **2,95,000.00** | 1 line, 10,000.00 |
+| Peenya | 6 | 6 | 2 and 30 September | 50,000.00 + 12,345.60 + 30,000.00 + 8,000.00 + 1,500.00 + 2,250.00 = **1,04,095.60** | 1 line, 7,000.00 |
+| the month of both | 10 | 11 | 2 and 30 September | 2,95,000.00 + 1,04,095.60 = **3,99,095.60** | 2 lines, 17,000.00 |
+| the golden purchases, credit | 7 | 7 | 5 and 28 September | 18,000.00 + 45,000.00 + 2,222.21 + 1,400.00 - 1,800.00 + 10,800.00 + 7,200.00 = **82,822.21** | none |
+
+Held are KP/0915, MT-7802 and HF-2026-118: 2,222.21 + 10,800.00 + 7,200.00 = **20,222.21**. Not booked is VL/889: 720.00 + 720.00 = **1,440.00**.
+
+| | Uploaded | The list | To check it by |
+|---|---|---|---|
+| 51 | Hosur Road; Peenya's register of August by mistake, then the one of September; Hosur Road's once more, byte for byte. The golden purchases twice. GSTR-2B of September, of August, and of the client's registration in Delhi | two sales registers, one purchase register, one GSTR-2B, 3 documents held, 1 not booked. Left out: 2 to 30 August, a copy; a copy; August, another GSTIN | 2,95,000.00 + 1,04,095.60 = 3,99,095.60 = 3,12,345.60 + 75,000.00 + 9,500.00 + 2,250.00 in Table 3.1. 82,822.21 - 20,222.21 = 62,600.00 = 46,400.00 + 8,100.00 + 8,100.00 in Table 4(A)(5) |
+| 52 | Hosur Road, the month of both, Peenya, Hosur Road saved by another program. The golden purchases, lines 2-4 (with VL/889 in August), all, and lines 5-8. GSTR-2B has VL/890 too, without credit | four and three registers. Counted on an earlier one: of the month 4 documents, 2,95,000.00; of Peenya's all 6; of the last all 4. Of the purchases 3 documents, 65,222.21, and then all 4, 17,600.00. None is not booked | 2,95,000.00 + 3,99,095.60 + 1,04,095.60 + 2,95,000.00 - (2,95,000.00 + 1,04,095.60 + 2,95,000.00) = 3,99,095.60. 65,222.21 + 82,822.21 + 17,600.00 - (65,222.21 + 17,600.00) = 82,822.21 |
+| 53 | no register of September, but Peenya's of August twice and one without a line; then one cash line of 20,000.00 in the same file for two shops, and no GSTR-2B; then Hosur Road with a credit note of 5,000.00 under the number of its invoice HSR/0101, beside a register that cannot be read, and purchases without SS/CN/0032 | the files all the same, each with what it has: 1 document of 20,000.00 twice; 5 documents in 6 lines, 2,90,000.00; 6 documents, 82,822.21 + 1,800.00 = 84,622.21. Held and not booked: null | there is no figure to check |
+| 54 | a register for September from each of 61 shops; registers of twelve other months, GSTR-2B files of eleven | all 61; of the others the ten uploaded last, and "2 more", "1 more" | a client uploads some files every month |
+
 ## Files that do not fit (added 2026-12-31, awaiting CA sign-off)
 
 The user decided on 2026-12-31 what a draft does with files of the client that it cannot use: "Read the register anyway if all

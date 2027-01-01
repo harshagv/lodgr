@@ -29,6 +29,7 @@ from tests.m3_support import (
     approve,
     australia_draft,
     but_later,
+    but_made_from,
     canonical_bytes,
     edit,
     expected,
@@ -186,7 +187,7 @@ def test_a_draft_from_before_notes_were_kept_says_so(harness: Harness) -> None:
     assert _codes(before) == [REPEATED]
     upgraded_from_before_iss_0106(harness)
     after = september.now()
-    assert but_later(after) == but_later(before) | {"notes": None}
+    assert but_made_from(but_later(after)) == but_made_from(but_later(before)) | {"notes": None}
     entry = [{"field": ITC[0], "amount": "1.00", "note": "As per books"}]
     answer = edit(harness, september.firm.preparer, after["return_id"], after["version"], entry)
     assert ok(answer, 200, "edit")["notes"] is None

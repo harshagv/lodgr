@@ -142,7 +142,7 @@ Interfaces (defined by Team 1 for M3; Team 3 builds them)
      {"return_id", "client_id", "form", "jurisdiction", "period": "<start>/<end>",
       "state": "draft" | "in_review" | "approved" | "exported",
       "version": "<64 hex>", "outcome": "ok" | "unknown", "missing": [...], "notes": [note, ...] | null,
-      "later_documents": [entry, ...] | null, "content": {...}, "prepared_by": [user_id, ...],
+      "later_documents": [entry, ...] | null, "made_from": {...} | null, "content": {...}, "prepared_by": [user_id, ...],
       "dry_runs": [{"dry_run_id", "version", "export_sha256"}],
       "approvals": [approval record], "exports": [export record]}
 
@@ -247,6 +247,11 @@ Interfaces (defined by Team 1 for M3; Team 3 builds them)
    the client's files that came after the last draft and that a new one would read or flag, each ``{"document_id", "doc_type",
    "uploaded_at", "message"}``. It stands beside ``content`` as ``notes`` does, in every state, and stops nothing. null: the last
    draft was made before this was kept.
+
+   ``made_from`` (ISS-0126, the user's decision of 2027-01-01; rules and cases in tests/scenarios/in/test_made_from_in.py) is the client's
+   files that the last draft was made from, each with its documents, its dates and what they come to, and those that it left out, with the
+   reason. It stands beside ``content`` as ``notes`` does, and nobody has to acknowledge it. A BAS has ``{}``. null: the last draft was made
+   before this was kept.
 
 7. Workflow: prepare -> dry run -> review -> approve -> execute (all with a bearer token; roles that
    may prepare = partner, manager, preparer, article; ``viewer`` may only read; ``client`` users
@@ -969,10 +974,16 @@ def but_later(ret: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in ret.items() if k != "later_documents"}
 
 
+def but_made_from(ret: dict[str, Any]) -> dict[str, Any]:
+    """The return without ``made_from``, to compare it across an upgrade: an older installation did not keep it
+    (tests/scenarios/in/test_made_from_in.py)."""
+    return {k: v for k, v in ret.items() if k != "made_from"}
+
+
 def but_notes(ret: dict[str, Any]) -> dict[str, Any]:
-    """The return without ``notes`` and ``later_documents``, to compare it across an upgrade: an older installation kept
-    neither (ISS-0106; tests/scenarios/test_documents_after_the_draft.py)."""
-    return {k: v for k, v in but_later(ret).items() if k != "notes"}
+    """The return without ``notes``, ``later_documents`` and ``made_from``, to compare it across an upgrade: an older installation
+    kept none of them (ISS-0106; tests/scenarios/test_documents_after_the_draft.py)."""
+    return {k: v for k, v in but_later(but_made_from(ret)).items() if k != "notes"}
 
 
 class September:

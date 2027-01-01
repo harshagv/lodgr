@@ -227,6 +227,12 @@ def upgraded_from_before_later_documents(h: Harness) -> None:
     assert dropped, "which files a draft was told of needs a table of its own (later_documents)"
 
 
+def upgraded_from_before_made_from(h: Harness) -> None:
+    """Returns drafted until now have no record of the files that they were made from (ISS-0126)."""
+    dropped = _without_tables_added_since(h, TABLES_BEFORE_LATER_DOCUMENTS)
+    assert dropped, "which files a draft was made from needs a table of its own (ISS-0126)"
+
+
 def without_tables_since_iss_0096(h: Harness) -> None:
     """Exports made until now have nothing about them but what main 3321aff kept: should their anchors be in a table of
     their own, it is empty (ISS-0096)."""

@@ -82,6 +82,7 @@ from tests.m3_support import (
     Firm,
     September,
     but_later,
+    but_made_from,
     draft_payload,
     during,
     edit,
@@ -427,9 +428,9 @@ def test_a_return_drafted_before_the_list_was_kept_says_so(harness: Harness, sta
             assert r.status_code in (200, 201), r.text[:300]
         before = september.now()
     upgraded_from_before_later_documents(harness)
-    assert september.now() == before | {"later_documents": None}
+    assert but_made_from(september.now()) == but_made_from(before) | {"later_documents": None}
     september.upload(["peenya.csv"])
-    assert september.now() == before | {"later_documents": None}
+    assert but_made_from(september.now()) == but_made_from(before) | {"later_documents": None}
     if state == "exported":
         ok(reopen(harness, firm.manager, before["return_id"]), 200, "reopen")
     else:
