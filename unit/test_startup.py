@@ -385,9 +385,10 @@ def test_guards_are_put_right_one_table_at_a_time(db: Database, monkeypatch: pyt
 def test_a_start_that_puts_a_membership_key_right_and_a_request_take_turns(
     db: Database, stops_at: str
 ) -> None:
-    """ISS-0130: a start finds the key of an earlier version for ICAI 990001, and a partner gives a new user that
+    """ISS-0130: a start finds the key of an earlier version for ICAI 990001, and a partner gives its user another
     number. If the start has only looked, the request goes first and the start looks again; once it is about to
-    write, the request waits. Neither ends in an error of the database."""
+    write, the request waits. Neither ends in an error of the database, and the partner has the last word. A new
+    user does not get 990001 meanwhile: it is taken, whatever its key."""
     factory = make_session_factory(db.process())
     with factory.begin() as s:
         s.add(Tenant(id="firm-a", name="Firm A"))
@@ -405,32 +406,25 @@ def test_a_start_that_puts_a_membership_key_right_and_a_request_take_turns(
             )
         )
 
-    def new_user() -> str:
+    manager: dict[str, Any] = {"role": Role.MANAGER, "membership_body": MembershipBody.ICAI, "actor": "test"}
+
+    def another_number() -> None:
         with factory.begin() as s:
-            return identity.create_user(
-                s,
-                tenant_id="firm-a",
-                name="x",
-                role=Role.MANAGER,
-                membership_body=MembershipBody.ICAI,
-                membership_number="990001",
-                client_id=None,
-                actor="test",
-            ).id
+            identity.change_role(s, s.get_one(User, "old"), membership_number="990002", **manager)
 
     start = Start(db, stops_at).run().until_it_stops()
-    request = Racer("request", new_user)
+    with factory() as s, pytest.raises(identity.MembershipTaken, match="user old "):
+        identity.create_user(
+            s, tenant_id="firm-a", name="x", client_id=None, membership_number="990001", **manager
+        )
+    request = Racer("request", another_number)
     waited = _waits_for_a_lock(db.engines[0], request)
+    assert waited == stops_at.startswith("LOCK")
     start.go.set()
     assert start.error() is None
     request.done()
-    if stops_at.startswith("FROM"):
-        assert (waited, request.error) == (False, None)
-        holder = request.value
-    else:
-        assert waited and isinstance(request.error, identity.MembershipTaken)
-        holder = "old"
-    assert db.rows("SELECT user_id, membership_key FROM membership_holders") == [(holder, "990001")]
+    assert request.error is None
+    assert db.rows("SELECT user_id, membership_key FROM membership_holders") == [("old", "990002")]
 
 
 # -- a guard that is not as it should be -----------------------------------------------------------

@@ -416,6 +416,17 @@ def test_membership_numbers_are_unique_however_formatted(
     assert held == {("ICAI", "990001")}
 
 
+def test_a_number_without_letter_or_digit_is_compared_as_entered(api: TestClient, settings: Settings) -> None:
+    token = boot(settings)["token"]
+    first = add_user(api, token, "manager", membership_body="ICAI", membership_number="--")
+    second = {"name": "Second (synthetic)", "role": "manager", "membership_body": "ICAI"}
+    r = api.post("/api/users", headers=bearer(token), json={**second, "membership_number": "--"})
+    assert (r.status_code, f" user {first['user_id']} " in r.json()["detail"]) == (409, True)
+    for membership in ({"membership_number": "---"}, {"membership_body": "CPA", "membership_number": "--"}):
+        r = api.post("/api/users", headers=bearer(token), json={**second, **membership})
+        assert r.status_code == 201, r.text
+
+
 def test_a_membership_taken_between_check_and_write_is_409_and_writes_nothing(
     api: TestClient, settings: Settings, factory: sessionmaker[Session]
 ) -> None:
@@ -616,18 +627,9 @@ def test_a_number_that_is_long_in_plain_letters_is_taken(api: TestClient, settin
         assert r.status_code == 409, ascii(number)
 
 
-@pytest.mark.parametrize("settings", DATABASES, indirect=True)
-def test_a_start_puts_the_keys_of_an_earlier_version_right_and_nobody_loses_access(
-    settings: Settings, factory: sessionmaker[Session], caplog: pytest.LogCaptureFixture
-) -> None:
-    """Before ISS-0130 the digits of another script were another membership, so a firm can have two users with one."""
-    entered = {  # the oldest user first
-        "second": in_script(DEVANAGARI, "990001"),
-        "partner": "99-0001",
-        "early": in_script(DEVANAGARI, "990002"),
-        "late": in_script(FULL_WIDTH, "990002"),
-        "alone": in_script(KANNADA, "990003"),
-    }
+def from_before(factory: sessionmaker[Session], entered: dict[str, str]) -> dict[str, str]:
+    """Partners of firm-a with these numbers, the oldest first, as they were stored before ISS-0130, when the digits of
+    another script were another membership. Returns a token of each."""
     tokens = {}
     with factory.begin() as s:
         for minute, (user_id, number) in enumerate(entered.items()):
@@ -643,6 +645,22 @@ def test_a_start_puts_the_keys_of_an_earlier_version_right_and_nobody_loses_acce
                 )
             )
             tokens[user_id] = identity.issue_token(s, user, label=None, actor="test").token
+    return tokens
+
+
+@pytest.mark.parametrize("settings", DATABASES, indirect=True)
+def test_a_start_puts_the_keys_of_an_earlier_version_right_and_nobody_loses_access(
+    settings: Settings, factory: sessionmaker[Session], caplog: pytest.LogCaptureFixture
+) -> None:
+    """A firm can have two users with one membership, from before ISS-0130."""
+    entered = {
+        "second": in_script(DEVANAGARI, "990001"),
+        "partner": "99-0001",
+        "early": in_script(DEVANAGARI, "990002"),
+        "late": in_script(FULL_WIDTH, "990002"),
+        "alone": in_script(KANNADA, "990003"),
+    }
+    tokens = from_before(factory, entered)
 
     def start() -> tuple[TestClient, dict[str, str], list[str]]:
         caplog.clear()
@@ -680,6 +698,47 @@ def test_a_start_puts_the_keys_of_an_earlier_version_right_and_nobody_loses_acce
         "late": "990004",
         "alone": "990003",
     }
+
+
+@pytest.mark.parametrize(("changed", "left"), [("holder", "older"), ("older", "holder")])
+@pytest.mark.parametrize("settings", DATABASES, indirect=True)
+def test_a_membership_that_two_users_had_belongs_to_the_one_who_is_left(
+    settings: Settings, factory: sessionmaker[Session], changed: str, left: str
+) -> None:
+    """A partner gives one of them their own number, as README says. Nobody gets the old one then, however it is
+    written, also if the one who is left has no row before the next start."""
+    entered = {
+        "partner": "990001",
+        "older": in_script(DEVANAGARI, "990015"),
+        "holder": "990015",  # has the row
+        "third": in_script(FULL_WIDTH, "990015"),
+        "other": "990002",
+    }
+    p = bearer(from_before(factory, entered)["partner"])
+    api = TestClient(create_app(settings), raise_server_exceptions=False)
+
+    def give(number: str, user_id: str | None) -> tuple[int, str]:
+        user = {"role": "partner", "membership_body": "ICAI", "membership_number": number}
+        if user_id is None:
+            r = api.post("/api/users", headers=p, json={"name": "New (synthetic)", **user})
+        else:
+            r = api.patch(f"/api/users/{user_id}", headers=p, json=user)
+        return r.status_code, r.json().get("detail", "")
+
+    assert give("99-0015", "holder")[0] == 200  # theirs, also while others have it
+    assert give("990017", changed)[0] == 200
+    for number in ("990015", "99-0015", entered["older"]):
+        for user_id in (None, "other", "third", changed):
+            status, detail = give(number, user_id)
+            assert (status, f" user {left} " in detail) == (409, True), (ascii(number), user_id, detail)
+    assert give(entered[left], left)[0] == 200
+    with factory() as s:
+        assert {h.user_id: h.membership_key for h in s.scalars(select(MembershipHolder))} == {
+            "partner": "990001",
+            left: "990015",
+            changed: "990017",
+            "other": "990002",
+        }
 
 
 # -- a number is as long as it is stored (ISS-0098) -------------------------------------------------

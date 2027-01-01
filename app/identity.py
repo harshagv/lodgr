@@ -480,6 +480,28 @@ def user_now(session: Session, user: User) -> User | None:
     return session.scalar(query)
 
 
+def _holder(session: Session, tenant_id: str, body: str, number: str) -> str | None:
+    """The user of the firm to whom a membership belongs: the one with its ``MembershipHolder`` row, or else the oldest
+    one who has it. Of two users with one membership from an earlier version only one has the row. When that one is given
+    another membership, it belongs to the other, whom the next start gives the row (``backfill_membership_holders``)."""
+    wanted = membership_key(body, number) or (body, number)  # no letter or digit: compared as entered
+    holder = session.scalar(
+        select(MembershipHolder.user_id).where(
+            MembershipHolder.tenant_id == tenant_id,
+            MembershipHolder.membership_body == wanted[0],
+            MembershipHolder.membership_key == wanted[1],
+        )
+    )
+    if holder is not None:
+        return holder
+    users = session.execute(
+        select(User.id, User.membership_body, User.membership_number)
+        .where(User.tenant_id == tenant_id, User.membership_number.is_not(None))
+        .order_by(User.created_at, User.id)
+    )
+    return next((user for user, *has in users if (membership_key(*has) or tuple(has)) == wanted), None)
+
+
 def check_membership(
     session: Session,
     tenant_id: str,
@@ -491,25 +513,14 @@ def check_membership(
 ) -> None:
     """Raise MembershipRequired or MembershipTaken; ``user_id`` is the user being changed, if any.
 
-    An early, friendly answer only: the unique constraints decide (``_membership_write``)."""
+    An early, friendly answer: between requests side by side the unique constraints decide (``_membership_write``)."""
     if (body is None) != (number is None):
         raise MembershipRequired("membership_body and membership_number go together")
     if role in SIGNING_ROLES and body is None:
         raise MembershipRequired(f"a {role} needs membership_body and membership_number")
     if body is None or number is None:
         return
-    key = membership_key(body.value, number)
-    if key is None:  # no letter or digit to normalise: compared as entered (no format is checked)
-        query = select(User.id).where(
-            User.tenant_id == tenant_id, User.membership_body == body.value, User.membership_number == number
-        )
-    else:
-        query = select(MembershipHolder.user_id).where(
-            MembershipHolder.tenant_id == tenant_id,
-            MembershipHolder.membership_body == key[0],
-            MembershipHolder.membership_key == key[1],
-        )
-    holder = session.scalar(query)
+    holder = _holder(session, tenant_id, body.value, number)
     if holder is not None and holder != user_id:
         raise MembershipTaken(f"this membership number already belongs to user {holder} of the firm")
 
