@@ -1,0 +1,47 @@
+id: ISS-0157
+title: 'Bank statements, both countries: where a file is missing beside the period, an ok run can state a wrong opening or closing balance without a finding, and a complete period can be unknown'
+kind: bug
+milestone: M2
+failing_tests:
+- unit/test_statement_run.py::test_a_day_that_does_not_run_on_settles_nothing_beside_it
+expected: |
+  "the lines of one day run on in more than one order [...], so the balance before or after them is not settled: opening_balance_per_bank or closing_... is null if it depends on it" (contract,
+  docstring of tests/scenarios/au/test_ledger_vs_feed_au.py). Files that do not run on themselves settle nothing beside them.
+actual: |
+  Through the API with app/reconcile/statement_run.py as on main be63a22, the same in India and Australia and in every upload order tried; at the run also on f858898, so older than ISS-0110.
+  A figure in brackets is the balance after the line.
+  1. A WRONG BALANCE AND NO FINDING. The bank: 31 July -10.00 (100.00), +10.00 (110.00); 1 August +10.00 (120.00), -20.00 (100.00), +5.00 (105.00). The file of 31 July has the newest line first. July:
+       the file of 31 July alone                             ok, null -> null, line_order_not_settled
+       it, a file for the +10.00 and one for the +5.00       ok, 100.00 -> 100.00, no finding. The bank has 110.00 at both ends
+       the same and 2 August, +1.00 (106.00)                 ok, 100.00 -> 100.00, no finding
+       it and one file for all of 1 August                   ok, 110.00 -> 110.00
+     Australia, beside a statement without balances: 31 July -7.00 (blank) and +10.00 (110.00) in two files; 1 August +10.00 (120.00) and +5.00 (108.00), the -17.00 (103.00) between them on no file: opening
+     100.00 and no finding. With the third file the opening is null.
+  2. UNKNOWN, AND NOTHING IS MISSING. 1 July -2.00 (102.00), +2.00 (104.00); 2 July +2.00 (106.00), -1.00 (105.00). July alone: ok, 104.00 -> 105.00. With two files for 30 June, -1.00 (102.00) and
+     +1.00 (104.00), and the +1.00 (103.00) between them on no file: unknown, a break from 102.00 to 104.00 between 1 and 2 July.
+  3. THE DAYS ON EITHER SIDE SAY DIFFERENT THINGS. 30 July -5.00 (80.00); 31 July -20.00 (80.00), +20.00 (100.00); 1 August +10.00 (110.00). 20.00 is missing, before or after the 31st. July: ok,
+     85.00 -> 80.00, with a break from 80.00 to 100.00 after the 31st. The closing balance may as well be 100.00: the day before is always believed.
+  HOW OFTEN: 29,936 made-up accounts of three days; the period is the middle day and complete, and the day before or after it lacks one of three or more files. A wrong balance in 147 ok runs: 139 with a
+  break beside the period, 1 with only repeated_lines, 7 with no finding. By amounts: +5 and -5, 53 of 7,392; +10 and -20, 91 of 7,602; small whole ones, 3 of 7,478; any to the cent, 0 of 7,464.
+suspected_root_cause: |
+  app/reconcile/statement_run.py. 1 and 2: for a day whose files do not run on, _orders() (:947) gives one order of many, and _narrow() (:1001) takes the balance at its edge for the only possible one.
+  3: _narrow() goes forward first and drops what does not go on from the day before; if nothing that is left leads to the day after, what is left counts as settled.
+related:
+- ISS-0091
+- ISS-0093
+- ISS-0110
+severity: low
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  Found by fixer-86 during ISS-0110, which was to change no outcome and no balance. Not a duplicate: ISS-0110 is about which break is named.
+  The orchestrator ran the examples of 1 (the four of India), 2 and 3 on the function at be63a22: all as described.
+  SEVERITY low: it takes a day at the edge of the period that is in files of its own and comes back to a balance it had, and a missing file next to it. The net movement is right.
+  ROUTE: Team 1 first, as results change: a balance becomes null (1, 3), an unknown run ok (2). The contract has the rule for 1 and 2. For 3 a sentence is missing. PROPOSED: where the days on either side
+  contradict each other, the order of the day between them is not settled: null, with line_order_not_settled beside the break; the outcome stays.
+  FOR THE FIXER, tried on a throwaway copy (not committed). 1 and 2: in _narrow(), a group whose order leaves a gap makes nothing known beside it. 3: keep the orders a group had before _narrow(); if on the
+  way back none that is left leads to the day after and a dropped one does, keep both. With these, 1 has null where a balance was given on a guess, 2 is ok, 3 is 85.00 -> null with the break and
+  line_order_not_settled. Of the 147 wrong balances 12 are left: in 6 the day beside the period runs on without the missing file ("Not detectable" in the contract); the other 6 were not looked into. The
+  price: 120 right balances of 26,894, which the files do not prove, are null too. Every case of both bank contracts passes; of the bank unit tests only the first example of
+  test_an_unknown_run_always_says_why is red. It is case 2 itself and needs another account. REVISIONS goes up for "bank" and "ledger_vs_feed".

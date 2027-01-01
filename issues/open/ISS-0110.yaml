@@ -4,6 +4,9 @@ kind: bug
 milestone: M2
 failing_tests:
 - unit/test_statement_run.py::test_of_the_orders_of_a_day_the_one_with_the_fewest_breaks_is_named
+- unit/test_statement_run.py::test_no_break_is_named_beside_a_period_in_which_nothing_is_missing
+- unit/test_statement_run.py::test_random_accounts_name_the_gap_where_a_statement_is_missing
+- unit/test_statement_run.py::test_random_accounts_name_as_few_breaks_as_any_order_has
 expected: |
   Of the orders in which the files of a day can stand, the breaks of one with the fewest are named, counting the days beside it. Who reads "from ... to ..." then looks in the right place.
 actual: |
@@ -43,3 +46,11 @@ notes: |
 
   ORCHESTRATOR (2027-01-01): the numbers in REVISIONS stay as they are ("bank" 4, "ledger_vs_feed" 7), against what stands above. By agents/team3.md a number goes up only for a figure, whether there is one, or a
   flag, and not for "a finding of a reconciliation whose figures stay", and here only the named break changes. fixer-86 had raised both, as the brief asked, and said that the rule speaks against it.
+
+  BUILT by fixer-86 (8d43239, and d17ce2d: no number in REVISIONS). Where the files of a day do not run on, the breaks named are those of the orders that leave the fewest, in the days and between them. Nothing
+  else is taken from that search: no outcome, balance or line. It uses what is left of MAX_STEPS; past that the breaks are as before. Nothing depends on the upload order.
+  CHECKED: both examples through the API, both countries, every second upload order. The count above: with two other files that day the real break is the only one named in 15,006 of 15,006 (before 12,068).
+  60,000 random accounts, old against new: outcome, balances, lines and other findings equal; breaks named otherwise in 938 (fewer in 769, more in 6 that are in doubt anyway). Against every order tried
+  by brute force: never more breaks than needed in 6,394 accounts with a break.
+  WHAT IS LEFT: where two orders leave equally few, the one named can be the wrong one. With amounts to the cent no break is named any more beside a complete period (before 8.9 %); with round amounts 0.6 %,
+  and up to 16 % where an account is swept to the same balance every day (before 30 %). 3,000 files of one day take 0.4 s, as before; a made-up worst case 16 s instead of 0.5 s, then the limit ends it.

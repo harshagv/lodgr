@@ -3,7 +3,9 @@ title: 'Bank statements: withdrawing the statements without balances does not al
 kind: bug
 milestone: M2
 failing_tests:
-- unit/test_reconcile_ledger_vs_feed.py::test_the_advice_goes_on_when_the_run_is_still_unknown
+- unit/test_statement_advice.py::test_a_firm_that_does_what_it_is_told_has_a_settled_run
+- unit/test_statement_advice.py::test_a_firm_follows_an_advice_to_its_end
+- unit/test_statement_advice.py::test_readme_asks_for_nothing_that_is_not_followed_here
 expected: |
   Who follows the advice for repeat_not_settled or balance_not_stated to its end has a run that is settled. README promises no more than the contract does.
 actual: |
@@ -48,3 +50,14 @@ notes: |
   TEAM 2 (2027-01-01, main 8b0525d): both are as described: 1 tried again through the API (unknown, unknown, ok), the sentence of 2 is README :310. ISS-0102 and ISS-0107 are on main, so nothing stands in the way: READY.
   3. LEFT BY ISS-0102, for the same change: README asks for statements that hold whole days; the advice in app/reconcile/statement_findings.py does not. A clause in _BEST is enough ("one that holds whole days, for the
      whole period, ..."): files that begin or end within a day are what most often brings repeat_not_settled about.
+
+  BUILT by fixer-86 (c3857a2). Words only.
+  1: both texts end with the step "withdraw each other statement too whose lines are all on it", and so does India's repeat_not_settled (needed in 85 of 333 such runs there).
+  2: README and the advice say "mostly" and what to do if the balances still do not run on: one statement for the whole period, and withdraw each other one whose lines are all on it. Both also name a
+     statement that lacks lines (upload it again, withdraw the incomplete one) and one of another account, also if it only has a line between the two.
+     The text for a break within one file changed too, against the note of Team 2 above: nothing is missing from the file if a statement of another account, without balances, has a line between the rows.
+  3: the advice asks for a statement that holds whole days.
+  CHECKED: unit/test_statement_advice.py follows each advice to its end for random firms of both countries; no text asks for anything that is not followed there. 180,000 firms: 2 never settled.
+  The orchestrator followed 150,000 more: 5 never settled, all like the first kind below; each of them stays unknown.
+  WHAT IS LEFT: those two (an incomplete statement that lies partly before the period and that no finding names); a statement that lacks a line beside statements without balances can stay
+  repeat_not_settled (6 of 30,000 firms; the test leaves these out). The random firms have one thing wrong at a time.
