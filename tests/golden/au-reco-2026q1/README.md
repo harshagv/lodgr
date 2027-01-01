@@ -344,6 +344,26 @@ Rulings and reasons (the full contract is in the test modules' docstrings, India
   may be the balance of another time.
 - **A row with nothing in it stays unreadable**, as before: it may be a payment whose amount is lost.
 
+## ISS-0157 variants (added 2027-01-02, awaiting CPA sign-off)
+
+`checked_by` stays null for these too. A day that runs on in more than one order, beside a day of which a statement is missing or between
+two that contradict each other. Written as in the ISS-0093 section: a line in *italics* leaves its balance out. Synthetic data; the Xero
+organisation is unchanged, so its feed has none of these lines. Period July. India has the same in README section 5 of `in-reco-2026q2`, 5u to 5w.
+
+| Variant | Statements | Expected |
+|---|---|---|
+| (bi) a day that lacks a statement | 31 July *-7.00*; +10.00 110.00; 1 August +10.00 120.00; +5.00 108.00; a file for each. Between the last two the bank has -17.00 103.00, which is on none | 1 August begins with 110.00 or, if the +5.00 is first, with 103.00. So the -7.00 is the first line of 31 July, 107.00 to 100.00 to 110.00, or the last one, 100.00 to 110.00 to 103.00: opening and closing **null**, net **3.00**, `line_order_not_settled`: both lines. `balance_not_stated` may name the -7.00 as well: if it is the first line, no balance before it is stated. Before: opening 100.00 |
+| (bj) two days that contradict each other | 30 July -5.00 80.00; 31 July -20.00 80.00, +20.00 100.00; 1 August +10.00 110.00. And the same on 30 June, 1 July and 2 July | **ok**: opening 85.00, closing **null**, net **-5.00**. **unknown**: more days of the period follow 1 July. Both: `balances_do_not_run_on` after the day in the middle, 80.00 to 110.00 - 10.00 = 100.00, difference **20.00**, and `line_order_not_settled`: its two lines. Before: closing 80.00 in the first, and the break alone in the second |
+
+Rulings and reasons:
+
+- **Never a likely one.** In (bi) one missing statement is more likely than two, and then 31 July would end with 110.00. But that is a guess about
+  files that nobody has, so the balance stays empty and the reason is named.
+- **The price.** Counted by Team 1 in 30,000 made-up accounts of three days with a file missing beside the period: of 228 wrong balances 188 are
+  gone, and of 58,344 right ones 262 (0.45 %) are null now too. All of them have amounts that come back; with amounts to the cent no balance
+  changed. The statement that settles it is the one that `line_order_not_settled` asks for.
+- **The outcome stays** where it was. (bj) is ok at the end of the period and unknown at its start, because the break is named after the day.
+
 ## ISS-0121 variants (added 2027-01-01)
 
 Rules and cases: `tests/scenarios/test_reconciled_without_a_file.py`. No figure of this dataset is another one.

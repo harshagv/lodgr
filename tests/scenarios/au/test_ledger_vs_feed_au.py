@@ -65,7 +65,7 @@ golden au-reco-2026q1 README "ISS-0016 variants"):
   converted and never labelled AUD when the account is not in AUD.
 
 The bank statements (Team 1 rulings for ISS-0056, 2026-12-22, ISS-0058, 2026-12-25, ISS-0061,
-2026-12-26, ISS-0091 and ISS-0093, 2026-12-30, ISS-0107, 2026-12-31; golden au-reco-2026q1 README, the "variants" of each). The lines of all
+2026-12-26, ISS-0091 and ISS-0093, 2026-12-30, ISS-0107, 2026-12-31, ISS-0157, 2027-01-02; golden au-reco-2026q1 README, the "variants" of each). The lines of all
 the client's statements must form **one run** of one account: each stated Balance is the stated balance before it
 plus the lines between them.
 
@@ -78,6 +78,19 @@ plus the lines between them.
   more than one way and the opening or closing balance depends on it, that one is null, with
   ``line_order_not_settled``. What is not tried, because there are too many, is not settled either: a break
   of that day then has ``line_order_not_settled`` beside it.
+- **What the days around a day show of its order** (ruling for ISS-0157, 2027-01-02; README "ISS-0157 variants").
+  Where the lines of a day run on in more than one order, the balance at which the day before ends and the one at
+  which the day after begins show which is the bank's. They show nothing where
+
+  - a statement of that other day is missing, so that its own statements do not run on: then nobody knows which of
+    them stands next to the day in question. That gap is not mentioned unless a line of the period is beside it;
+  - the two contradict each other: the day before leads to one order and the day after to another. A statement is
+    missing on one side of the day, and no file says on which. The day before is not believed more than the day after.
+    (Where one of the two leads to an order and the other to none, the one is enough: that is a plain break.)
+
+  The balance that depends on the order is then null, with ``line_order_not_settled``. Where the two days contradict
+  each other, that finding stands beside the break. The break is named after the day, as before, and the outcome is the
+  one it has there: ok on the last day of the period, ``unknown`` if more days of the period follow.
 - **A line on two statements is counted once** when the statements agree on it: the end of one and
   the start of the other, or the whole of one inside the other, are the same lines in the same
   order (date, signed amount and Balance, as far as both state it), and at least one of them states
@@ -2639,6 +2652,71 @@ def test_balance_rows_settle_the_order_of_their_own_day(run_orders: Callable[...
         assert _findings(task, ids) == as_sorted([_finding(f, _at(name, *at)) for f, at in notes.items()]), (
             name
         )
+
+
+# -- ISS-0157 variants: what the days around show of the order of a day -----------------------------
+
+
+def test_a_day_that_lacks_a_statement_settles_nothing_beside_it(
+    run_orders: Callable[..., list[Ordered]],
+) -> None:
+    """Golden: au-reco-2026q1 README "ISS-0157 variants" (bi), July. Source: CLAUDE.md non-negotiable 5. 31 July has
+    -7.00, without a Balance, and +10.00 (110.00), in two files. Of 1 August there are the first line, +10.00 (120.00),
+    and the last one, +5.00 (108.00); the -17.00 between them is on no file. So 1 August began with 110.00 or, if the
+    +5.00 came first, with 103.00, and the -7.00 is the first line of 31 July or the last one. Neither balance is
+    known, and the reason is named."""
+    statements = {
+        "fee.csv": ["31/07/2026,LINE,7.00,,"],
+        "deposit.csv": ["31/07/2026,LINE,,10.00,110.00"],
+        "first.csv": ["01/08/2026,LINE,,10.00,120.00"],
+        "last.csv": ["01/08/2026,LINE,,5.00,108.00"],
+    }
+    ((_, task, files),) = run_orders(statements, [list(statements)])
+    _assert_totals(task, dict(zip(_TOTALS, (None, None, "3.00", "0.00"), strict=True)))
+    lines = [*_at("fee.csv", 2), *_at("deposit.csv", 2)]
+    # ``balance_not_stated`` may be there too, for the -7.00.
+    found = [f for f in _findings(task, files) if f["finding"] != "balance_not_stated"]
+    assert found == [_finding("line_order_not_settled", lines)]
+
+
+def test_two_days_that_contradict_each_other_settle_nothing_between_them(
+    run_orders: Callable[..., list[Ordered]],
+) -> None:
+    """Golden: au-reco-2026q1 README "ISS-0157 variants" (bj), July. Source: CLAUDE.md non-negotiable 5. A day has -20.00
+    (80.00) and +20.00 (100.00). The day before ends with 80.00, the day after begins with 100.00: 20.00 is missing,
+    before that day or after it. If it is 31 July the run is ok with the break after it, as it was, and the closing
+    balance is null. If it is 1 July the run is unknown with the break after it, as it was. ``line_order_not_settled``
+    stands beside the break each time."""
+    statements = {
+        "30-jul.csv": ["30/07/2026,LINE,5.00,,80.00"],
+        "31-jul.csv": ["31/07/2026,LINE,20.00,,80.00", "31/07/2026,LINE,,20.00,100.00"],
+        "1-aug.csv": ["01/08/2026,LINE,,10.00,110.00"],
+        "30-jun.csv": ["30/06/2026,LINE,5.00,,80.00"],
+        "1-jul.csv": ["01/07/2026,LINE,20.00,,80.00", "01/07/2026,LINE,,20.00,100.00"],
+        "2-jul.csv": ["02/07/2026,LINE,,10.00,110.00"],
+    }
+
+    def findings(day: str, after: str, *dates: str) -> list[dict[str, Any]]:
+        gap = {
+            **dict(zip(("date_before", "date_after"), dates, strict=True)),
+            "balance_before": "80.00",
+            "balance_after": "100.00",
+            "difference": "20.00",
+        }
+        lines = [*_at(day, 2), *_at(after, 2)]
+        return as_sorted(
+            [
+                _finding("balances_do_not_run_on", lines, **gap),
+                _finding("line_order_not_settled", _at(day, 2, 3)),
+            ]
+        )
+
+    names = list(statements)
+    (_, ends, its_files), (_, begins, files) = run_orders(statements, [names[:3], names[3:]])
+    _assert_totals(ends, dict(zip(_TOTALS, ("85.00", None, "-5.00", "0.00"), strict=True)))
+    assert _findings(ends, its_files) == findings("31-jul.csv", "1-aug.csv", "2026-07-31", "2026-08-01")
+    _assert_unknown(begins)
+    assert _findings(begins, files) == findings("1-jul.csv", "2-jul.csv", "2026-07-01", "2026-07-02")
 
 
 # -- ISS-0055 variants -----------------------------------------------------------------------------

@@ -508,6 +508,10 @@ RULED_CHANGES: dict[str, dict[str, int]] = {
     "more-than-sixty-sales-registers": {"GSTR-3B": 6},
     # The user's decision of 2027-01-02, ISS-0166: 200 in place of 60. A draft from 61 to 200 registers has figures now where it had none.
     "up-to-two-hundred-sales-registers": {"GSTR-3B": 8},
+    # Team 1's rulings of 2027-01-02 on bank statements (tests/scenarios/in/test_bank_reco_in.py and the Australian contract). One step is enough
+    # for those that come in one merge. Whoever builds one of them in a later merge asks Team 1 to raise its line first.
+    # ISS-0157: no balance from a day that lacks a statement beside it, or that lies between two days that contradict each other.
+    "balance-beside-a-missing-statement": {"bank": 5, "ledger_vs_feed": 8},
 }
 
 

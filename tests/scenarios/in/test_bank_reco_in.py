@@ -39,7 +39,7 @@ rules, lineage and money format in tests/m2_support.py item 5):
   voucher or it cannot be read, makes the run ``unknown`` with ``missing: ["connector.tally"]``. It is never taken for books
   without an entry: that would make every line of the bank statements ``missing_in_books``.
 
-The bank statements (Team 1 rulings for ISS-0057 and ISS-0108, 2026-12-31; golden in-reco-2026q2 README section 5).
+The bank statements (Team 1 rulings for ISS-0057 and ISS-0108, 2026-12-31, and ISS-0157, 2027-01-02; golden in-reco-2026q2 README section 5).
 The rules of tests/scenarios/au/test_ledger_vs_feed_au.py, "The bank statements", hold for India as they
 stand there: order, a line on two statements, a day that comes back to a balance it had, breaks, ``unknown``
 and "Not detectable, so not promised", with ``data.statement_findings`` under the same names, keys and
@@ -64,7 +64,8 @@ in another order; which of them it uploads, and in which order, must not change 
   again) and neither a balance row of their statement (below) nor a line around them shows which was first,
   the run is ok with ``line_order_not_settled``, and
   ``opening_balance_per_bank`` or ``closing_balance_per_bank``, or both, are there with the value null: never
-  a likely one, and not left out. Every other figure is given, as none depends on it.
+  a likely one, and not left out. Every other figure is given, as none depends on it. A day beside it of which a
+  file is missing shows nothing, and neither do two days beside it that contradict each other (ISS-0157).
 - **Unknown** keeps ``missing: ["document.bank_statement"]``, has the findings that caused it and no
   ``matched``, ``mismatches`` or ``totals``. The summary names both dates (ISO) of every break, also of an ok
   run.
@@ -956,3 +957,75 @@ def test_missing_month_beside_a_day_that_its_balance_rows_settle_is_named(run_st
     for _, task, files in run_statements(statements, period=("2026-06-01", "2026-08-31")):
         _assert_unknown(task)
         _assert_findings(task, files, gap)
+
+
+# -- what the days around show of the order of a day (ISS-0157) --------------------------------------
+
+_JULY_PERIOD = ("2026-07-01", "2026-07-31")
+
+
+def test_a_day_that_lacks_a_statement_settles_nothing_beside_it(run_statements: Runner) -> None:
+    """Golden: in-reco-2026q2 README 5u and 5v, July 2026, every file of one day. Source: CLAUDE.md non-negotiable 5.
+    31 July has -10.00 (100.00) and +10.00 (110.00), the later one first in its file. Of 1 August there are the first line,
+    +10.00 (120.00), and the last one, +5.00 (105.00), but not the -20.00 (100.00) between them. So 1 August began with
+    110.00 or, if the +5.00 came first, with 100.00, and 31 July can end with either: both balances are null. With
+    the missing file they are 110.00. And two days of July that run on with each other, beside 30 June, of which a
+    file is missing: nothing is missing in July, so the run is ok and has both balances."""
+    statements = {
+        "31-jul.csv": [_row("31/07/2026", "10.00", "110.00"), _row("31/07/2026", "-10.00", "100.00")],
+        "aug-first.csv": [_row("01/08/2026", "10.00", "120.00")],
+        "aug-between.csv": [_row("01/08/2026", "-20.00", "100.00")],
+        "aug-last.csv": [_row("01/08/2026", "5.00", "105.00")],
+        "jun-first.csv": [_row("30/06/2026", "-1.00", "102.00")],
+        "jun-last.csv": [_row("30/06/2026", "1.00", "104.00")],
+        "1-jul.csv": [_row("01/07/2026", "-2.00", "102.00"), _row("01/07/2026", "2.00", "104.00")],
+        "2-jul.csv": [_row("02/07/2026", "2.00", "106.00"), _row("02/07/2026", "-1.00", "105.00")],
+    }
+    doubt = _finding("line_order_not_settled", _at("31-jul.csv", 2, 3))
+    august = ("aug-first.csv", "aug-last.csv")
+    cases: dict[tuple[str, ...], tuple[str | None, str | None, str, list[dict[str, Any]]]] = {
+        ("31-jul.csv", *august): (None, None, "0.00", [doubt]),
+        (*august, "aug-between.csv", "31-jul.csv"): ("110.00", "110.00", "0.00", []),
+        ("jun-last.csv", "jun-first.csv", "1-jul.csv", "2-jul.csv"): ("104.00", "105.00", "1.00", []),
+    }
+    for order, task, files in run_statements(statements, cases, _JULY_PERIOD):
+        opening, closing, net, findings = cases[order]
+        _assert_totals(
+            task,
+            opening_balance_per_bank=opening,
+            closing_balance_per_bank=closing,
+            bank_net_movement=net,
+            unexplained_difference="0.00",
+        )
+        _assert_findings(task, files, *findings)
+
+
+def test_two_days_that_contradict_each_other_settle_nothing_between_them(run_statements: Runner) -> None:
+    """Golden: in-reco-2026q2 README 5w, July 2026. Source: CLAUDE.md non-negotiable 5. 30 July ends with 80.00. 31 July has
+    -20.00 (80.00) and +20.00 (100.00), and 1 August begins with 100.00. So 31 July ended with 80.00, if what is missing
+    came after it, or with 100.00, if it came before. The break is named after 31 July and the run is ok, as it was;
+    the closing balance is null, and ``line_order_not_settled`` stands beside the break. Where 1 August begins with
+    500.00, which neither order leads to, the day before is enough: 80.00, and the break alone."""
+    statements = {
+        "30-jul.csv": [_row("30/07/2026", "-5.00", "80.00")],
+        "31-jul.csv": [_row("31/07/2026", "-20.00", "80.00"), _row("31/07/2026", "20.00", "100.00")],
+        "aug-100.csv": [_row("01/08/2026", "10.00", "110.00")],
+        "aug-500.csv": [_row("01/08/2026", "10.00", "510.00")],
+    }
+    doubt = _finding("line_order_not_settled", _at("31-jul.csv", 2, 3))
+    cases: dict[tuple[str, ...], tuple[str | None, str, str, list[dict[str, Any]]]] = {
+        ("30-jul.csv", "31-jul.csv", "aug-100.csv"): (None, "100.00", "20.00", [doubt]),
+        ("aug-500.csv", "31-jul.csv", "30-jul.csv"): ("80.00", "500.00", "420.00", []),
+    }
+    for order, task, files in run_statements(statements, cases, _JULY_PERIOD):
+        closing, after, missing, findings = cases[order]
+        _assert_totals(
+            task,
+            opening_balance_per_bank="85.00",
+            closing_balance_per_bank=closing,
+            bank_net_movement="-5.00",
+            unexplained_difference="0.00",
+        )
+        august = next(name for name in order if name.startswith("aug"))
+        gap = _break(("31-jul.csv", 2, "2026-07-31", "80.00"), (august, 2, "2026-08-01", after), missing)
+        _assert_findings(task, files, gap, *findings)
