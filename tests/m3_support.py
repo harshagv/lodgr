@@ -358,7 +358,8 @@ Interfaces (defined by Team 1 for M3; Team 3 builds them)
     - tests/scenarios/in/test_gstr1_sign_off_in.py: nothing is entered by hand (item 7's ``PATCH`` is 409), ``report.rows`` of a dry run, ``rows``
       in the JSON export.
 
-    Helpers: tests/gstr1_support.py. Golden: in-gstr1-2026-09.
+    The red flags about a client's files stand once, on its first figure (item 11 of the first of these files, and
+    test_gstr1_flags_in.py). Helpers: tests/gstr1_support.py. Golden: in-gstr1-2026-09.
 """
 
 from __future__ import annotations

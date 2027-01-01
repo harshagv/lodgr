@@ -88,6 +88,9 @@ ROW_KEYS = {
     "lineage",
 }
 
+# The red flags about a client's files, on the first figure of a GSTR-1 as on that of a GSTR-3B (item 11 of the contract). The
+# flag of an empty Table 4(A)(5) is another matter.
+ABOUT_REGISTERS = ("document_not_read", "documents_do_not_fit", "total_is_not_the_sum")
 HEADER = (
     "Customer GSTIN,Customer Name,Document Type,Document Number,Document Date,Place of Supply,Supply Type,"
     "Taxable Value,IGST,CGST,SGST,Cess,Total"
@@ -317,8 +320,18 @@ def totals(rows: Iterable[dict[str, Any]]) -> dict[str, str]:
     return {field: f"{amount:.2f}" for field, amount in sums.items()}
 
 
+def register_flags(got: Drafted) -> list[tuple[str, list[str]]]:
+    """The red flags about the client's files on the first figure of a return, each with the files or lines it cites."""
+    return sorted(
+        (x["code"], sorted(str(lineage_name(ref, got.firm.files)) for ref in x["lineage"]))
+        for x in next(iter(figures(got.ret).values()))["flags"]
+        if x["code"] in ABOUT_REGISTERS
+    )
+
+
 def same_as_gstr3b(one: Drafted, three: Drafted) -> dict[str, Any]:
-    """What the GSTR-1 and the GSTR-3B of a client do not say alike (items 2 and 10 of the contract)."""
+    """What the GSTR-1 and the GSTR-3B of a client do not say alike (items 2 and 10 of the contract). Their red flags
+    are compared by :func:`register_flags`: on a GSTR-3B they can be built before there is a GSTR-1."""
     sums = {"3.1(a)": ("4A", "5", "7A", "7B"), "3.1(b)": ("6A", "6B")}
     mine: dict[str, list[str | None]] = {
         f"{group}.{column}": [one.amounts[f] for t in tables for f in FIELDS[t] if f == f"{t}.{column}"]

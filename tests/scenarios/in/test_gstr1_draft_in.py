@@ -1132,7 +1132,7 @@ def test_several_registers(harness: Harness) -> None:
 def test_gstr1_says_the_same_as_gstr3b(harness: Harness) -> None:
     """Items 2 and 10: both returns of a month, drafted from the same files, say the same. To the paisa where the registers
     fit; with the same names in ``missing``, the same findings and the same notes about registers where they do not fit, where
-    one cannot be read, and where there is none.
+    one cannot be read, and where there is none. (Their red flags are in test_gstr1_flags_in.py.)
 
     Source: GSTN FAQs on GSTR-3B, question 6, as quoted in packs/in/gst/gstr3b_tables/table_3_1_a.yaml."""
     filers = Filers(harness)
