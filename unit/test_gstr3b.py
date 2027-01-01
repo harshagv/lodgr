@@ -293,6 +293,21 @@ def test_table_4_a_5_is_the_eligible_itc_of_the_m2_match(settings: Settings) -> 
     assert [r.id for r in figs["4(A)(5).cess"].rules] == ["in.gst.gstr3b.table_4_a_5"]
 
 
+def test_table_4_a_5_cites_every_line_of_a_purchase_in_several_lines(settings: Settings) -> None:
+    """ISS-0137: I1 in a line for each tax rate, with the credit note between them. The same figures, and no note."""
+    at_5 = f"{A},ZZZ Steel,Invoice,I1,05-09-2026,29,400.00,0.00,10.00,10.00,0.00,420.00"
+    at_28 = f"{A},ZZZ Steel,Invoice,I1,05-09-2026,29,600.00,0.00,80.00,80.00,0.00,760.00"
+    header, _, credit_note, _ = PURCHASES.decode().splitlines()
+    by_rate = "\n".join([header, at_5, credit_note, at_28]).encode()
+    result, figs = draft(settings, [ALL[0], stored("p", "purchase_register", by_rate), ALL[2]])
+    assert amounts(figs, "4(A)(5)") == ["0.00", "81.00", "81.00", "0.00"]
+    assert locators(figs["4(A)(5).central_tax"]) == [
+        *("p@line:2", "p@line:4", "g@/data/docdata/b2b/0/inv/0"),
+        *("p@line:3", "g@/data/docdata/cdnr/0/nt/0"),
+    ]
+    assert (result.notes, result.missing) == ((), ())
+
+
 # -- unknown paths --------------------------------------------------------------------------------
 
 
@@ -1181,6 +1196,14 @@ def expected(table: str, missing: str | list[str], lines: str) -> tuple[str, lis
         (booked(), None, (IN_DOUBT, NOTE)),
         (booked(C1.replace("100.00", "90.00")), None, (IN_DOUBT, f"{NOTE} p@line:3")),
         (booked(C1.replace(A, "27ZZZCM2002B1ZL")), None, (IN_DOUBT, f"{NOTE} p@line:3")),
+        (
+            booked(
+                C1.replace(A, "27ZZZCM2002B1ZL").replace("100.00", "60.00"),
+                C1.replace(A, "27ZZZCM2002B1ZL").replace("100.00", "40.00"),
+            ),
+            None,
+            (IN_DOUBT, f"{NOTE} p@line:3 p@line:4"),
+        ),
         (booked(C1.replace("06-09", "31-08")), None, (IN_DOUBT, f"{NOTE} p@line:3")),
         (booked(C1.replace("06-09", "31-03")), None, (IN_DOUBT, NOTE)),
         (
@@ -1206,6 +1229,7 @@ def expected(table: str, missing: str | list[str], lines: str) -> tuple[str, lis
         "credit-note-not-in-the-books",
         "credit-note-of-another-amount",
         "credit-note-of-another-supplier",
+        "credit-note-of-another-supplier-on-two-lines",
         "credit-note-of-another-month",
         "credit-note-of-another-year-is-another-one",
         "credit-note-on-two-lines",

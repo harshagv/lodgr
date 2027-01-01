@@ -39,6 +39,7 @@ from app.reconcile.gstr2b_itc import (
 
 CODE = "booked_in_another_month"
 AUGUST, SEPTEMBER, OCTOBER = "28-08-2026", "05-09-2026", "03-10-2026"
+LOW, HIGH, WHOLE, EXEMPT = ("400.00", "10.00"), ("600.00", "80.00"), ("1000.00", "90.00"), ("300.00", "0.00")
 NOT_BOOKED, NOT_REPORTED = SUGGESTED_FIX["missing_in_register"], SUGGESTED_FIX["missing_in_gstr2b"]
 
 
@@ -91,6 +92,43 @@ def test_rows_of_every_other_month_with_the_same_amounts_are_named_and_cited(set
     assert finding["lineage"] == [*refs("r1:3", "r2:2", "r2:3"), in_2b]
     assert advice(result) == [OTHER_MONTH_FIX.format(months="August 2026 and October 2026")]
     assert " 1 document(s) of GSTR-2B are in the purchase register under another month" in result.summary
+
+
+@pytest.mark.parametrize(
+    ("registers", "months", "cited"),
+    [
+        ([[(AUGUST, *LOW), (AUGUST, *HIGH)]], ["2026-08"], "r1:3 r1:4"),
+        ([[(AUGUST, *HIGH), (AUGUST, *EXEMPT), ("01-08-2026", *LOW)]], ["2026-08"], "r1:3 r1:5"),
+        ([[(AUGUST, *LOW), (OCTOBER, *WHOLE), (AUGUST, *HIGH)]], ["2026-08", "2026-10"], "r1:3 r1:4 r1:5"),
+        ([[(AUGUST, *LOW), (AUGUST, *HIGH)], [(AUGUST, *WHOLE)]], ["2026-08"], "r1:3 r1:4 r2:2"),
+        ([[(AUGUST, *WHOLE), (AUGUST, *LOW)]], ["2026-08"], "r1:3"),
+        (
+            [[(AUGUST, *LOW), (OCTOBER, *HIGH)]],
+            [],
+            "August 2026 and October 2026",
+        ),  # not added up over months
+        ([[(AUGUST, *LOW)], [(AUGUST, *HIGH)]], [], "August 2026"),  # nor over registers
+        ([[(AUGUST, *LOW), ("28-08-2025", *HIGH)]], [], "August 2026"),  # nor over financial years
+    ],
+)
+def test_lines_are_added_up_for_each_register_and_each_month_by_itself(
+    settings: Settings, registers: list[list[tuple[str, str, str]]], months: list[str], cited: str
+) -> None:
+    """ISS-0137, rule 8: the document is named if its lines there are what GSTR-2B has, and only these are cited."""
+    books = [
+        [
+            f"{A},ZZZ Steel,Invoice,L1,{day},29,{taxable},0.00,{half},{half},0.00,0.00"
+            for day, taxable, half in rows
+        ]
+        for rows in registers
+    ]
+    result = run(settings, files(late(), *books))
+    if not months:
+        assert (named(result), advice(result)) == ([], [OTHER_MONTH_AND_AMOUNTS_FIX.format(months=cited)])
+        return
+    assert named(result) == [("L1", months, "180.00")]
+    (finding,) = result.data["register_findings"]
+    assert finding["lineage"][:-1] == refs(*cited.split())
 
 
 def test_a_document_that_gstr2b_lists_twice_is_named_once(settings: Settings) -> None:

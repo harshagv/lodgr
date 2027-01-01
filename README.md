@@ -402,6 +402,22 @@ its columns:
   above. One that was not stays `unknown`: upload the same file again, and then draft the return again. The old upload then
   does no harm and need not be withdrawn.
 
+**A purchase in several lines (India).** Many books have an invoice in one line for each tax rate or item, and GSTR-2B has it
+once, with the sums. Lodgr adds up the lines of a purchase register that have the same supplier GSTIN, document type, number
+and financial year and are dated in the month. If the sums are what GSTR-2B has, to the paisa, the ITC is in the figure, and the
+match and Table 4(A)(5) cite every line. A credit or debit note in several lines is matched in the same way.
+
+- **If the sums are not the same,** the lines still match if one of them alone is what GSTR-2B has, or those with tax are
+  (exempt goods can be missing in GSTR-2B), or the document is booked twice or more often, line for line. It counts once. The
+  other lines are one entry `missing_in_gstr2b` in `mismatches`, which says that GSTR-2B has the document.
+- **If nothing matches,** the document is one entry in `mismatches`, with the sums, how many lines there are and what to do. A
+  line may have a wrong amount or be missing. One that is dated in another month is not added: the entry says in which month
+  there are more.
+- **All lines of a document have to be on one register.** If two registers for the month have different lines of it, there is no
+  ITC figure (see the next paragraph).
+- **Results from before this was added (January 2027)** left the ITC of such a purchase out, so Table 4(A)(5) can be too low.
+  Lodgr flags them (see "Results of an older computation").
+
 **Several purchase registers for a month (India).** The `gstr2b_itc` match, and Table 4(A)(5) of the
 GSTR-3B draft with it, reads every purchase register the client uploaded and puts together those with rows dated in
 the period: one for each branch or half-month, an export that was saved again, or parts of the month beside the whole.
@@ -424,7 +440,8 @@ or inner spaces is another document. Every two registers must fit in one of the 
   not replace the earlier one by itself: withdraw the earlier one.
 - **The same file uploaded twice** counts once. The run does not mention it; a return lists the second one as left out (see
   "What a return was made from"). If it is wrong, both uploads have to be withdrawn.
-- **Within one register nothing is merged:** if it books a document twice, one row is matched and the other stays on hold.
+- **Within one register no line is taken for a repeat:** if it books a document twice, that is matched once, and the rest stays
+  on hold (see the paragraph before).
 - **If a register is withdrawn after the draft,** the return is flagged when it rests on that register: a row of it was
   counted, or it has the purchases that another part of the month lacks. A copy that was left out flags nothing.
 - **What the files cannot show:** that a register is out of date, if no other has a document in common with it, or if all
@@ -444,7 +461,7 @@ run says how many they are, and `data.register_findings` which rows are the reas
 - **Documents in common are on one of them by mistake:** take them out of that one.
 - **Two parts of the month overlap:** take them out of one of the two, so that they stay on the other.
 - **The registers do not say the same of a document:** check the supplier's document: every register that is wrong or out of
-  date has to be corrected or withdrawn.
+  date has to be corrected or withdrawn. All lines of a document have to be on one register.
 
 A partner or manager can withdraw a register, with a reason. Once a register is withdrawn, none of its purchases count, in
 any month. So withdraw one only if every purchase on it that is right is also on a register that stays. If not, correct it
@@ -707,7 +724,8 @@ figure changes, but Lodgr names the invoice:
 - **In the month it is booked in** the run holds it as `missing_in_gstr2b`, also once the supplier has reported it in
   another month, because Lodgr does not look there.
 - **Which documents:** an invoice or debit note with ITC available (`itcavl` "Y") and tax on it that is not set aside (see
-  above), if a purchase register has the same document in an earlier or later month, with the same taxable value and taxes.
+  above), if a purchase register has the same document in an earlier or later month, with the same taxable value and taxes,
+  in one line or in several together.
   If the amounts differ, or no register has the document, it is not named; what to do is then in the run's `mismatches`.
 - **It can be overlooked:** it is a note, not a red flag, so nobody has to acknowledge it. Lodgr does not know what was
   filed, so the note is there also when the ITC was claimed already.

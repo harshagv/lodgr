@@ -45,7 +45,8 @@ OVERLAP = (
 )
 WRONG = (
     "",
-    "Check the supplier's document: every register that is wrong or out of date has to be corrected or withdrawn.",
+    "Check the supplier's document: every register that is wrong or out of date has to be corrected or withdrawn. All lines "
+    "of a document have to be on one register.",
 )
 NUMBERS = (
     "the numbers really belong to two documents",
@@ -177,6 +178,17 @@ FIRMS = {
         [*H, *P],
         uploads={"p, corrected": P},
         withdraws=("p",),
+    ),
+    "each of two branches has one of the two lines of P/1": Follows(
+        "document_differs",
+        WRONG,
+        {"h": [*H, bought("P/1", 5, 5000)], "p": [bought("P/1", 5, 10000), *P[1:]]},
+        [*H, *P],
+        uploads={
+            "h, corrected": H,
+            "p, corrected": [bought("P/1", 5, 10000), *P[1:], bought("P/1", 5, 5000)],
+        },
+        withdraws=("h", "p"),
     ),
     "a copy has a wrong amount": Follows(
         "document_differs", WRONG, {"h": H, "copy": WRONG_H}, H, withdraws=("copy",)
@@ -335,7 +347,8 @@ def test_readme_and_the_summaries_advise_only_what_is_followed_here(settings: Se
     section = " ".join(section.split("**What else the match says of the registers.**")[0].split())
     wrong = (
         "The registers do not say the same of a document",
-        "check the supplier's document: every register that is wrong or out of date has to be corrected or withdrawn.",
+        "check the supplier's document: every register that is wrong or out of date has to be corrected or withdrawn. All "
+        "lines of a document have to be on one register.",
     )
     says_only(section, [*map(bullet, (*IN_README, wrong)), WITHDRAWING])
 

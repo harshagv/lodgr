@@ -33,8 +33,12 @@ from app.reconcile.gstr2b_documents import (
     read_purchase_register,
 )
 from app.reconcile.gstr2b_itc import (
+    ALSO_IN_ANOTHER_MONTH,
     CREDIT_NOTE_FIX,
     LATE_CREDIT_NOTE_FIX,
+    LINES_LEFT_FIX,
+    LINES_WITHOUT_TAX_LEFT_FIX,
+    SEVERAL_LINES,
     SUGGESTED_FIX,
     credit_notes_in_doubt,
     match,
@@ -1099,11 +1103,11 @@ def test_nothing_but_what_is_shown_reads_a_number_as_written() -> None:
                     if isinstance(node, ast.Attribute) and node.attr == "number":
                         reads.add(f"{path.stem}.{function.name}")
     assert reads == {
+        "document_lines.hand_out",  # of equal lines, those that write it as GSTR-2B does
         "gstr2b_documents.compared_number",
         "gstr2b_documents.gstr2b_documents",  # of a Section: under which name the file has it
         "gstr2b_itc._booked_elsewhere_view",
         "gstr2b_itc._registers_disagree",
-        "gstr2b_itc._same_amounts",
         "gstr2b_itc.credit_notes_in_doubt",
         "gstr2b_itc.entry",
         "gstr2b_itc.view",
@@ -1286,11 +1290,8 @@ OTHER_A = "27ZZZCS1001A1ZK"  # another GSTIN of supplier A
         ([{"cgst": "50.00"}], "amount_mismatch", True),
         ([{"gstin": OTHER_A}], "gstin_mismatch", True),
         ([{"number": "N2"}], "missing_in_register", True),
-        (
-            [{"cgst": "50.00"}, {"cgst": "50.00"}],
-            "missing_in_register",
-            True,
-        ),  # which of the two is not guessed
+        ([{"cgst": "50.00"}, {"cgst": "50.00"}], "amount_mismatch", True),  # one document in two lines
+        ([{"taxable": "500.00", "cgst": "45.00"}] * 2, "matched", False),
     ],
 )
 def test_a_credit_note_of_gstr2b_is_in_doubt_unless_it_is_matched(
@@ -1432,3 +1433,175 @@ def test_what_is_in_doubt_is_what_the_register_does_not_have_as_reported() -> No
         assert sorted(name.replace("/n", "/N") for name in named) == sorted(expected)
         seen[bool(named)] += 1
     assert min(seen.values()) > 500
+
+
+# -- ISS-0137: a document that the register has in several lines -----------------------------------
+
+
+def line(
+    number: str, taxable: str, half: str, day: str = "05-09-2026", kind: str = "Invoice", gstin: str = A
+) -> str:
+    """A register row with this CGST and as much SGST."""
+    return f"{gstin},ZZZ Steel,{kind},{number},{day},29,{taxable},0.00,{half},{half},0.00,0.00"
+
+
+def cited(entry: dict[str, Any]) -> list[str]:
+    return [f"{r['document_id']}@{r['locator'].removeprefix('/data/docdata/')}" for r in entry["lineage"]]
+
+
+def test_lines_of_a_document_are_one_entry_wherever_they_stand_in_the_register(settings: Settings) -> None:
+    """Its number is as the first line writes it, its date the earliest, and it cites each line in the order of the register."""
+    rows = [
+        line("i1", "200.00", "5.00", "12-09-2026"),
+        line("I2", "1000.00", "90.00"),
+        line("I1", "500.00", "45.00", "10-09-2026"),
+        line("I1", "100.00", "35.00", "28-08-2026"),  # of another month: not added
+        line("I1", "200.00", "5.00", "30-09-2026"),
+        line("I1", "100.00", "35.00", "30-09-2026"),
+    ]
+    result = run(settings, one_register(statement(b2b=b2b(inv("I2"), inv("I1"))), *rows))
+    assert (result.outcome, result.data["matched_count"], result.data["mismatches"]) == ("ok", 2, [])
+    assert result.summary.startswith("Matched 2 documents; 0 mismatches")
+    first, second = result.data["matched"]
+    assert (first["document_number"], first["document_date"]) == ("i1", "2026-09-10")
+    values = {"taxable_value": "1000.00", "igst": "0.00", "cgst": "90.00", "sgst": "90.00", "cess": "0.00"}
+    assert first["register"] == first["gstr2b"] == {"gstin": A, **values}
+    assert cited(first) == [*(f"r@line:{n}" for n in (2, 4, 6, 7)), "g@b2b/0/inv/1"]
+    assert cited(second) == ["r@line:3", "g@b2b/0/inv/0"]
+    assert itc(result) == ("360.00", "360.00", "360.00", "0.00")
+
+
+@pytest.mark.parametrize(
+    ("rows", "count", "amount", "advice"),
+    [
+        ([("400.00", "20.00"), ("500.00", "45.00")], 2, "130.00", LINES_LEFT_FIX),
+        ([("300.00", "0.00"), ("200.00", "0.00")], 2, "0.00", LINES_WITHOUT_TAX_LEFT_FIX),
+        ([("300.00", "0.00")], 1, "0.00", LINES_WITHOUT_TAX_LEFT_FIX),
+        ([("1000.00", "90.00")], 1, "180.00", LINES_LEFT_FIX),
+    ],
+)
+def test_what_is_left_of_a_document_is_one_entry_and_nobody_is_sent_to_the_supplier(
+    settings: Settings, rows: list[tuple[str, str]], count: int, amount: str, advice: str
+) -> None:
+    register = [line("I1", "1000.00", "90.00"), *(line("I1", *row) for row in rows)]
+    result = run(settings, one_register(statement(b2b=b2b(inv("I1"))), *register))
+    (left,) = result.data["mismatches"]
+    assert (left["category"], left["amount"], left["gstr2b"]) == ("missing_in_gstr2b", amount, None)
+    assert cited(left) == [f"r@line:{n}" for n in range(3, 3 + count)]
+    assert left["suggested_fix"] == (SEVERAL_LINES.format(count=count) if count > 1 else "") + advice
+    assert itc(result)[2:] == ("180.00", amount)
+
+
+S400, S500, EXEMPT, NIL = ("400.00", "10.00"), ("500.00", "45.00"), ("300.00", "0.00"), ("0.00", "0.00")
+
+
+@pytest.mark.parametrize(
+    ("rows", "reported", "found"),
+    [
+        ([S400, S500], "900.00", [2, 3]),
+        ([S500, NIL], "500.00", [2, 3]),  # all lines together before one by itself
+        ([S400, S500], "500.00", [3]),
+        ([S500, S500], "500.00", [2]),  # booked twice: of equal lines the first
+        ([S400, EXEMPT, S500], "900.00", [2, 4]),  # those with tax
+        ([S500, ("500.00", "0.00")], "500.00", [2]),  # two lines fit, and one has the tax
+        ([S500, ("500.00", "15.00")], "500.00", []),  # which of the two would be a guess
+        ([S400, S500, S400, S500], "900.00", []),  # one of two sets is not looked for under another GSTIN
+        ([S400, S500], "901.00", []),
+    ],
+)
+def test_which_lines_go_with_a_document_under_another_gstin(
+    settings: Settings, rows: list[tuple[str, str]], reported: str, found: list[int]
+) -> None:
+    """ISS-0137, rules 3 and 4. Lines that are left say that the document is there, and not that the supplier did not report it."""
+    raw = statement(b2b=b2b(inv("I1", txval=float(reported)), gstin=OTHER_A))
+    result = run(settings, one_register(raw, *(line("I1", *row) for row in rows)))
+    wrong = [m for m in result.data["mismatches"] if m["category"] == "gstin_mismatch"]
+    assert [cited(m) for m in wrong] == (
+        [[*(f"r@line:{n}" for n in found), "g@b2b/0/inv/0"]] if found else []
+    )
+    left = [m for m in result.data["mismatches"] if m["category"] == "missing_in_gstr2b"]
+    places = [n for n in range(2, 2 + len(rows)) if n not in found]
+    assert [cited(m) for m in left] == ([[f"r@line:{n}" for n in places]] if places else [])
+    for m in left:
+        assert (SUGGESTED_FIX["missing_in_gstr2b"] in m["suggested_fix"]) is (not found)
+    assert itc(result)[2] == "0.00"
+
+
+def test_two_documents_in_the_books_that_fit_one_under_another_gstin_are_a_guess() -> None:
+    """Supplier B has it in two lines, another GSTIN of supplier A in one: as if both had it in one line."""
+    halves = [
+        doc("N1", gstin=B, taxable="500.00", cgst="45.00"),
+        doc("N1", gstin=B, taxable="500.00", cgst="45.00"),
+    ]
+    reported = [doc("N1", locator="/0")]
+    assert [p.category for p in match(halves, reported)] == ["gstin_mismatch"]
+    pairs = match([*halves, doc("N1", gstin=OTHER_A)], reported)
+    assert [(p.category, len(p.rows)) for p in pairs] == [
+        ("missing_in_gstr2b", 2),
+        ("missing_in_gstr2b", 1),
+        ("missing_in_register", 0),
+    ]
+
+
+@pytest.mark.parametrize("kind", ["Invoice", "Credit Note"])
+def test_lines_whose_amounts_differ_say_in_which_other_month_the_document_is(
+    settings: Settings, kind: str
+) -> None:
+    """ISS-0137, rule 6: a line that is dated in another month by mistake is not added, and the advice says where it is. A line of
+    another financial year is of another document."""
+    rows = [
+        line("N1", "400.00", "10.00", kind=kind),
+        line("N1", "100.00", "35.00", kind=kind),
+        line("N1", "500.00", "45.00", "05-10-2026", kind=kind),
+        line("N1", "500.00", "45.00", "28-08-2026", kind=kind),
+        line("N1", "500.00", "45.00", "05-09-2025", kind=kind),
+    ]
+    invoice = kind == "Invoice"
+    raw = statement(b2b=b2b(inv("N1"))) if invoice else statement(cdnr=cdnr(note("N1")))
+    (entry,) = run(settings, one_register(raw, *rows)).data["mismatches"]
+    assert (entry["category"], entry["register"]["taxable_value"]) == ("amount_mismatch", "500.00")
+    assert entry["suggested_fix"] == (
+        SEVERAL_LINES.format(count=2)
+        + ALSO_IN_ANOTHER_MONTH.format(months="August 2026 and October 2026")
+        + (SUGGESTED_FIX["amount_mismatch"] if invoice else CREDIT_NOTE_FIX)
+    )
+
+
+@pytest.mark.parametrize(
+    ("numbers", "ways"),
+    [
+        (["n1", "N1"], [["n1", "N1"]]),
+        (["N1", "n1"], [["N1", "n1"]]),
+        (["N1", "N1"], []),
+        (["n1", "n1", "N1", "N1"], []),  # booked twice: the lines that write it as GSTR-2B does
+        (["n1", "N1", "n1", "N1"], [["n1", "N1"]]),
+    ],
+)
+def test_one_line_that_writes_the_number_in_another_way_is_enough_for_the_note(
+    settings: Settings, numbers: list[str], ways: list[list[str]]
+) -> None:
+    rows = [line(number, *(S400, ("600.00", "80.00"))[i % 2]) for i, number in enumerate(numbers)]
+    result = run(settings, one_register(statement(b2b=b2b(inv("N1"))), *rows))
+    assert (matched(result), itc(result)[2]) == ([("invoice", numbers[0] if ways else "N1")], "180.00")
+    assert written(result) == [(A, "invoice", way, "N1") for way in ways]
+    if ways:
+        assert note_refs(result) == [*(f"r@line:{n}" for n in range(2, 2 + len(numbers))), "g@b2b/0/inv/0"]
+
+
+def test_a_credit_note_in_several_lines_cites_every_line_wherever_it_is_named(settings: Settings) -> None:
+    """ISS-0137, rule 10. In three lines it is matched; without one of them it is in doubt, and the match cites both others. So it
+    is where GSTR-2B has it without tax and one line of the register has some."""
+    thirds = [
+        line("C1", *row, kind="Credit Note") for row in (S400, ("500.00", "45.00"), ("100.00", "35.00"))
+    ]
+    raw = statement(cdnr=cdnr(note("C1")))
+    result = run(settings, one_register(raw, *thirds))
+    assert (result.outcome, itc(result)[2]) == ("ok", "-180.00")
+    result = run(settings, one_register(raw, *thirds[:2]))
+    assert result.missing == [f"{DOUBT}{A}/C1"]
+    (entry,) = result.data["mismatches"]
+    assert (entry["amount"], cited(entry)) == ("-70.00", ["r@line:2", "r@line:3", "g@cdnr/0/nt/0"])
+    untaxed = line("C1", "500.00", "0.00", kind="Credit Note")
+    raw = statement(cdnr=cdnr(note("C1", cgst=0, sgst=0)))
+    assert run(settings, one_register(raw, untaxed, thirds[1])).missing == [f"{DOUBT}{A}/C1"]
+    assert run(settings, one_register(raw, untaxed, untaxed)).missing == []

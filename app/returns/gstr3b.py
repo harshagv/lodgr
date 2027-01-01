@@ -507,12 +507,7 @@ class EligibleItc:
         if isinstance(found, Gap):
             return found
         pairs = eligible_pairs(found.pairs)
-        lineage = tuple(
-            DocumentLine(**side.lineage())
-            for p in pairs
-            for side in (p.register, p.gstr2b)
-            if side is not None
-        )
+        lineage = tuple(DocumentLine(**line) for p in pairs for line in p.lineage())
         return Total(itc_total(p.document for p in pairs), lineage, found.documents, match_notes(found))
 
 
