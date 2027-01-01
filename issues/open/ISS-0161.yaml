@@ -15,9 +15,15 @@ actual: |
     1 purchase register and 1 GSTR-2B, 100,000 each (9 and 13 MB)    2.9 s    393 MB
   It grows with the lines of all files together. 60 registers of 25 MB were not run. Any client user can upload, and nothing counts what a client has uploaded; a member of staff has to ask for the draft. Neither README nor
   docker-compose.yml says how much memory a worker needs.
+  Purchase registers count for every month that a client ever uploaded. One draft for September 2026, after that many months of registers:
+    12 months, 5,000 sales and 5,000 purchases each (10 MB)           0.8 s       78 MB
+    36 months, 5,000 and 5,000 (31 MB)                                2.2 s      206 MB, nearly all of it for the purchases
+    84 months, 20,000 sales (136 MB)                                 11.8 s      111 MB
+    84 months, 20,000 purchases (158 MB)                             10.7 s    1,843 MB
 suspected_root_cause: |
-  app/returns/gstr3b.py reads all registers of a table before it adds them up, as it has to compare them; app/reconcile/gstr2b_itc.py likewise. app/documents.py limits one upload (25 MB), app/returns/sales_registers.py the number of sales
-  registers (60). Nothing limits both together.
+  app/returns/gstr3b.py keeps all registers of the period before it adds them up, as it has to compare them. read_books() in app/reconcile/gstr2b_itc.py (:868) keeps every line of every purchase register of the client, whatever its month,
+  although the match asks for lines of other months only by the supplier and number of a document in question (look_elsewhere(), and not_booked() in app/returns/made_from.py). Registers of sales for other months are read and let go.
+  app/documents.py limits one upload (25 MB), app/returns/sales_registers.py the number of sales registers for a period (60). Nothing limits both together. Bank reconciliations were not measured.
 related:
 - ISS-0111
 - ISS-0124
@@ -32,7 +38,11 @@ notes: |
   Found by the orchestrator (2027-01-02) from fixer-87's and fixer-91's measurements. Not a duplicate: ISS-0148, 0158 and 0159 are about small files, or about files that no program writes; here each file is an ordinary one.
   SEVERITY medium, as in ISS-0148: a worker in a container of 2 GB is killed by four such files, and its task is tried again by the next. No figure and no data of another firm is touched.
 
-  ROUTE: Team 1 first, and it goes to the user before a merge, as a table gets no figure. PROPOSED: at most 500,000 lines in all files that one run has to read (16,000 bills a day for a month); beyond it no figure, with the reason
-  and what to do, for the kinds of run alike, and README says that a worker needs 2 GB. Count the lines before anything is read: the line ends of the files are enough. What a real large client has is not known.
+  ROUTE, two parts:
+  1. A FIXER, no ruling needed, as nothing that is said changes: of purchase registers for other months keep only what the match asks for. Then memory no longer grows with the years that a client is in Lodgr. Look at the bank
+     reconciliations too. The time still grows (each file is read for each run), 0.07 s for each MB.
+  2. TEAM 1, and it goes to the user before a merge, as a table gets no figure: how much one run may read. PROPOSED: at most 500,000 lines that belong to the period, in all files together (16,000 bills a day for a month); beyond it no
+     figure, with the reason and what to do, for the kinds of run alike, and README says that a worker needs 2 GB. A limit on all files of a client would stop a large one after some years. documents.size has the bytes of each file
+     without reading it. What a real large client has is not known.
   FOR THE FIXER: slots on Amounts change nothing. Most of a line is its five Decimals, its strings and where it is (Lineage); the whole file is there as text beside it while it is read.
   The id above is NOT YET WRITTEN.
