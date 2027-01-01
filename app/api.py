@@ -1111,6 +1111,15 @@ def _routes(app: FastAPI) -> None:
         client = _client_or_404(session, caller, client_id)
         facts = body.facts()
         _check_fact_types(request.app.state.settings, client, facts)
+        if is_postgres(session):
+            # One profile of a client after the other (ISS-0100): whoever comes second waits here, then finds the profile
+            # of the first and replaces it. Nobody waits in a circle: who holds a client goes on to the profile, or to a
+            # return, and to the audit chain, and nobody who holds one of those waits for a client.
+            session.execute(
+                select(Client.id)
+                .where(Client.id == client.id, Client.tenant_id == tenant_id)
+                .with_for_update(key_share=True)
+            )
         row = session.scalar(
             select(ClientProfile).where(
                 ClientProfile.client_id == client.id, ClientProfile.tenant_id == tenant_id
