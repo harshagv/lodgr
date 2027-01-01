@@ -7,7 +7,6 @@ failing_tests:
 - unit/test_startup.py::test_a_start_that_makes_an_index_keeps_no_other_table
 - unit/test_startup.py::test_an_index_is_made_once_though_two_processes_found_it_missing
 - unit/test_startup.py::test_processes_that_start_together_all_start
-- unit/test_anchors.py::test_verify_takes_no_time_that_depends_on_other_firms
 expected: |
   A return opens in a time that does not grow with the firm's log. What a firm may learn from verify does not depend on the other firms (FirmChainReport in app/audit.py: "Nothing that depends on another firm's
   events ... is in it", ISS-0034).
@@ -27,7 +26,7 @@ related:
 - ISS-0096
 severity: low
 needs_human: false
-claimed_by: fixer-93
+claimed_by: null
 attempts: []
 notes: |
   Found by fixer-79 (2027-01-01), measured again by Team 2 (2027-01-01). Not a duplicate: ISS-0096 ended the memory that verify took; the time is as it was.
@@ -44,3 +43,11 @@ notes: |
   FIXER-93 (2027-01-02, on main as b8c79b1): the first part is built: an index on (tenant_id, subject) of audit_events. An existing database gets it at the first start after the update, on both databases, without a person doing anything; later starts find it and keep nobody waiting.
   MEASURED through the API with 400,000 more entries of the firm: SQLite 54 ms before and 4.6 ms after, PostgreSQL 26.5 and 5.8 ms. Making it on a million entries takes 2.4 to 3.7 s once on PostgreSQL, while whoever writes to the log waits and readers do not; 0.7 s on SQLite. The index has 59 MB beside a table of 521 MB, and adding an entry takes no measurably longer.
   CHECKED: 10 wrong builds, each caught. LEFT: the time of verify, Team 1 first.
+
+  TEAM 1 (2027-01-02), the time of verify: RECOMMENDED to leave it. The reasons are in rule 2 and under NOT COVERED of tests/canaries/test_audit_anchor.py. The result of an earlier check says
+  nothing of a change since then, nor of an anchor that was copied after it, and it would be one more line in the database that whoever changes the log can change as well. What the time tells is
+  how many events all other firms have together, to about a hundred, and never whose they are or what they say: 2.6 ms with 45 events of the firm itself, 3.3 ms with 100 more of another firm, 25
+  ms with 3,000, 269 ms with 36,700, which is about 7 microseconds for each.
+  The last id above, which was not written, is taken out. If the user agrees, nothing is left to build and the issue can be closed. If not, the cheapest way is to answer only at the next half
+  second. That hides differences of up to about 50,000 events, not more, and costs up to half a second.
+  ROUTE: the user first, with Team 1's other rules of this day.

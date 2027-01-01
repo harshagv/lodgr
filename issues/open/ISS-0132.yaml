@@ -10,7 +10,8 @@ failing_tests:
 - unit/test_anchors.py::test_a_database_that_fails_is_no_answer_about_the_log
 - unit/test_anchors.py::test_a_return_opens_whatever_an_event_of_it_says
 - unit/test_anchors.py::test_a_return_opens_whatever_an_event_of_it_says_on_postgres
-- unit/test_returns_workflow.py::test_an_export_that_is_not_what_the_log_says_is_not_shown_as_sound
+- tests/canaries/test_audit_anchor.py::test_a_return_says_which_export_is_not_what_the_log_says
+- tests/canaries/test_audit_anchor.py::test_a_return_names_an_export_whose_record_is_gone
 expected: |
   Whoever changes what the log holds, or what it vouches for, is seen by GET /api/audit/verify or on the return: ok false, never ok true and never 500.
 actual: |
@@ -29,7 +30,7 @@ related:
 - ISS-0096
 severity: low
 needs_human: false
-claimed_by: fixer-93
+claimed_by: null
 attempts: []
 notes: |
   Found by a reviewer of ISS-0096 (2026-12-31, ANCHOR-6 to 8), reproduced by Team 2 on SQLite and PostgreSQL (2027-01-01). None is new with ISS-0096. Not a duplicate: ISS-0096 is about entries that are gone.
@@ -48,3 +49,12 @@ notes: |
 
   FIXER-93's report (2027-01-02): verify takes 10 to 25 % less time than before. 15 wrong builds, each caught. test_a_long_log_is_read_in_parts and its PostgreSQL twin measure memory now, as no ORM objects are made any more.
   For rows 3 and 4 its draft of the words is with Team 1, with two changes by the orchestrator: an export that the log does not know is not served either, as every export since the first one has its event.
+
+  TEAM 1 (2027-01-02), rows 3 and 4: the rules are 5 and 6 of tests/canaries/test_audit_anchor.py; the last two ids above are their cases, in place of the one in unit/ that was not written.
+  - Each export record has matches_log. It is true only if version, approval, dry run, format, hash and exporter are what the event of the export says, and the hash is that of the file as it is
+    stored. It is false also if the log has no event of the export that can be read.
+  - exports_missing of a return has the exports that the log has an event of and whose record is gone, oldest first.
+  - If there are several events of one export, the oldest counts: another one can be added at the end, where it fits into the chain and no anchor shows it.
+  - The download stays as it is until the user has decided whether it is refused for such an export. Team 1 proposes that it is.
+  FOR THE FIXER (route): _audit_hashes() takes the last event, without an order; it has to be the oldest. README.md, "The audit log", needs a line on both keys. 21 wrong builds of a trial, each
+  caught.

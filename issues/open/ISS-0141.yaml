@@ -23,4 +23,12 @@ notes: |
   Proposed by fixer-80 with ISS-0113, reproduced by Team 2, also with a column missing (2027-01-01). Not a duplicate.
   SEVERITY low: no figure is wrong. It is the cost of the rule that a file with an extra column is not read (ISS-0113): the firm has to search. README says what a register has to look like.
 
-  ROUTE: Team 1 first: from when on a file is nearly a register. The id of failing_tests is NOT YET WRITTEN. Then a fixer.
+  ROUTE: a fixer. No figure changes, so no number goes up.
+
+  TEAM 1 (2027-01-02): the rule is in item 4 of tests/m2_support.py, "A file that is nearly a register". Its first line has at least seven of the register's columns, and they are more than half of
+  its own. Six are not enough: the six columns of the amounts stand in a price list too. So neither that nor a bank statement is told that it is a sales register.
+  - The summary names the columns that are not there, by Lodgr's names, and the others by their places, and repeats nothing from the file. Where nobody can tell sales from purchases, it names both
+    registers.
+  - Added by Team 1, as it is the same question for the firm: if the columns are right, the first line with more or fewer cells is named.
+  - The type stays unknown, and outcome, missing and the red flag document_not_read stay as they are.
+  15 wrong builds of a trial, each caught.

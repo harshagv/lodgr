@@ -4,7 +4,9 @@ kind: bug
 milestone: M3
 failing_tests:
 - tests/scenarios/in/test_sales_registers_in.py::test_the_finding_names_what_the_registers_have_in_common
-- unit/test_sales_registers.py::test_findings_of_one_kind_have_a_limit
+- tests/scenarios/in/test_sales_registers_in.py::test_no_more_than_100_findings_of_a_kind_are_listed
+- tests/scenarios/in/test_itc_match_in.py::test_the_finding_names_what_purchase_registers_have_in_common
+- tests/scenarios/in/test_itc_match_in.py::test_no_more_than_100_findings_of_purchase_registers_are_listed
 expected: |
   Who reads the findings can put the registers right. For that they have to see why Lodgr takes two files for one register (how many documents both have, and type and number of the first few), and a list that
   a person can read: beyond some number of findings of one kind, the number of the rest.
@@ -32,10 +34,18 @@ notes: |
   1 by a reviewer of ISS-0105 (W4) and by Team 1 (2026-12-31), 2 by fixer-78; both reproduced by Team 2 (2027-01-01). Not a duplicate: ISS-0105 left both.
   SEVERITY low, wording: the outcome is right in both, no figure is given and both files are named.
 
-  ROUTE: Team 1 first, one sentence and one case in item 12 of the contract (tests/scenarios/in/test_sales_registers_in.py): what is in common, and how many findings of a kind are listed. RECOMMENDED: the
-  first 100, and the number of the rest in the text of the last. Then a fixer. Both ids are NOT YET WRITTEN.
+  ROUTE: a fixer. No figure changes, so no number goes up.
   "29" and "29-Karnataka" are one place to a person. That they differ here is Team 1's rule for ISS-0105 (a difference is named, not explained away), and is not asked again.
 
   FROM FIXER-82 (2027-01-01, with ISS-0115): the same holds for purchase registers (app/reconcile/gstr2b_itc.py, _registers_disagree()). Two registers of 20,000 lines with another amount in every line give 20,000
   findings document_differs, an answer of 17.2 MB (12.5 MB before ISS-0115, whose text on withdrawing is longer). Two parts of a month of 10 and 11 lines with one purchase in common: the finding cites the other
   19 lines, and not the one that is on both.
+
+  TEAM 1 (2027-01-02): the rules are in item 12 of tests/scenarios/in/test_sales_registers_in.py, and for purchase registers in tests/scenarios/in/test_itc_match_in.py.
+  - not_on_every_register has in_common: for each two registers that do not fit because one lacks documents of the other, how many documents both have, and the first ten.
+  - At most 100 document_differs are listed, and 100 entries of in_common. How many more there are stands in the text of the last one and of the finding with in_common; the summary says how many
+    documents differ in all.
+  - Outcome, missing and figures stay, and missing names every register, also one of which no finding is listed.
+  FOR THE FIXER: unit/test_sales_registers.py::test_every_document_that_differs_has_a_finding expects a finding for each of 120 documents, which is ruled otherwise now: change it.
+  unit/test_reconcile_gstr2b_itc.py::test_nothing_but_what_is_shown_reads_a_number_as_written lists who may read a number as written. The match lists document_differs in the order of the later
+  register today; the rule is the one that was uploaded first. The lineage of not_on_every_register is not cut: about 2 MB for 20,000 lines. 34 wrong builds of a trial, each caught.

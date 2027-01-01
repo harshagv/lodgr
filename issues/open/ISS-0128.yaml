@@ -3,8 +3,9 @@ title: 'What a connector sends as an id or a word is shown as it comes: an ident
 kind: bug
 milestone: M3
 failing_tests:
-- tests/scenarios/au/test_ledger_vs_feed_au.py::test_an_id_that_xero_cannot_have_made_is_no_source
-- unit/test_health_check.py::test_a_status_that_no_register_has_is_not_repeated
+- tests/scenarios/test_what_a_connector_sends.py::test_an_id_that_xero_cannot_have_made_is_no_source
+- tests/scenarios/test_what_a_connector_sends.py::test_an_identifier_in_a_word_of_xero_is_masked_in_a_reconciliation
+- tests/scenarios/test_what_a_connector_sends.py::test_a_status_that_no_register_has_is_not_repeated
 expected: |
   CLAUDE.md, "Data protection": identifiers are masked in the UI. An id is not masked, as a masked one leads nowhere: what cannot be an id of Xero makes the source unreadable, and the result is unknown with
   connector.xero. A status that the register does not publish is unknown, and what was sent is not repeated.
@@ -27,9 +28,17 @@ notes: |
   1 by fixer-76 (in ISS-0094), 3 by a reviewer of ISS-0070 (2026-12-31), 2 by Team 2 (2027-01-01); all reproduced by Team 2 (2027-01-01). Not a duplicate: ISS-0094 is about what a return lacks.
   SEVERITY low, as ISS-0094: Xero makes these ids itself, and the registers have a few fixed words. It takes a broken or a hostile source.
 
-  ROUTE: Team 1 first, for one sentence: what an id of Xero may be. RECOMMENDED: a GUID for BankTransactionID, as all 31 of the golden data are; anything else is a malformed source. StatementLineID needs a
-  shape of its own, as the golden ones are sl-0001 and so on. Cost: unit tests with short ids have to change. Then a fixer. Both ids of failing_tests are NOT YET WRITTEN. The half of a character also falls
-  to the check in queue.complete() of ISS-0127.
+  ROUTE: a fixer. No figure changes, so no number goes up. The half of a character also falls to the check in queue.complete() of ISS-0127.
 
   FIXER-88 (2027-01-01, with ISS-0127): point 3 of actual cannot happen any more. A task whose result has half of a character in it is not done but fails, and its error says where. What is left of it: with
   half of a character in Xero's BankTransactionID a BAS fails with an error that quotes the id.
+
+  TEAM 1 (2027-01-02): the rules are in tests/scenarios/test_what_a_connector_sends.py, and all three cases fail today. No golden data and no existing case changes.
+  - An id: BankTransactionID is a GUID. StatementLineID is one too, as in Xero's Finance API, or sl- and four digits, as Lodgr's simulator writes it: Xero's Accounting API has no feed. Anything
+    else is a malformed source, and nothing of it is repeated.
+  - A word (TaxType, AccountCode) is not refused. By ISS-0094 an unknown code is named in missing, masked, and its canary sends such codes; a PAN has the very shape of a tax type and of an account
+    code, so a shape would stop nothing; and one real code that Lodgr does not expect would make everything of that client unknown. An identifier in a word is masked, now also in account_code,
+    account_tax_type, line_tax_type and suggested_fix of a reconciliation.
+  - registration_status is Active, Cancelled or Suspended for a GSTIN, Active or Cancelled for an ABN. Otherwise it is null, and detail says why.
+  FOR THE FIXER: 58 unit tests in unit/test_returns_bas.py and unit/test_reconcile_ledger_vs_feed.py have ids such as t1 and f1; change their helpers. Match the whole id. Compare words as they
+  came, and mask only what is said. 27 wrong builds of a trial, each caught.

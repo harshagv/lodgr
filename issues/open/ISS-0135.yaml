@@ -23,5 +23,11 @@ notes: |
   Proposed in the review of ISS-0105 (W7, 2026-12-31) and seen by Team 1 for ISS-0079 as well (old results are found only by an id that the firm kept); looked at by Team 2 (2027-01-01). Not a duplicate.
   SEVERITY low: nothing is wrong, and a new draft gives the same findings again, with an id.
 
-  ROUTE: Team 1 first, one line in tests/m3_support.py for the field; the id above is NOT YET WRITTEN. Then a fixer. A list of a firm's tasks is not asked for here: the web interface of M6 will need one, and
-  may choose its form then.
+  ROUTE: a fixer. A list of a firm's tasks is not asked for here: the web interface of M6 will need one, and may choose its form then.
+
+  TEAM 1 (2027-01-02): the rule is in item 6 of tests/m3_support.py. draft_task_id is the task that made the last draft. Each draft sets it, also one that gives the version the return had; an
+  edit, a clear, a step of the workflow and a refused redraft leave it. It is null only if the last draft was made before Lodgr kept its task (ISS-0066), and is not guessed then. Nobody may open a
+  task or a return that they may not open today.
+  FOR THE FIXER: what each draft stored since ISS-0066 has the id already, so an existing database needs no step.
+  unit/test_return_notes.py::test_a_note_is_no_part_of_the_task_or_the_content_and_an_untyped_answer_says_nothing compares the whole return after a second draft: the new key is another one then. 7
+  wrong builds of a trial, each caught.

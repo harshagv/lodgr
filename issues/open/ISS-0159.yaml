@@ -4,7 +4,6 @@ kind: bug
 milestone: M2
 failing_tests:
 - tests/scenarios/in/test_intake_in.py::test_a_json_file_with_more_values_than_any_export_is_unknown
-- tests/scenarios/in/test_intake_in.py::test_a_csv_line_with_more_fields_than_any_register_has_is_unknown
 expected: |
   No upload takes much more memory than an ordinary file of its size. A JSON file with more values, or a CSV file with more fields on a line, than any file that Lodgr reads is unknown, like any other file that cannot be read.
 actual: |
@@ -29,4 +28,18 @@ notes: |
   SEVERITY medium, as in ISS-0148: a client user may upload, and a worker in a container of 1 GB is killed by one such file. No figure and no data of another firm is touched.
   PROPOSED, for Team 1 to check: count the bytes "," "[" and "{" before anything is parsed, and refuse a JSON file with more than 3 million. A compact GSTR-2B of 25 MB has about 2.0 million, the files above 7 to 17 million. Refuse a CSV file with more than 1,000 fields on a line; a purchase register has 12.
   NOT MEASURED: what reading the file again for a match or a return takes on top.
-  ROUTE: Team 1 first (one line in item 4 of tests/m2_support.py and the two cases, NOT YET WRITTEN), then a fixer. No figure changes, so no number goes up.
+  ROUTE: a fixer. No figure changes, so no number goes up.
+
+  TEAM 1 (2027-01-02): the rule is in item 4 of tests/m2_support.py, "How much a JSON or a CSV file may hold", the counts are in the README of in-reco-2026q2, "How much a JSON file can hold". A
+  JSON file may hold 1,000,000 lists and objects, 3,000,000 commas and 1,000 different names of keys, a CSV file 1,000 fields on a line. 25 MB of a GSTR-2B like the golden one have 1,700,000
+  commas, the densest that Team 1 could make 2,900,000: both are still read.
+  - Three numbers and not the one proposed above: 3 million of the three signs together let objects in each other through with 671 MB, and refuse the densest GSTR-2B that Team 1 could make, which
+    has 3.5 million.
+  - The CSV case passes today, as such a line is no register anyway. It is not in failing_tests; it says that the answer stays.
+  - Reading the file a second time can cost more than the first: a GSTR-2B with bare numbers in it takes 238 MB to recognise and 1,613 MB in the next step of Intake, which looks for its dates.
+  FOR THE FIXER: nothing in the suite measures memory, so measure the whole Intake step, each file of 25 MB in a process of its own: empty lists; objects with one key; lists in each other, and
+  objects; bare numbers, also inside a GSTR-2B; fractions; 2.9 million different names; short texts; a text of escapes; a CSV that is one line of commas, and one that is a single record over many
+  lines. In a trial these took 36 to 168 MB, files just below the limits at most 568 MB, and a real GSTR-2B of 24 MB 0.7 s in place of 0.2 s. Aim at 600 MB at most.
+  TRAPS: a regular expression that can go back took 763 MB by itself (possessive quantifiers); every file is looked at as a CSV first; a record over many lines. 15 wrong builds of the trial, each
+  caught.
+  NOT HERE: how much all files of one run hold together (ISS-0161).
