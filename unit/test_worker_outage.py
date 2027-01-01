@@ -37,6 +37,7 @@ from payloads import VALID_PAYLOADS
 from sqlalchemy import Engine, event, text, update
 from sqlalchemy import select as query
 from sqlalchemy.engine import make_url
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
 from app import __main__ as command_line
@@ -674,6 +675,60 @@ def test_a_worker_with_a_long_host_name_takes_tasks(
     task_id = db.add_task()
     assert work.run_once() == task_id
     assert db.task(task_id).status == "done"
+
+
+@pytest.mark.parametrize("db", DATABASES, indirect=True)
+def test_a_lost_task_is_given_back_while_other_tasks_wait(db: Db, monkeypatch: pytest.MonkeyPatch) -> None:
+    """ISS-0139: the lease of a task whose worker is gone ends while a hundred others wait. It is the next one as soon
+    as it is due again, for it is the oldest. The worker looks for such leases every 5 s, not after each task, and
+    only between two: the lease of a task in its own hands is not for it to end."""
+    lost = db.add_task()
+    assert queue.claim(db.factory, "gone") is not None
+    others = [db.add_task() for _ in range(100)]
+    seconds, looks = [0.0], []
+    give_back = queue.requeue_stale
+
+    def looked(*args: Any, **kwargs: Any) -> int:
+        assert not work.busy
+        looks.append(seconds[0])
+        return give_back(*args, **kwargs)
+
+    def meanwhile(_task_id: str) -> None:
+        seconds[0] += 0.25
+        if len(agent.ran) == 30:  # after 7.5 s
+            assert db.task(lost).status == "running"
+            with db.factory.begin() as s:
+                s.execute(update(Task).where(Task.id == lost).values(locked_at=utcnow() - 2 * LEASE))
+        elif len(agent.ran) == 60:  # its 30 s are over
+            assert db.history(lost) == ["enqueued", "claimed", "retry_scheduled"]
+            with db.factory.begin() as s:
+                s.execute(update(Task).where(Task.id == lost).values(run_after=Task.created_at))
+
+    monkeypatch.setattr(queue, "requeue_stale", looked)
+    agent = Intake(meanwhile)
+    work = worker(db, agent)
+    stop = Waits(monkeypatch, lambda _: stop.set())
+    monkeypatch.setattr(orchestrator, "time", SimpleNamespace(monotonic=lambda: seconds[0]))
+    work.run_forever(stop, poll_seconds=POLL)
+    assert agent.ran == [*others[:60], lost, *others[60:]]
+    assert looks == [0, 5, 10, 15, 20, 25]
+
+
+def test_a_worker_whose_database_is_away_looks_for_no_lost_task(
+    db: Db, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One step tries, and the log has one line for each try, however long it is since the last look."""
+    looks = []
+
+    def away(*_args: object, **_kwargs: object) -> None:
+        raise OperationalError("SELECT 1", {}, sqlite3.OperationalError("away"))
+
+    monkeypatch.setattr(queue, "claim", away)
+    monkeypatch.setattr(queue, "requeue_stale", lambda *_args, **_kwargs: looks.append("look"))
+    stop = Waits(monkeypatch, lambda waits: stop.set() if waits == 8 else None)
+    worker(db, Intake()).run_forever(stop, poll_seconds=POLL)
+    assert stop.seconds == [1, 2, 4, 8, 16, 30, 30, 30]
+    assert looks == ["look"]  # before the first try
 
 
 def test_an_error_that_is_not_the_databases_ends_the_loop(db: Db, monkeypatch: pytest.MonkeyPatch) -> None:

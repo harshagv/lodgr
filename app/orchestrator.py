@@ -31,6 +31,7 @@ from app.tenant_data import TenantReader
 log = logging.getLogger("lodgr.orchestrator")
 
 LEASE = timedelta(minutes=10)
+LOOK_EVERY = 5.0  # seconds between two looks for ended leases while there is one task after the other
 FIRST_WAIT, LONGEST_WAIT = 1.0, 30.0  # seconds between tries while the database fails, doubled each time
 
 
@@ -411,10 +412,13 @@ class Orchestrator:
         going on, and it shows (``make dev`` stops; Docker starts the worker again and says so)."""
         log.info("worker %s started", self.worker_id)
         claiming, reaping = _Retry("take a task"), _Retry("give back tasks whose lease ended")
-        idle = True
+        idle, looked = True, 0.0
         while not stop.is_set():
-            # A step of its own: a task that cannot be given back must not keep others from running.
-            if idle and not claiming.wait and reaping.due:
+            # A step of its own: a task that cannot be given back must not keep others from running. It has its
+            # turn between two tasks too, so that a lost one does not wait until there is no other (ISS-0139).
+            look = idle or time.monotonic() >= looked + LOOK_EVERY
+            if look and not claiming.wait and reaping.due:
+                looked = time.monotonic()
                 try:
                     queue.requeue_stale(self.factory, lease=LEASE)
                     reaping.worked()

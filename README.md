@@ -168,10 +168,10 @@ computation, no valid approval, another dry run, or a return the firm does not h
 
 **When the database is away.** The worker waits for it, trying again after 1 second and then less often,
 but at least every 30, and goes on by itself; its log says when that began and ended. Queued tasks lose
-nothing. The task it was working on loses one of its three attempts and runs again, about ten minutes later at
-the latest; a finished one is never undone. With `make up`, Docker starts any service that ends again, also
-after a reboot, until you stop them (Ctrl-C or `make down`). If one keeps restarting (`docker compose ps`),
-its log says why.
+nothing. The task it was working on loses one of its three attempts. It runs again about ten minutes after it
+was begun, as the next one that a free worker takes; so does a task whose worker ended in the middle. A finished
+one is never undone. With `make up`, Docker starts any service that ends again, also after a reboot, until you
+stop them (Ctrl-C or `make down`). If one keeps restarting (`docker compose ps`), its log says why.
 
 **Is anybody working on it?** Lodgr accepts uploads and tasks also when no worker runs; they then stay `queued`.
 `GET /api/queue` tells the firm's staff, in any role, how its own tasks stand:
