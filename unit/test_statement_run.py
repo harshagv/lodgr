@@ -12,7 +12,7 @@ import tracemalloc
 from collections.abc import Sequence
 from datetime import date, timedelta
 from decimal import Decimal
-from itertools import accumulate, pairwise, permutations, product
+from itertools import accumulate, groupby, pairwise, permutations, product
 from typing import Any
 
 import pytest
@@ -2168,3 +2168,311 @@ def test_random_accounts_say_what_they_say_with_each_two_statements_compared(
         plain = run(**files)
         assert (r, r.steps_left) == (plain, plain.steps_left), files
     assert 100 < sum(r.usable for r in runs) < 500
+
+
+# -- Which breaks are named where a day has several statements (ISS-0110) ---------------------------
+
+
+def missing(opening: int, *lines: tuple[int, int, str]) -> dict[str, list[Row]]:
+    """As cut_up, without the statements whose names begin with x."""
+    return {name: rows for name, rows in cut_up(opening, *lines).items() if not name.startswith("x")}
+
+
+def named(
+    statements: dict[str, list[Row]], period: tuple[date, date] = JULY
+) -> tuple[bool, list[tuple[str, str, Any]]]:
+    """Whether the run is ok, and its findings with their lines and balances, the same in any upload order."""
+    rng = random.Random(110)  # noqa: S311 - test data, not a secret
+    runs = [run(period, **dict(rng.sample(sorted(statements.items()), len(statements)))) for _ in range(6)]
+    says = [(r.usable, [(f.name, refs(f.lines), f.balances) for f in r.findings]) for r in runs]
+    assert all(said == says[0] for said in says)
+    return says[0]
+
+
+# One payment each, from 1,000. That of 20 is not uploaded.
+ELEVENTH = missing(1000, (10, 100, "a"), (11, -10, "s"), (11, -20, "x"), (11, -30, "t"))
+
+
+@pytest.mark.parametrize(
+    ("opening", "lines", "want"),
+    [
+        (1000, [(10, 100, "a"), (11, -10, "s"), (11, -20, "x"), (11, -30, "t")], {"s:2 t:2": (1090, 1070)}),
+        (
+            1000,
+            [(6, 60, "a"), (7, -10, "s"), (7, -20, "x"), (7, -30, "t"), (8, 5, "u")],
+            {"s:2 t:2": (1050, 1030)},
+        ),
+        # One missing on each of two days, and two on one.
+        (
+            1000,
+            [
+                *((5, -10, "s"), (5, -20, "x1"), (5, -30, "t")),
+                *((6, -5, "u"), (6, -15, "x2"), (6, -25, "v"), (7, 50, "w")),
+            ],
+            {"s:2 t:2": (990, 970), "u:2 v:2": (935, 920)},
+        ),
+        (
+            1000,
+            [(5, -10, "s"), (5, -20, "x1"), (5, -30, "t"), (5, -15, "x2"), (5, -25, "u"), (6, 50, "v")],
+            {"s:2 t:2": (990, 970), "t:2 u:2": (940, 925)},
+        ),
+        # From 105 one may go on with the 10, which leads on to the 50, or with the -5, which leads nowhere.
+        (
+            100,
+            [(4, -5, "s"), (4, 10, "t"), (4, -10, "x"), (4, 50, "u"), (5, -30, "v")],
+            {"t:2 u:2": (105, 95)},
+        ),
+        # The days around are those of statements of several days.
+        (
+            100,
+            [
+                (4, 9, "s"),
+                (5, -20, "s"),
+                (5, -30, "t"),
+                (5, 40, "x"),
+                (5, 7, "u"),
+                (5, -50, "v"),
+                (6, 1, "v"),
+            ],
+            {"t:2 u:2": (59, 99)},
+        ),
+        # They are those of one statement, which leaves out the day between.
+        (
+            100,
+            [(4, 10, "s"), (5, -10, "t"), (5, -20, "x"), (5, 15, "u"), (6, 5, "s")],
+            {"t:2 u:2": (100, 80)},
+        ),
+        # Those that state no balance are counted with the day: between two days, and before or after the others.
+        (
+            100,
+            [(4, -10, "s"), (4, -20, "x"), (4, 50, "t"), (5, -40, "b"), (6, 5, "u")],
+            {"s:2 t:2": (90, 70)},
+        ),
+        (
+            100,
+            [(4, 20, "s"), (4, -30, "x"), (4, -50, "t"), (6, -40, "b"), (6, 50, "u")],
+            {"s:2 t:2": (120, 90)},
+        ),
+        (
+            100,
+            [
+                (4, 9, "s"),
+                (5, -20, "t"),
+                (5, -30, "x"),
+                (5, 40, "u"),
+                (5, -50, "b"),
+                (5, 15, "v"),
+                (6, 1, "w"),
+            ],
+            {"t:2 u:2": (89, 59)},
+        ),
+        # The b of the 5th is before the other (97 to 105), where the 4th ends at 97, or after it (100 to 108).
+        (
+            110,
+            [(4, -13, "s"), (4, -7, "x"), (4, 10, "t"), (5, 5, "u"), (5, 3, "b"), (6, 1, "v")],
+            {"s:2 t:2": (97, 90)},
+        ),
+    ],
+    ids=[
+        "the 11th",
+        "the 7th",
+        "two days",
+        "two of a day",
+        "two ways to go on",
+        "long ones",
+        "a long one around it",
+        "blank between",
+        "blank before",
+        "blank in a gap",
+        "blank before or after",
+    ],
+)
+def test_of_the_orders_of_a_day_the_one_with_the_fewest_breaks_is_named(
+    opening: int, lines: list[tuple[int, int, str]], want: dict[str, tuple[int, int]]
+) -> None:
+    breaks = [("balances_do_not_run_on", *found) for found in want.items()]
+    assert named(missing(opening, *lines)) == (False, breaks)
+
+
+def test_no_break_is_named_beside_a_period_in_which_nothing_is_missing() -> None:
+    tenth = (date(2026, 7, 10), date(2026, 7, 10))
+    r = run(tenth, **ELEVENTH)
+    assert (named(ELEVENTH, tenth), ends(r)) == ((True, []), (1000, 1100))
+    # The same after the gap. A break at the edge itself stays.
+    twelfth = (date(2026, 7, 12), date(2026, 7, 12))
+    assert named({**ELEVENTH, "u": [(12, 5, 1045)]}, twelfth) == (True, [])
+    edge = ("balances_do_not_run_on", "t:2 u:2", (1040, 1050))
+    assert named({**ELEVENTH, "u": [(12, 5, 1055)]}, twelfth) == (True, [edge])
+
+
+def test_the_days_of_a_usable_period_stay_as_they_are() -> None:
+    # The 91 comes before the 10 or after it. Of the 2nd, u goes on from the 10, and t from nothing. That is no
+    # proof that the 91 comes before it: a statement is missing either way, and the balances are open as before.
+    first = (date(2026, 7, 1), date(2026, 7, 1))
+    day: dict[str, list[Row]] = {"s": [(1, -10, 110)], "b": [(1, -91, None)]}
+    beside: dict[str, list[Row]] = {"t": [(2, 5, 26)], "u": [(2, 10, 120)]}
+    assert named({**day, **beside}, first) == (
+        True,
+        [("balances_do_not_run_on", "s:2 t:2", (110, 112)), ("line_order_not_settled", "s:2 b:2", None)],
+    )
+    assert ends(run(first, **day, **beside)) == (None, None)
+
+
+def test_an_unknown_run_always_says_why() -> None:
+    # Of the 3rd one is missing, and its order has the 4th read from 102 to 102: a break before the 5th. Another
+    # order has none in the period. But that the run is unknown does not change, so the break is still named.
+    statements: dict[str, list[Row]] = {
+        "a": [(3, -1, 102)],
+        "b": [(3, 1, 104)],
+        "c": [(4, -2, 102), (4, 2, 104)],
+        "d": [(5, 2, 106), (5, -1, 105)],
+    }
+    later = (date(2026, 7, 4), date(2026, 7, 5))
+    assert named(statements, later) == (False, [("balances_do_not_run_on", "c:2 d:2", (102, 104))])
+    # Here a line of the period is in doubt as well, which says why. The one break, from 115 to 100, is beside that
+    # line, so it is not named; and no break of another order is named in its place.
+    doubt: dict[str, list[Row]] = {
+        "s": [(1, -5, 115)],
+        "t": [(1, -10, 90)],
+        "u": [(1, 10, 100), (1, -10, 90), (2, 10, 100)],
+    }
+    first = (date(2026, 7, 1), date(2026, 7, 1))
+    assert named(doubt, first) == (False, [("repeat_not_settled", "t:2 u:3", None)])
+
+
+def test_a_doubt_beside_another_order_of_a_day_names_no_break() -> None:
+    # As FEES: the 7th begins at 78 or at 100. The 4th, in the order that goes on from the 3rd, ends at 73, and
+    # the 5 of the 5th leads to 78.
+    statements: dict[str, list[Row]] = {
+        "a": [(3, 1, 110)],
+        **{"s": [(4, 10, 70)], "t": [(4, -13, 97)], "b": [(4, 3, None)]},
+        "m": [(5, 5, None)],
+        **{"fees": [(7, -22, 78), (7, 22, 100)], "fee": [(7, -22, 78)]},
+    }
+    assert named(statements, (date(2026, 7, 5), date(2026, 7, 6))) == (True, [])
+
+
+def test_random_accounts_name_the_gap_where_a_statement_is_missing() -> None:
+    """Five days of one to three statements, each of one to three lines, and one of them is missing. Its place is the
+    only one named, also where the day has two others."""
+    rng = random.Random(1231)  # noqa: S311 - test data, not a secret
+    others = []
+    for _ in range(600):
+        parts = []
+        balance = 1_000_000
+        for day in range(6, 11):
+            for _ in range(rng.randint(1, 3)):
+                rows: list[Row] = []
+                for _ in range(rng.randint(1, 3)):
+                    amount = rng.randint(-99_999, 99_999)
+                    balance += amount
+                    rows.append((day, amount, balance))
+                parts.append(rows)
+        at = rng.randrange(1, len(parts) - 1)
+        gap = parts.pop(at)
+        r = run(**{f"s{i}": part for i, part in rng.sample(list(enumerate(parts)), len(parts))})
+        assert (r.usable, found(r)) == (
+            False,
+            {"balances_do_not_run_on": f"s{at - 1}:{len(parts[at - 1]) + 1} s{at}:2"},
+        ), parts
+        others.append(sum(part[0][0] == gap[0][0] for part in parts))
+    assert others.count(2) > 200
+
+
+def fewest_breaks(parts: list[list[Row]]) -> int:
+    """The fewest breaks that the lines have in any order of the statements of each day, each read as it is listed.
+    One of several days stands where its dates have it."""
+    days = groupby(sorted(parts, key=lambda p: (p[0][0], p[-1][0])), key=lambda p: (p[0][0], p[-1][0]))
+    choices = [list(permutations(same)) if first == last else [tuple(same)] for (first, last), same in days]
+    counts = []
+    for order in product(*choices):
+        rows = sorted((row for group in order for part in group for row in part), key=lambda row: row[0])
+        counts.append(sum(a[2] != (b[2] or 0) - b[1] for a, b in pairwise(rows)))
+    return min(counts)
+
+
+def test_random_accounts_name_as_few_breaks_as_any_order_has() -> None:
+    """Several statements are missing, balances come back, and some statements go on over several days or leave out
+    days between."""
+    rng = random.Random(1110)  # noqa: S311 - test data, not a secret
+    checked = gaps = 0
+    for _ in range(2500):
+        rows: list[Row] = []
+        for day in sorted(rng.choice((1, 2, 3)) for _ in range(rng.randint(5, 9))):
+            amount = rng.choice((5, -3, 8, -2, 10, -7))  # no two are a payment and its reversal
+            rows.append((day, amount, (rows[-1][2] or 0 if rows else 100) + amount))
+        edges = [0, *sorted(rng.sample(range(1, len(rows)), rng.randint(3, 4))), len(rows)]
+        parts = [rows[a:b] for a, b in pairwise(edges)]
+        for _ in range(rng.randint(1, 2)):
+            del parts[rng.randrange(len(parts))]
+        if rng.random() < 0.3 and parts[0][-1][0] < parts[-1][0][0]:
+            parts[0] += parts.pop()
+        long = [(part[0][0], part[-1][0]) for part in parts if part[0][0] < part[-1][0]]
+        r = run(**{f"s{i}": part for i, part in enumerate(parts)})
+        if (
+            len(r.lines) < sum(map(len, parts))
+            or "repeat_not_settled" in found(r)
+            or len(set(long)) < len(long)
+        ):
+            continue  # two of them may be one, or go over the same days
+        checked += 1
+        breaks = [f for f in r.findings if f.name == "balances_do_not_run_on"]
+        assert len(breaks) == fewest_breaks(parts), parts
+        gaps += len(breaks)
+    assert checked > 2000 and gaps > 1200
+
+
+def crossing(files: int) -> dict[str, list[Row]]:
+    """Three days of so many statements. None goes on from another of its day, but each from one of the day before,
+    so that each of a day may be the first of it and each the last."""
+    return {
+        f"{name}{i}": [(day, 7 + i, (999 + day) * i + 7 * day)]
+        for day, name in enumerate("abc", 1)
+        for i in range(files)
+    }
+
+
+def test_the_search_for_other_orders_has_a_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    looked_at = 0
+    fit = statement_run._fit
+
+    def counted(option: statement_run._Option, before: Decimal, after: Decimal) -> statement_run._Option:
+        nonlocal looked_at
+        looked_at += len(option.order)
+        return fit(option, before, after)
+
+    monkeypatch.setattr(statement_run, "_fit", counted)
+    # One missing on each of 28 days of 70 statements: every statement is looked at a few times.
+    rng = random.Random(1111)  # noqa: S311 - test data, not a secret
+    lines = [
+        (1 + i // 70, rng.randint(-99_999, 99_999), f"{'x' if i % 70 == 35 else 's'}{i}") for i in range(1960)
+    ]
+    r = run(**missing(0, *lines))
+    assert (r.usable, len(r.findings)) == (False, 28)
+    assert 1900 < looked_at < 6 * 1960
+    # The same for a day that comes back to where it began, though it may begin at each of its balances.
+    amounts = [rng.randint(-99_999, 99_999) for _ in range(300)]
+    circle = [(12, amount, f"c{i}") for i, amount in enumerate([*amounts, -sum(amounts)])]
+    looked_at = 0
+    assert found(run(**ELEVENTH, **cut_up(1040, *circle))) == {"balances_do_not_run_on": "s:2 t:2"}
+    assert 300 < looked_at < 6 * 301
+    # 40 balances lead from each day to the next. Past the limit the breaks are named as they stand.
+    statements = crossing(40)
+    looked_at = 0
+    free = run(**statements)
+    assert looked_at > 60_000
+    looked_at, limit = 0, 320_000
+    monkeypatch.setattr(statement_run, "MAX_STEPS", limit)
+    r = run(**statements)
+    assert 0 < looked_at <= limit / statement_run.FEW
+    assert (r.usable, refs(r.lines), r.steps_left) == (free.usable, refs(free.lines), limit)
+    assert (len(r.findings), len(free.findings)) == (119, 117)
+
+
+def test_a_run_made_again_does_not_look_for_other_orders(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Of these only the lines are asked, and there may be many (app/reconcile/settled_by.py).
+    statements = [statement(name, rows) for name, rows in ELEVENTH.items()]
+    first = build_run(statements, *JULY)
+    monkeypatch.setattr(statement_run, "_fewest", lambda *args: pytest.fail("looked for other orders"))
+    again = build_run(statements, *JULY, steps=first.steps_left)
+    assert (again.usable, again.lines) == (first.usable, first.lines)

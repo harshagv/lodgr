@@ -1,5 +1,5 @@
 """One continuous run of bank statement lines out of a client's uploaded statements (ISS-0056, ISS-0058,
-ISS-0059, ISS-0061, ISS-0090, ISS-0091, ISS-0093, ISS-0108, ISS-0109, ISS-0111).
+ISS-0059, ISS-0061, ISS-0090, ISS-0091, ISS-0093, ISS-0108, ISS-0109, ISS-0110, ISS-0111).
 
 The contract is tests/scenarios/au/test_ledger_vs_feed_au.py, "The bank statements": put the lines in
 the bank's order, count a line that two statements share once, and check that every stated balance
@@ -33,6 +33,9 @@ follows from the stated balance before it. This module is pure: no I/O, no text 
    that edge runs on, the break is named (:func:`_breaks`). Of a usable run the lines of the statements that
    stand where they do only because they fit are named too, as a missing one of that day would not show; but
    not those of a day between two with a stated balance, where it would show as a break.
+   Where the blocks of a day do not run on, step 3 has one order of many. So the breaks named are those of the
+   orders that leave the fewest, in the days and between them (:func:`_fewest`). Nothing else is taken from
+   these: not the outcome, a balance or a line, and in a usable run the days of the period stay as they are.
 
 Nothing depends on the upload order except which copy of a shared line is kept: the first uploaded.
 
@@ -54,7 +57,8 @@ Nothing is kept for two that have none, and what stays open between two is kept 
 of thousands of statements takes some hundred megabytes, not gigabytes.
 
 The orders of a day have limits too (MAX_READINGS, MAX_PLACES, MAX_CLOSED, MAX_ORDERS). Past one of them the
-balances before and after that day are not settled, and a break there has ORDER beside it.
+balances before and after that day are not settled, and a break there has ORDER beside it. The search for the
+orders with the fewest breaks has what the pairs left of MAX_STEPS. Given up, it changes nothing.
 """
 
 from __future__ import annotations
@@ -812,12 +816,19 @@ class _Option:
     opening: Decimal
     closing: Decimal
     order: tuple[_Block, ...]  # begun at ``turn``, for a circuit that may begin at any balance
+    ends: Ends  # of each of these
+    gaps: int  # between them
     turn: int = 0
     before: tuple[_Block, ...] = ()  # those without a balance that go before all these; the rest go after
 
     def side(self, way: int) -> Decimal:
         """The balance on the side one comes from when going forward (1) or back (-1)."""
         return self.opening if way == 1 else self.closing
+
+    def around(self) -> tuple[Decimal, Decimal]:
+        """What the blocks without a balance move that stand before all in ``order``, and those after them."""
+        first, last = self.order[self.turn], self.order[self.turn - 1]
+        return self.ends[first][0] - self.opening, self.closing - self.ends[last][1]
 
 
 @dataclass
@@ -828,6 +839,7 @@ class _Group:
     blank: tuple[_Block, ...]  # those that state no balance
     net: Decimal  # what all of them move
     options: list[_Option]  # orders of those that state one; empty when there are none
+    every: tuple[_Option, ...] = ()  # with those that the days around rule out; of a circuit only one
     untried: bool = False  # there may be more orders than ``options`` lists
     loose: bool = False  # one of them may share lines with another block: they may not all follow
 
@@ -928,20 +940,24 @@ def _closed(ends: Ends, picks: Sequence[tuple[_Block, ...]]) -> Iterator[Ends]:
                 yield from _closed(more, [p for p in picks[i + 1 :] if more.keys().isdisjoint(p)])
 
 
-def _orders(ends: Ends) -> tuple[int, list[_Option]]:
-    """The orders in which these blocks run on, and 0; or one that does not, and its number of gaps."""
+def _gaps(order: Sequence[_Block], ends: Ends) -> int:
+    return sum(ends[x][1] != ends[y][0] for x, y in pairwise(order))
+
+
+def _orders(ends: Ends) -> list[_Option]:
+    """The orders in which these blocks run on, or one that does not."""
     surplus = Counter(opening for opening, _ in ends.values())
     surplus.subtract(closing for _, closing in ends.values())
     start = min((v for v, n in surplus.items() if n > 0), default=None)
     walk = _chain(ends, min(surplus) if start is None else start)
-    gaps = sum(ends[x][1] != ends[y][0] for x, y in pairwise(walk))
+    gaps = _gaps(walk, ends)
     if start is not None or gaps:
-        return gaps, [_Option(ends[walk[0]][0], ends[walk[-1]][1], walk)]
+        return [_Option(ends[walk[0]][0], ends[walk[-1]][1], walk, ends, gaps)]
     # They come back to the balance they began at, so any balance on the way may be the first.
     turns: dict[Decimal, int] = {}
     for i, block in enumerate(walk):
         turns.setdefault(ends[block][0], i)
-    return 0, [_Option(v, v, walk, turn) for v, turn in turns.items()]
+    return [_Option(v, v, walk, ends, 0, turn) for v, turn in turns.items()]
 
 
 def _group(blocks: list[_Block]) -> _Group:
@@ -958,9 +974,9 @@ def _group(blocks: list[_Block]) -> _Group:
     picks = list(islice(_picks(blank), MAX_PLACES + 1))
     some = picks[:MAX_PLACES]
     closed = list(islice((more for ends in read for more in _closed(ends, some)), MAX_CLOSED + 1))
-    tried = [_orders(ends) for ends in (*read, *closed[:MAX_CLOSED])]
-    fewest = min(gaps for gaps, _ in tried)
-    found = [(o, _others(blank, o.order)) for gaps, orders in tried if gaps == fewest for o in orders]
+    tried = [o for ends in (*read, *closed[:MAX_CLOSED]) for o in _orders(ends)]
+    fewest = min(o.gaps for o in tried)
+    found = [(o, _others(blank, o.order)) for o in tried if o.gaps == fewest]
     # None of the rest before the others, which is the one shown beside a break; then all, then some.
     divided = list(islice(product(((), blank, *some), enumerate(found)), MAX_ORDERS + 1))
     options: dict[object, _Option] = {}
@@ -978,7 +994,8 @@ def _group(blocks: list[_Block]) -> _Group:
         or len(closed) > MAX_CLOSED
         or len(divided) > MAX_ORDERS
     )
-    return _Group(blank, _net(blocks), list(options.values()), untried)
+    every = tuple(o for o in options.values() if not o.turn)
+    return _Group(blank, _net(blocks), list(options.values()), every, untried)
 
 
 def _narrow(groups: list[_Group], way: int) -> None:
@@ -1000,14 +1017,14 @@ def _narrow(groups: list[_Group], way: int) -> None:
         known = set() if group.loose else through
 
 
+Run = list[tuple[_Group, _Option | None]]  # each group and the order used for it
 Undecided = list[tuple[_Group, _Option]]
+Others = tuple[tuple[int, _Option], ...]  # other orders for some groups of a run, by their place in it
 
 
-def _arrange(
-    blocks: list[_Block], loose: set[_Block]
-) -> tuple[list[StatementLine], Undecided, set[StatementLine]]:
-    """All lines in run order; each group for which more than one order is left, with the one used; and the
-    lines of the blocks without a balance that stand where they do only because they fit."""
+def _arrange(blocks: list[_Block], loose: set[_Block]) -> tuple[Run, set[StatementLine]]:
+    """All blocks in run order; and the lines of those without a balance that stand where they do only because
+    they fit."""
     days: list[list[_Block]] = []
     for block in sorted(blocks, key=lambda b: (b.dates[0], b.dates[-1], b.ids)):
         if days and days[-1][0].dates[0] == days[-1][0].dates[-1] == block.dates[-1]:
@@ -1021,25 +1038,129 @@ def _arrange(
 
     several = [b for b in blocks if b.stated and b.dates[0] < b.dates[-1]]
     ended, begun = {b.dates[-1] for b in several}, {b.dates[0] for b in several}
-    lines: list[StatementLine] = []
-    undecided: Undecided = []
+    run: Run = []
     by_fit: set[StatementLine] = set()
     current: Decimal | None = None
     for group in groups:
         if not group.options:
             current = None if current is None else current + group.net
-            lines += group.lines(None)
+            run.append((group, None))
             continue
         used = next((o for o in group.options if o.opening == current), group.options[0])
         current = used.closing
-        lines += group.lines(used)
-        if group.undecided:
-            undecided.append((group, used))
-        day = lines[-1].date
+        run.append((group, used))
+        day = group.blocks(used)[-1].dates[-1]
         if group.fitted(day in ended, day in begun):
             by_fit.update(line for block in group.blank for line in block.lines)
-    # Blocks that cover the same days without sharing their lines are interleaved by date.
-    return sorted(lines, key=_date), undecided, by_fit
+    return run, by_fit
+
+
+def _lines(run: Run) -> list[StatementLine]:
+    """All lines in run order. Blocks that cover the same days without sharing their lines are interleaved by
+    date."""
+    return sorted((line for group, used in run for line in group.lines(used)), key=_date)
+
+
+UNKNOWN = Decimal("-Infinity")  # the balance before the first stated one
+NOWHERE = Decimal("Infinity")  # one that no block has
+
+
+def _fit(option: _Option, before: Decimal, after: Decimal) -> _Option:
+    """The same blocks in the order with the fewest breaks between them, to the balance ``before`` them and to
+    the one ``after`` them."""
+    early, late = option.around()
+    # All other days lead from the balance after this one back to the one before it. With a block from NOWHERE
+    # to each balance at which more blocks open than close, and the other way round, all are one circuit, or
+    # several that have no balance in common.
+    others = _Block([], [], [], [], [], directed=True)
+    ends = {others: (after - late, before + early), **option.ends}
+    opened = Counter(opening for opening, _ in ends.values())
+    closed = Counter(closing for _, closing in ends.values())
+    missing = [(NOWHERE, balance) for balance in (opened - closed).elements()]
+    missing += [(balance, NOWHERE) for balance in (closed - opened).elements()]
+    ends |= {_Block([], [], [], [], [], directed=True): way for way in missing}
+    circuits = _chain(ends, NOWHERE)
+    at = circuits.index(others)
+    order = tuple(b for b in (*circuits[at + 1 :], *circuits[:at]) if b in option.ends)
+    opening, closing = option.ends[order[0]][0] - early, option.ends[order[-1]][1] + late
+    gaps = _gaps(order, option.ends)
+    return replace(option, opening=opening, closing=closing, order=order, gaps=gaps)
+
+
+@dataclass(frozen=True)
+class _Part:
+    """Lines that stand together in the run: the blocks of one day, or a longer block up to the next group."""
+
+    group: int
+    used: _Option  # of what stays as it is only the balances before and after it
+    every: tuple[_Option, ...]  # empty for what stays as it is
+    since: Decimal  # what lines move that stand between the part before and this one, and state no balance
+
+    def openings(self) -> set[Decimal]:
+        """What the balance after the part before may be, for this one to go on from there."""
+        found = {self.used.opening}
+        for option in self.every:
+            early, _ = option.around()
+            found |= {option.ends[block][0] - early for block in option.order}
+        return {opening - self.since for opening in found}
+
+
+def _parts(run: Run, kept: tuple[date, date] | None) -> list[_Part]:
+    """``run`` in parts. Only a day that is not one of those ``kept`` has other orders to try."""
+    numbered = ((line, n) for n, (group, used) in enumerate(run) for line in group.lines(used))
+    parts: list[_Part] = []
+    since = ZERO
+    for n, part in groupby(sorted(numbered, key=lambda x: x[0].date), key=lambda x: x[1]):
+        lines = [line for line, _ in part]
+        group, used = run[n]
+        moved = list(accumulate((line.amount for line in lines), initial=ZERO))
+        if not (stated := _stated(lines)) or used is None:
+            since += moved[-1]
+            continue
+        first = group.blocks(used)[0]
+        every = group.every
+        if first.dates[0] < first.dates[-1] or (kept and kept[0] <= first.dates[0] <= kept[1]):
+            (i, opening), (j, closing) = stated[0], stated[-1]
+            used = _Option(opening - moved[i + 1], closing + moved[-1] - moved[j + 1], (), {}, 0)
+            every = ()
+        parts.append(_Part(n, used, every, since))
+        since = ZERO
+    return parts
+
+
+def _fewest(run: Run, kept: tuple[date, date] | None, steps: int) -> Run:
+    """``run`` with the blocks of its days in the orders that leave the fewest breaks, in the days and between
+    them. A day keeps its order if no other leaves fewer, and always if it is one of those ``kept``. ``run`` as it
+    is if this takes more than so many ``steps``."""
+    parts = _parts(run, kept)
+    # For each balance that one part may leave for the next: the fewest breaks up to there, and the other orders
+    # that this takes.
+    ways: dict[Decimal, tuple[int, Others]] = {UNKNOWN: (0, ())}
+    for part, after in zip(parts, [*(part.openings() for part in parts[1:]), set()], strict=True):
+        found: dict[Decimal, tuple[int, Others]] = {}
+        for balance, (breaks, others) in ways.items():
+            before = balance + part.since
+            tries = [part.used]
+            for option in part.every:
+                _, late = option.around()
+                goals = after & {option.ends[block][1] + late for block in option.order}
+                for goal in (NOWHERE, *sorted(goals)):
+                    steps -= FEW * len(option.order)
+                    if steps < 0:
+                        return run
+                    tries.append(_fit(option, before, goal))
+            for option in tries:
+                count = breaks + option.gaps + (before not in (UNKNOWN, option.opening))
+                changed = others if option is part.used else (*others, (part.group, option))
+                end = option.closing if option.closing in after else NOWHERE
+                if end not in found or (count, len(changed)) < (found[end][0], len(found[end][1])):
+                    found[end] = count, changed
+        ways = found
+    better = list(run)
+    for _, others in ways.values():
+        for n, option in others:
+            better[n] = run[n][0], option
+    return better
 
 
 # -- 4. Checks -------------------------------------------------------------------------------------
@@ -1144,7 +1265,8 @@ class _Beside:
         not at all, unless its lines run on in several orders. None if not all of those are known."""
         for group, used in self.undecided:
             if line in group.lines(used):
-                return None if group.untried else {o.side(-way) - used.side(-way) for o in group.options}
+                moved = {o.side(-way) - used.side(-way) for o in group.options}
+                return None if group.untried else {ZERO, *moved}
         return {ZERO}
 
 
@@ -1243,10 +1365,11 @@ def build_run(
     """The run of the period ``start`` to ``end`` that ``statements`` (each a statement's lines as it
     lists them, in upload order) form, and what is to be said about it. Those whose positions are in
     ``ordered`` are known to be oldest first, by more than their lines. It may take MAX_STEPS, or what another
-    run left of them (``steps``)."""
+    run left of them (``steps``); what breaks such a run names is not looked into, as it is made for its lines."""
     taken = _Steps(steps)
     blocks, still, untried = _assemble(_blocks(statements, ordered), taken)
-    lines, undecided, by_fit = _arrange(blocks, still.loose)
+    run, by_fit = _arrange(blocks, still.loose)
+    lines = _lines(run)
     low = bisect_left(lines, start, key=_date)
     high = bisect_right(lines, end, key=_date)
     period = lines[low:high]
@@ -1256,8 +1379,15 @@ def build_run(
     unsettled = _unsettled(blocks, still, lines, start, end)
     # Two blocks in doubt are both in the run. If they lie within one day, that alone makes gaps there.
     unproven = unsettled | {s for s in period if s.date in still.crowded}
-    breaks = _breaks(lines, low, high, unproven, _Beside(blocks, still.loose, undecided))
-    inside = [f for f in breaks if all(start <= s.date <= end for s in f.lines)]
+
+    def broken(run: Run) -> tuple[Undecided, list[Finding], list[Finding]]:
+        """Each group for which more than one order is left, with the one used; the breaks; and those of them
+        between two lines of the period."""
+        undecided = [(group, used) for group, used in run if used and group.undecided]
+        breaks = _breaks(_lines(run), low, high, unproven, _Beside(blocks, still.loose, undecided))
+        return undecided, breaks, [f for f in breaks if all(start <= s.date <= end for s in f.lines)]
+
+    undecided, breaks, inside = broken(run)
     in_doubt = [s for s in period if s in unsettled]
     if untried and not in_doubt:
         # Which statements are joined first may decide what the others show. So nothing is known of any run in
@@ -1268,6 +1398,10 @@ def build_run(
         unsettled = both.lines()
         in_doubt = [s for s in (*a.lines, *b.lines) if s in unsettled]
     usable = not (inside or in_doubt)
+    if steps is None and (breaks if usable else inside):
+        named = broken(_fewest(run, (start, end) if usable else None, taken.left))
+        if usable or in_doubt or named[2]:  # an unknown run always says why it is that
+            undecided, breaks, inside = named
     breaks = breaks if usable else inside  # when unknown, only what makes it so
     doubt = _doubt(undecided, period, breaks, usable)
     stated = [i for i, _ in _stated(lines)] or [high]
