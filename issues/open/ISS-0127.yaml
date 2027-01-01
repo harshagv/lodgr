@@ -25,7 +25,7 @@ related:
 - ISS-0128
 severity: low
 needs_human: false
-claimed_by: null
+claimed_by: fixer-88
 attempts: []
 notes: |
   Found by two reviewers of ISS-0067 and ISS-0070 (2026-12-31, their BR-1 and BR-5) and by fixer-79; reproduced by Team 2 (2027-01-01). Older than those fixes. Not a duplicate: they are about the body of a

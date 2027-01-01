@@ -29,7 +29,7 @@ related:
 - ISS-0037
 severity: low
 needs_human: false
-claimed_by: null
+claimed_by: fixer-88
 attempts: []
 notes: |
   Team 2, 2026-12-31. Not a duplicate: ISS-0037 brought the PostgreSQL run, no issue is about its time. SEVERITY low: nothing is wrong, it only takes long.
@@ -89,3 +89,5 @@ notes: |
   TEAM 2 (2027-01-01, main 8b0525d): the two tests of part A pass, so failing_tests has one id for B and one for C now. Both are NOT YET WRITTEN (unit/, rename freely, then update this list); B's belongs to whoever changes
   scripts/gate.py. The suite is 1,325 cases: SQLite 249 s, PostgreSQL 398 s, both at the same time and beside the two unit suites, on a busy laptop. Unit: 3,633 cases in 211 s, 223 on PostgreSQL in 80 s. Three
   fixers at a time each wait for a gate, so B is worth more than it was. C is READY for a fixer (app/rules_engine/loader.py :162) and on nobody else's files.
+
+  CLAIMED (2027-01-01): part C only, by fixer-88. Part B stays open.
