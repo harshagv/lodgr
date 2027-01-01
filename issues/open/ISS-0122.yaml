@@ -30,7 +30,7 @@ related:
 - ISS-0115
 severity: medium
 needs_human: false
-claimed_by: null
+claimed_by: fixer-89
 attempts: []
 notes: |
   Found by a reviewer of ISS-0105 (2027-01-01, their S2), reproduced by Team 2 (2027-01-01), also for purchases. As old as the two readers. Not a duplicate.

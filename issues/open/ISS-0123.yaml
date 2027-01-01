@@ -27,7 +27,7 @@ related:
 - ISS-0105
 severity: low
 needs_human: false
-claimed_by: null
+claimed_by: fixer-89
 attempts: []
 notes: |
   1 by Team 1 and a reviewer of ISS-0105, 2 by fixer-78 (2026-12-31); both reproduced by Team 2 (2027-01-01). One issue, because it is one function and one question: what proves that two files are one
