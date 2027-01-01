@@ -51,9 +51,10 @@ register does not show where a line belongs, the tables it may belong to have no
      register that has not come yet.
    - No version of one of the eight rules for the period: every figure is unknown, ``missing`` has ``rule.<id>`` for each that has none.
 2. **The lines are those of Table 3.1 of the GSTR-3B**, found by the same rules (tests/scenarios/in/test_sales_registers_in.py): of all
-   sales registers that are not withdrawn, put together, the lines dated in the month. Where a register cannot be read, or registers do
-   not fit, every figure is unknown, with the same names in ``missing``. ``register_findings`` of the task and the notes about registers
-   are the same too; they are about all 34 figures here, and no text speaks of Table 3.1. How a number is written differently is in
+   sales registers that are not withdrawn, put together, the lines dated in the month. Where a register cannot be read, registers do not
+   fit, or there are more than 200 of them, every figure is unknown, with the same entries in ``missing``. ``register_findings`` of the
+   task and the notes about registers are the same too; they are about all 34 figures here, and no text speaks of Table 3.1. What else is
+   the same is in item 11. How a number is written differently is in
    the task's finding and in no note. Whether ``data`` of a task may show a number that is a PAN is not decided here: that is open for
    all agents (ISS-0007).
    A line whose five amounts are all 0.00 is in no row and is not looked at any further (a note says so, item 9). The customer's name and
@@ -111,6 +112,9 @@ register does not show where a line belongs, the tables it may belong to have no
 5. **A document** is all lines of the month with one type, one number (without regard to case), one customer, one date and one place of
    supply. A line without a number is a document by itself. ``document_value`` is the sum of the taxable values and all taxes of its lines,
    whatever their supply type: that is the invoice value. The printed invoice may differ from it by what it was rounded off.
+
+   *Open, for a CA:* whether the rounded total counts at the limit of Table 5. An invoice of 1,00,000.30 that is printed as 1,00,000.00 would
+   then be in 7B. Until somebody answers, the exact sum counts, and it is in Table 5.
 6. **The tax and the rate.** A Taxable line has CGST and SGST and no IGST at home, and IGST but neither CGST nor SGST elsewhere. A Zero
    Rated line has IGST or no tax at all, and the Zero Rated lines of one document are alike in that. Any other line has no tax. Cess may
    stand beside a tax and is taken over as it is.
@@ -164,12 +168,15 @@ register does not show where a line belongs, the tables it may belong to have no
    return with an unknown figure is not sent for review, as always. **Every text that tells to upload a register again**, here, in a note
    or in an answer, also says how the old one is withdrawn, as item 12 of test_sales_registers_in.py has it.
 8. **Credit and debit notes** to registered customers, and all zero rated ones, are listed in 9B with the date of the note. The GSTR-3B has
-   no figure for a month with notes until a CA has answered ISS-0038; a GSTR-1 asks for the list and not for that answer. Open until then
-   are notes to consumers (they are netted in Table 7 or listed in 9B, depending on an invoice that the register does not name) and notes
-   for a supply without tax (the form does not say whether Table 8 is net of them).
+   no figure for a month with notes until a CA has answered ISS-0038; a GSTR-1 asks for the list and not for that answer.
+
+   *Open, for a CA:* whether a note to a consumer is taken off Table 7 or listed in 9B. That depends on its invoice, which the register does
+   not name. Until somebody answers, the note is in no table, its line is named, and 7A, 7B and 9B have no figures: a shop that takes goods
+   back from consumers has no complete GSTR-1. Open in the same way is a note for a supply without tax, as the form does not say
+   whether Table 8 is net of it: its line is named, and 8 has no figures.
 9. **Notes** of the draft (tests/m3_support.py item 6), in this order. First ``repeated_documents`` and ``number_written_differently``, about
    the registers (item 2). The others are only there if they have something to say. Each says how many lines it is about, and what to
-   do. ``fields`` are the figures of the tables that the lines are in; for the last two all 34.
+   do. ``fields`` are the figures of the tables that the lines are in; for the last one all 34.
 
    | code | says | ``lineage`` |
    |---|---|---|
@@ -177,30 +184,34 @@ register does not show where a line belongs, the tables it may belong to have no
    | ``taken_as_one_invoice`` | each of these documents is in Table 5 as one invoice: if it is the sum of several sales, each belongs there by itself or into Table 7 | the lines |
    | ``details_to_add`` | what the form asks for and the register does not have: the rate of a zero rated sale without tax; for an export also port code and shipping bill | the lines of 6A, 6B and the zero rated ones of 9B |
    | ``lines_without_amounts`` | lines with 0.00 in all five amounts are in no table. A cancelled invoice belongs into Table 13 | the lines |
-   | ``dated_in_another_month`` | so many lines of the registers used are dated in other months and are not in this return. An invoice that was left out of the return of its month has to be added by the firm | each such register as a whole |
+
+   No note is about lines of other months: ``made_from`` has them for each register (item 11), and a register that is kept from April on has
+   some in every return. (Team 1, 2027-01-02. The first rules had such a note, when there was no ``made_from`` yet.)
 10. **The same as the GSTR-3B**, to the paisa, if both are drafted from the same files. 3.1(a) is 4A + 5 + 7A + 7B, 3.1(b) is 6A + 6B, 3.1(c)
     is nil rated and exempted of 8, 3.1(e) is non-GST of 8. (With 9B as soon as ISS-0038 is decided.)
-11. **The nine rules of 2027-01-01** that the user accepted for the GSTR-3B. Registers that may be one (1) and columns in any order (2)
-    hold as they are. The others hold once they are built there (ISS-0114, ISS-0142, ISS-0143). All tables come from the same registers,
-    so each of the three flags stands once, on ``4A.taxable_value``, known or not:
-    - ``document_not_read`` (3, tests/scenarios/test_documents_not_read.py), with the same files but for purchase registers and GSTR-2Bs,
-      which a GSTR-1 never reads;
-    - ``documents_do_not_fit`` (6, test_documents_that_do_not_fit_in.py), with the sales registers that ``missing`` names;
-    - ``total_is_not_the_sum`` (7, test_register_totals_in.py), with the lines of the sales registers.
+11. **What a GSTR-1 says of the client's files** is what the GSTR-3B of the month says of its sales registers. Every table is made from these,
+    so a red flag stands once, on ``4A.taxable_value``, known or not. The rules are in the files named here:
 
-    Any other red flag about sales registers that Table 3.1 gets later stands there in the same way. (One is proposed, about dates
-    with day and month exchanged: ISS-0145.)
+    | of a GSTR-3B | a GSTR-1 |
+    |---|---|
+    | ``document_not_read`` (tests/scenarios/test_documents_not_read.py) | has it, but not for a purchase register or a GSTR-2B: it never reads these |
+    | ``documents_do_not_fit`` (test_documents_that_do_not_fit_in.py) | has it, with the sales registers that ``missing`` names |
+    | ``total_is_not_the_sum`` (test_register_totals_in.py) | has it, with the lines of the sales registers |
+    | ``dates_look_wrong`` (test_register_dates_in.py) | has it, with the lines of the sales registers |
+    | more than 200 sales registers (test_sales_registers_in.py item 13) | has no figure, ``missing`` is ``limit.sales_registers``, and the summary says how many there are and what to do |
+    | ``made_from`` (test_made_from_in.py) | has the key ``sales_register``, as the GSTR-3B has it, and no other |
+    | ``later_documents`` (tests/scenarios/test_documents_after_the_draft.py) | lists sales registers and files of no known kind, no purchase register and no GSTR-2B |
+    | ``drafted_without_figure`` (tests/scenarios/test_drafted_without_figure.py) | never has it: nobody enters a figure here, so an empty table stops the return as long as it is empty, and ``missing`` says why |
 
-    ``later_documents`` (8, tests/scenarios/test_documents_after_the_draft.py) has the sales registers and the files of no known kind, and
-    no purchase register and no GSTR-2B. Not in a GSTR-1: purchase registers that differ (4), a supplier's late invoice (5), and
-    ``drafted_without_figure`` (9): nobody enters a figure here, so an empty table stops the return as long as it is empty, and
-    ``missing`` says why.
+    Registers that may be one, and columns in any order, are the same for both. Nothing about purchases is in a GSTR-1. A red flag about sales
+    registers that Table 3.1 gets later stands there in the same way.
 
 **Not covered** (each would need more columns, or more than the register of the month): reverse charge (a Taxable line without tax is
 named, item 7); deemed exports and sales through an e-commerce operator, which look like any other sale; amendments; a number that was
 used before in the same financial year; a line whose taxes come to one rate by chance though its sales are at two, and one so small that
 its tax is 0.00 (it is named, item 7); tobacco taxed on its retail price, and other rates that the rule leaves out; customers with a UIN
-(embassies, bodies of the UN), whose lines are named as if the GSTIN was wrong.
+(embassies, bodies of the UN), whose lines are named as if the GSTIN was wrong. Nor is it said here how much all files of a client may
+hold together (ISS-0161).
 """
 
 from __future__ import annotations
@@ -240,6 +251,7 @@ from tests.m3_support import (
     flagged_fields,
     lineage_name,
     request_draft,
+    says_how_to_withdraw,
     unknown_fields,
     withdraw_ok,
     withdrawn_ids,
@@ -321,7 +333,9 @@ def test_the_golden_register_fills_every_table(harness: Harness) -> None:
 def test_credit_and_debit_notes_are_listed(harness: Harness) -> None:
     """Golden: in-gstr1-2026-09 with notes. Item 8: notes to registered customers are listed in 9B, credit and debit notes
     each with their own total and nothing netted; all other tables stay as they are, and a note of October is not there."""
-    check_golden(Filers(harness).draft({WITH_NOTES: golden_register(WITH_NOTES)}), "gstr1_draft_notes.json")
+    got = Filers(harness).draft({WITH_NOTES: golden_register(WITH_NOTES)})
+    check_golden(got, "gstr1_draft_notes.json")
+    assert of_other_months(got) == {WITH_NOTES: {"lines": 3, "taxable_value": "69000.00"}}
 
 
 def test_the_order_of_the_lines_changes_nothing(harness: Harness) -> None:
@@ -407,7 +421,8 @@ def test_who_the_customer_is(harness: Harness) -> None:
 def test_the_limit_of_table_5(harness: Harness) -> None:
     """Items 4 and 5. The invoice value decides between 5 and 7B: taxable value and all taxes of all lines of the document,
     also a cess and a nil rated line on it. 1,00,000.00 is not above the limit, one paisa more is. Sales at home are never
-    in Table 5, however large. Lines without a number are never added up, nor lines of two days or two States.
+    in Table 5, however large. Lines without a number are never added up, nor lines of two days or two States. (That the paisa
+    counts, though the printed invoice may be rounded off, holds until a CA has answered: item 5.)
 
     Source: CGST Rules, rule 59(4)(a)(ii) and (b)(iii) as changed by Notification 12/2024-Central Tax."""
     filers = Filers(harness)
@@ -1034,10 +1049,19 @@ def test_everything_that_is_wrong_is_named_at_once(harness: Harness) -> None:
 # -- The lines: registers, months, amounts of nothing (items 1, 2 and 9) ---------------------------
 
 
+def of_other_months(got: Drafted) -> dict[str, Any]:
+    """What ``made_from`` has of other months, by the name of the register: how many lines and what they are worth, or why nothing of it
+    is in the return."""
+    assert set(got.ret["made_from"]) == {"sales_register"}
+    registers = got.ret["made_from"]["sales_register"]
+    used = {got.firm.files[x["document_id"]]: x["outside_period"] for x in registers["files"]}
+    return used | {got.firm.files[x["document_id"]]: x["reason"] for x in registers["left_out"]}
+
+
 def test_lines_that_are_in_no_table(harness: Harness) -> None:
-    """Items 2 and 9. Lines of other months are not in the return, and a line with 0.00 in all amounts (a cancelled invoice) is in
-    no table, whatever else is in it. Nobody would see that, so a note says how many there are. A register that has no line of
-    the month at all is not one of this return, and no note is about it."""
+    """Items 2, 9 and 11. A line with 0.00 in all amounts (a cancelled invoice) is in no table, whatever else is in it, and a note says so.
+    Lines of other months are not in the return: ``made_from`` has how many they are in each register, and what they are worth. A
+    register that has no line of the month at all is among those left out. There is no other note."""
     filers = Filers(harness)
     got = filers.lines(
         GOOD["4A"],
@@ -1048,15 +1072,12 @@ def test_lines_that_are_in_no_table(harness: Harness) -> None:
     )
     assert got.ret["missing"] == []
     assert [r["document_number"] for r in got.rows] == ["OK/1"]
-    assert got.noted == ["lines_without_amounts", "dated_in_another_month"]
-    nothing, other = got.note("lines_without_amounts"), got.note("dated_in_another_month")
+    assert got.noted == ["lines_without_amounts"]
+    nothing = got.note("lines_without_amounts")
     assert nothing and got.cited(nothing) == [f"{REGISTER}:5", f"{REGISTER}:6"]
     assert sentence(nothing["message"], r"\b2\b") and "13" in nothing["message"]
-    assert other and [lineage_name(ref, got.firm.files) for ref in other["lineage"]] == [
-        {"file": REGISTER, "locator": "file"}
-    ]
-    assert sentence(other["message"], r"\b2\b", "month")
-    assert nothing["fields"] == other["fields"] == ALL_FIELDS
+    assert nothing["fields"] == ALL_FIELDS
+    assert of_other_months(got) == {REGISTER: {"lines": 2, "taxable_value": "200.00"}}
 
     october = {"half": "9.00", "day": "01-10-2026"}
     got = filers.draft(
@@ -1070,17 +1091,21 @@ def test_lines_that_are_in_no_table(harness: Harness) -> None:
             "october.csv": register(sale(FIRM_2, "Z/4", "100.00", **october)),
         }
     )
-    both = got.note("dated_in_another_month")
-    assert both and sentence(both["message"], r"\b3\b", "month")
-    assert sorted(got.firm.files[ref["document_id"]] for ref in both["lineage"]) == ["one.csv", "two.csv"]
+    assert got.noted == []
+    assert of_other_months(got) == {
+        "one.csv": {"lines": 1, "taxable_value": "100.00"},
+        "two.csv": {"lines": 2, "taxable_value": "200.00"},
+        "october.csv": "outside_period",
+    }
 
 
 def test_what_the_draft_notes(harness: Harness) -> None:
     """Golden: in-gstr1-2026-09. Item 9: a sale of Table 5 is taken as one invoice; the SEZ sale and the export lack their
-    rate, the export its port and shipping bill. Two lines of the register are of August and October. Nothing else is noted,
-    and a note is about the figures of the tables it names."""
+    rate, the export its port and shipping bill. Nothing else is noted, and a note is about the figures of the tables it
+    names."""
     got = Filers(harness).draft({REGISTER: golden_register(REGISTER)})
-    assert got.noted == ["taken_as_one_invoice", "details_to_add", "dated_in_another_month"]
+    assert got.noted == ["taken_as_one_invoice", "details_to_add"]
+    assert of_other_months(got) == {REGISTER: {"lines": 2, "taxable_value": "70000.00"}}
     one, details = got.note("taken_as_one_invoice"), got.note("details_to_add")
     assert one and (got.cited(one), one["fields"]) == ([f"{REGISTER}:14"], list(FIELDS["5"]))
     assert details and got.cited(details) == [f"{REGISTER}:5", f"{REGISTER}:20"]
@@ -1202,14 +1227,33 @@ def test_several_registers(harness: Harness) -> None:
         assert (note is not None) == (len(order) == 3)
         if note:
             assert note["fields"] == ALL_FIELDS
-            # what is said of the registers comes first, then what is said of their lines: a sale to a SEZ, one of October
-            assert got.noted == ["repeated_documents", "details_to_add", "dated_in_another_month"]
+            # what is said of the registers comes first, then what is said of their lines: a sale to a SEZ
+            assert got.noted == ["repeated_documents", "details_to_add"]
+
+
+def test_more_than_two_hundred_registers(harness: Harness) -> None:
+    """Items 2 and 11. 201 shops with a register each: there is no row and no figure, for one reason that names no register, and no red
+    flag says it again. The summary says how many there are and what to do. ``made_from`` has them all.
+
+    Source: the user's decision of 2027-01-02 (tests/scenarios/in/test_sales_registers_in.py item 13)."""
+    shops = {
+        f"shop-{n}.csv": register(sale("", f"{n}/1", f"{n}00.00", half=f"{9 * n}.00")) for n in range(1, 202)
+    }
+    got = Filers(harness).draft(shops)
+    assert (got.ret["missing"], unknown_fields(got.ret)) == (["limit.sales_registers"], ALL_FIELDS)
+    assert (got.rows, flagged_fields(got.ret), got.noted) == ([], [], [])
+    assert sentence(got.summary, r"\b201\b", "registers")
+    says_how_to_withdraw(got.summary)
+    assert [got.firm.files[x["document_id"]] for x in got.ret["made_from"]["sales_register"]["files"]] == [
+        *shops
+    ]
 
 
 def test_gstr1_says_the_same_as_gstr3b(harness: Harness) -> None:
     """Items 2 and 10: both returns of a month, drafted from the same files, say the same. To the paisa where the registers
     fit; with the same names in ``missing``, the same findings and the same notes about registers where they do not fit, where
-    one cannot be read, and where there is none. (Their red flags are in test_gstr1_flags_in.py.)
+    one cannot be read, and where there is none. What they say that they were made from is the same too (item 11). (Their red
+    flags are in test_gstr1_flags_in.py.)
 
     Source: GSTN FAQs on GSTR-3B, question 6, as quoted in packs/in/gst/gstr3b_tables/table_3_1_a.yaml."""
     filers = Filers(harness)
@@ -1239,6 +1283,7 @@ def test_gstr1_says_the_same_as_gstr3b(harness: Harness) -> None:
         one, three = filers.drafted(firm, files), filers.drafted(firm, files, form="GSTR-3B")
         if differing := same_as_gstr3b(one, three):
             wrong[name] = differing
+        assert one.ret["made_from"] == {"sales_register": three.ret["made_from"]["sales_register"]}, name
         assert flagged_fields(one.ret) in ([], ["4A.taxable_value"]), name
         assert "rows" not in three.ret["content"], "only a GSTR-1 has rows"
     assert wrong == {}

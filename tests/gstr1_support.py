@@ -12,6 +12,7 @@ import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 from decimal import Decimal
+from itertools import batched
 from typing import Any
 
 from tests.acceptance_support import Harness, golden, load_json
@@ -65,15 +66,6 @@ FIELDS: dict[str, tuple[str, ...]] = {
 }
 ALL_FIELDS = [field for fields in FIELDS.values() for field in fields]
 NOT_PREPARED = ["4B", "6C", "9A", "9C", "10", "11", "12", "13", "14", "14A", "15", "15A"]
-NOTES = (  # the codes of item 9 of the contract, in their order
-    "repeated_documents",
-    "number_written_differently",
-    "tax_rounded",
-    "taken_as_one_invoice",
-    "details_to_add",
-    "lines_without_amounts",
-    "dated_in_another_month",
-)
 ROW_KEYS = {
     "table",
     "customer_gstin",
@@ -90,7 +82,7 @@ ROW_KEYS = {
 
 # The red flags about a client's files, on the first figure of a GSTR-1 as on that of a GSTR-3B (item 11 of the contract). The
 # flag of an empty Table 4(A)(5) is another matter.
-ABOUT_REGISTERS = ("document_not_read", "documents_do_not_fit", "total_is_not_the_sum")
+ABOUT_REGISTERS = ("document_not_read", "documents_do_not_fit", "total_is_not_the_sum", "dates_look_wrong")
 HEADER = (
     "Customer GSTIN,Customer Name,Document Type,Document Number,Document Date,Place of Supply,Supply Type,"
     "Taxable Value,IGST,CGST,SGST,Cess,Total"
@@ -206,9 +198,8 @@ class Drafted:
 
     @property
     def noted(self) -> list[str]:
-        """Which of ``NOTES`` the return has, in the order in which it has them. A note that all forms get, such as the list of
-        the registers used (ISS-0126), is none of these."""
-        return [note["code"] for note in self.ret["notes"] if note["code"] in NOTES]
+        """The codes of its notes, in their order."""
+        return [note["code"] for note in self.ret["notes"]]
 
     def note(self, code: str) -> dict[str, Any] | None:
         """The note ``code`` of the return, if it has one; never more than one of a kind."""
@@ -245,7 +236,8 @@ class Filers:
         )
         assert r.status_code == 200, r.text[:300]
         firm = replace(self.firm, client_id=client_id, files={})
-        put_documents(self.h, firm, files)
+        for part in batched(files.items(), 90):  # an upload makes two tasks, and a run of the queue does 200
+            put_documents(self.h, firm, dict(part))
         return firm
 
     def request(
@@ -275,7 +267,8 @@ class Filers:
             for text in texts:
                 if re.search(r"\b(upload|withdr)", text, re.IGNORECASE):
                     says_how_to_withdraw(text)
-                assert "3.1" not in text, "a GSTR-1 has no Table 3.1"
+            flags = [x["message"] for figure in figures(ret).values() for x in figure["flags"]]
+            assert not [text for text in [*texts, *flags] if "3.1" in text], "a GSTR-1 has no Table 3.1"
         return Drafted(firm, files, task, ret)
 
     def draft(self, files: dict[str, bytes], profile: dict[str, Any] | None = None) -> Drafted:

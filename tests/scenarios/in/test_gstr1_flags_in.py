@@ -1,15 +1,15 @@
 """A GSTR-1 says of the client's files what the GSTR-3B of the same month says: which could not be read, which do not fit
-together, which lines have a Total that is not their sum, and which came after the draft.
+together, which lines have a Total that is not their sum or a date that looks wrong, and which came after the draft.
 
 Decided by the user on 2027-01-02, with the rules of test_gstr1_draft_in.py, which has what they were shown; one of them is that a GSTR-1 has
 the red flags that they accepted for the GSTR-3B. Asked "Accept the twelve GSTR-1 rules and the seven points, with 200 registers as the
 limit?", they answered: "Yes, accept all".
 
 The user accepted these rules for the GSTR-3B on 2027-01-01. They are in tests/scenarios/test_documents_not_read.py and
-test_documents_after_the_draft.py, and in test_documents_that_do_not_fit_in.py and test_register_totals_in.py beside this
-file, with the cases for the form of each flag and of the list. Here are only the cases for what is a GSTR-1's own: item
-11 of test_gstr1_draft_in.py (Team 1, 2027-01-01). All its tables come from the sales registers, so a flag stands once, on
-the first figure, and purchases are in none.
+test_documents_after_the_draft.py, and in test_documents_that_do_not_fit_in.py, test_register_totals_in.py and
+test_register_dates_in.py beside this file, with the cases for the form of each flag and of the list. Here are only the cases
+for what is a GSTR-1's own: item 11 of test_gstr1_draft_in.py (Team 1, 2027-01-01 and 2027-01-02). All its tables come from the sales
+registers, so a flag stands once, on the first figure, and purchases are in none.
 
 Golden: in-gstr1-2026-09 with notes. Sources: CLAUDE.md non-negotiables 4 and 5, "Model guardrails", "Sign-off gates".
 """
@@ -52,7 +52,7 @@ ONE = [sale(FIRM, "A/1", "100.00", half="9.00"), sale("", "A/2", "200.00", half=
 def test_a_file_that_could_not_be_read_is_a_red_flag(harness: Harness) -> None:
     """Golden: in-gstr1-2026-09 with notes. A letter among the client's files is a red flag on the first figure, which the approver
     has to acknowledge and which the exported file has. No row, figure, note or missing entry changes. A purchase register that
-    cannot be read is none: a GSTR-1 has no use for it. Source: item 11, rule 3."""
+    cannot be read is none: a GSTR-1 has no use for it. Source: item 11."""
     filers = Filers(harness)
     firm = filers.client({WITH_NOTES: golden_register(WITH_NOTES)})
     before = filers.drafted(firm, {})
@@ -76,7 +76,7 @@ def test_a_file_that_could_not_be_read_is_a_red_flag(harness: Harness) -> None:
 def test_sales_registers_that_left_the_return_empty_are_a_red_flag(harness: Harness) -> None:
     """A sales register with letters for digits, and two that do not say the same of invoice A/2: no row and no figure, ``missing``
     names the files, and the flag on the first figure has the same, as on the GSTR-3B of the month. It goes with the first
-    draft in which the files fit. Source: items 2 and 11, rules 3 and 6."""
+    draft in which the files fit. Source: items 2 and 11."""
     filers = Filers(harness)
     other = [ONE[0], sale("", "A/2", "250.00", half="22.50")]
     for code, second, named in (
@@ -99,7 +99,7 @@ def test_sales_registers_that_left_the_return_empty_are_a_red_flag(harness: Harn
 def test_a_total_that_is_not_the_sum_is_a_red_flag(harness: Harness) -> None:
     """Line 3 is a sale to a consumer of 236.00, and its Total says 241.00. Line 4 is of October and the last of the file, with a
     Total that is off as well. One flag on the first figure has both lines, whatever their table; the figures are those of the
-    amounts. A purchase register with such a line is in no flag. Source: item 11, rule 7."""
+    amounts. A purchase register with such a line is in no flag. Source: item 11."""
     october = sale(FIRM_2, "A/3", "300.00", half="27.00", day="01-10-2026")
     content = register(*ONE, october)
     off = content.replace(b",236.00\n", b",241.00\n").replace(b",354.00\n", b",35\n")
@@ -117,10 +117,29 @@ def test_a_total_that_is_not_the_sum_is_a_red_flag(harness: Harness) -> None:
     assert flag["lineage"] == [{"document_id": sales, "locator": f"line:{line}"} for line in (3, 4)]
 
 
+def test_dates_that_look_wrong_are_a_red_flag(harness: Harness) -> None:
+    """Sales on the 18th, 21st and 28th of September; one of the 2nd, which a spreadsheet took for 9 February; and one of 24 September
+    with the year before. One flag on the first figure has the last two lines, which are in no row, as on the GSTR-3B of the month. A
+    purchase register in which day and month are exchanged is in no flag. Source: item 11."""
+    days = ("18-09-2026", "21-09-2026", "28-09-2026", "09-02-2026", "24-09-2025")
+    lines = [sale(FIRM, f"A/{n}", "100.00", half="9.00", day=day) for n, day in enumerate(days, start=1)]
+    exchanged = re.sub(rb",(0\d|1[0-2])-(0\d|1[0-2])-2026,", rb",\2-\1-2026,", in_document(PURCHASE_REGISTER))
+    assert exchanged != in_document(PURCHASE_REGISTER)
+    filers = Filers(harness)
+    got = filers.draft({"sales.csv": register(*lines), "books.csv": exchanged})
+    assert [r["document_number"] for r in got.rows] == ["A/1", "A/2", "A/3"]
+    assert (got.ret["missing"], flagged_fields(got.ret)) == ([], [FIRST])
+    (sales,) = [document_id for document_id, name in got.firm.files.items() if name == "sales.csv"]
+    (flag,) = figures(got.ret)[FIRST]["flags"]
+    assert flag["code"] == "dates_look_wrong"
+    assert flag["lineage"] == [{"document_id": sales, "locator": f"line:{line}"} for line in (5, 6)]
+    assert register_flags(got) == register_flags(filers.drafted(got.firm, {}, form="GSTR-3B"))
+
+
 def test_files_that_came_after_the_draft_are_listed(harness: Harness) -> None:
     """A second shop's register and a letter come after the draft: both are in ``later_documents``, and the return is what it was.
     Registers of October, purchases and the GSTR-2B are not in the list, as a new draft would say nothing of them.
-    Drafted again, the return has both shops, and the list is empty. Source: item 11, rule 8."""
+    Drafted again, the return has both shops, and the list is empty. Source: item 11."""
     filers = Filers(harness)
     firm = filers.client({"one.csv": register(*ONE)})
     before = filers.drafted(firm, {})

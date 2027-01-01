@@ -75,7 +75,7 @@ In 7B Kerala at 18% is one row: 20,000.00 + 2,500.50 = 22,500.50, IGST 3,600.00 
 16 rows: 4A five, 5, 6A and 6B one each, 7A two, 7B three, 8D three.
 
 Notes of the draft: `taken_as_one_invoice` (line 14), `details_to_add` (lines 5 and 20: no rate; for the export also port code and shipping
-bill), `dated_in_another_month` (two lines of the register).
+bill). Lines 10 and 11, of other months, are in `made_from` (`outside_period`: 2 lines, 70,000.00).
 
 Not prepared, each with its reason and never as 0.00: 4B, 6C, 9A, 9C, 10, 11, 12, 13, 14, 14A, 15 and 15A.
 
@@ -102,12 +102,13 @@ The rows and totals above, and three rows in 9B:
 - debit notes: taxable **5,000.00**, IGST **900.00**.
 
 They are listed and not netted. What a credit note does to the GSTR-3B is a question for a CA (ISS-0038); until it is answered the GSTR-3B
-has no 3.1(a) and no 3.1(b) for this register, and the GSTR-1 does not answer it either. `dated_in_another_month` is about three lines now, and
-`details_to_add` about line 24 as well.
+has no 3.1(a) and no 3.1(b) for this register, and the GSTR-1 does not answer it either. `details_to_add` is about line 24 as well now, and
+`made_from` has three lines of other months (2 of sales and a credit note: 70,000.00 - 1,000.00 = 69,000.00).
 
 ## What a CA should look at
 
 1. The table of each line above.
-2. The value of an invoice is the sum of its lines. The printed invoice may have been rounded off.
+2. The value of an invoice is the sum of its lines. The printed invoice may have been rounded off, and then it is open which of the two
+   counts at the limit of Table 5, 1,00,000.00. No invoice here is near it.
 3. An export without tax has no rate in this return; the register does not say the rate of the goods.
 4. Credit notes are in 9B with their own date, whatever the invoice they belong to (CGST Act s.34(2) has a time limit that Lodgr does not check).
