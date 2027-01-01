@@ -1,0 +1,40 @@
+id: ISS-0158
+title: 'GSTR-2B ITC match: two files of less than 0.2 MB can take 1.4 GB of a worker''s memory, or keep it for minutes, if many documents of GSTR-2B and many lines of the books share one number'
+kind: bug
+milestone: M3
+failing_tests:
+- unit/test_reconcile_gstr2b_itc.py::test_many_documents_and_many_lines_of_one_number_take_no_product
+expected: |
+  Time and memory of the match, and of a GSTR-3B draft, grow with the number of lines and documents, not with the one times the other. What they say is what they say today.
+actual: |
+  On be63a22, a purchase register with n lines of one supplier, number and type dated in August (and one other line in September), and n/2 documents with that number in the GSTR-2B for September, no amounts equal. One run in a process of
+  its own, memory more than before the run:
+    credit notes   1,000 lines (0.08 and 0.07 MB)    match   0.1 s    103 MB    draft   1.6 s    343 MB
+    credit notes   2,000 lines (0.17 and 0.13 MB)                               draft   6.9 s  1,378 MB
+    credit notes   3,000 lines (0.25 and 0.20 MB)    match   0.6 s    905 MB    draft  14.4 s  3,097 MB
+    credit notes   4,000 lines (0.33 and 0.27 MB)    match   1.0 s  1,605 MB
+    invoices       4,000 lines (0.32 and 0.24 MB)    match  11.0 s     74 MB
+    invoices       8,000 lines (0.64 and 0.49 MB)    match  43.6 s    271 MB
+  Twice the lines and documents take four times as much. An upload may have 25 MB.
+suspected_root_cause: |
+  app/reconcile/gstr2b_itc.py does for each document of GSTR-2B what is the same for all with one number:
+  - credit_note_lines() lists all lines of the books with that number again for each credit note in doubt. The draft makes an object of each.
+  - look_elsewhere() copies the lines of other months for each pair, and suggested_fix() sorts them and writes their months for each.
+related:
+- ISS-0104
+- ISS-0116
+- ISS-0137
+- ISS-0148
+- ISS-0149
+severity: medium
+needs_human: false
+claimed_by: fixer-91
+attempts: []
+notes: |
+  Found by the orchestrator on 2027-01-02 in the review of ISS-0137, which makes the time for invoices half as long again (8,000 lines: 68 s) and changes nothing for credit notes. Made-up files only: a supplier gives a number once in a
+  financial year (CGST Rules rule 46(b)), so a real GSTR-2B has one document of it.
+  SEVERITY medium, as ISS-0148: a client user may upload, and a worker in a container of 1 GB is killed by such a pair of files. Its task then goes to the next worker, until its attempts are used up. No figure and no data of another firm
+  is touched.
+
+  ROUTE: a fixer, Team 1 need write nothing, as nothing that is said changes. The id is NOT YET WRITTEN (unit/, rename freely, then update this list). To show: the same result as before for random books and statements, and time and memory
+  for the files above and for some of 25 MB. Count what is made rather than measure time in the unit test.
