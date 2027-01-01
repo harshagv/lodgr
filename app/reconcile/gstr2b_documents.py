@@ -41,7 +41,7 @@ from app.document_formats import PURCHASE_REGISTER_HEADER, cells_in_order
 from app.documents import MAX_DOCUMENT_BYTES
 from app.reconcile.register_totals import Totals
 from app.reconcile.shared import CENT, Lineage, document_ref, line_locator, read_amount, to_cents
-from app.storable import unfit, unsendable
+from app.storable import unsendable
 
 DocumentType = Literal["invoice", "credit_note", "debit_note"]
 SetAsideReason = Literal["reverse_charge", "amendment", "isd", "import_of_goods"]
@@ -348,11 +348,10 @@ def _json_list(container: dict[str, Any], key: str, where: str) -> list[Any]:
     return value
 
 
-def _document_number(item: dict[str, Any], key: str, where: str, *, credit_note: bool = False) -> str:
-    """The document's number. It gets into the result, which nobody could open with half of a character in it. A credit
-    note's can get into ``missing`` too, and so into the audit log for good: no NUL in that one (ISS-0127)."""
+def _document_number(item: dict[str, Any], key: str, where: str) -> str:
+    """The document's number. It gets into the result, which nobody could open with half of a character in it (ISS-0127)."""
     number = _number(item.get(key), f"{where}/{key}")
-    if found := (unfit if credit_note else unsendable)(number):
+    if found := unsendable(number):
         raise UnreadableDocument(f"{where}/{key}: {found.why}")
     return number
 
@@ -383,7 +382,7 @@ def _tax_document(
     money = [_json_money(item, key, where) for key in ("txval", *TAX_HEADS)]
     return TaxDocument(
         gstin=gstin,
-        number=_document_number(item, number_key, where, credit_note=document_type == "credit_note"),
+        number=_document_number(item, number_key, where),
         document_type=document_type,
         date=parse_dmy(item.get("dt"), f"{where}/dt"),
         amounts=Amounts(*money),

@@ -421,11 +421,12 @@ def _left_out_note(not_matched: Collection[NotMatched]) -> str:
 
 def credit_notes_in_doubt(pairs: Iterable[Pair]) -> list[str]:
     """What ``missing`` names for them, each once: the supplier, as two can use one number, and the number as
-    GSTR-2B writes it."""
+    GSTR-2B writes it, with U+FFFD for a NUL (see app/storable.py)."""
     notes: dict[tuple[str, str], str] = {}
     for pair in pairs:
         if (doc := pair.credit_note_in_doubt) is not None:
-            notes.setdefault((doc.gstin, doc.compared_number), f"{CREDIT_NOTE}{doc.gstin}/{doc.number}")
+            named = f"{CREDIT_NOTE}{doc.gstin}/{doc.number}".replace("\x00", "\ufffd")
+            notes.setdefault((doc.gstin, doc.compared_number), named)
     return list(notes.values())
 
 

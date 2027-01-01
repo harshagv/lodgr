@@ -20,7 +20,7 @@ refused (``refused``), and the log has only the line of the request.
 What Lodgr reads elsewhere can bring such a text too (ISS-0127). No result of a task is stored that nobody could open
 then (``unsendable``, app.queue). A NUL does no harm in a result. But ``missing`` and the summary get into the audit log
 for good, and PostgreSQL refuses every query by hand that meets one there. So whoever puts a text from outside into them
-sees to that (app.reconcile.gstr2b_documents, app.returns.bas).
+sees to that (app.reconcile.gstr2b_itc, app.returns.bas).
 
 What an invalid body may cost (ISS-0117): no more than the largest valid one. pydantic makes every error of a body
 before anyone can count them, on the server's one event loop, and each repeats the name of every key it stands under.
