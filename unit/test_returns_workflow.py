@@ -1042,7 +1042,7 @@ def test_another_firm_gets_404_approving_or_reopening(flow: Flow, factory: sessi
     assert _approve(flow, other, version).status_code == 404
     assert flow.post("reopen", {"reason": "x"}, other).status_code == 404
     viewer_b = _auth(factory, _user(factory, Role.VIEWER, tenant="firm-b"))
-    assert _approve(flow, viewer_b, version).status_code == 404  # existence first, then role
+    assert _approve(flow, viewer_b, version).status_code == 403  # the role first (ISS-0131)
     _assert_nothing_approved(flow, factory)
 
 
@@ -1536,7 +1536,7 @@ def test_another_firm_cannot_export_or_download(
     }
     viewer_b = _auth(factory, _user(factory, Role.VIEWER, tenant="firm-b"))
     assert _export(flow, other, approved.version, approved.run).status_code == 404
-    assert _export(flow, viewer_b, approved.version, approved.run).status_code == 404  # existence first
+    assert _export(flow, viewer_b, approved.version, approved.run).status_code == 403  # the role first
     _assert_nothing_exported(flow, factory)
     record = _export(flow, approved.manager, approved.version, approved.run).json()
     assert _content(flow, record["export_id"], other).status_code == 404

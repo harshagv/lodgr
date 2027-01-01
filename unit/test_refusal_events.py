@@ -1,7 +1,8 @@
 """The audit event of a refused approval or export (ISS-0042), where the acceptance cases
 (tests/scenarios/test_refused_sign_offs.py) cannot look: what happens when it cannot be written, what the id it
 names may be, that its reason is masked, and that it needs no second connection while the refused transaction has
-one. Several refusals at once on PostgreSQL are in test_refusal_events_postgres.
+one. And that neither the answer nor the event says whether there is such a return, when it is refused for the role
+(ISS-0131). Several refusals at once on PostgreSQL are in test_refusal_events_postgres.
 """
 
 from __future__ import annotations
@@ -9,6 +10,7 @@ from __future__ import annotations
 import logging
 import sqlite3
 from collections.abc import Callable
+from datetime import date
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -27,10 +29,10 @@ from test_returns_workflow import (  # noqa: F401 - ``flow`` and ``form`` are fi
     form,
 )
 
-from app import audit
+from app import audit, identity
 from app.api import create_app
 from app.identity import Role
-from app.models import AuditEvent, Return
+from app.models import AuditEvent, Client, Return, User
 from app.returns import workflow
 
 VERSION = "0" * 64
@@ -163,11 +165,91 @@ def test_the_subject_is_an_id_or_unknown(
     subject: str,
 ) -> None:
     """What stands in the address may be any text, so only what looks like an id of Lodgr's is kept of it."""
-    answer = _send(flow.api, flow.auth, step, asked)
+    manager = _user(factory, Role.MANAGER, number="990002")
+    answer = _send(flow.api, _auth(factory, manager), step, asked)
     assert answer.status_code == 404
     assert [(e.actor, e.action, e.subject, e.data) for e in _events(factory)] == [
-        (flow.preparer, ACTIONS[step], subject, {"version": VERSION, "reason": "unknown return"})
+        (manager, ACTIONS[step], subject, {"version": VERSION, "reason": "unknown return"})
     ]
+
+
+NOT_THEIRS = [(step, role) for step in STEPS for role in (Role.CLIENT, Role.VIEWER)]
+NOT_THEIRS += [("approve", Role.PREPARER), ("approve", Role.ARTICLE)]
+
+
+def _others_returns(factory: sessionmaker[Session]) -> list[str]:
+    """Two more returns: one of another client of the firm, one of another firm."""
+    with factory.begin() as s:
+        s.add(Client(id="a-client-2", tenant_id="firm-a", name="A Client 2", jurisdiction="in"))
+        s.flush()
+        more = [
+            Return(
+                tenant_id=tenant,
+                client_id=client,
+                jurisdiction="in",
+                form="GSTR-3B",
+                period_start=date(2026, 9, 1),
+                period_end=date(2026, 9, 30),
+                state="in_review",
+                version=VERSION,
+            )
+            for tenant, client in (("firm-a", "a-client-2"), ("firm-b", "b-client"))
+        ]
+        s.add_all(more)
+        s.flush()
+        return [ret.id for ret in more]
+
+
+@pytest.mark.parametrize(("step", "role"), NOT_THEIRS)
+def test_a_role_that_may_not_sign_or_export_learns_nothing_of_a_return(
+    flow: Flow,  # noqa: F811
+    factory: sessionmaker[Session],
+    step: str,
+    role: Role,
+) -> None:
+    """ISS-0131: 403 in the same words for a return that is there, whoever's it is, for an id that nothing has and for
+    a text that is no id. Each is an event in the audit log, and those are the same too but for what was asked for. A
+    wrong body is still the first thing that is looked at, and then nothing is recorded, as no version was read."""
+    user = _user(factory, role)
+    auth = _auth(factory, user)
+    there = [flow.return_id, *_others_returns(factory)]
+    asked = [*there, "f" * 32, "a return"]
+    answers = [_send(flow.api, auth, step, return_id) for return_id in asked]
+    signs = "; a partner or manager signs" if step == "approve" else ""
+    said = f"role {role} may not {'approve' if step == 'approve' else 'export'} returns{signs}"
+    assert [(r.status_code, r.json()) for r in answers] == [(403, {"detail": said})] * len(asked)
+    assert {tuple(r.headers) for r in answers} == {tuple(answers[0].headers)}
+    event = ("firm-a", user, ACTIONS[step], {"version": VERSION, "reason": said})
+    kept = [((e.tenant_id, e.actor, e.action, e.data), e.subject) for e in _events(factory)]
+    assert kept == [(event, subject) for subject in (*there, "f" * 32, "unknown")]
+
+    wrong = [flow.api.post(f"/api/returns/{i}/{step}", headers=auth, json={}) for i in (there[0], "f" * 32)]
+    assert [r.status_code for r in wrong] == [422, 422] and wrong[0].json() == wrong[1].json()
+    assert len(_events(factory)) == len(asked)
+
+
+@pytest.mark.parametrize("step", STEPS)
+def test_the_role_is_asked_again_once_the_return_is_locked(
+    flow: Flow,  # noqa: F811
+    factory: sessionmaker[Session],
+    step: str,
+) -> None:
+    """Before the return is looked for, the role asked is that of the token's user (ISS-0131). The one that counts is
+    the one in the database once it is locked (ISS-0048): here it was taken away in between."""
+    manager = _user(factory, Role.MANAGER, number="990002")
+    with factory() as s:
+        before = s.get_one(User, manager)
+    with factory.begin() as s:
+        now = s.get_one(User, manager)
+        identity.change_role(
+            s, now, role=Role.VIEWER, membership_body=None, membership_number=None, actor="test"
+        )
+    assert before.role == Role.MANAGER
+    with pytest.raises(workflow.Forbidden, match="role viewer may not"), factory.begin() as s:
+        if step == "approve":
+            workflow.approve(s, before, flow.return_id, VERSION, [])
+        else:
+            workflow.export(s, before, flow.return_id, VERSION, "0" * 32, "json")
 
 
 @pytest.mark.parametrize("step", STEPS)
@@ -215,13 +297,14 @@ def test_the_event_needs_no_connection_beside_the_refused_transactions(
         )
     )
     engine: Engine = app.state.factory.kw["bind"]
+    manager = _auth(factory, _user(factory, Role.MANAGER, number="990002"))
     taken = engine.raw_connection()  # out of the pool, and in no transaction
     try:
-        assert _send(TestClient(app), flow.auth, step, "0" * 32).status_code == 404
+        assert _send(TestClient(app), manager, step, "0" * 32).status_code == 404
         assert len(_events(factory)) == 1
         second = engine.raw_connection()
         try:
-            busy = _send(TestClient(app), flow.auth, step, "0" * 32)
+            busy = _send(TestClient(app), manager, step, "0" * 32)
         finally:
             second.close()
         assert busy.status_code == 503  # the server had no room for the request: nothing to record

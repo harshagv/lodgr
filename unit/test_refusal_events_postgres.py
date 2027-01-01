@@ -25,7 +25,7 @@ from test_returns_postgres import (  # noqa: F401 - ``pg`` and ``team`` are fixt
 )
 from test_returns_workflow import OTHER, _auth
 
-from app import audit
+from app import audit, identity
 from app.api import create_app
 from app.identity import Role
 from app.models import AuditEvent
@@ -140,6 +140,48 @@ def test_a_stranger_does_not_wait_for_the_firm_whose_return_it_is(
         ("firm-c", stranger, "0" * 32),
     ]
     assert events[0].data == events[1].data
+
+
+def test_a_role_that_may_not_sign_or_export_does_not_wait_for_a_return_that_is_there(
+    pg: PG,  # noqa: F811
+    team: dict[str, str],  # noqa: F811
+    app: FastAPI,
+) -> None:
+    """Our return is locked, as while somebody works on it. People of the firm whose role may not approve or export it
+    are answered at once, as for an id that nothing has: how long it takes does not say either that it is there
+    (ISS-0131)."""
+    return_id, version = team["return"], pg.ret(team["return"]).version
+    with pg.factory.begin() as s:
+        client = identity.create_user(
+            s,
+            tenant_id="firm-a",
+            name="client (synthetic)",
+            role=Role.CLIENT,
+            membership_body=None,
+            membership_number=None,
+            client_id="a-client",
+            actor="test",
+        ).id
+    viewer = pg.user(Role.VIEWER)
+    steps = [
+        step(app, _auth(pg.factory, who), i, version)
+        for who, step in (
+            (client, _approve),
+            (client, _export),
+            (viewer, _approve),
+            (viewer, _export),
+            (team["preparer"], _approve),
+        )
+        for i in (return_id, "0" * 32)
+    ]
+    with pg.engine.connect() as somebody:
+        somebody.execute(text("SELECT 1 FROM returns WHERE id = :i FOR UPDATE"), {"i": return_id})
+        asking = Racer("R", lambda: [step() for step in steps])
+        asking.thread.join(TIMEOUT)
+        assert not asking.thread.is_alive(), "somebody waits for a return that is not for them"
+        somebody.rollback()
+    answers = [(r.status_code, r.json()) for r in asking.done().value]
+    assert {status for status, _ in answers} == {403} and answers[0::2] == answers[1::2]
 
 
 def test_the_servers_log_does_not_show_the_row_that_postgresql_refused(

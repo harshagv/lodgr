@@ -6,7 +6,9 @@ prepare -> **dry run** -> **review** -> **approve** -> **execute = export**.
 - Only the preparing roles (partner, manager, preparer, article) act here; the user always comes
   from the bearer token, and every action reads them again with the return locked (PostgreSQL
   ``FOR SHARE`` on their row), so the role that counts is the one held now, not when the token was
-  checked. Another firm's return is "not found", never "forbidden".
+  checked. Another firm's return is "not found", never "forbidden". The role is asked before the return
+  is looked for too: whoever may not act is told only that, whether there is such a return or not
+  (ISS-0131).
 - Every action names the ``version`` it acts on; a version that is not the current one is a
   conflict. The return row is locked (PostgreSQL ``FOR UPDATE``; SQLite serialises every
   transaction with ``BEGIN IMMEDIATE``) and every check runs in the transaction that writes.
@@ -40,8 +42,9 @@ prepare -> **dry run** -> **review** -> **approve** -> **execute = export**.
   the return is immutable (edits and redrafts are refused).
 - **Approve** (non-negotiables 1 and 2): in_review -> approved, recording an append-only approval
   of exactly the current version with the approver's name, role and membership as they are now.
-  In one transaction with the return locked, in this order: another firm's return is not found;
-  the approver is read again from the database (their role now, not when the token was checked);
+  Nobody but a partner or manager gets as far as the return. Then, in one transaction with the
+  return locked, in this order: another firm's return is not found; the approver is read again
+  from the database (their role now, not when the token was checked);
   only a partner or manager with a membership on record may approve; nobody who prepared any
   version (``prepared_by`` and every version's author, by user id: a second token is the same
   user) and nobody who holds or ever held a membership that any of them holds or ever held
@@ -52,7 +55,8 @@ prepare -> **dry run** -> **review** -> **approve** -> **execute = export**.
   by an appended ``ReturnApprovalInvalidation`` (the approval itself is never changed), so any
   later version, or this one sent for review again, needs a fresh approval.
 - **Export** (execute = export only; non-negotiables 1 and 6): writes the JSON or CSV file a human
-  uploads; Lodgr never files, submits or calls out. In one transaction with the return locked, in
+  uploads; Lodgr never files, submits or calls out. Nobody without a preparing role gets as far as
+  the return. Then, in one transaction with the return locked, in
   this order: another firm's return is not found; the caller is read again from the database and
   must hold a preparing role now; the return must be ``approved`` or ``exported``; the version named
   must be the current one; an approval of exactly that version must still be valid
@@ -90,7 +94,7 @@ from sqlalchemy.orm import Session
 
 from app import audit, computations, identity, withdrawals
 from app.db import is_postgres
-from app.identity import PREPARING_ROLES, SIGNING_ROLES
+from app.identity import PREPARING_ROLES, SIGNING_ROLES, Role
 from app.masking import mask_text
 from app.models import (
     Return,
@@ -156,18 +160,24 @@ def _lock_return(session: Session, tenant_id: str, return_id: str) -> Return:
     return ret
 
 
-def _locked_return(session: Session, user: User, return_id: str, what: str) -> Return:
-    """The user's firm's return ``return_id``, locked for this transaction, if their role may
-    ``what``: checked on the token's user, then, after the return lock (the order approve and
-    export take them in), on the user read again by ``_user_now``, so on PostgreSQL a role change
-    racing the action either waits for it or is the role checked (ISS-0048)."""
-    if user.role not in PREPARING_ROLES:
+def _require_role(user: User, roles: frozenset[Role], what: str) -> None:
+    if user.role not in roles:
         raise Forbidden(f"role {user.role} may not {what}")
+
+
+def _locked_return(
+    session: Session, user: User, return_id: str, what: str, roles: frozenset[Role] = PREPARING_ROLES
+) -> tuple[Return, User]:
+    """The user's firm's return ``return_id``, locked for this transaction, and the user as they are
+    now, if their role may ``what``. Asked twice. First of the token's user, before the return is looked
+    for, so whoever may not learns neither from the answer nor from a wait whether it is there
+    (ISS-0131). Then, after the return lock, of the user read again by ``_user_now``, so on PostgreSQL a
+    role change racing the action either waits for it or is the role checked (ISS-0048)."""
+    _require_role(user, roles, what)
     ret = _lock_return(session, user.tenant_id, return_id)
     current = _user_now(session, user)
-    if current.role not in PREPARING_ROLES:
-        raise Forbidden(f"role {current.role} may not {what}")
-    return ret
+    _require_role(current, roles, what)
+    return ret, current
 
 
 def _require_current(ret: Return, version: str) -> None:
@@ -224,7 +234,7 @@ def _require_no_redraft_due(session: Session, ret: Return) -> None:
 
 def edit(session: Session, user: User, return_id: str, version: str, edits: list[FigureEdit]) -> Return:
     """Set ``edits`` by hand on the draft at ``version``; the return at its new version."""
-    ret = _locked_return(session, user, return_id, "edit returns")
+    ret, _ = _locked_return(session, user, return_id, "edit returns")
     _require_draft(ret, "edited")
     _require_current(ret, version)
     current, content = service.current_content(session, ret)
@@ -321,7 +331,7 @@ def dry_run_report(after: ReturnExport, before: ReturnExport | None) -> dict[str
 
 def dry_run(session: Session, user: User, return_id: str, version: str) -> DryRun:
     """Preview the export of ``version`` and record the dry run; nothing else changes."""
-    ret = _locked_return(session, user, return_id, "run dry runs")
+    ret, _ = _locked_return(session, user, return_id, "run dry runs")
     _require_current(ret, version)
     current, _ = service.current_content(session, ret)
     export = build_export(ret.id, current)
@@ -373,7 +383,7 @@ def find_dry_run(session: Session, ret: Return, dry_run_id: str) -> ReturnDryRun
 
 def request_review(session: Session, user: User, return_id: str, version: str, dry_run_id: str) -> Return:
     """Send the draft at ``version`` for review; it is immutable from then on."""
-    ret = _locked_return(session, user, return_id, "request review")
+    ret, _ = _locked_return(session, user, return_id, "request review")
     _require_draft(ret, "sent for review")
     _require_current(ret, version)
     _require_no_redraft_due(session, ret)
@@ -453,10 +463,8 @@ def approve(
     now: datetime | None = None,
 ) -> ReturnApproval:
     """Approve ``version`` of the return in review (checks in the module docstring's order)."""
-    ret = _lock_return(session, user.tenant_id, return_id)
-    approver = _user_now(session, user)
-    if approver.role not in SIGNING_ROLES:
-        raise Forbidden(f"role {approver.role} may not approve returns; a partner or manager signs")
+    what = "approve returns; a partner or manager signs"
+    ret, approver = _locked_return(session, user, return_id, what, SIGNING_ROLES)
     body, number = approver.membership_body, approver.membership_number
     if body is None or number is None or identity.membership_key(body, number) is None:
         raise Forbidden("an approver needs a membership body and number on record")
@@ -508,7 +516,7 @@ def approve(
 
 def reopen(session: Session, user: User, return_id: str, reason: str) -> Return:
     """Send the return back to draft, invalidating every approval of it that is still valid."""
-    ret = _locked_return(session, user, return_id, "reopen returns")
+    ret, _ = _locked_return(session, user, return_id, "reopen returns")
     if ret.state == ReturnState.DRAFT.value:
         raise Conflict("this return is already a draft")
     reopening = ReturnReopening(
@@ -573,10 +581,7 @@ def export(
 ) -> ReturnExportRecord:
     """Export ``version`` of the approved return as ``fmt`` (checks in the module docstring's
     order). Never a submission: this writes a file for a human to upload and calls nothing."""
-    ret = _lock_return(session, user.tenant_id, return_id)
-    exporter = _user_now(session, user)
-    if exporter.role not in PREPARING_ROLES:
-        raise Forbidden(f"role {exporter.role} may not export returns")
+    ret, exporter = _locked_return(session, user, return_id, "export returns")
     if ret.state not in (ReturnState.APPROVED.value, ReturnState.EXPORTED.value):
         raise Conflict(f"this return is {ret.state}; only an approved return can be exported")
     _require_current(ret, version)
