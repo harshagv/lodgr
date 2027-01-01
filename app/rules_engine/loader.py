@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import itertools
+import os
+import stat
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -28,8 +30,8 @@ CALENDARS_DIR = "calendars"
 
 
 class PackError(ValueError):
-    """The pack on disk is malformed; nothing from it may be used. Of a file with a fault, whatever it is, the message
-    begins with the name (ISS-0155)."""
+    """The pack on disk is malformed; nothing from it may be used. Of a file or a folder with a fault, whatever it is, the
+    message begins with the name (ISS-0155, ISS-0173)."""
 
 
 class RuleNotFound(LookupError):
@@ -148,12 +150,17 @@ class RulePack:
 
 def load_pack(packs_dir: Path, jurisdiction: str) -> RulePack:
     pack_dir = packs_dir / jurisdiction
-    if not pack_dir.is_dir():
-        raise PackError(f"pack directory not found: {pack_dir}")
+    try:
+        if not pack_dir.is_dir():
+            raise PackError(f"pack directory not found: {pack_dir}")
+        files = _files(packs_dir, pack_dir)
+    except OSError as exc:
+        name = Path(exc.filename).relative_to(packs_dir).as_posix()
+        raise PackError(f"{name}: {type(exc).__name__}: {exc}") from exc
     digest = hashlib.sha256()
     rules: list[tuple[str, Rule]] = []  # each with the name of its file
     calendars: list[tuple[str, HolidayCalendar]] = []
-    for path in sorted(pack_dir.rglob("*.y*ml")):
+    for path in files:
         rel = path.relative_to(packs_dir).as_posix()
         model = HolidayCalendar if path.relative_to(pack_dir).parts[0] == CALENDARS_DIR else Rule
         try:
@@ -176,6 +183,32 @@ def load_pack(packs_dir: Path, jurisdiction: str) -> RulePack:
         rules=tuple(sorted((rule for _, rule in rules), key=lambda r: (r.id, r.effective_from))),
         calendars=tuple(calendar for _, calendar in calendars),
     )
+
+
+def _files(packs_dir: Path, pack_dir: Path) -> list[Path]:
+    """The files of a pack, in the order that its version depends on.
+
+    OSError if a folder cannot be read or a link leads to nothing: there may be rules behind it, and nobody would notice
+    that they are missing (ISS-0173). A link to a folder is refused, too: followed, it could lead in a circle, or to rules
+    that are here already. Only the folder of the pack itself may be one."""
+    files: list[Path] = []
+    folders = [pack_dir]
+    for folder in folders:  # it grows by the folders in each
+        with os.scandir(folder) as found:
+            entries = sorted(found, key=lambda entry: entry.name)  # so that it is the same fault each time
+        for entry in entries:
+            path = folder / entry.name
+            if entry.is_symlink():
+                if stat.S_ISDIR(entry.stat().st_mode):
+                    name = path.relative_to(packs_dir).as_posix()
+                    raise PackError(
+                        f"{name}: a link to a folder is not followed; put the folder itself in its place"
+                    )
+            elif entry.is_dir():
+                folders.append(path)
+            if path.match("*.y*ml"):
+                files.append(path)
+    return sorted(files)
 
 
 def _read_yaml(raw: bytes) -> Any:

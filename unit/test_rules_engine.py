@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import errno
+import hashlib
+import os
 import shutil
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -888,3 +891,108 @@ def test_files_that_do_not_go_together_are_both_named(tmp_path: Path) -> None:
     write(tmp_path, "a.yaml", holidays(covers_from="2026-12-31", holidays={}), "au/calendars")
     with pytest.raises(PackError, match=r"^au/calendars/b\.yaml and au/calendars/a\.yaml: holiday calendars"):
         load_pack(tmp_path, "au")
+
+
+# --- nor is a folder passed over that cannot be read (ISS-0173) -----------------------------------
+
+
+def test_which_files_a_pack_has_and_in_which_order(tmp_path: Path) -> None:
+    """Its version depends on both, and every result records the version. A folder comes before what is named like it, a
+    link to a file is that file, and what is no YAML does not count."""
+    names = ["in/a/z.yml", "in/a-b/y.yaml", "in/a.yaml", "in/b/.hidden.yaml", "in/b/c/d.yaml"]
+    for n, name in enumerate(reversed(names)):
+        folder, _, file = name.rpartition("/")
+        write(tmp_path, file, rule(id=f"in.gst.rule{n}"), folder)
+    (tmp_path / "in/a.yaml").rename(tmp_path / "elsewhere")
+    (tmp_path / "in/a.yaml").symlink_to(tmp_path / "elsewhere")
+    (tmp_path / "in/empty").mkdir()
+    for other in ("README.md", ".gitkeep", "c.YAML", "d.yaml~", "b/yaml"):
+        (tmp_path / "in" / other).write_text("no rule")
+    pack = load_pack(tmp_path, "in")
+    content = b"".join(name.encode() + b"\0" + (tmp_path / name).read_bytes() + b"\0" for name in names)
+    assert (len(pack.rules), pack.version) == (5, hashlib.sha256(content).hexdigest())
+
+
+FOLDERS = ["in", "in/gst", "in/gst/tables"]
+
+
+@pytest.mark.parametrize("name", FOLDERS)
+def test_a_folder_that_cannot_be_listed_is_named(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    """Before, its rules were missing and nothing said so, and with them the deadlines of a client. What the system
+    answers is put in its place here, because no folder is closed to root."""
+    for folder in FOLDERS:
+        write(tmp_path, "rule.yaml", rule(id=f"in.gst.rule{len(folder)}"), folder)
+    assert len(load_pack(tmp_path, "in").rules) == 3
+    closed = tmp_path / name
+
+    def unless_closed(ask: Callable[..., Any]) -> Callable[..., Any]:
+        def answer(path: Any = ".") -> Any:
+            if Path(path) == closed:
+                raise PermissionError(errno.EACCES, "Permission denied", str(path))
+            return ask(path)
+
+        return answer
+
+    monkeypatch.setattr(os, "listdir", unless_closed(os.listdir))
+    monkeypatch.setattr(os, "scandir", unless_closed(os.scandir))
+    with pytest.raises(PackError) as refused:
+        load_pack(tmp_path, "in")
+    assert str(refused.value) == f"{name}: PermissionError: [Errno 13] Permission denied: '{closed}'"
+
+
+@pytest.mark.parametrize("mode", [0o000, 0o300, 0o400], ids=["closed", "not listed", "not entered"])
+def test_a_pack_is_loaded_whole_or_not_at_all(tmp_path: Path, mode: int) -> None:
+    """Each folder of the real packs in turn, and the one they are in. If it cannot be read, it is named. Root can."""
+    packs = tmp_path / "packs"
+    shutil.copytree(Path(__file__).parents[1] / "packs", packs)
+    for country in ("in", "au"):
+        whole = load_pack(packs, country)
+        for folder in [packs, packs / country, *(f for f in (packs / country).rglob("*") if f.is_dir())]:
+            name = country if folder == packs else folder.relative_to(packs).as_posix()
+            folder.chmod(mode)
+            try:
+                assert load_pack(packs, country) == whole
+            except PackError as exc:
+                assert str(exc).startswith(name)
+            finally:
+                folder.chmod(0o755)
+
+
+@pytest.mark.parametrize(
+    ("link", "to"),
+    [("in/gst", "elsewhere"), ("in/gst/again", "in"), ("in/b", "in/a"), ("in/rules.yaml", "in/a")],
+    ids=["elsewhere", "in a circle", "the same rules twice", "named like a file"],
+)
+def test_a_link_to_a_folder_is_refused_and_not_followed(tmp_path: Path, link: str, to: str) -> None:
+    """Passed over, it is the same as a folder that cannot be read."""
+    write(tmp_path, "rule.yaml", rule(), "in/a")
+    (tmp_path / "elsewhere").mkdir()
+    (tmp_path / link).parent.mkdir(exist_ok=True)
+    (tmp_path / link).symlink_to(tmp_path / to)
+    with pytest.raises(PackError) as refused:
+        load_pack(tmp_path, "in")
+    why = "a link to a folder is not followed; put the folder itself in its place"
+    assert str(refused.value) == f"{link}: {why}"
+
+
+@pytest.mark.parametrize("to", ["nowhere", "in/gst"])
+def test_a_link_that_leads_to_nothing_is_named(tmp_path: Path, to: str) -> None:
+    """The folder that it led to may have been moved, or is on a disk that is not there. ``to`` itself: no end."""
+    write(tmp_path, "rule.yaml", rule())
+    (tmp_path / "in/gst").symlink_to(tmp_path / to)
+    with pytest.raises(PackError, match=r"^in/gst: (FileNotFound|OS)Error: "):
+        load_pack(tmp_path, "in")
+
+
+def test_the_folder_of_a_country_may_be_a_link(tmp_path: Path) -> None:
+    """So may the one that LODGR_PACKS_DIR names. Kubernetes mounts a ConfigMap this way. The version is that of the same
+    files without a link."""
+    write(tmp_path / "plain", "rule.yaml", rule(), "in/gst")
+    write(tmp_path / "packs/..2027_01_02", "rule.yaml", rule(), "in/gst")
+    (tmp_path / "packs/..data").symlink_to("..2027_01_02")
+    (tmp_path / "packs/in").symlink_to("..data/in")
+    (tmp_path / "link").symlink_to("packs")
+    plain, packs, link = (load_pack(tmp_path / folder, "in") for folder in ("plain", "packs", "link"))
+    assert packs == plain and link == plain

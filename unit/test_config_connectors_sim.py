@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import subprocess
@@ -126,6 +127,44 @@ def test_a_deployment_for_one_country_needs_no_folder_of_the_other(tmp_path: Pat
     assert check(settings) == [problem]
     shutil.rmtree(packs / country)
     assert check(settings) == [f"LODGR_PACKS_DIR has no folder of a country (in, au): {packs}"]
+
+
+@pytest.mark.parametrize(
+    ("closed", "name", "asked"),
+    [
+        ("private", None, "private/lodgr/packs/in"),
+        ("private/lodgr/packs", None, "private/lodgr/packs/in"),
+        ("private/lodgr/packs/in", "in", "private/lodgr/packs/in"),
+        ("private/lodgr/packs/in/gst", "in/gst", "private/lodgr/packs/in/gst"),
+    ],
+    ids=["above", "the one it names", "a country", "in a country"],
+)
+def test_a_closed_folder_of_rule_files_is_a_problem_of_the_start(
+    tmp_path: Path, closed: str, name: str | None, asked: str
+) -> None:
+    """ISS-0173: it is named, so that somebody can open it. Before, one above the rules ended the start with a traceback,
+    and one with rules was the same as an empty one. Root starts: no folder is closed to it."""
+    (tmp_path / "private/lodgr").mkdir(parents=True)
+    packs = _packs(tmp_path / "private/lodgr", "in", "au")
+    settings = make_settings(tmp_path, LODGR_PACKS_DIR=str(packs))
+    folder = tmp_path / closed
+    folder.chmod(0)
+    try:
+        problems, is_closed = check(settings), not os.access(folder, os.X_OK)
+    finally:
+        folder.chmod(0o700)
+    error = f"PermissionError: [Errno 13] Permission denied: '{tmp_path / asked}'"
+    assert problems == [f"LODGR_PACKS_DIR {packs} cannot be used: {name or folder}: {error}"] * is_closed
+    assert check(settings) == []
+
+
+def test_a_country_whose_folder_is_a_link_to_nothing_is_a_problem_of_the_start(tmp_path: Path) -> None:
+    """Somebody wants that country: it is not the same as no folder."""
+    packs = _packs(tmp_path, "in")
+    (packs / "au").symlink_to(tmp_path / "nowhere")
+    settings = make_settings(tmp_path, LODGR_PACKS_DIR=str(packs))
+    problem = f"LODGR_PACKS_DIR {packs} cannot be used: pack directory not found: {packs / 'au'}"
+    assert check(settings) == [problem]
 
 
 def test_settings_repr_hides_the_secret_key(tmp_path: Path) -> None:
