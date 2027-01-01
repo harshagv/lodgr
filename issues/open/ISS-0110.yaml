@@ -40,3 +40,6 @@ notes: |
   change, REVISIONS goes up for "ledger_vs_feed" and "bank".
 
   TEAM 2 (2027-01-01, main 8b0525d): both examples tried again through the API, the same. Line references updated. Not side by side with ISS-0111 (app/reconcile/statement_run.py); ISS-0136 waits for Team 1.
+
+  ORCHESTRATOR (2027-01-01): the numbers in REVISIONS stay as they are ("bank" 4, "ledger_vs_feed" 7), against what stands above. By agents/team3.md a number goes up only for a figure, whether there is one, or a
+  flag, and not for "a finding of a reconciliation whose figures stay", and here only the named break changes. fixer-86 had raised both, as the brief asked, and said that the rule speaks against it.
