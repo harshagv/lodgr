@@ -4,8 +4,11 @@ kind: bug
 milestone: M2
 failing_tests:
 - tests/scenarios/in/test_bank_reco_in.py::test_the_same_books_exported_twice_count_once
+- tests/scenarios/in/test_bank_reco_in.py::test_two_exports_that_do_not_say_the_same_are_unknown
+- tests/scenarios/test_results_of_older_logic.py::test_a_ruled_change_of_a_figure_raises_the_number[the-same-books-exported-twice]
 expected: |
-  Vouchers that two exports have in common count once, as for bank statements (ISS-0057) and registers (ISS-0063, ISS-0105); or the run says that two exports have the same vouchers and asks for one to be withdrawn.
+  Vouchers that two exports have in common count once, as for bank statements (ISS-0057) and registers (ISS-0063, ISS-0105), and the run names the copies. If the exports do not say the same of the period, the run is
+  unknown, names them and the vouchers, and says how an export is withdrawn. The upload order decides nothing of it, and two vouchers that only look alike stay two.
 actual: |
   On 38d9831 through the API, golden in-reco-2026q2, July 2026, the day book uploaded twice:
                                               outcome    book entries    books net movement    mismatches
@@ -28,5 +31,20 @@ notes: |
   SEVERITY low: no figure of a return rests on it, and each entry counted twice is named. It becomes likelier once ISS-0118 is built: a firm whose export was unknown uploads it again, and a longer one a month later.
   THE WAY OUT TODAY: withdraw one of the two.
 
-  ROUTE: Team 1 first: what makes two vouchers one (Tally gives each a GUID and a MASTERID or VCHKEY; a hand-made export has none), and what a run says when a voucher differs between two exports. Then a fixer.
-  The id above is NOT YET WRITTEN. REVISIONS["bank"] goes up.
+  TEAM 1 HAS WRITTEN THE RULE (2027-01-02): "Two exports of the same books" in the docstring of tests/scenarios/in/test_bank_reco_in.py; figures in section 9 of the README of in-reco-2026q2. In short:
+  - Two vouchers are one if they have the same GUID. Where one has none, or one that several vouchers of its export have: if type, number and date are the same, and without a number type, date, party, narration and bank
+    amount. MASTERID, VCHKEY and REMOTEID are not used. Two vouchers of one export are never one.
+  - Exports with no voucher in common are separate, and all of both counts. Else a voucher has the same date and bank amount on both, and on the days that both cover neither lacks one of the other; then each counts once.
+  - If it is otherwise for a voucher of the period, the run is unknown: voucher_differs or not_on_every_export in data.book_findings. The summary points at that list if it has anything, as no page shows it.
+  WHAT IT COSTS: a firm that enters vouchers of July after it has exported July, and then exports the quarter, has to withdraw July's export. The user decided it so for registers (2026-12-31). For the books it is Team 1's
+  proposal. Payments on one export, receipts on a second and both on a third do not fit either, where registers have a way for it. Not covered: two exports without GUIDs in which every number or date differs are
+  added up, as today.
+  CHECKED: on 264dec6 the three cases fail as they should. test_two_vouchers_that_look_alike_on_two_exports_are_two passes and has to stay so. A trial build passes all, and 29 wrong builds of 29 are caught.
+
+  ROUTE: a fixer. The rule is Team 1's; it goes to the user with the orchestrator's review. TO KNOW:
+  - The days an export covers come from the dates of all its vouchers. One that does not touch the bank's ledger and whose date cannot be read stays harmless, as today.
+  - Look vouchers up by GUID and by type, number and date, and count them. Comparing each with each takes a worker's time where two files have many of one number, as in ISS-0158. Where several have one key, those of the
+    same amount belong together. Every two exports are compared, whatever their month: measure sixty small ones, and two of 25 MB.
+  - tests/scenarios/test_reconciled_without_a_file.py (ISS-0121) has the books in two files whose days overlap and which have nothing in common: both count.
+  - Not ruled: what is named first if the bank statements do not run on either. In the trial build it is the statements, as now with an export that cannot be read.
+  - REVISIONS: bank 5, as in ISS-0157.

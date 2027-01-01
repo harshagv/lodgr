@@ -3,10 +3,15 @@ title: 'Bank statements, both countries: where a file is missing beside the peri
 kind: bug
 milestone: M2
 failing_tests:
-- unit/test_statement_run.py::test_a_day_that_does_not_run_on_settles_nothing_beside_it
+- tests/scenarios/in/test_bank_reco_in.py::test_a_day_that_lacks_a_statement_settles_nothing_beside_it
+- tests/scenarios/in/test_bank_reco_in.py::test_two_days_that_contradict_each_other_settle_nothing_between_them
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_a_day_that_lacks_a_statement_settles_nothing_beside_it
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_two_days_that_contradict_each_other_settle_nothing_between_them
+- tests/scenarios/test_results_of_older_logic.py::test_a_ruled_change_of_a_figure_raises_the_number[balance-beside-a-missing-statement]
 expected: |
   "the lines of one day run on in more than one order [...], so the balance before or after them is not settled: opening_balance_per_bank or closing_... is null if it depends on it" (contract,
-  docstring of tests/scenarios/au/test_ledger_vs_feed_au.py). Files that do not run on themselves settle nothing beside them.
+  docstring of tests/scenarios/au/test_ledger_vs_feed_au.py). A day beside it of which a statement is missing shows nothing of that order, and neither do two days that contradict each other: the balance that
+  depends on the order is then null, with line_order_not_settled.
 actual: |
   Through the API with app/reconcile/statement_run.py as on main be63a22, the same in India and Australia and in every upload order tried; at the run also on f858898, so older than ISS-0110.
   A figure in brackets is the balance after the line.
@@ -38,10 +43,16 @@ notes: |
   Found by fixer-86 during ISS-0110, which was to change no outcome and no balance. Not a duplicate: ISS-0110 is about which break is named.
   The orchestrator ran the examples of 1 (the four of India), 2 and 3 on the function at be63a22: all as described.
   SEVERITY low: it takes a day at the edge of the period that is in files of its own and comes back to a balance it had, and a missing file next to it. The net movement is right.
-  ROUTE: Team 1 first, as results change: a balance becomes null (1, 3), an unknown run ok (2). The contract has the rule for 1 and 2. For 3 a sentence is missing. PROPOSED: where the days on either side
-  contradict each other, the order of the day between them is not settled: null, with line_order_not_settled beside the break; the outcome stays.
-  FOR THE FIXER, tried on a throwaway copy (not committed). 1 and 2: in _narrow(), a group whose order leaves a gap makes nothing known beside it. 3: keep the orders a group had before _narrow(); if on the
-  way back none that is left leads to the day after and a dropped one does, keep both. With these, 1 has null where a balance was given on a guess, 2 is ok, 3 is 85.00 -> null with the break and
-  line_order_not_settled. Of the 147 wrong balances 12 are left: in 6 the day beside the period runs on without the missing file ("Not detectable" in the contract); the other 6 were not looked into. The
-  price: 120 right balances of 26,894, which the files do not prove, are null too. Every case of both bank contracts passes; of the bank unit tests only the first example of
-  test_an_unknown_run_always_says_why is red. It is case 2 itself and needs another account. REVISIONS goes up for "bank" and "ledger_vs_feed".
+
+  TEAM 1 HAS WRITTEN THE RULE (2027-01-02): "What the days around a day show of its order" in the docstring of tests/scenarios/au/test_ledger_vs_feed_au.py, in short for India in tests/scenarios/in/test_bank_reco_in.py;
+  figures in the golden READMEs, 5u to 5w and (bi), (bj). For 3 it is what was proposed here: null, and line_order_not_settled beside the break, which stays where it is, as does the outcome (ok if it is after the
+  last day of the period, unknown if more days of the period follow). Not taken: to believe the order that needs the fewest breaks. It gives a few balances more, and each of them is a guess.
+  WHAT IT COSTS, counted by Team 1 with a trial build in 30,000 made-up accounts of three days with a file missing beside the period: of 228 wrong balances 168 are null, 20 right and 40 still wrong; of 58,344 right ones
+  262 are null too. With amounts to the cent none of either changes. fixer-86 counted 147 and 12 wrong ones, and 120 right ones of 26,894.
+  CHECKED: on 264dec6 the five cases fail as they should. The trial build passes them and every other case of both contracts, and 8 wrong builds of 8 are caught.
+
+  ROUTE: a fixer. The rule is Team 1's; it goes to the user with the orchestrator's review. TO KNOW:
+  - fixer-86's two changes are enough. 1 and 2: in _narrow(), a group whose order leaves a gap makes nothing known beside it. 3: each group keeps the orders it had before _narrow(); if on the way back none that is left
+    leads to the day after and a dropped one does, both stay.
+  - Of the unit tests only the first example of unit/test_statement_run.py::test_an_unknown_run_always_says_why turns red. It is case 2 itself, which is ok now, and needs another account.
+  - REVISIONS: bank 5 and ledger_vs_feed 8. One step is enough for all of ISS-0157, 0136, 0146 and 0147 that come in one merge. Whoever builds one of them later asks Team 1 to raise its line in RULED_CHANGES first.

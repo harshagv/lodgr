@@ -4,8 +4,11 @@ kind: bug
 milestone: M2
 failing_tests:
 - tests/scenarios/in/test_bank_reco_in.py::test_a_stray_quotation_mark_never_hides_a_bank_line
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_a_stray_quotation_mark_never_hides_a_bank_line
+- tests/scenarios/test_results_of_older_logic.py::test_a_ruled_change_of_a_figure_raises_the_number[lines-hidden-by-a-stray-mark]
 expected: |
-  The run is unknown and names the statement and the line, or no line is lost.
+  A statement in which one cell has the end of one of its lines and the date of the next cannot be read: the run is unknown, missing names the document, and the summary names the line on which that cell begins. A
+  narration over several lines is read as before. Nothing is repaired.
 actual: |
   On 38d9831 through the API, July 2026, with a ditto mark (a single quotation mark) as the narration of two lines. All from the first mark to the second is then one narration.
     INDIA, golden in-reco-2026q2     outcome     bank lines    opening balance      bank net movement
@@ -35,5 +38,15 @@ notes: |
   Found by Team 1 with ISS-0122 (2027-01-01), reproduced by the orchestrator, who added the other places and Australia. Not a duplicate: ISS-0122 is about registers.
   SEVERITY low: a bank's own export has no ditto marks, no tax figure rests on it, and beside the statement of the month before the gap is named. It takes a file that somebody has edited, and the mark on its first line.
 
-  ROUTE: Team 1 first (one rule for both countries, tests/scenarios/au/test_ledger_vs_feed_au.py "The bank statements"; that of ISS-0122 looks for the types of a register, which a statement does not have), then a fixer.
-  The id above is NOT YET WRITTEN. Not beside ISS-0103, ISS-0110 or ISS-0111. REVISIONS go up (bank and ledger_vs_feed).
+  TEAM 1 HAS WRITTEN THE RULE (2027-01-02): "A stray quotation mark never hides a line" in the docstring of tests/scenarios/au/test_ledger_vs_feed_au.py, in short for India in tests/scenarios/in/test_bank_reco_in.py; figures in
+  the golden READMEs, 5y, 5z and (bn), (bo). What shows a hidden line is the end of a line, money out, money in and balance as the bank writes them, then a line break and a date. A line break alone, a date or an amount in a narration does not.
+  WHAT IT COSTS, counted by Team 1. Of 3.2 million made-up statements with two to five stray marks, every hidden line is noticed where there are two or three marks. With four, 464 of 1,451 Indian ones are not: a mark stands in the
+  place of a date, an amount or a balance. No statement that had lost no line was refused. A narration would be refused if it had three such cells before a line break and a date in it; Team 1 found no bank that writes that.
+  CHECKED: on 264dec6 the three cases fail as they should. test_a_narration_over_several_lines_is_read_as_before and, in Australia, test_a_description_over_several_lines_is_read_as_before pass and have to stay so. A trial
+  build passes all, and 22 wrong builds of 22 are caught. Not verified: a real export of an Indian bank with a narration over several lines was not at hand.
+
+  ROUTE: a fixer. The rule is Team 1's; it goes to the user with the orchestrator's review. TO KNOW:
+  - refuse_hidden_lines() in app/reconcile/gstr2b_documents.py is the same for registers, which have document types.
+  - The amounts are stricter than the ones the parsers read: 000.00 is no amount here, and 1,00,000.00 is none either. The dates are those the layout reads, also 3/7/2026.
+  - The line in the summary is the one on which the cell begins, not the one on which its row begins. app/reconcile/bank.py and ledger_vs_feed.py drop what the parser says, so it has to be handed on.
+  - REVISIONS: bank 5 and ledger_vs_feed 8, as in ISS-0157.

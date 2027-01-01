@@ -5,9 +5,12 @@ milestone: M2
 failing_tests:
 - tests/scenarios/in/test_bank_reco_in.py::test_another_file_does_not_overrule_the_balance_rows_of_a_day
 - tests/scenarios/au/test_ledger_vs_feed_au.py::test_another_file_does_not_overrule_the_balance_rows_of_a_day
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_rows_at_both_ends_of_a_day_give_its_balances_in_either_order
+- tests/scenarios/au/test_ledger_vs_feed_au.py::test_a_gap_after_a_day_with_rows_at_both_ends_is_named
+- tests/scenarios/test_results_of_older_logic.py::test_a_ruled_change_of_a_figure_raises_the_number[rows-of-a-day-against-another-file]
 expected: |
-  Where the order that another statement gives to a day does not run on with the balance rows of the day's own file, either the break is named or both balances are null with line_order_not_settled. A balance
-  that a file of the client contradicts is not given as right.
+  What a file says of its own day goes before what another file makes of it. 1 and 2: the balance that depends on the order is null, with line_order_not_settled. 3: ok, 1,000.00 to 1,300.00, and the second file is a
+  copy. 4: unknown, and the gap between 2 and 5 July is named.
 actual: |
   On 8b0525d through the API, July 2026; the balance after the line in brackets.
   1. File 1: 10 July +100.00 (1,500.00). File 2: 20 July +500.00 (1,500.00), a balance row of 1,500.00, 20 July -500.00 (1,000.00), a closing row of 21 July 1,000.00. A payment of 500.00 between the two is
@@ -39,9 +42,17 @@ notes: |
   SEVERITY low: it takes a missing statement, a day whose lines cancel out, and such rows. Among made-up accounts with rows 1 of 20,000 (Team 1) and 2 of 25,000 Australian ones (the orchestrator) had a
   wrong balance; for 3, 119 of 30,000 were ok before ISS-0107 and are unknown now (fixer-75). No total is wrong, only the opening or closing balance.
 
-  ROUTE: Team 1 first: one sentence and one case in "A dated row that moves nothing" (tests/scenarios/in/test_bank_reco_in.py). Both ids are NOT YET WRITTEN. Cost to measure: where the row really is of a
-  later time and the neighbour is right, a balance that is given today becomes null.
-  FOR TEAM 1, still open from ISS-0107: may rows that fit both orders of a one-day statement state its opening and closing balance? What they say of its beginning and end is the same in either order.
-  FOR TEAM 1, left by ISS-0112 (resolved), one sentence in "A statement that settled a balance" (tests/scenarios/test_document_withdrawal.py item 5): a statement without which the run would be unknown is on record
-  too, not only one without which a balance would be null. It is built so, and the orchestrator accepts it: it only flags, and "everything the result used is on record" would not be true otherwise.
-  Then a fixer. Not side by side with ISS-0110 or ISS-0111 (statement_run.py).
+  TEAM 1 HAS WRITTEN THE RULES (2027-01-02): "What a statement says of its own day goes before what another one makes of it" in the docstring of tests/scenarios/in/test_bank_reco_in.py, in short in the Australian contract;
+  figures in the golden READMEs, 5x and (bk) to (bm). One idea for the four examples:
+  - 1 and 2: where another file leads to the one order, and a row at one end of the lines runs on with the other only, nothing settles the order. No break is named, as the row may be the balance of another time. A file
+    that has the same lines and shows their order settles it. A row between two lines speaks against no order, as before.
+  - 3 and 4: rows at both ends of the lines of a day give both balances, in whichever order the lines ran. So the same lines listed from the other end are a copy, and other files have to run on with these balances.
+  THE OPEN QUESTIONS. What the first rule costs, counted by Team 1 with a trial build in made-up accounts: 18 of 30,638 right balances are null where every file is there, 16 of 26,431 where one is missing, none with amounts to the
+  cent; the second rule gives balances that were null before, all of them right. Rows that fit both orders do state the opening and closing balance, if there is one at each end. The sentence that ISS-0112 left is in
+  tests/scenarios/test_document_withdrawal.py item 5, and test_statement_that_only_settled_a_balance_flags_the_result has a client for it, which passes today.
+  CHECKED: on 264dec6 the five cases fail as they should. A trial build passes them and every other case of both contracts, and 12 wrong builds of 12 are caught.
+
+  ROUTE: a fixer, with ISS-0157, which is in the same functions. The rules are Team 1's; they go to the user with the orchestrator's review. TO KNOW:
+  - A day's order can come from a neighbouring day or from another file of the same day. Its own rows are to be asked in both cases.
+  - Rows at both ends say what the day begins and ends with, not which line has which balance.
+  - REVISIONS: bank 5 and ledger_vs_feed 8, as in ISS-0157.
