@@ -766,10 +766,10 @@ figure changes, but Lodgr names the invoice, in both months:
   `reported_in`) and the ITC that is not in the figure (`credit`). In the note, an identifier in a document number, such
   as a PAN, is masked.
 - **It is one credit.** The returns for both months can name it. Claim it once.
-- **Compare the date first** if it is booked later than it was reported, as the books may have the day of booking. Correct
-  a wrong date, upload the register again, and only then withdraw the old one (see "Withdrawing a document"). Then the
-  return for the month of the invoice takes the ITC by itself once it is drafted again. The run and the note say where a
-  date can bring that.
+- **Compare the date first** if GSTR-2B has the invoice for the month of its own date. Then the date in the books may be
+  wrong: the day of booking, or a typing mistake. Correct it, upload the register again, and only then withdraw the old
+  one (see "Withdrawing a document"). Then the return for the month of the invoice takes the ITC by itself once it is
+  drafted again. The run and the note say where a date can bring that.
 - **If the date is right,** do not book the invoice again. Check first that its ITC was not claimed already, for example
   by hand in the other month. Ask the CA about the month, and until they have answered add the ITC by hand to Table
   4(A)(5). The figure is then flagged as different from the computation, and the approver has to acknowledge that.

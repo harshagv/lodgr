@@ -3,8 +3,8 @@ another month, DATE_FIRST and its like of app/reconcile/gstr2b_itc.py, MATCH_NOT
 
 As test_sales_register_advice.py: each advice is followed here, and Table 4(A)(5) is compared with the credit of the purchases
 there were, which only this file knows; and no text tells a firm to do anything that is not followed here. Whoever changes an
-advice changes it here too, with a firm that follows it. ``booked_in_another_month`` asks for no other register: what it
-advises is followed in test_late_invoice.py. ``reported_in_another_month`` asks for one if the books have a wrong date.
+advice changes it here too, with a firm that follows it. ``booked_in_another_month`` and ``reported_in_another_month`` ask for
+another register if the books have a wrong date. What else they advise is followed in test_late_invoice.py.
 """
 
 from __future__ import annotations
@@ -31,6 +31,8 @@ from app.reconcile.gstr2b_itc import (
     DATE_FIRST,
     DATES_FIRST,
     ONLY_BOOKED_FIX,
+    OTHER_MONTH_AND_AMOUNTS_FIX,
+    OTHER_MONTH_FIX,
     REGISTER_FIX,
     credit_note_summary,
 )
@@ -70,12 +72,12 @@ NOT_BOOKED = (
 )
 DATE = ("the books have another, say the day of booking", "correct it and upload the register again.")
 DATE_AND_AMOUNTS = ("the books have others", "correct them and upload the register again.")
-# What each text advises, by the code of the finding, or by the reason why there is no figure. Of the finding
-# ``reported_in_another_month`` and its note: if the right date can bring the credit, and else nothing.
+# What each text advises, by the code of the finding, or by the reason why there is no figure. Of documents in another month: if the
+# right date can bring the credit, and else nothing.
 ADVICE: dict[str, tuple[Advice, ...]] = {
     "repeated_documents": (),
     "number_written_differently": (NUMBERS,),
-    "booked_in_another_month": (),
+    "booked_in_another_month": (DATE,),
     "reported_in_another_month": (DATE,),
     "an entry": (DATE, DATE_AND_AMOUNTS),
     "document_differs": (WRONG,),
@@ -85,7 +87,7 @@ ADVICE: dict[str, tuple[Advice, ...]] = {
 IN_A_NOTE: dict[str, tuple[Advice, ...]] = {
     "repeated_documents": (WRONG_ON_ALL,),
     "number_written_differently": (NUMBERS,),
-    "booked_in_another_month": (),
+    "booked_in_another_month": (DATE,),
     "reported_in_another_month": (DATE,),
 }
 IN_README = ADVICE["not_on_every_register"]
@@ -133,6 +135,9 @@ CORRECTED_H = [H[0], bought("H/9", 9, 71000, B)]
 WRONG_H = [bought("H/1", 2, 6000), *H[1:]]
 # P/7 of 8 July, which its supplier reported in July, booked in September.
 BOOKED_LATE, AND_WRONG = [bought("P/7", 3, 31000)], [bought("P/7", 3, 13000)]
+# P/2 of 12 September, which its supplier reported in September, with the date of 12 August in the books.
+WRONG_MONTH = [P[0], bought("P/2", 12, 25000, B, month=8), P[2]]
+WRONG_MONTH_AND_AMOUNT = [P[0], bought("P/2", 12, 2500, B, month=8), P[2]]
 BY_BRANCH_AND_HALF = {"h": H, "p": P, "to the 15th": [*H[:2], *P[:2]], "from the 16th": [H[2], P[2]]}
 
 FIRMS = {
@@ -242,6 +247,30 @@ FIRMS = {
         H,
         uploads={"corrected": H},
         withdraws=("one", "copy"),
+    ),
+    "the books have a wrong month": Follows(
+        "booked_in_another_month",
+        DATE,
+        {"p": WRONG_MONTH},
+        P,
+        uploads={"p, corrected": P},
+        withdraws=("p",),
+    ),
+    "and the entry of the document says it too": Follows(
+        "an entry",
+        DATE,
+        {"p": WRONG_MONTH},
+        P,
+        uploads={"p, corrected": P},
+        withdraws=("p",),
+    ),
+    "the books have a wrong month and a wrong amount": Follows(
+        "an entry",
+        DATE_AND_AMOUNTS,
+        {"p": WRONG_MONTH_AND_AMOUNT},
+        P,
+        uploads={"p, corrected": P},
+        withdraws=("p",),
     ),
     "the books have the day of booking": Follows(
         "reported_in_another_month",
@@ -381,17 +410,19 @@ def test_why_the_whole_month_stays_while_a_part_is_missing_and_why_purchases_sta
 def texts() -> dict[str, tuple[str, tuple[Advice, ...]]]:
     found = {name: (text, ADVICE[name]) for name, text in REGISTER_FIX.items()}
     found |= {f"note {name}": (text, IN_A_NOTE[name]) for name, text in MATCH_NOTES.items()}
-    for name in ("booked_in_another_month", "reported_in_another_month"):  # each goes on with one of the two
+    for name, dates_first in DATES_FIRST.items():  # each of these goes on with one of the two
         for kind in (name, f"note {name}"):
             text, advice = found[kind]
             found[kind] = (text + CLAIM, ())
-            if advice:
-                found[f"{kind}, with a date to compare"] = (text + DATES_FIRST, advice)
+            found[f"{kind}, with a date to compare"] = (text + dates_first, advice)
+    with_amounts = OTHER_MONTH_AND_AMOUNTS_FIX + DATE_AND_AMOUNTS_FIRST
     return found | {
         "credit_note": (CREDIT_NOTE_FIX, ADVICE["credit_note"]),
-        "an entry": (ONLY_BOOKED_FIX["to_claim"] + DATE_FIRST, (DATE,)),
-        "an entry of another year": (ONLY_BOOKED_FIX["another_year"], (DATE,)),
-        "an entry with other amounts": (DATE_AND_AMOUNTS_FIRST, (DATE_AND_AMOUNTS,)),
+        "an entry of the books": (ONLY_BOOKED_FIX["to_claim"] + DATE_FIRST, (DATE,)),
+        "an entry of the books, of another year": (ONLY_BOOKED_FIX["another_year"], (DATE,)),
+        "an entry of the books, other amounts": (DATE_AND_AMOUNTS_FIRST, (DATE_AND_AMOUNTS,)),
+        "an entry of GSTR-2B": (OTHER_MONTH_FIX + DATE_FIRST, (DATE,)),
+        "an entry of GSTR-2B, other amounts": (with_amounts, (DATE_AND_AMOUNTS,)),
     }
 
 

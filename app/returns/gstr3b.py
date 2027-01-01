@@ -278,7 +278,7 @@ def match_notes(found: PeriodMatch) -> tuple[Noted, ...]:
     }
     for code, named in found.named.items():
         itc = sum(itc_total(one.document for one in named).values(), Decimal())
-        messages[code] = MATCH_NOTES[code].format(len(named), money(itc)) + what_to_claim(named)
+        messages[code] = MATCH_NOTES[code].format(len(named), money(itc)) + what_to_claim(code, named)
     return tuple(
         Noted(
             code=finding["finding"],

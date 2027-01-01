@@ -41,12 +41,13 @@ reduce the ITC and is not matched (``Pair.credit_note_in_doubt``), the match doe
 is ``unknown``, ``missing`` names each such note, and Table 4(A)(5) of the GSTR-3B has no figure. Pairs and totals
 stay as they are; no figure becomes another one.
 
-**Booked in another month, or reported in one** (ISS-0116, ISS-0149; tests/scenarios/in/test_late_invoice_in.py; the user's
-decisions of 2026-12-31 and 2027-01-01, until a CA has ruled). The books date an invoice in one month and GSTR-2B has it for
-another. Only register rows dated in the period and GSTR-2B for it are compared, so its ITC is in neither month's figure. That stays
-so. But :func:`look_elsewhere` finds the other side (app/reconcile/other_months.py), and the findings ``booked_in_another_month``
-and ``reported_in_another_month``, the summary and the advice of its entry say so, unless a month has it on both sides. A GSTR-2B
-for another month that cannot be read is as if it were not there.
+**Booked in another month, or reported in one** (ISS-0116, ISS-0149, ISS-0150; tests/scenarios/in/test_late_invoice_in.py; the
+user's decisions of 2026-12-31 and 2027-01-01, until a CA has ruled). The books date an invoice in one month and GSTR-2B has it
+for another. Only register rows dated in the period and GSTR-2B for it are compared, so its ITC is in neither month's figure.
+That stays so. But :func:`look_elsewhere` finds the other side (app/reconcile/other_months.py), and the findings
+``booked_in_another_month`` and ``reported_in_another_month``, the summary and the advice of its entry say so, unless a month has
+it on both sides. If only the date in the books is wrong, the right one brings the ITC by itself, so the findings and the advice
+say that first. A GSTR-2B for another month that cannot be read is as if it were not there.
 
 **Several lines** (ISS-0137; tests/scenarios/in/test_document_in_several_lines_in.py; the user's decision of 2027-01-01). Many
 books have an invoice in a line for each tax rate, where GSTR-2B has one set of amounts. The register's lines with one supplier
@@ -113,6 +114,8 @@ from app.task_types import DocType, ReconcileRequested
 from app.tenant_data import ClientFacts, DocumentInfo, TenantReader
 
 Category = Literal["matched", "amount_mismatch", "gstin_mismatch", "missing_in_gstr2b", "missing_in_register"]
+# The findings of documents that the books and GSTR-2B have in different months, from the side of each.
+InAnotherMonth = Literal["booked_in_another_month", "reported_in_another_month"]
 
 WITHDRAWING = withdrawing("purchase")  # in every text below that speaks of withdrawing a register
 
@@ -125,9 +128,13 @@ _CA = (
 _ONCE = " The other month's return can name it too: claim it once."
 BY_HAND = f"A{_CA}"
 CLAIM = BY_HAND + _ONCE
-# The same where the month whose GSTR-2B has it takes this ITC by itself once the books have the right date (rule 11 of
-# tests/scenarios/in/test_late_invoice_in.py): for a document, for one with other amounts, and for several, of which it goes
-# for some. The note on a return has no room for a longer one.
+# The same if the amounts differ as well.
+AMOUNTS_FIRST = (
+    "Check the supplier's document: correct the register entry, or ask the supplier to amend what they reported. Its ITC is "
+    f"held until both agree. Even then it is not in the figure, because the two have it in different months. {CLAIM}"
+)
+# Both of them where the month whose GSTR-2B has it takes this ITC by itself once the books have the right date (rule 11 of
+# tests/scenarios/in/test_late_invoice_in.py).
 _AGAIN = f"and upload the register again. {WITHDRAWING} Then"
 _BY_ITSELF = "takes the ITC by itself once it is drafted again."
 _ITS_RETURN = f"the return for the month of the right date {_BY_ITSELF}"
@@ -140,10 +147,20 @@ DATE_AND_AMOUNTS_FIRST = (
     "First compare the date and the amounts with the supplier's document. If the books have others, correct them "
     f"{_AGAIN} {_ITS_RETURN} If the amounts in GSTR-2B are wrong, ask the supplier to amend what they reported. {_ELSE}"
 )
-DATES_FIRST = (
-    "If GSTR-2B dates one in the month it is for, first compare the date with the supplier's document. If the books have "
-    f"another, say the day of booking, correct it {_AGAIN} that month's return {_BY_ITSELF} {_ELSE}"
-)
+
+
+def _dates_first(month: str, its_return: str) -> str:
+    """Of several documents, if it goes for some. The note on a return has no room for a longer text."""
+    return (
+        f"If GSTR-2B dates one in {month}, first compare the date with the supplier's document. If the books have another, "
+        f"say the day of booking, correct it {_AGAIN} {its_return} {_BY_ITSELF} {_ELSE}"
+    )
+
+
+DATES_FIRST: dict[InAnotherMonth, str] = {
+    "booked_in_another_month": _dates_first("the period", "the return"),
+    "reported_in_another_month": _dates_first("the month it is for", "that month's return"),
+}
 
 SUGGESTED_FIX: dict[Category, str] = {
     "amount_mismatch": (
@@ -194,19 +211,14 @@ BOOKED_TWICE_FIX = _ON_BOTH_SIDES + (
     "and correct the wrong one in the books."
 )
 
-# Where the two have a document in different months, and the amounts differ as well. Then what CLAIM or DATE_FIRST says.
-_OTHER_AMOUNTS = (
-    "Check the supplier's document: correct the register entry, or ask the supplier to amend what they reported. Its ITC is "
-    f"held until both agree. Even then it is not in the figure, because the two have it in different months. {CLAIM}"
-)
-
-# Instead of "missing_in_register", for an invoice or debit note whose ITC is left out because of its month.
+# Instead of "missing_in_register", for an invoice or debit note whose ITC is left out because of its month. The first two go on
+# with :func:`_to_claim`.
 _OTHER_MONTH = "The purchase register has this document, but dates it in {months}, outside the period"
 OTHER_MONTH_FIX = (
     f"{_OTHER_MONTH}. Only register rows dated in the period are compared, so its ITC is not in the figure. Do not book "
-    f"it again. {CLAIM}"
+    "it again. "
 )
-OTHER_MONTH_AND_AMOUNTS_FIX = f"{_OTHER_MONTH}, and with other amounts. {_OTHER_AMOUNTS}"
+OTHER_MONTH_AND_AMOUNTS_FIX = f"{_OTHER_MONTH}, and with other amounts. "
 DATED_OUTSIDE_FIX = (
     "This GSTR-2B document is not matched with the purchase register, and its date is outside the period. Check whether "
     "the purchase was received and should be booked, or is booked with another number. Booking it with its own date does "
@@ -223,7 +235,7 @@ ONLY_BOOKED_FIX: dict[Line, str] = {
         "is paired with this one. Compare them with the supplier's documents: correct the register entry, or ask the "
         "supplier to amend what they reported. Its ITC is held until both agree."
     ),
-    "to_claim": (  # then CLAIM or DATE_FIRST
+    "to_claim": (  # then :func:`_to_claim`
         "GSTR-2B has this document for {months}, and not for the period. Only GSTR-2B for the period is compared, so its "
         "ITC is not in the figure. "
     ),
@@ -313,7 +325,7 @@ REGISTER_FIX: dict[RegisterFinding, str] = {
         "numbers really belong to two documents, correct the wrong one in the books and upload the register "
         f"again. {WITHDRAWING} Then run the match again."
     ),
-    # Then what there is to claim: CLAIM or DATES_FIRST.
+    # Then :func:`what_to_claim`.
     "booked_in_another_month": (
         "These documents are in GSTR-2B for the period, and the purchase register dates them outside it (booked_in). "
         "Only register rows dated in the period are compared, so their ITC (credit) is not in the figure. Do not book "
@@ -712,6 +724,20 @@ def _named(several: Iterable[Month], period: Month | None = None) -> str:
     return " and ".join(map(named, several))
 
 
+def _of_the_period(document: TaxDocument, first: date, last: date) -> bool:
+    """Whether the document is dated in a month of the period. If the GSTR-2B for the period has it, the figure takes its ITC by
+    itself once the books have it under that date (rule 11 of tests/scenarios/in/test_late_invoice_in.py)."""
+    return month_of(first) <= month_of(document.date) <= month_of(last)
+
+
+def _to_claim(same_amounts: bool, by_its_date: bool) -> str:
+    """What to do about ITC that the books and GSTR-2B have in different months. ``by_its_date``: with the right date in the
+    books Lodgr takes it by itself."""
+    if same_amounts:
+        return DATE_FIRST if by_its_date else CLAIM
+    return DATE_AND_AMOUNTS_FIRST if by_its_date else AMOUNTS_FIRST
+
+
 def _only_booked_fix(pair: Pair, reported: Reported, first: date) -> str:
     """What to do about a document that only the books have in a period from ``first`` on."""
     line, months, by_its_date = reported.line, _named(reported.months), reported.by_its_date
@@ -722,13 +748,13 @@ def _only_booked_fix(pair: Pair, reported: Reported, first: date) -> str:
     then = _ITS_RETURN if by_its_date else "run the match for that month again."
     fix = ONLY_BOOKED_FIX[line].format(months=months, then=then)
     if line == "to_claim":
-        fix += DATE_FIRST if by_its_date else CLAIM
+        fix += _to_claim(True, by_its_date)
     elif line == "not_to_claim":
         for why, text in WHY_NOT.items():
             if some := reported.why_not.get(why):
                 fix += ("There " if len(reported.months) == 1 else f"For {_named(some)} ") + text
         if reported.documents:
-            fix += DATE_AND_AMOUNTS_FIRST if by_its_date else _OTHER_AMOUNTS
+            fix += _to_claim(False, by_its_date)
     return fix.rstrip()
 
 
@@ -745,7 +771,8 @@ def suggested_fix(pair: Pair, first: date, last: date) -> str:
     elif pair.itc_left_out and pair.elsewhere:
         fix = OTHER_MONTH_FIX if pair.booked_in else OTHER_MONTH_AND_AMOUNTS_FIX
         fix = fix.format(months=_named(pair.booked_in or pair.elsewhere.months))
-    elif pair.itc_left_out and not month_of(first) <= month_of(pair.document.date) <= month_of(last):
+        fix += _to_claim(bool(pair.booked_in), _of_the_period(pair.document, first, last))
+    elif pair.itc_left_out and not _of_the_period(pair.document, first, last):
         fix = DATED_OUTSIDE_FIX
     if pair.category == "amount_mismatch" and pair.elsewhere and not pair.credited_in:
         fix = ALSO_IN_ANOTHER_MONTH.format(months=_named(pair.elsewhere.months)) + fix
@@ -1107,7 +1134,7 @@ class Named:
     document: TaxDocument  # as GSTR-2B has it
     months: tuple[Month, ...]  # the other ones, in which it is booked or reported
     cited: tuple[TaxDocument, ...]  # every row and every GSTR-2B document that is it
-    by_its_date: bool = False  # with the right date in the books Lodgr can take its ITC by itself
+    by_its_date: bool  # with the right date in the books Lodgr takes its ITC by itself
 
     def view(self, months: str) -> dict[str, Any]:
         """As the finding has it, with its months as ``months``."""
@@ -1120,8 +1147,7 @@ class Named:
         }
 
 
-InAnotherMonth = Literal["booked_in_another_month", "reported_in_another_month"]
-# What its documents have the other months as, and what the summary says of them.
+# What the documents of each have the other months as, and what the summary says of them.
 IN_ANOTHER_MONTH: dict[InAnotherMonth, tuple[str, str]] = {
     "booked_in_another_month": (
         "booked_in",
@@ -1137,14 +1163,19 @@ IN_ANOTHER_MONTH: dict[InAnotherMonth, tuple[str, str]] = {
 
 
 def named_documents(
-    pairs: Iterable[Pair], repeated: Iterable[TaxDocument]
+    pairs: Iterable[Pair], repeated: Iterable[TaxDocument], first: date, last: date
 ) -> dict[InAnotherMonth, list[Named]]:
-    """GSTR-2B's documents for the period that the books have in other months, and the books' documents of the period that the
-    GSTR-2Bs for other months have; each once, and none that a month has on both sides. ``repeated``: the rows of the period that
-    are not counted, as a register uploaded earlier has their documents too."""
+    """GSTR-2B's documents for the period from ``first`` to ``last`` that the books have in other months, and the books' documents
+    of the period that the GSTR-2Bs for other months have; each once, and none that a month has on both sides. ``repeated``: the
+    rows of the period that are not counted, as a register uploaded earlier has their documents too."""
     late = {document_key(pair.document): pair for pair in pairs if pair.booked_in and not pair.credited_in}
     booked = [
-        Named(pair.document, pair.booked_in, (*pair.booked_elsewhere, pair.document))
+        Named(
+            pair.document,
+            pair.booked_in,
+            (*pair.booked_elsewhere, pair.document),
+            _of_the_period(pair.document, first, last),
+        )
         for pair in late.values()
     ]
     early = [(pair, pair.reported) for pair in pairs if pair.reported and pair.reported.line == "to_claim"]
@@ -1166,9 +1197,9 @@ def named_documents(
     return {name: some for name, some in named.items() if some}
 
 
-def what_to_claim(named: Iterable[Named]) -> str:
-    """What the finding and the note say of these documents, all together."""
-    return DATES_FIRST if any(one.by_its_date for one in named) else CLAIM
+def what_to_claim(name: InAnotherMonth, named: Iterable[Named]) -> str:
+    """What the finding and the note of this name say of these documents, all together."""
+    return DATES_FIRST[name] if any(one.by_its_date for one in named) else CLAIM
 
 
 @dataclass(frozen=True)
@@ -1273,7 +1304,7 @@ def match_period(books: Books, statements: Statements, start: date, end: date) -
         documents=tuple(sorted({*registers.behind, *found.statements})),
         not_matched=not_matched,
         lines=(*awaiting, *credit_note_lines(pairs, (*register, *outside))),
-        named=named_documents(pairs, registers.repeated),
+        named=named_documents(pairs, registers.repeated, start, end),
     )
 
 
@@ -1290,7 +1321,7 @@ def register_findings(found: PeriodMatch) -> list[dict[str, Any]]:
     for name, named in found.named.items():
         cited = dict.fromkeys(document for one in named for document in one.cited)
         documents = [one.view(IN_ANOTHER_MONTH[name][0]) for one in named]
-        findings.append(_register_finding(name, cited, what_to_claim(named), documents=documents))
+        findings.append(_register_finding(name, cited, what_to_claim(name, named), documents=documents))
     return findings
 
 

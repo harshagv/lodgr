@@ -35,8 +35,9 @@ from test_reconcile_gstr2b_itc import (
 )
 
 from app.config import Settings
-from app.reconcile.gstr2b_documents import gstr2b_documents, read_gstr2b
+from app.reconcile.gstr2b_documents import MONEY_LIMIT, gstr2b_documents, read_gstr2b
 from app.reconcile.gstr2b_itc import (
+    AMOUNTS_FIRST,
     BOOKED_TWICE_FIX,
     CLAIM,
     DATE_AND_AMOUNTS_FIRST,
@@ -49,6 +50,7 @@ from app.reconcile.gstr2b_itc import (
     SUGGESTED_FIX,
     WHY_NOT,
 )
+from app.reconcile.shared import CENT, money
 from app.returns.gstr3b import MATCH_NOTES
 
 CODE = "reported_in_another_month"
@@ -119,6 +121,10 @@ THERE = "There "
             not_to_claim("August 2026", THERE, WHY_NOT["other_amounts"], DATE_AND_AMOUNTS_FIRST),
         ),
         (
+            [gstr2b("08", l1(IN_JULY, **OTHER_AMOUNTS))],
+            not_to_claim("August 2026", THERE, WHY_NOT["other_amounts"], AMOUNTS_FIRST),
+        ),
+        (
             [gstr2b("10", l1(**OTHER_AMOUNTS, cgst=0, sgst=0)), gstr2b("08", l1(itcavl="N", cgst=0, sgst=0))],
             not_to_claim(
                 "August 2026 and October 2026",
@@ -162,6 +168,7 @@ THERE = "There "
         "in three, to take in two",
         "no ITC available",
         "other amounts",
+        "other amounts, of July",
         "another reason in each of two months",
         "reverse charge",
         "amended",
@@ -423,7 +430,10 @@ def test_two_returns_name_one_credit_and_one_return_has_both_notes(settings: Set
     for one, other in ((l1_reported, l1_booked), (l2_booked, l2_reported)):
         ((here,), (there,)) = one.documents or (), other.documents or ()
         assert (here.document_number, here.credit) == (there.document_number, there.credit)
-    assert DATES_FIRST in l1_reported.message and CLAIM in l2_reported.message
+    assert l1_reported.message.endswith(f" {DATES_FIRST[CODE]}")
+    assert l1_booked.message.endswith(f" {DATES_FIRST[BOOKED]}")
+    for l2 in (l2_reported, l2_booked):
+        assert l2.message.endswith(f"is not in the figures. {CLAIM}")
     assert all("claim it once" in n.message for n in (*september.notes, *august.notes))
 
 
@@ -432,8 +442,8 @@ def test_the_finding_and_the_note_say_the_date_first_if_it_goes_for_one_of_their
 ) -> None:
     """Rule 11. August's GSTR-2B has L1 of 28 August and L2 of 28 July: with their own dates in the books August takes L1's ITC by itself,
     and no month L2's."""
-    l2, sales = inv("L2", dt=IN_JULY), stored("s", "sales_register", SALES)
-    for items, then in (([l1(), l2], DATES_FIRST), ([l2, l1()], DATES_FIRST), ([l2], CLAIM)):
+    l2, sales, date_first = inv("L2", dt=IN_JULY), stored("s", "sales_register", SALES), DATES_FIRST[CODE]
+    for items, then in (([l1(), l2], date_first), ([l2, l1()], date_first), ([l2], CLAIM)):
         docs = client([row(BOOKING_DAY, item["inum"]) for item in items], gstr2b("08", *items))
         (finding,) = run(settings, docs).data["register_findings"]
         (found,) = draft(settings, [sales, *docs])[0].notes
@@ -442,9 +452,11 @@ def test_the_finding_and_the_note_say_the_date_first_if_it_goes_for_one_of_their
 
 
 def test_the_longest_note_has_room_for_the_largest_numbers() -> None:
-    """A note has 1,000 characters (app.returns.content)."""
-    for code in (BOOKED, CODE):
-        assert len(MATCH_NOTES[code].format(999_999, "9999999999999.99") + DATES_FIRST) <= 1000
+    """A note has 1,000 characters (app.returns.content). A register of 25 MB has fewer documents than this, each with four taxes."""
+    documents = 249_999
+    itc = money(documents * 4 * (MONEY_LIMIT - CENT))
+    for code, dates_first in DATES_FIRST.items():
+        assert len(MATCH_NOTES[code].format(documents, itc) + dates_first) <= 1000
 
 
 def test_the_date_of_a_document_that_is_set_aside_is_known_where_gstr2b_has_one() -> None:

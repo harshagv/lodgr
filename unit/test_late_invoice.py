@@ -1,4 +1,5 @@
-"""An invoice that the supplier reports a month late (ISS-0116): the finding and the note ``booked_in_another_month``.
+"""An invoice that the supplier reports a month late (ISS-0116), or that has a wrong date in the books (ISS-0150): the finding and
+the note ``booked_in_another_month``.
 
 The contract is tests/scenarios/in/test_late_invoice_in.py. Here: which rows of other months count, runs over other periods
 than a month, each advice followed to its end, and that rows of other months change nothing but what is said. The other side, a
@@ -7,6 +8,7 @@ document of the books that GSTR-2B has for another month, is in test_other_month
 
 from __future__ import annotations
 
+from datetime import date
 from decimal import Decimal
 from random import Random
 from typing import Any
@@ -30,8 +32,12 @@ from test_reconcile_gstr2b_itc import (
 
 from app.config import Settings
 from app.reconcile.gstr2b_itc import (
+    AMOUNTS_FIRST,
     CLAIM,
+    DATE_AND_AMOUNTS_FIRST,
+    DATE_FIRST,
     DATED_OUTSIDE_FIX,
+    DATES_FIRST,
     LATE_CREDIT_NOTE_FIX,
     ONLY_BOOKED_FIX,
     OTHER_MONTH_AND_AMOUNTS_FIX,
@@ -93,7 +99,7 @@ def test_rows_of_every_other_month_with_the_same_amounts_are_named_and_cited(set
     (finding,) = result.data["register_findings"]
     in_2b = {"document_id": "g", "locator": "/data/docdata/b2b/0/inv/1"}
     assert finding["lineage"] == [*refs("r1:3", "r2:2", "r2:3"), in_2b]
-    assert advice(result) == [OTHER_MONTH_FIX.format(months="August 2026 and October 2026")]
+    assert advice(result) == [OTHER_MONTH_FIX.format(months="August 2026 and October 2026") + CLAIM]
     assert " 1 document(s) of GSTR-2B are in the purchase register under another month" in result.summary
 
 
@@ -127,7 +133,8 @@ def test_lines_are_added_up_for_each_register_and_each_month_by_itself(
     ]
     result = run(settings, files(late(), *books))
     if not months:
-        assert (named(result), advice(result)) == ([], [OTHER_MONTH_AND_AMOUNTS_FIX.format(months=cited)])
+        held = OTHER_MONTH_AND_AMOUNTS_FIX.format(months=cited) + AMOUNTS_FIRST
+        assert (named(result), advice(result)) == ([], [held])
         return
     assert named(result) == [("L1", months, "180.00")]
     (finding,) = result.data["register_findings"]
@@ -161,7 +168,11 @@ def test_a_document_whose_amendment_awaits_a_ruling_is_not_named(settings: Setti
         (late(dt=SEPTEMBER), [], [NOT_BOOKED]),
         (late(), [row(AUGUST, kind="Debit Note")], [DATED_OUTSIDE_FIX]),
         (late(), [row("28-08-2025")], [DATED_OUTSIDE_FIX]),
-        (late(), [row(AUGUST, taxable="900.00")], [OTHER_MONTH_AND_AMOUNTS_FIX.format(months="August 2026")]),
+        (
+            late(),
+            [row(AUGUST, taxable="900.00")],
+            [OTHER_MONTH_AND_AMOUNTS_FIX.format(months="August 2026") + AMOUNTS_FIRST],
+        ),
         (
             statement(b2b=b2b(inv("I1")), cdnr=cdnr(note("L1", dt=AUGUST))),
             [row(AUGUST, kind="Credit Note")],
@@ -207,7 +218,7 @@ def test_the_same_month_of_another_year_is_another_month(settings: Settings) -> 
     a_year_ago = "05-09-2025"
     result = run(settings, files(late(dt=a_year_ago), [row(a_year_ago)]))
     assert named(result) == [("L1", ["2025-09"], "180.00")]
-    assert advice(result) == [OTHER_MONTH_FIX.format(months="September 2025")]
+    assert advice(result) == [OTHER_MONTH_FIX.format(months="September 2025") + CLAIM]
     assert advice(run(settings, files(late(dt=a_year_ago)))) == [DATED_OUTSIDE_FIX]
 
 
@@ -226,6 +237,84 @@ def test_over_a_part_of_a_month_the_rest_of_it_is_no_other_month(settings: Setti
     for register in ([row("25-09-2026")], []):
         result = run(settings, files(reported, register), "2026-09-01", "2026-09-15")
         assert (named(result), advice(result)) == ([], [NOT_BOOKED])
+
+
+# -- A wrong date in the books (ISS-0150) -----------------------------------------------------------------
+
+MONTH, QUARTER = ("2026-09-01", "2026-09-30"), ("2026-07-01", "2026-09-30")
+
+
+@pytest.mark.parametrize("taxable", ["1000.00", "900.00"], ids=["same amounts", "other amounts"])
+@pytest.mark.parametrize(
+    ("in_gstr2b", "in_the_books", "period", "brings_it"),
+    [
+        (SEPTEMBER, "05-08-2026", MONTH, True),
+        ("01-09-2026", OCTOBER, MONTH, True),
+        ("30-09-2026", OCTOBER, MONTH, True),
+        (AUGUST, "28-07-2026", MONTH, False),
+        (OCTOBER, AUGUST, MONTH, False),
+        (AUGUST, OCTOBER, QUARTER, True),
+        ("30-06-2026", OCTOBER, QUARTER, False),
+    ],
+    ids=[
+        "the wrong month",
+        "of the first, the day of booking",
+        "of the last, the day of booking",
+        "reported late",
+        "of the month after",
+        "reported late, in the same quarter",
+        "reported late, in the next quarter",
+    ],
+)
+def test_the_date_is_compared_first_where_the_right_one_brings_the_credit(
+    settings: Settings,
+    in_gstr2b: str,
+    in_the_books: str,
+    period: tuple[str, str],
+    brings_it: bool,
+    taxable: str,
+) -> None:
+    """Rule 11: the entry, and the finding and the note if the amounts agree. Whether the date brings the credit is known from the
+    figure with GSTR-2B's date in the books."""
+    others = [stored(f"g{month}", "gstr2b", statement(f"{month:02d}2026")) for month in (7, 8)]
+    docs = [*files(late(dt=in_gstr2b), [row(in_the_books, taxable=taxable)]), *others]
+    with_the_right_date = [*files(late(dt=in_gstr2b), [row(in_gstr2b)]), *others]
+    assert eligible(run(settings, docs, *period)) == "180.00"  # I1's
+    assert (eligible(run(settings, with_the_right_date, *period)) == "360.00") is brings_it
+
+    result, month = run(settings, docs, *period), f"{date(2026, int(in_the_books[3:5]), 1):%B %Y}"
+    if taxable == "900.00":
+        then = DATE_AND_AMOUNTS_FIRST if brings_it else AMOUNTS_FIRST
+        assert advice(result) == [OTHER_MONTH_AND_AMOUNTS_FIX.format(months=month) + then]
+        assert named(result) == []
+        return
+    then = DATE_FIRST if brings_it else CLAIM
+    assert advice(result) == [OTHER_MONTH_FIX.format(months=month) + then]
+    (finding,) = result.data["register_findings"]
+    sales = stored("s", "sales_register", SALES)
+    (found,) = draft(settings, [sales, *docs], *map(date.fromisoformat, period))[0].notes
+    for text in (finding["suggested_fix"], found.message):
+        assert text.endswith(f" {DATES_FIRST[CODE] if brings_it else CLAIM}")
+
+
+def test_over_a_part_of_a_month_the_right_date_is_any_of_the_month(settings: Settings) -> None:
+    """The return of the month takes the ITC by itself then."""
+    docs = files(late(dt="25-09-2026"), [row(AUGUST)])
+    (fix,) = advice(run(settings, docs, "2026-09-01", "2026-09-15"))
+    assert fix == OTHER_MONTH_FIX.format(months="August 2026") + DATE_FIRST
+
+
+def test_the_finding_and_the_note_say_the_date_first_if_it_goes_for_one(settings: Settings) -> None:
+    """Rule 11. L1 is of 28 August in September's GSTR-2B, and L2 of 5 September. The books have August for both."""
+    l1, l2 = inv("L1", dt=AUGUST), inv("L2")
+    for items, then in (([l1, l2], DATES_FIRST[CODE]), ([l2, l1], DATES_FIRST[CODE]), ([l1], CLAIM)):
+        docs = files(
+            statement(b2b=b2b(inv("I1"), *items)), [row("05-08-2026", item["inum"]) for item in items]
+        )
+        (finding,) = run(settings, docs).data["register_findings"]
+        (found,) = draft(settings, [stored("s", "sales_register", SALES), *docs])[0].notes
+        assert finding["suggested_fix"].endswith(f" {then}") and found.message.endswith(f" {then}")
+        assert advice(run(settings, docs)) == [OTHER_MONTH_FIX.format(months="August 2026") + CLAIM]
 
 
 # -- Each advice, followed to its end ---------------------------------------------------------------------
