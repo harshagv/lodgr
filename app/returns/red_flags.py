@@ -1,6 +1,7 @@
 """The red flags that a draft raises about what it had to work with, files and facts: one function for each, with what it says
-(ISS-0114, ISS-0142, ISS-0144). The contracts are tests/scenarios/test_documents_not_read.py and
-test_drafted_without_figure.py, and in tests/scenarios/in/ test_documents_that_do_not_fit_in.py and test_register_totals_in.py.
+(ISS-0114, ISS-0142, ISS-0144, ISS-0145). The contracts are tests/scenarios/test_documents_not_read.py and
+test_drafted_without_figure.py, and in tests/scenarios/in/ test_documents_that_do_not_fit_in.py, test_register_totals_in.py and
+test_register_dates_in.py.
 
 Such a flag is about the return or one of its tables, not about the lines of one figure. It stands on one figure, known or
 not (``Figure.flagged``), so that an approver reads it once. Whoever raises it says on which: app.returns.drafting for the
@@ -93,6 +94,22 @@ def total_is_not_the_sum(lines: Sequence[DocumentLine]) -> Flag:
         "same. No Total is used for a figure."
     )
     return Flag(code=FlagCode.TOTAL_IS_NOT_THE_SUM, message=message, lineage=tuple(lines))
+
+
+def dates_look_wrong(exchanged: Sequence[DocumentLine], of_another_year: Sequence[DocumentLine]) -> Flag:
+    """Lines of registers of one table in which day and month look exchanged, and lines of which the year looks wrong. A line can
+    be among both. It says how to withdraw a register in fewer words than ``withdrawing``, or it could not say what this is about."""
+    lines = tuple(dict.fromkeys([*exchanged, *of_another_year]))
+    looks = ["day and month look exchanged"] if exchanged else []
+    if of_another_year:
+        looks.append("the year looks wrong")
+    message = (
+        f"In {len(lines)} register line(s) {' or '.join(looks)}. With the other date they would enter or leave this return. "
+        "Check the dates in the file. If they are wrong, upload a corrected file first, then withdraw the old one. Withdraw it "
+        "only if all on it that is right is also on a register that stays. Once withdrawn, none of it counts, in any month. "
+        "Then draft again."
+    )
+    return Flag(code=FlagCode.DATES_LOOK_WRONG, message=message, lineage=lines)
 
 
 def drafted_without_figure(

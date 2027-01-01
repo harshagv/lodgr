@@ -25,10 +25,11 @@ Table 3.1 is unknown and ``missing`` names those that do not. One register is su
 row's result (``Noted``), known or not, and :func:`compute` makes one note of it for all the rows that have it. What
 the draft's task says of a source (``Told``) comes the same way.
 
-**Red flags** (ISS-0114, ISS-0142, ISS-0144; app.returns.red_flags). A table has one of a kind, on one of its figures
-(:func:`_flags`): for files that contradict each other (``Gap.do_not_fit``) and for anything else that leaves it empty, on the
-first figure that is unknown for it; and for register lines whose Total is not the sum of the line, which the readers
-mark, on its first figure, whatever the table comes to. Files that cannot be read are only named here
+**Red flags** (ISS-0114, ISS-0142, ISS-0144, ISS-0145; app.returns.red_flags). A table has one of a kind, on one of its
+figures (:func:`_flags`): for files that contradict each other (``Gap.do_not_fit``) and for anything else that leaves it empty,
+on the first figure that is unknown for it; and, on its first figure, whatever the table comes to, for register lines whose
+Total is not the sum of the line, which the readers mark, and for those whose date looks wrong
+(app.returns.register_dates). Files that cannot be read are only named here
 (``FormDraft.unread``): their flag is one for the whole return. What is wrong in them, and on which line, the draft's
 task says (:func:`not_read`, ISS-0122).
 
@@ -70,7 +71,13 @@ from app.reconcile.register_fit import withdrawing
 from app.returns.computation import DraftRequest, FormDraft
 from app.returns.content import DocumentLine, Figure, Flag, Note, NotedDocument, RuleRef, money
 from app.returns.made_from import SALES, Registers, held, not_booked, purchases_view, statements_view
-from app.returns.red_flags import documents_do_not_fit, drafted_without_figure, total_is_not_the_sum
+from app.returns.red_flags import (
+    dates_look_wrong,
+    documents_do_not_fit,
+    drafted_without_figure,
+    total_is_not_the_sum,
+)
+from app.returns.register_dates import RegisterDates
 from app.returns.rules import missing_rule
 from app.returns.sales_register import SalesLine, read_sales_register
 from app.returns.sales_registers import (
@@ -329,20 +336,31 @@ def not_read(table: str, files: Sequence[Unread]) -> str:
 class Sources:
     """The client's period data, each source read at most once. What there is to say of the files themselves is collected
     while they are read, by the table they are for: ``unread``, the uploads that could not be read, all of them, though a
-    source's ``missing`` names only the first; the register lines whose Total is off (:meth:`off_totals`); and what the
-    return is made from (:meth:`made_from`)."""
+    source's ``missing`` names only the first; the register lines whose Total is off (:meth:`off_totals`) or whose date looks
+    wrong (:meth:`wrong_dates`); and what the return is made from (:meth:`made_from`)."""
 
     def __init__(self, request: DraftRequest) -> None:
         self._request = request
         self.unread: dict[str, list[Unread]] = {TABLE_3_1: [], TABLE_4A5: []}
         self._off_totals: dict[str, list[DocumentLine]] = {TABLE_3_1: [], TABLE_4A5: []}
-        self._sales_registers = Registers(SALES, request.period_start, request.period_end)
+        period = (request.period_start, request.period_end)
+        self._dates = {
+            TABLE_3_1: RegisterDates(period, purchases=False),
+            TABLE_4A5: RegisterDates(period, purchases=True),
+        }
+        self._sales_registers = Registers(SALES, *period)
 
     def off_totals(self, table: str) -> list[DocumentLine]:
         """The lines to tell of in the registers that ``table`` is made of. These are read for it if no row asked for them,
         because no rule is in effect: somebody will enter the amounts by hand then, and from the same registers."""
         _ = self.sales if table == TABLE_3_1 else self.books
         return self._off_totals[table]
+
+    def wrong_dates(self, table: str) -> tuple[list[DocumentLine], list[DocumentLine]]:
+        """The lines of the same registers in which day and month look exchanged, and those of which the year looks wrong
+        (ISS-0145)."""
+        _ = self.sales if table == TABLE_3_1 else self.books
+        return self._dates[table].found()
 
     def _look_at_totals(self, table: str, register: Sequence[SalesLine] | Sequence[TaxDocument]) -> None:
         """Collect the lines of one register whose Total is off: those dated in the period, and the last of the file, as
@@ -385,6 +403,7 @@ class Sources:
             if doc.sha256 not in seen:
                 seen.add(doc.sha256)
                 self._look_at_totals(TABLE_3_1, lines)
+                self._dates[TABLE_3_1].add(lines)
             self._sales_registers.add(doc.id, doc.sha256, lines)
             in_period = [line for line in lines if r.period_start <= line.date <= r.period_end]
             if in_period:
@@ -417,6 +436,7 @@ class Sources:
         self.unread[TABLE_4A5] += found.unread
         for register in found.rows:
             self._look_at_totals(TABLE_4A5, register)
+            self._dates[TABLE_4A5].add(register)
         return found
 
     @cached_property
@@ -562,6 +582,9 @@ def _flags(
         yield empty[0][0], drafted_without_figure(f"Table {table}", reasons, lines, registers)
     if off := sources.off_totals(table):
         yield rows[0][0], total_is_not_the_sum(off)
+    exchanged, of_another_year = sources.wrong_dates(table)
+    if exchanged or of_another_year:
+        yield rows[0][0], dates_look_wrong(exchanged, of_another_year)
 
 
 def compute(request: DraftRequest) -> FormDraft:

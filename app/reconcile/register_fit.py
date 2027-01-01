@@ -90,8 +90,8 @@ class Fit[Document: Hashable]:
 
 def withdrawing(what: str) -> str:
     """How a register of ``what``, "sale" or "purchase", is withdrawn (item 12 a to c): word for word in every text that
-    speaks of it, and in README. Whoever withdraws a register whose sales or purchases are on no other gets a wrong tax, and
-    nothing says so."""
+    speaks of it, and in README; only the red flag ``dates_look_wrong`` has no room for it, and says the same in short.
+    Whoever withdraws a register whose sales or purchases are on no other gets a wrong tax, and nothing says so."""
     return (
         f"A partner or manager can withdraw a register, with a reason. Once a register is withdrawn, none of its {what}s "
         f"count, in any month. So withdraw one only if every {what} on it that is right is also on a register that stays. If "

@@ -385,6 +385,9 @@ its columns:
 - **`Total` is in no figure.** It is the sum of the line's amounts, or of all lines of the document, and may be rounded to a
   whole rupee or left empty. A return has a red flag for the lines where it is anything else, because a file that was cut
   short can look like that (see "Red flags of a draft").
+- **A spreadsheet can exchange day and month.** If it reads dates month first, it takes 02-09-2026 for 9 February and saves it as
+  09-02-2026, but leaves 18-09-2026 as it is. Lodgr takes each date as it stands. A return has a red flag for lines whose dates
+  look exchanged (see "Red flags of a draft").
 - **A quotation mark (") at the start of a cell hides lines** if somebody only typed it, in whatever column. The cell runs on to
   the next mark, over commas and ends of lines. So two ditto marks for "the same customer" hide the amounts of the first of
   the two lines and every line between them. Lodgr does not read such a file, and the summary of the draft's task
@@ -606,15 +609,17 @@ them:
   for a month whose GSTR-2B has an invoice or note with `rev` "Y", check its ITC with the CA.
 
 **Red flags of a draft.** If a client has files that Lodgr could not read, files that contradict each other, or a register
-that may have been cut short, a draft has a red flag for them. It also has one if anything else left a table or a BAS without
-a figure. The approver has to acknowledge it, so nobody approves the return without having been told that something may not
-be in it, or what Lodgr had no figure for. The flag changes nothing else: no amount, and not what `missing` says.
+that may have been cut short or whose dates look wrong, a draft has a red flag for them. It also has one if anything else left
+a table or a BAS without a figure. The approver has to acknowledge it, so nobody approves the return without having been told
+that something may not be in it, or what Lodgr had no figure for. The flag changes nothing else: no amount, and not what
+`missing` says.
 
 | Red flag | It is on | It names |
 |---|---|---|
 | `document_not_read` | the first figure of the return: `3.1(a).taxable_value` of a GSTR-3B, `G1` of a BAS | every file of the client that Lodgr does not recognise (`doc_type` `unknown`) or had not looked at yet, whatever it is about, because Lodgr cannot tell which return it belongs to; and every register and GSTR-2B that this draft had to read and could not |
 | `documents_do_not_fit` (GSTR-3B) | the first figure of a table that is empty for it: one for Table 3.1, one for Table 4(A)(5) | the sales registers, purchase registers or different GSTR-2Bs for one month that contradict each other, the same as `missing` |
 | `total_is_not_the_sum` (GSTR-3B) | the first figure of a table, known or not: one for Table 3.1 and its sales registers, one for Table 4(A)(5) and its purchase registers | the lines whose `Total` is not the sum of the line: those dated in the period, and the last line of the file |
+| `dates_look_wrong` (GSTR-3B) | the same figures as `total_is_not_the_sum` | the lines in which day and month look exchanged or the year looks wrong, if with the other date they would come into the period or leave it |
 | `drafted_without_figure` | the first figure of a table of a GSTR-3B, or the first label of a BAS, that is empty for any other reason | in its message each reason that `missing` has for the table or the BAS, in words; and the lines of a supplier's credit note that is not matched, or of a document that awaits a CA's ruling: in GSTR-2B and, if it is there too, in the register |
 
 - **What the approver sees.** `flags` of the figure has the flag. Its `message` says how many files or lines there are and what
@@ -636,6 +641,17 @@ be in it, or what Lodgr had no figure for. The flag changes nothing else: no amo
   the number. What is only in the `Total` is in no figure. The flag is not there for a difference of up to 1.00, for the total
   of a document on each of its lines, for `Total` left empty (but on the last line alone), or for a register with lines of one
   other month only. A file that breaks off at the end of a line does not show it: compare the number of lines with the books.
+- **What to do about dates that look wrong.** Compare the dates of these lines with the invoices or the books. If day and month
+  were exchanged, lines of the 1st to the 12th are missing in this return, and lines of other months are in it. Then export the
+  register again from the books, with the dates as DD-MM-YYYY, and upload it without saving it in a spreadsheet first. Have a
+  partner or manager withdraw the old one, and draft again. Until it is withdrawn the flag stays, as its lines still count in
+  other months. If the dates are right, acknowledge the flag.
+- **How sure the flag for dates is.** Dates after the 12th cannot be exchanged, so they show which months a register is about,
+  and the others are compared with them; if a file has none, with those of the client's other registers of the same kind. This
+  is reliable for a shop that sells on most days. With few invoices it can be wrong either way: a right register with five a
+  month has the flag in up to 1 return of 400, with two in 1 of 50, and with one in up to 1 of 8; and about 1 in 10 of those
+  with five that were exchanged do not have it. It does not show for a register with lines in all months from January to
+  December, for a mistyped month, or for rent that is due on the same day of each month.
 - **What to do when something else left a table or a BAS empty.** The message says what: no register or GSTR-2B for the period,
   more than 60 sales registers, no GSTIN or Xero organisation on record, a credit note that is not matched, or whatever it is.
   Settle it, clear the amounts entered by hand if there are any, and draft again. If that is not possible, because a CA has to

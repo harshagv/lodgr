@@ -45,7 +45,7 @@ REVISIONS: dict[str, int] = {
     "bank": 4,
     "gstr2b_itc": 6,
     "ledger_vs_feed": 7,
-    "GSTR-3B": 6,
+    "GSTR-3B": 7,
     "BAS": 2,
 }
 
