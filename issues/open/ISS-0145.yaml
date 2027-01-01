@@ -47,3 +47,30 @@ notes: |
   83,000 made-up registers.
   READY for a fixer, after ISS-0114 (the place for such flags, app/returns/red_flags.py), ISS-0122 and ISS-0124: the number of GSTR-3B is 7 (FLAG_CODES in tests/scenarios/test_results_of_older_logic.py). gstr2b_itc stays as it is:
   a match says nothing of these dates. The last of the failing tests needs ISS-0143 too. A GSTR-1 will need the same flag.
+
+  FIXER-92 (2027-01-02):
+  On main as 5bcba18.
+  WHAT IT MEANS: a GSTR-3B draft has the red flag dates_look_wrong, one for each table, on its first figure, known or not. It cites each register line whose day and month look exchanged or whose year looks wrong,
+  if with the other date it would come into the period or leave it. The approver has to acknowledge it. No figure changes, and no date is turned back.
+  - What decides it is app/returns/register_dates.py: look_exchanged() for rule 1 and of_another_year() for rule 2, on the dates of one register, for any period, without the form. RegisterDates asks them about all
+    registers of a table. A GSTR-1 can use it as it is.
+  - The draft shows it each register once while it has it (Sources.sales and Sources.books in app/returns/gstr3b.py). None is read again, and only lines that may have to be named are kept.
+  - The message has its own, shorter words for withdrawing (item 12 a to c): the usual ones take 295 and 303 of its 400 characters.
+  - GSTR-3B is 7 in REVISIONS.
+  BUILT LIKE THIS WHERE THE CONTRACT SAYS NOTHING:
+  - 1c: a day that several of the other registers have counts once. One sale of 09-05-2026, beside two shops with 13 to 15-09 each and one sale of 20-05, does not look exchanged; if each shop counted for itself, it would.
+  - 2: if several other years have more dates in that month, one of them is enough. 29 February counts as the 28th in a year without it.
+  - Of a file that was uploaded twice the first copy is cited.
+  CHECKED: 100,176 random registers in 28,748 drafts (39,362 registers on the final code) beside a second version of the rules, written from the contract alone: the same lines. 770 made-up firms through the API, before and after:
+  nothing differs but the new flag and what ISS-0124 changes. 42 wrong builds, each caught by a unit test.
+  HOW OFTEN, made-up firms:        a right register has the flag    an exchanged one for one month has not
+       open every day or six days  never                            never
+       20 sales a month            never                            1 in 1,000
+       5                           up to 1 in 400                   8 %
+       2                           up to 1 in 50                    38 %
+       1                           up to 1 in 8                     nearly always
+       10 to 20 bills a month      up to 1 in 160                   0.2 to 3 %
+       5                           up to 1 in 135                   14 %
+  COST: a register of 360,000 lines 4.7 s before, 4.7 to 4.8 s now, the same memory. 60 registers of 6,000 lines 2.6 to 2.7 s before, 2.8 to 2.9 s now, up to 24 MB more.
+  LEFT: a line of April with the next year is not found in a register from April to March, as 10-04-2027 is then next to March 2027; in a register of April alone it is. No register from a real spreadsheet program was tried.
+  CHECKED BY THE ORCHESTRATOR: 23,362 drafts beside a reading of its own of the rules: the same lines. In the joined code rule 1c looks at registers that came after the draft, too (738687e, ISS-0143).

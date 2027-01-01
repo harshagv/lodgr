@@ -17,7 +17,7 @@ related:
 - ISS-0155
 severity: low
 needs_human: false
-claimed_by: null
+claimed_by: fixer-93
 attempts: []
 notes: |
   Found by fixer-93 (2027-01-02) with ISS-0155, reproduced by the orchestrator. SEVERITY low: the packs come with Lodgr and the gate checks them; it takes somebody who edits a file on the server.

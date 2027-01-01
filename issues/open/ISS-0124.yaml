@@ -48,3 +48,27 @@ notes: |
   FOR THE FIXER, too: one line in app/returns/gstr3b.py before combine(), so that none is compared, and none of them a reason of the figures. A flag has 400 characters and withdrawing("sale") 295 of them. This fits:
   "61 sales registers; 60 is the most. Put their sales into fewer files, each once. <withdrawing> Then draft again." GSTR-3B is 6 in REVISIONS.
   ROUTE: a fixer, after ISS-0122 and 0123 (GSTR-3B 5), on the same files; the second id above needs the flag of ISS-0144.
+
+  FIXER-92 (2027-01-02):
+  On main as 7e83ba5.
+  WHAT IT MEANS: with more than 60 sales registers that have a line in the period, Table 3.1 is empty at once. missing has limit.sales_registers and names no register. The summary and the red flag
+  drafted_without_figure say how many there are, that 60 is the limit, and what to do. Copies count as item 13 says.
+  - The limit is one constant, MOST_REGISTERS in app/returns/sales_registers.py. The texts take it from there; only README has the number by hand. combine() looks at it first, so none is compared.
+  - A flag has 400 characters and the words about withdrawing take 295. So it says what to do only if nothing else left the table empty; otherwise it names the reasons, and the summary says what to do.
+  - Up to 60 registers: what a set of them comes to is worked out from the other sets, not added up for each (app/returns/sales_signs.py, from fixer-78). No result changes.
+  - GSTR-3B is 6 in REVISIONS.
+  CHECKED: seconds for one draft, reading included, before / after:
+       registers                              10            30            60            61            400
+       branches, one register a month         0.05 / 0.07   0.17 / 0.22   0.46 / 0.67   0.51 / 0.11   11.9 / 0.80
+       branches, monthly files of a quarter   0.05 / 0.07   0.15 / 0.19   0.40 / 0.53   0.44 / 0.11   7.8 / 0.82
+       shops, one file a day                  0.02 / 0.02   0.06 / 0.08   0.13 / 0.16   0.14 / 0.05   2.2 / 0.37
+       all sales with the client's own GSTIN  0.05 / 0.06   0.17 / 0.21   0.47 / 0.68   0.47 / 0.11   11.8 / 0.91
+       made to be slow                        0.45 / 0.30   7.7 / 2.1     64 / 8.9      72 / 0.38     about 5 h, worked out / 2.3
+  320,033 random sets of registers name the same lines as before. 770 made-up firms through the API: nothing differs but for the 33 with more than 60 registers. 22 wrong builds, each caught by a unit test.
+  LEFT: ordinary firms with 30 to 60 registers wait up to 0.2 s longer. 60 registers made to be slow, with ten sales a day, take 16 s. Every register is read before they are counted (ISS-0161).
+  CHECKED BY THE ORCHESTRATOR: 263,000 made-up sets of registers, the old comparison beside the new one: no difference.
+  THE LIMIT GOES UP TO 200. The user accepted it on 2027-01-02 together with the rules of the GSTR-1 ("Yes, accept all"). One draft takes, by fixer-92, with ordinary files / with files made to be slow:
+       60 registers    0.2 to 0.7 s / 7 to 16 s
+       200 registers   0.9 to 4.9 s / 88 to 199 s
+       400 registers   2.9 to 21 s / 423 to 909 s, and a task has 600 s
+  Team 1 writes it into item 13 and files an issue for the code.

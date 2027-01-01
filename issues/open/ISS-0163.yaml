@@ -18,7 +18,7 @@ related:
 - ISS-0132
 severity: low
 needs_human: false
-claimed_by: null
+claimed_by: fixer-93
 attempts: []
 notes: |
   Found by fixer-93 (2027-01-02) with ISS-0132; the orchestrator reproduced the first row. SEVERITY low: it takes write access to the database, and nothing is made.
