@@ -26,7 +26,9 @@ seeds a demo firm with six synthetic clients, and points every connector at the 
 
 **Upgrading.** Stop Lodgr, and every worker you started yourself, before you start the new version (`make down`,
 or Ctrl-C where `make dev` runs): a worker that still runs the old version goes on computing the old way, and one
-from December 2026 or earlier could even store its figures over newer ones, without a flag.
+from December 2026 or earlier could even store its figures over newer ones, without a flag. If the log says
+"cannot set up the tables while others use them", something still has the database open: an old Lodgr, a `psql`
+session, a backup. Lodgr goes on by itself once that is closed, and you can stop it while it waits.
 
 **Users and API tokens.** The first partner of a firm is created only from the command line, which
 prints their API token once:

@@ -10,12 +10,13 @@ import subprocess
 import sys
 import threading
 import time
+from collections.abc import Callable
 from queue import SimpleQueue
 from types import FrameType
 from typing import TYPE_CHECKING
 
-from app.config import ROOT, ConfigError, Mode, check, load_settings
-from app.documents import MAX_DOCUMENT_BYTES
+from app.config import ROOT, ConfigError, Mode, Settings, check, load_settings
+from app.documents import MAX_DOCUMENT_BYTES, DocumentKeyError, DocumentStore
 from app.identity import MembershipBody
 from app.masking import install_log_masking
 
@@ -24,8 +25,8 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("lodgr")
 
-# How long a worker asked to stop waits for a database that does not answer: less than the 10 s that Docker
-# and ``make dev`` give it, and long enough for one that does.
+# How long a start or a worker that is asked to stop waits for a database that does not answer: less than the
+# 10 s that Docker and ``make dev`` give it, and long enough for one that does.
 STOP_GRACE_SECONDS = 2.0
 
 
@@ -65,10 +66,74 @@ def _check_config() -> int:
     return 1 if problems else 0
 
 
+def _until_stopped(work: Callable[[threading.Event], None], busy: Callable[[], bool] = lambda: False) -> bool:
+    """Do ``work`` until it ends, or until SIGTERM or Ctrl-C: then tell it to stop, let it finish what it has in its
+    hands (``busy``), and return True. With nothing in its hands there is nothing to wait for.
+
+    The work has a thread of its own because Python runs signal handlers in the main thread, between two of its
+    steps, and one call to a database that is away can last half a minute (a locked SQLite file) or more (a host
+    that does not answer). Without a handler, the first process of a container gets no SIGTERM at all (ISS-0099)."""
+    news: SimpleQueue[None] = SimpleQueue()  # a signal, or the work has ended; put() is safe in a handler
+    signals: list[int] = []
+    failed: list[BaseException] = []
+    stop = threading.Event()
+
+    def _work() -> None:
+        signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM, signal.SIGINT})  # for the main thread
+        try:
+            work(stop)
+        except BaseException as exc:  # noqa: BLE001 - raised again below, in the main thread
+            failed.append(exc)
+        news.put(None)
+
+    def _signalled(number: int, _frame: FrameType | None) -> None:
+        signals.append(number)
+        news.put(None)
+
+    handlers = {number: signal.signal(number, _signalled) for number in (signal.SIGTERM, signal.SIGINT)}
+    thread = threading.Thread(target=_work, name="work", daemon=True)
+    thread.start()
+    news.get()
+    stop.set()
+    thread.join(STOP_GRACE_SECONDS)
+    if busy():
+        thread.join()
+    for number, handler in handlers.items():
+        signal.signal(number, handler)
+    if failed:
+        raise failed[0]
+    if thread.is_alive():
+        log.warning("stopped while it waited for the database, with no work in its hands")
+    return bool(signals)
+
+
+def _set_up_tables(settings: Settings) -> None:
+    """``create_app`` does this too and then finds nothing left to do. But uvicorn only notes a signal until it has the
+    app, and a database that is in use can keep that waiting without end (ISS-0099).
+
+    A start that ``create_app`` refuses is left to it, and the database untouched."""
+    from app.db import init_db, make_engine
+
+    if check(settings):
+        return
+    try:
+        DocumentStore.open(settings)
+    except DocumentKeyError:
+        return
+    engine = make_engine(settings.database_url)
+    try:
+        init_db(engine)
+    finally:
+        engine.dispose()
+
+
 def _serve(reload: bool) -> int:
     import uvicorn
 
     settings = load_settings()
+    if _until_stopped(lambda _stop: _set_up_tables(settings)):
+        return 0
+    # By its name: an app built here would put the masking on the log before uvicorn sets that up (ISS-0068).
     uvicorn.run(
         "app.api:create_app",
         factory=True,
@@ -83,39 +148,8 @@ def _serve(reload: bool) -> int:
 
 
 def _work_until_stopped(orchestrator: Orchestrator) -> None:
-    """Run the worker's loop until SIGTERM or Ctrl-C, then let it finish the task in its hands.
-
-    The loop has a thread of its own because Python runs signal handlers in the main thread, between two of
-    its steps, and one call to a database that is away can last half a minute (a locked SQLite file) or
-    more (a host that does not answer). With no task in hand there is nothing to wait for."""
-    news: SimpleQueue[None] = SimpleQueue()  # a signal, or the loop has ended; put() is safe in a handler
-    failed: list[BaseException] = []
-    stop = threading.Event()
-
-    def _loop() -> None:
-        signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM, signal.SIGINT})  # for the main thread
-        try:
-            orchestrator.run_forever(stop)
-        except BaseException as exc:  # noqa: BLE001 - raised again below, in the main thread
-            failed.append(exc)
-        news.put(None)
-
-    def _signalled(_sig: int, _frame: FrameType | None) -> None:
-        news.put(None)
-
-    signal.signal(signal.SIGTERM, _signalled)
-    signal.signal(signal.SIGINT, _signalled)
-    loop = threading.Thread(target=_loop, name="worker", daemon=True)
-    loop.start()
-    news.get()
-    stop.set()
-    loop.join(STOP_GRACE_SECONDS)
-    if orchestrator.busy:
-        loop.join()
-    if failed:
-        raise failed[0]
-    if loop.is_alive():
-        log.warning("worker stopped while it waited for the database, with no task in its hands")
+    """Run the worker's loop until SIGTERM or Ctrl-C, then let it finish the task in its hands."""
+    _until_stopped(orchestrator.run_forever, busy=lambda: orchestrator.busy)
 
 
 def _worker() -> int:
@@ -130,7 +164,8 @@ def _worker() -> int:
     engine = make_engine(
         settings.database_url, pool_size=settings.db_pool_size, pool_timeout=settings.db_pool_timeout_seconds
     )
-    init_db(engine)
+    if _until_stopped(lambda _stop: init_db(engine)):
+        return 0
     _work_until_stopped(Orchestrator(make_session_factory(engine), settings))
     return 0
 
