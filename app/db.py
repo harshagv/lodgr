@@ -156,18 +156,21 @@ _PG_GUARDED_TABLES = text(
          AND t.tgtype = 27 AND t.tgqual IS NULL AND t.tgattr::text = ''"""
 )
 
+# Indexes that came after their table: a database from before has the table without them.
+_LATER_INDEXES = (("audit_events", "ix_audit_events_subject"),)
+
 
 def init_db(engine: Engine) -> None:
-    """Create the tables and append-only guards that are missing, put right a guard that is switched off or of
-    another definition (PostgreSQL), fill in what a table added since a database was created needs from
-    existing rows, and put right the membership keys an earlier version stored.
+    """Create the tables, append-only guards and indexes that are missing, put right a guard that is switched
+    off or of another definition (PostgreSQL), fill in what a table added since a database was created needs
+    from existing rows, and put right the membership keys an earlier version stored.
 
     Any number of processes may call it at once, and while others work (ISS-0075): one after the other, each
     does what is still to be done. Where that is nothing, it changes nothing and, on PostgreSQL, waits for no
     request and keeps none waiting; on SQLite it takes its turn to write, like every transaction. A process
     that ends in the middle leaves no new table without its guard."""
-    for table in _in_turn(engine, _create_what_is_missing):
-        _in_turn(engine, partial(_guard, table=table))
+    for step in _in_turn(engine, _create_what_is_missing):
+        _in_turn(engine, step)
 
 
 def take_turn(session: Session) -> None:
@@ -182,9 +185,9 @@ def take_turn(session: Session) -> None:
 def _in_turn[T](engine: Engine, step: Callable[[Session], T]) -> T:
     """``step`` in a transaction of its own, once it is this process's turn.
 
-    On PostgreSQL a new table locks the tables it refers to against writers, and a new trigger its own. If one
-    is not free within ``_PG_TABLE_WAIT``, everything is let go, so that the others can go on, and tried again
-    later, for as long as it takes."""
+    On PostgreSQL a new table locks the tables it refers to against writers, and a new trigger or index its
+    own. If one is not free within ``_PG_TABLE_WAIT``, everything is let go, so that the others can go on, and
+    tried again later, for as long as it takes."""
     wait = _FIRST_WAIT
     while True:
         try:
@@ -201,10 +204,10 @@ def _in_turn[T](engine: Engine, step: Callable[[Session], T]) -> T:
         wait = min(2 * wait, _LONGEST_WAIT)
 
 
-def _create_what_is_missing(session: Session) -> list[str]:
-    """Everything ``init_db`` does but this: tables that were there without their guard are returned, to be guarded
-    in a transaction each. Holding one table while it waits for the next, a start would keep the very request
-    waiting that has the next."""
+def _create_what_is_missing(session: Session) -> list[Callable[[Session], None]]:
+    """Everything ``init_db`` does but this: where a table was there without its guard or an index, the step that
+    makes it is returned, for a transaction of its own. Holding one table while it waits for the next, a start
+    would keep the very request waiting that has the next."""
     from app import models  # noqa: F401  (registers the tables on Base.metadata)
     from app.identity import backfill_membership_holders  # identity imports this module
 
@@ -224,7 +227,10 @@ def _create_what_is_missing(session: Session) -> list[str]:
         for stmt in _APPEND_ONLY_SQLITE:
             session.execute(text(stmt))
     backfill_membership_holders(session)  # users from before ISS-0035, keys from before ISS-0130
-    return [table for table in unguarded if table in there]
+    steps: list[Callable[[Session], None]] = [partial(_guard, table=t) for t in unguarded if t in there]
+    indexes = inspect(conn)
+    steps += [partial(_index, table=t, name=n) for t, n in _LATER_INDEXES if not indexes.has_index(t, n)]
+    return steps
 
 
 def _guard(session: Session, table: str) -> None:
@@ -235,6 +241,14 @@ def _guard(session: Session, table: str) -> None:
        FOR EACH ROW EXECUTE FUNCTION lodgr_audit_append_only()"""
         )
     )
+
+
+def _index(session: Session, table: str, name: str) -> None:
+    """Make the index, unless another process has made it since. Meanwhile PostgreSQL lets everybody read the
+    table, and whoever writes to it waits: some 3 seconds for a log of a million events (ISS-0133)."""
+    for index in Base.metadata.tables[table].indexes:
+        if index.name == name:
+            index.create(session.connection(), checkfirst=True)
 
 
 def make_session_factory(engine: Engine) -> sessionmaker[Session]:

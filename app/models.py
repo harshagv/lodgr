@@ -318,6 +318,7 @@ class AuditEvent(Base):
     """Hash-chained, append-only (database triggers reject UPDATE and DELETE)."""
 
     __tablename__ = "audit_events"
+    __table_args__ = (Index("ix_audit_events_subject", "tenant_id", "subject"),)  # the events of a return
 
     seq: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     tenant_id: Mapped[str] = mapped_column(String(64), index=True)

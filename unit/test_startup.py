@@ -1,6 +1,7 @@
 """Every process of Lodgr begins with ``init_db``: together with others, beside others at work, on a database that
 has everything, nothing or something in between (ISS-0075). None of them ends another or itself, nothing is
-touched that is as it should be, and no table is left without its guard.
+touched that is as it should be, and no table is left without its guard, or without an index that came after it
+(ISS-0133).
 
 What overlaps is made to: a start stops in the middle until the test lets it go on, or the test holds what a
 request would hold. ``init_db``'s waits between two tries do not last, and what others do meanwhile happens in
@@ -20,7 +21,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from sqlalchemy import Engine, event, text
+from sqlalchemy import Engine, event, insert, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import DatabaseError, OperationalError
 from test_returns_postgres import (  # noqa: F401 - ``pg`` and ``team`` are fixtures
@@ -36,15 +37,21 @@ from test_returns_postgres import (  # noqa: F401 - ``pg`` and ``team`` are fixt
 
 from app import audit, identity
 from app import db as database
-from app.db import _APPEND_ONLY, Base, init_db, make_engine, make_session_factory
+from app.db import _APPEND_ONLY, _LATER_INDEXES, Base, init_db, make_engine, make_session_factory
 from app.identity import MembershipBody, Role
-from app.models import MembershipHolder, Tenant, User
-from app.returns import workflow
+from app.models import AuditEvent, MembershipHolder, Return, Tenant, User
+from app.returns import service, workflow
 from app.seed import seed_demo
 
 DATABASES = ["sqlite", pytest.param("postgres", marks=pytest.mark.postgres)]
 POSTGRES = [pytest.param("postgres", marks=pytest.mark.postgres)]
-LACKING = {"nothing": 0, "the newest table": 1, "the two newest": 2, "everything": len(_APPEND_ONLY)}
+LACKING = {
+    "nothing": 0,
+    "an index": 0,
+    "the newest table": 1,
+    "the two newest": 2,
+    "everything": len(_APPEND_ONLY),
+}
 
 
 @dataclass
@@ -72,6 +79,8 @@ class Database:
             Base.metadata.drop_all(self.engines[0])
             if self.postgres:
                 self.run("DROP FUNCTION lodgr_audit_append_only()")
+        elif lacking == "an index":
+            self.run(*(f"DROP INDEX {name}" for _table, name in _LATER_INDEXES))
         else:
             newest = _APPEND_ONLY[len(_APPEND_ONLY) - LACKING[lacking] :]
             self.run(*(f"DROP TABLE {table}" for table in newest))
@@ -95,7 +104,8 @@ class Database:
             return self.rows("PRAGMA schema_version")
         return self.rows(
             "SELECT oid, xmin::text FROM pg_trigger UNION ALL SELECT oid, xmin::text FROM pg_proc"
-            " WHERE proname = 'lodgr_audit_append_only' ORDER BY 1"
+            " WHERE proname = 'lodgr_audit_append_only' UNION ALL SELECT indexrelid, xmin::text FROM pg_index"
+            " ORDER BY 1"
         )
 
 
@@ -378,6 +388,77 @@ def test_guards_are_put_right_one_table_at_a_time(db: Database, monkeypatch: pyt
         assert start.error() is None
     assert meanwhile.waits == [1]
     assert db.schema() == whole
+
+
+@pytest.mark.parametrize("db", POSTGRES, indirect=True)
+def test_a_start_that_makes_an_index_keeps_no_other_table(
+    db: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A request has written to the log, and the start waits for it, with the new tables in place. What the request
+    wants next is free, and while the index is made others can read the log."""
+    whole = db.schema()
+    db.lose("an index")
+    db.lose("the two newest")
+
+    def then(_waits: int) -> None:
+        missing = {row[0] for row in whole} - {row[0] for row in db.schema()}
+        assert missing == {name for _table, name in _LATER_INDEXES}
+        for table in _APPEND_ONLY:
+            request.execute(text(f"LOCK TABLE {table} IN ROW EXCLUSIVE MODE NOWAIT"))
+        request.commit()
+
+    meanwhile = Meanwhile(monkeypatch, then)
+    with db.process().connect() as request:
+        request.execute(text("LOCK TABLE audit_events IN ROW EXCLUSIVE MODE"))
+        start = Start(db, "CREATE INDEX ix_audit_events_subject").run()
+        assert start.stopped.wait(TIMEOUT)
+        assert request.execute(text("SELECT count(*) FROM audit_events")).scalar() == 0
+    start.go.set()
+    assert start.error() is None
+    assert meanwhile.waits == [1]
+    assert db.schema() == whole
+
+
+@pytest.mark.parametrize("db", DATABASES, indirect=True)
+def test_an_index_is_made_once_though_two_processes_found_it_missing(db: Database) -> None:
+    whole = db.schema()
+    db.lose("an index")
+    processes = [db.process(), db.process()]
+    found = [database._in_turn(engine, database._create_what_is_missing) for engine in processes]
+    for engine, steps in zip(processes, found, strict=True):
+        assert len(steps) == len(_LATER_INDEXES)
+        for step in steps:
+            database._in_turn(engine, step)
+        assert db.schema() == whole
+
+
+@pytest.mark.parametrize("db", DATABASES, indirect=True)
+def test_the_events_of_a_return_are_found_by_the_index(db: Database) -> None:
+    """ISS-0133: however long the firm's log is, an exported return takes no longer to open. The index is one that a
+    start has added."""
+    db.lose("an index")
+    init_db(db.process())
+    said = {"at": "t", "actor": "u", "action": "return.exported", "prev_hash": "x"}
+    rows = [
+        said | {"tenant_id": firm, "subject": f"r{i}", "data": {"export_id": f"e{i}"}, "hash": f"{firm} {i}"}
+        for firm in ("firm-a", "firm-b")
+        for i in range(3000)
+    ]
+    asked: list[tuple[str, Any]] = []
+    with make_session_factory(db.engines[0]).begin() as s:
+        s.execute(insert(AuditEvent), rows)
+        s.execute(text("ANALYZE audit_events"))
+        conn = s.connection()
+        event.listen(
+            conn, "before_cursor_execute", lambda _c, _cur, sql, given, *_: asked.append((sql, given))
+        )
+        assert service._audit_hashes(s, Return(id="r7", tenant_id="firm-a")) == {"e7": "firm-a 7"}
+        ((sql, given),) = asked
+        explain, found_by = "EXPLAIN QUERY PLAN", "ix_audit_events_subject (tenant_id=? AND subject=?)"
+        if db.postgres:
+            explain, found_by = "EXPLAIN", "using ix_audit_events_subject "
+        plan = " ".join(str(row) for row in conn.exec_driver_sql(f"{explain} {sql}", given))
+    assert found_by in plan, plan
 
 
 @pytest.mark.parametrize("stops_at", ["FROM membership_holders", "LOCK TABLE membership_holders"])
