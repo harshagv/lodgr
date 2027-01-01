@@ -24,7 +24,7 @@ related:
 - ISS-0096
 severity: low
 needs_human: false
-claimed_by: null
+claimed_by: fixer-93
 attempts: []
 notes: |
   Found by a reviewer of ISS-0096 (2026-12-31, ANCHOR-6 to 8), reproduced by Team 2 on SQLite and PostgreSQL (2027-01-01). None is new with ISS-0096. Not a duplicate: ISS-0096 is about entries that are gone.
@@ -33,3 +33,5 @@ notes: |
   ROUTE: a fixer. READY, Team 1 need write nothing (what verify answers stays as it is). The ids are NOT YET WRITTEN: the fixer adds them in unit/ (rename freely, then update this list).
   FOR THE FIXER: a name given twice counts as content that does not match its hash; so does an entry that cannot be read or put in canonical form. An entry must never keep a return from opening. For the
   export: compare its record with its event, and say it on the return; which words, and whether the download is refused, is a line for Team 1 if the contract has none.
+
+  CLAIMED (2027-01-01): the first two rows of the table. What the return and the download say of an export that is not what the log says needs a line of Team 1 first.

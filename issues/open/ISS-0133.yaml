@@ -24,7 +24,7 @@ related:
 - ISS-0096
 severity: low
 needs_human: false
-claimed_by: null
+claimed_by: fixer-93
 attempts: []
 notes: |
   Found by fixer-79 (2027-01-01), measured again by Team 2 (2027-01-01). Not a duplicate: ISS-0096 ended the memory that verify took; the time is as it was.
@@ -35,3 +35,5 @@ notes: |
   - The index: (tenant_id, subject). init_db() (app/db.py) makes tables and guards that are missing, no index on a table that is there, so a database that exists needs a step of its own. On PostgreSQL
     making an index keeps writers waiting, and every task and request writes to this table: measure it on a long log.
   - verify: cheapest is that the worker checks at fixed times and the route gives the last result with its time. That changes what the route answers, so Team 1 rules it first. Until then the first part alone.
+
+  CLAIMED (2027-01-01): the first part, the index. The time of verify waits for Team 1.

@@ -14,7 +14,7 @@ related:
 - ISS-0097
 severity: low
 needs_human: false
-claimed_by: null
+claimed_by: fixer-93
 attempts: []
 notes: |
   Found by fixer-88 (2027-01-01) with ISS-0097, tried again by the orchestrator. SEVERITY low: no pack with such a date gets in, as the check fails; who wrote it has to look for it.
