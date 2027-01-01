@@ -6,7 +6,8 @@ task is only looked at where nothing was taken over: whether it may carry identi
 tests/canaries/test_document_pii.py.
 
 Sources: CLAUDE.md "Data protection", "Model guardrails" and "Canary tests"; agents/team1.md. Golden: in-gstr1-2026-09 with notes.
-Contract: tests/scenarios/in/test_gstr1_draft_in.py item 7 (what a number may be). The identifiers are
+Contract: tests/scenarios/in/test_gstr1_draft_in.py item 7 (what a number may be). One kind passes, by the user's decision of 2027-01-02:
+twelve digits that begin with the year of the document, as invoice numbers do, and about one in 8,000 Aadhaar numbers. The identifiers are
 made up and have valid check digits; the same are in tests/canaries/test_returns_pii.py.
 """
 

@@ -134,8 +134,18 @@ register does not show where a line belongs, the tables it may belong to have no
 
    *A number of its own* has 1 to 16 characters: letters A to Z in any case, digits, ``-`` and ``/``, at least one of them a letter or a
    digit. It has no PAN, Aadhaar number or bank account number in it, as app/masking.py finds them (a nine-digit number is not refused
-   because it could be an Australian tax file number). And no other line of the month has the same type and number, but another customer,
-   another date, another place, or is Zero Rated where this one is not; what is unclear or not asked is not compared.
+   because it could be an Australian tax file number), but for twelve digits with the year, below. And no other line of the month has the
+   same type and number, but another customer, another date, another place, or is Zero Rated where this one is not; what is unclear or not
+   asked is not compared.
+
+   *Twelve digits with the year* (point 2 of the user's decision; what it means exactly is Team 1's). One number in ten of twelve digits
+   has the check digit of an Aadhaar number. A firm with thirty invoices a month that are numbered 202609010001 and so on would have a
+   Table 4A in one month of 24, and it cannot number them again once they are sent. So a number is its own, whatever its check digit, if it
+   is twelve digits and nothing else, and the first four are the calendar year of its own date: the Document Date of the line, for a note
+   too, not the date of the invoice that the note is for. The price: about one in 8,000 Aadhaar numbers begins with the year, and is taken
+   over if somebody uses it as a number. Whatever else has an Aadhaar number in it stays refused: twelve digits that begin with another
+   year (also those of a firm that puts 2026 before its numbers until March 2027, from January on); 2026-0901-0007; 20260901-0007;
+   INV/202609010007.
 
    An entry is ``line.<what>:<document_id>:<lines>``, one for each of these and register, with the numbers of the lines in the file (the
    header is 1), rising, with commas between them. No cell is ever quoted, neither there nor in a summary, a note or a log.
@@ -195,6 +205,7 @@ its tax is 0.00 (it is named, item 7); tobacco taxed on its retail price, and ot
 
 from __future__ import annotations
 
+import json
 from itertools import permutations
 from typing import Any
 
@@ -225,6 +236,7 @@ from tests.gstr1_support import (
 )
 from tests.m3_support import (
     figures,
+    finish,
     flagged_fields,
     lineage_name,
     request_draft,
@@ -901,6 +913,56 @@ def test_the_number_of_a_document(harness: Harness) -> None:
     )
     assert got.ret["missing"] == []
     assert sorted(r["document_number"] for r in got.table("4A")) == sorted([*fine, "N/1"])
+
+
+def test_twelve_digits_that_begin_with_the_year(harness: Harness) -> None:
+    """Item 7. Each of these numbers but one has the check digit of an Aadhaar number, by Verhoeff's method. 202609010007 is the number of
+    an invoice of September 2026, in the return and in the exported file as the register has it. With any other year, in groups or with
+    something before it, it is refused. In January 2027 the year is 2027, for a credit note too, whatever its invoice's number was.
+
+    Source: the user's decision of 2027-01-02, point 2; CGST Rules, rule 46(b)."""
+    filers, number = Filers(harness), "202609010007"
+    got = filers.lines(
+        sale(FIRM, number, "100.00", half="9.00"),
+        sale("", "202612310011", "50.00", supply="Zero Rated"),  # the year is right, and no more is asked
+        sale(FIRM, "202609050005", "10.00", half="0.90", kind="Credit Note"),
+        sale(FIRM, "202509010007", "1.00", half="0.09"),  # no Aadhaar number ends like this
+    )
+    assert got.ret["missing"] == []
+    assert [(r["table"], r["document_number"]) for r in got.rows] == [
+        ("4A", "202509010007"),
+        ("4A", number),
+        ("6A", "202612310011"),
+        ("9B", "202609050005"),
+    ]
+    exported, _ = finish(harness, got.firm, got.return_id)
+    assert [r["document_number"] for r in json.loads(exported)["rows"]][1] == number
+
+    refused = (
+        "202509010006",
+        "202709010008",
+        "234567890124",
+        "2026-0901-0007",
+        "20260901-0007",
+        "INV/202609010007",
+        "A/C-202609010007",
+    )
+    cases: dict[str, tuple[list[str], dict[str, str], list[str]]] = {
+        text: ([sale(FIRM, text, "100.00", half="9.00")], {"document_number": "2"}, ["4A"])
+        for text in refused
+    }
+    assert misread(filers, cases) == {}
+
+    day = {"day": "05-01-2027"}
+    january = register(
+        sale(FIRM, "202701050008", "100.00", half="9.00", **day),
+        sale(FIRM, "202601050007", "100.00", half="9.00", **day),
+        sale(FIRM, "202701050012", "10.00", half="0.90", kind="Credit Note", **day),
+        sale(FIRM, "202612310007", "10.00", half="0.90", kind="Credit Note", **day),
+    )
+    firm = filers.client({REGISTER: january})
+    got = filers.drafted(firm, {}, period=("2027-01-01", "2027-01-31"))
+    assert got.named() == faults(document_number="3,5")
 
 
 def test_notes_that_stay_open(harness: Harness) -> None:
