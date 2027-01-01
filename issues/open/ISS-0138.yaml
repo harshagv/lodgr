@@ -3,7 +3,14 @@ title: 'GSTR-3B for a quarter (QRMP): Table 4(A)(5) asks for a GSTR-2B of each o
 kind: bug
 milestone: M3
 failing_tests:
-- tests/scenarios/in/test_gstr3b_draft_in.py::test_a_quarterly_return_takes_the_quarterly_gstr2b
+- tests/scenarios/in/test_quarterly_gstr2b_in.py::test_a_quarters_return_rests_on_the_one_gstr2b_that_the_portal_makes
+- tests/scenarios/in/test_quarterly_gstr2b_in.py::test_it_is_enough_for_a_quarter_of_a_client_that_files_by_the_quarter_and_for_nothing_else
+- tests/scenarios/in/test_quarterly_gstr2b_in.py::test_a_gstr2b_with_next_to_nothing_of_the_first_two_months_gives_no_figure
+- tests/scenarios/in/test_quarterly_gstr2b_in.py::test_a_gstr2b_of_a_first_month_shows_that_the_client_files_by_the_month
+- tests/scenarios/in/test_quarterly_gstr2b_in.py::test_credit_that_the_quarter_has_is_not_named_as_missing_in_the_next_one
+- tests/scenarios/in/test_quarterly_gstr2b_in.py::test_a_gstr2b_of_a_first_month_that_comes_after_the_draft_is_listed
+- tests/scenarios/in/test_quarterly_gstr2b_in.py::test_the_files_of_a_quarters_return_have_its_dates
+- tests/scenarios/test_results_of_older_logic.py::test_a_ruled_change_of_a_figure_raises_the_number[one-gstr2b-for-the-quarter]
 expected: |
   A firm whose client files GSTR-3B by the quarter (QRMP; packs/in/gst/gstr3b_qrmp_22.yaml and _24.yaml) gets Table 4(A)(5) from what the portal gives it.
 actual: |
@@ -16,15 +23,32 @@ suspected_root_cause: |
 related:
 - ISS-0013
 - ISS-0116
+- ISS-0126
+- ISS-0129
+- ISS-0137
+- ISS-0143
+- ISS-0149
 severity: medium
-needs_human: false
+needs_human: true
 claimed_by: null
 attempts: []
 notes: |
   Found by Team 2 (2027-01-01). Not a duplicate.
   SEVERITY medium: no figure is wrong, but clients under QRMP, all of them small firms, get no Table 4 without typing it in, and each such figure is flagged.
 
-  NOT VERIFIED, and the first thing to do: since the invoice management system of October 2024 the portal is said to make GSTR-2B for a QRMP client once a quarter and none for its first two months. This run
-  makes no request to the outside, so no source is given here. How the file then names its period has to be looked up as well.
-  ROUTE: Team 1 looks up the source (GSTN's advisories on the invoice management system) and rules what a quarterly statement is; if the portal does make one for each month, this issue is closed as wrong.
-  Then a fixer, after ISS-0116. Which month an invoice belongs to is ISS-0116's question.
+  TEAM 1 HAS WRITTEN A PROPOSAL (2027-01-02), AND NOBODY HAS DECIDED IT: tests/scenarios/in/test_quarterly_gstr2b_in.py, six rules. needs_human is true until the user has answered. In short: where the client's profile has
+  gst_scheme qrmp and the period is a quarter, the GSTR-2B of its last month is enough, unless there is one of the first two months as well, or it has fewer than half as many documents of those two months as the books. The return
+  has a note with both numbers. Without a figure the match, the draft's task and the red flag on the table say why.
+  THE SOURCE: GSTN's FAQs on the invoice management system, question 27 (https://tutorial.gst.gov.in/userguide/returns/FAQ_IMS_Dashboard.htm): none for the first two months, and for the quarter one that covers all three.
+  NOT FOUND: what that file calls its period. The rules take it to be the last month, 092026. BEFORE THIS IS BUILT somebody has to look into one real file of a quarter. Three things: its data.rtnprd; whether invoices of the first
+  month are in it; and the day on which their suppliers filed (supfildt). If the period is something else, Team 1 writes rule 1 again; until then such a file gives no figure, as now. If the day is one in August, the file itself shows
+  that it is the quarter's, and Team 1 can make rule 2 stricter than a count.
+  ITS LIMIT: if the profile is wrong and the client files by the month, the count finds that only while fewer than half of the purchases of the first two months are from suppliers who report by the quarter themselves. Otherwise the
+  figure is too low, with the note and the list of the match as the signs.
+
+  FOR A FIXER, once it is decided:
+  - after ISS-0137, whose number for gstr2b_itc is 6. This one has 7, and with 7 the case of ISS-0137's number passes whether that is built or not.
+  - app/reconcile/gstr2b_itc.py _gstr2b_rows(), match_period() and register_findings(); app/returns/gstr3b.py MATCH_NOTES and, for the draft's task, itc_match(); app/returns/red_flags.py _LEFT_EMPTY ("no GSTR-2B for the period").
+  - The first four cases and the number need nothing else. The fifth needs ISS-0149 as well, the sixth ISS-0143 and the seventh ISS-0126.
+  CHECKED: on f1684b8 all eight fail as they should. A trial build passes the five and changes no other result of the suite but that number of ISS-0137. On trees with ISS-0149, 0143 and 0126 it passes the other three, one on each.
+  64 of 66 wrong builds are caught. The other two change no figure, and the credit they leave out of one note is named in another month's.
