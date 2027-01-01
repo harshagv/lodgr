@@ -62,13 +62,16 @@ class SalesLine(Numbered):
     number: str  # trimmed; empty when there is none
     customer: str  # the Customer GSTIN column, trimmed and in capitals: a GSTIN, "URP", nothing, any text
     place_of_supply: str  # trimmed
+    own_gstin: str | None = None  # the client's, in capitals, if one is on record
     total_off: bool = field(default=False, compare=False)  # whether its Total is not the sum of its amounts
 
     @cached_property
     def registered_customer(self) -> bool:
-        """Whether ``customer`` is a GSTIN, and not what a program puts there for none ("URP", ``NOTREGISTERED00``, fifteen
-        zeros): its check character is right, and its State code is not 00."""
-        return self.customer.isascii() and gstin_is_valid(self.customer)
+        """Whether ``customer`` is the GSTIN of a customer, and not what stands there for none ("URP", ``NOTREGISTERED00``,
+        fifteen zeros): its check character is right, and its State code is not 00. The client's own is none either (ISS-0123):
+        nobody is their own customer, but whoever has to fill the column for a sale to a consumer may well write it."""
+        text = self.customer
+        return text != self.own_gstin and text.isascii() and gstin_is_valid(text)
 
     def lineage(self) -> Lineage:
         return document_ref(self.document_id, self.locator)
@@ -81,8 +84,8 @@ def _member(value: str, allowed: frozenset[str], column: str, where: str) -> str
     return text
 
 
-def read_sales_register(raw: bytes, document_id: str) -> list[SalesLine]:
-    """Every line of a sales register CSV, with ``line:<n>`` locators."""
+def read_sales_register(raw: bytes, document_id: str, own_gstin: str | None = None) -> list[SalesLine]:
+    """Every line of a sales register CSV, with ``line:<n>`` locators. ``own_gstin``: the client's, in capitals."""
     check_size(raw)
     try:
         reader = csv.reader(io.StringIO(raw.decode("utf-8-sig"), newline=""), strict=True)
@@ -116,6 +119,7 @@ def read_sales_register(raw: bytes, document_id: str) -> list[SalesLine]:
                     number=number.strip(),
                     customer=in_capitals(gstin.strip()),
                     place_of_supply=place.strip(),
+                    own_gstin=own_gstin,
                 )
             )
     except (UnicodeDecodeError, csv.Error):

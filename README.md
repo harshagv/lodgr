@@ -480,9 +480,14 @@ supply type and amounts. Every two registers must fit in one of the first three 
 | can have the same sales, or different ones that only look alike or come to the same total; also one register and several others together | `unknown` | `perhaps_one_sale` |
 
 - **What proves that two files are one register.** A numbered document in common that names a customer's GSTIN; or
-  documents in common whose lines, added up by day, come to six or more different totals. Two shops can both have a bill
-  1 or a line "CASH" for the same amount, so a few bills to consumers prove nothing. A GSTIN is one with the right check
-  character: "URP", fifteen zeros or "NOTREGISTERED00" in that column is none.
+  documents in common whose lines, added up by day, come to enough different totals. Two shops can both have a bill 1, a line
+  "CASH" for the same amount, or the same bill every week, so a few bills to consumers prove nothing.
+  - **A customer's GSTIN** is one with the right check character: "URP", fifteen zeros or "NOTREGISTERED00" in that column is
+    none. Nor is the client's own, the one on its record in Lodgr: nobody is their own customer, though it may stand beside
+    sales to consumers. Another registration of the same firm is a customer like any other.
+  - **Enough** is six if all these days are in one month. If not, it is one more than there are weeks, a week that has begun
+    counted as one, in the period of the return or from the first of these days to the last, whichever is longer: 15 in a
+    return for July to September.
 - **When the numbers differ, but the sales may be the same,** nothing is added up. Any one of these is enough:
   - Two numbers differ only in leading zeros or spaces (0041 and 41).
   - But for the numbers, a line for a registered customer is on both registers, or half or more of the lines of the
@@ -497,8 +502,9 @@ supply type and amounts. Every two registers must fit in one of the first three 
   "The same" allows for rounding: 5.00, or more for a long register. Shops that are really separate can come to the same by
   chance, above all with subscriptions or rents at a few fixed prices, or with a register for each day. They need one
   register with all their sales.
-- **The same file uploaded twice** counts once, but if it has only a few bills to consumers, Lodgr cannot tell a second
-  upload from a second shop, and the table is empty.
+- **The same file uploaded twice** counts once if it proves one register in this way, with all its lines, those of other
+  months too, or with those of the period alone. If not, because it has only a few bills to consumers, or one a week for three
+  months, Lodgr cannot tell a second upload from a second shop, and the table is empty.
 - **Within one register nothing is merged:** all its lines count, also two that are alike.
 - **The order of the uploads decides nothing.** A shorter file can be an old export, or a new one after a cancellation.
 - **If a register is withdrawn after the draft,** the return is flagged when it rests on that register: a line of it was
@@ -525,11 +531,12 @@ it again first, and then withdraw the old one. Then draft the return again. See 
 if it is only one: compare that with what the client sent. A register that is missing altogether is not noticed. Two kinds of
 upload are not counted there and not mentioned: a register without a line dated in the month, and the same file as another
 one, if it counts once. The return does not say that a register came after the draft: draft again. Two shops whose bills to
-consumers are alike in every line, with six different day totals or more, count as one; so do two registers alike in every
+consumers are alike in every line, on enough days to prove one register, count as one; so do two registers alike in every
 line, if one invoice number to a registered customer on them stands for two supplies (rule 46(b) does not allow that). A
 register whose documents were all cancelled or issued again since is added to the newer one. A practising CA still has to
 confirm these rules. GSTR-3B drafts from before this was added (December 2026) are flagged (see "Results of an older
-computation"): two different registers left their Table 3.1 empty.
+computation"): two different registers left their Table 3.1 empty. So are those from before January 2027: the client's own GSTIN
+was a customer's then and six days were always enough, so two shops could count as one.
 
 Some sales count twice, and nothing says so:
 

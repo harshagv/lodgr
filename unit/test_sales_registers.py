@@ -12,7 +12,7 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import replace
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from itertools import chain, combinations, permutations, product
 from typing import Any
@@ -119,13 +119,19 @@ def row(gstin: str = A, number: str = "S1", place: str = "29") -> str:
         (row(), row(gstin=B), False),
         (row(), row(gstin=""), False),
         (row(gstin=""), row(gstin="URP"), False),
+        (row(gstin=B), row(gstin=B.lower()), True),
+        (row(gstin=B), row(gstin=""), False),
+        (row(gstin=B), row(gstin="URP"), False),
     ],
 )
 def test_two_registers_say_the_same_of_a_document(one: str, other: str, same: bool) -> None:
-    """``S9`` proves that the two are one register; the first line is the one in question."""
-    found = of(*(read_sales_register((HEADER + x + row(number="S9")).encode(), "r") for x in (one, other)))
-    assert (found.concerned == ()) is same
-    assert [lines[0].compared_number for lines in found.differing] == ([] if same else ["S1"])
+    """``S9`` proves that the two are one register; the first line is the one in question. It is compared word for word, also
+    if B is the client's own GSTIN, which is no customer's (ISS-0123)."""
+    for own in (None, B):
+        files = ((HEADER + x + row(number="S9")).encode() for x in (one, other))
+        found = of(*(read_sales_register(raw, "r", own) for raw in files))
+        assert (found.concerned == ()) is same
+        assert [lines[0].compared_number for lines in found.differing] == ([] if same else ["S1"])
 
 
 def test_what_only_the_comparison_reads_never_makes_a_register_unreadable() -> None:
@@ -153,6 +159,10 @@ SIX = [bill("", f"{100 * day}.00", day) for day in range(1, 7)]
         ([sale("a", customer="CASH CUSTOMER 1")], False),  # as long as a GSTIN
         ([sale("a", customer="NOTREGISTERED00")], False),
         ([sale("a", customer="0" * 15)], False),
+        ([sale("a", own_gstin=B)], True),
+        ([sale("a", own_gstin=A)], False),  # the client's own, which names no customer
+        ([sale("a", own_gstin=A), sale("b", customer=B, own_gstin=A)], True),
+        ([replace(x, customer=A, own_gstin=A) for x in SIX], True),
         (SIX, True),
         (SIX[:5], False),
         ([*SIX[:5], bill("x", "500.00", 20)], False),  # six days, but the total of the last is there already
@@ -174,12 +184,79 @@ SIX = [bill("", f"{100 * day}.00", day) for day in range(1, 7)]
     ],
 )
 def test_what_proves_one_register(lines: list[SalesLine], proved: bool) -> None:
-    assert prove_one_register(lines) is proved
+    assert prove_one_register(lines, SEPTEMBER) is proved
     if lines:
         found = of(lines, lines)
         assert (found.concerned == ()) is proved
         both = [f"{x.number}@r{i}:{n}" for i in (0, 1) for n, x in enumerate(lines, start=2)]
         assert at(found.doubtful) == ([] if proved else both)
+
+
+def on_days(days: Iterable[date]) -> list[SalesLine]:
+    """A bill on each of these days, each for another amount."""
+    return [bill("", f"{n}00.00", date=day) for n, day in enumerate(days, start=1)]
+
+
+@pytest.mark.parametrize(
+    ("first", "last", "period", "enough"),
+    [
+        # All in one month: six, whatever the period is, and also if it is not the month of the return.
+        (date(2026, 9, 1), date(2026, 9, 30), SEPTEMBER, 6),
+        (date(2026, 7, 1), date(2026, 7, 31), QUARTER, 6),
+        (date(2025, 12, 3), date(2025, 12, 31), SEPTEMBER, 6),
+        # In more than one: the period, here of 92 days, of 90 and of 91, however few days the lines are from ...
+        (date(2026, 7, 1), date(2026, 9, 30), QUARTER, 15),
+        (date(2026, 7, 25), date(2026, 8, 10), QUARTER, 15),
+        (date(2026, 1, 1), date(2026, 3, 31), (date(2026, 1, 1), date(2026, 3, 31)), 14),
+        (date(2026, 4, 1), date(2026, 6, 30), (date(2026, 4, 1), date(2026, 6, 30)), 14),
+        # ... or the time from the first day to the last, both counted, if that is longer.
+        (date(2026, 7, 1), date(2026, 9, 30), SEPTEMBER, 15),
+        (date(2026, 8, 31), date(2026, 9, 10), SEPTEMBER, 6),
+        (date(2026, 8, 27), date(2026, 9, 30), SEPTEMBER, 6),  # 35 days are five weeks,
+        (date(2026, 8, 26), date(2026, 9, 30), SEPTEMBER, 7),  # and with the 36th the sixth begins
+        (date(2026, 7, 1), date(2026, 10, 6), QUARTER, 15),  # 98 days
+        (date(2026, 7, 1), date(2026, 10, 7), QUARTER, 16),
+        (date(2025, 9, 15), date(2026, 9, 15), SEPTEMBER, 54),  # of one name, but not one month
+        # Six at least: a February has four weeks.
+        (date(2026, 1, 28), date(2026, 2, 5), (date(2026, 2, 1), date(2026, 2, 28)), 6),
+    ],
+)
+def test_how_many_days_prove_one_register(
+    first: date, last: date, period: tuple[date, date], enough: int
+) -> None:
+    """The first and the last day, and as many of those between as it takes."""
+    days = [last, *(first + timedelta(n) for n in range(enough - 1))]
+    lines = on_days(days)
+    assert prove_one_register(lines, period) and prove_one_register(lines[::-1], period)
+    assert not prove_one_register(lines[:-1], period)
+    # It is the totals that have to differ, and not the days; and none counts for more by being from another month.
+    assert not prove_one_register([*lines[:-1], replace(lines[0], date=days[-1])], period)
+
+
+@pytest.mark.parametrize("period", [SEPTEMBER, QUARTER], ids=["month", "quarter"])
+def test_what_comes_once_a_week_never_proves_one_register(period: tuple[date, date]) -> None:
+    """From any day on, for up to half a year. But with one more bill on another day it does, unless the time is shorter than
+    the period: that is the least that could be asked."""
+    for start in range(40):
+        first = period[0] + timedelta(start - 20)
+        for weeks in range(1, 27):
+            days = [first + timedelta(7 * n) for n in range(weeks)]
+            assert not prove_one_register(on_days(days), period), days
+            if days[-1] - first >= period[1] - period[0]:
+                assert prove_one_register(on_days([*days, first + timedelta(1)]), period), days
+
+
+def test_the_days_in_common_are_those_that_have_to_be_enough() -> None:
+    """Two registers of a quarter, with other lines too. What they have in common is from July alone, so six days prove that they
+    are one; with a bill of August in common as well, seven do not. What is not in common never makes it more."""
+    july = on_days(date(2026, 7, n) for n in range(1, 7))
+    numbered = [replace(x, number=f"J{n}") for n, x in enumerate(july)]
+    august, september = bill("X", "9.00", date=date(2026, 8, 3)), bill("Y", "8.00", date=date(2026, 9, 4))
+    found = of(numbered, [*numbered, august], [august, september], period=QUARTER)
+    assert reasons(found) == (["X@r1:8", "X@r2:2"], [], [])
+    found = of([*numbered, august], [*numbered, august], period=QUARTER)
+    assert found.concerned == (0, 1) and len(found.doubtful) == 14
+    assert of(numbered, numbered, period=QUARTER).concerned == ()
 
 
 def test_only_the_documents_in_common_that_are_said_the_same_prove_it() -> None:

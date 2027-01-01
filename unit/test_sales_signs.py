@@ -13,14 +13,16 @@ from operator import attrgetter
 from typing import Any
 
 import pytest
-from test_sales_registers import FAR, QUARTER, SEPTEMBER, A, B, bill, of, sale
+from test_sales_registers import FAR, HEADER, QUARTER, SEPTEMBER, A, B, bill, of, row, sale
 
 from app.identifiers import gstin_check_char
 from app.reconcile.gstr2b_documents import Amounts
-from app.returns.sales_register import SalesLine
+from app.returns.sales_register import SalesLine, read_sales_register
 
 C, D = "33ZZZCS3003C1ZH", "29ZZZCM2002B1ZH"
 NO_GSTIN = ("", "URP", "NOTREGISTERED00", "0" * 15)
+# A line that names no customer: one of these, or the client's own GSTIN (ISS-0123).
+NOBODY = [*({"customer": text} for text in NO_GSTIN), {"customer": D, "own_gstin": D}]
 FIVE = ("taxable_value", "igst", "cgst", "sgst", "cess")
 
 
@@ -99,6 +101,19 @@ def signs(*registers: Sequence[SalesLine], period: tuple[date, date] = SEPTEMBER
 )
 def test_only_a_real_gstin_is_a_customers(customer: str, real: bool) -> None:
     assert sale("1", customer=customer).registered_customer is real
+    assert sale("1", customer=customer, own_gstin=D).registered_customer is real
+
+
+def test_the_clients_own_gstin_is_no_customers() -> None:
+    """ISS-0123. In capitals or not on the register, which keeps it as it is. Another registration of the same firm, in another
+    State or in the same one, is a customer, and so is everybody if the client has none on record."""
+    others = [f"{text}{gstin_check_char(text)}" for text in (f"27{A[2:14]}", f"{A[:12]}2Z", f"{A[:12]}AZ")]
+    for own in (A, None):
+        for text in (A, A.lower(), f" {A} ", *others):
+            raw = f"{HEADER}{row(text)}".encode()
+            (line,) = read_sales_register(raw, "r", own)
+            assert line.customer == text.strip().upper()
+            assert line.registered_customer is not (own == line.customer), (own, text)
 
 
 # -- a: numbers that a spreadsheet makes of one --------------------------------------------------------
@@ -153,8 +168,8 @@ def test_a_sale_to_a_registered_customer_on_both_under_two_numbers() -> None:
     for change in changes:
         assert signs([*FAR, sale("a")], [*more, sale("b", **change)]) == [], change
     # Two shops with one bill alike on one day: nothing, whatever stands for no GSTIN.
-    for none in NO_GSTIN:
-        assert signs([*FAR, sale("a", customer=none)], [*more, sale("b", customer=none)]) == [], none
+    for none in NOBODY:
+        assert signs([*FAR, sale("a", **none)], [*more, sale("b", **none)]) == [], none
 
 
 def test_half_of_the_lines_of_the_shorter_register_on_the_other() -> None:
@@ -165,8 +180,9 @@ def test_half_of_the_lines_of_the_shorter_register_on_the_other() -> None:
     assert signs(mine, [*copy, *own[:3]]) == half
     assert signs(mine, [*copy, *own]) == []  # three of seven
     # What two programs write in two ways does not count.
-    filled = [replace(x, customer="URP", place_of_supply="29-Karnataka") for x in copy]
-    assert signs(mine, [*filled, *own[:3]]) == half
+    for none in NOBODY:
+        filled = [replace(x, place_of_supply="29-Karnataka", **none) for x in copy]
+        assert signs(mine, [*filled, *own[:3]]) == half, none
     exempt = [replace(x, supply_type="Exempted") for x in mine]
     nil = [replace(x, supply_type="Nil Rated") for x in copy]
     assert signs(exempt, [*nil, *own[:3]]) == half
@@ -208,9 +224,9 @@ def test_two_registers_come_to_the_same_five_amounts() -> None:
 def test_the_sales_to_consumers_are_compared_by_themselves() -> None:
     books = into(2, TILL, "b", 4)
     assert signs([sale("a"), *TILL], books) == numbers(TILL, books)
-    for none in NO_GSTIN:  # on the one side or on the other
-        assert signs([sale("a"), *(replace(x, customer=none) for x in TILL)], books) == numbers(TILL, books)
-        assert signs([sale("a"), *TILL], [replace(x, customer=none) for x in books]) == numbers(TILL, books)
+    for none in NOBODY:  # on the one side or on the other
+        assert signs([sale("a"), *(replace(x, **none) for x in TILL)], books) == numbers(TILL, books), none
+        assert signs([sale("a"), *TILL], [replace(x, **none) for x in books]) == numbers(TILL, books), none
     # Of each supply type by itself.
     assert signs([bill("e", "50.00", 2, supply_type="Exempted"), *TILL], books) == numbers(TILL, books)
 
@@ -443,6 +459,9 @@ def test_two_branches_with_the_same_total_have_other_customers() -> None:
     other = [sale(f"x{n}", f"{n}00.00", 4 - n, D) for n in (1, 2, 3)]
     alike = [sale(f"o{n}", f"{n}00.00", day, who) for n, day, who in ((1, 3, A), (2, 1, B), (3, 2, C))]
     assert signs(fees, other, alike) == numbers(fees, alike)
+    # If that one customer is the client itself, it is none: only one side names customers.
+    own = [replace(x, own_gstin=D) for x in other]
+    assert signs(fees, own) == numbers(fees, own)
 
 
 def test_a_customer_has_what_all_lines_come_to() -> None:
@@ -527,7 +546,9 @@ def test_the_cash_line_of_a_till_beside_other_sales() -> None:
     alike = bill("alike", "997.00", 4, amounts=amounts("997.00", "0", "90.00", "90.00", "0"))
     assert signs(till, [alike, *line, *BESIDE]) == numbers(TILL, line)
     assert signs([sale("a"), *TILL[:3]], [*booked(TILL[:3], 3), *BESIDE]) == []  # of three bills
-    assert signs(till, [*(replace(x, customer=B) for x in line), *BESIDE]) == []  # an invoice to a firm
+    assert signs(till, [*(replace(x, customer=D) for x in line), *BESIDE]) == []  # an invoice to a firm
+    for none in NOBODY:
+        assert signs(till, [*(replace(x, **none) for x in line), *BESIDE]) == numbers(TILL, line), none
 
 
 def test_the_supply_type_of_a_line_that_is_a_total() -> None:

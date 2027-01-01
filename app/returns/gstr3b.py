@@ -42,7 +42,7 @@ from functools import cached_property
 from typing import Any
 
 from app.masking import mask_text
-from app.reconcile.gstr2b_documents import TAX_HEADS, TaxDocument, UnreadableDocument
+from app.reconcile.gstr2b_documents import TAX_HEADS, TaxDocument, UnreadableDocument, own_gstin
 from app.reconcile.gstr2b_itc import (
     BY_HAND,
     WITHDRAWING,
@@ -355,6 +355,7 @@ class Sources:
         unreadable, whatever its period, or when those with lines in the period do not fit together. A file uploaded
         again is not read again, unless two shops could have the same one."""
         r = self._request
+        period, own = (r.period_start, r.period_end), own_gstin(r.client.registration_id)
         registers: list[list[SalesLine]] = []
         unread = self.unread[TABLE_3_1]
         seen: set[str] = set()  # files that were read
@@ -363,7 +364,7 @@ class Sources:
             if doc.doc_type != "sales_register" or doc.sha256 in settled:
                 continue
             try:
-                lines = read_sales_register(document_bytes(r.data, doc), doc.id)
+                lines = read_sales_register(document_bytes(r.data, doc), doc.id, own)
             except UnreadableDocument as why:
                 unread.append(Unread("sales_register", doc.id, str(why)))
                 continue
@@ -373,14 +374,14 @@ class Sources:
             in_period = [line for line in lines if r.period_start <= line.date <= r.period_end]
             if in_period:
                 registers.append(in_period)
-            if not in_period or prove_one_register(lines):
+            if not in_period or prove_one_register(lines, period):
                 settled.add(doc.sha256)
         if unread:
             first = unread[0].document_id
             return Gap((f"document:{first}",), (first,))
         if not registers:
             return Gap(("document.sales_register",))
-        found = combine(registers, (r.period_start, r.period_end))
+        found = combine(registers, period)
         findings = sales_register_findings(found)
         told = Told(findings, sales_registers_remark(found))
         if found.concerned:

@@ -11,7 +11,7 @@ import dataclasses
 import hashlib
 import json
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -671,15 +671,67 @@ def test_a_row_without_a_mapping_keeps_what_there_is_to_say_of_the_registers(set
 
 
 def test_the_same_file_twice_is_one_register_unless_two_shops_could_have_it(settings: Settings) -> None:
-    """The whole file decides, whatever its dates: a line of August names a registered customer."""
+    """The whole file decides, whatever its dates: a line of August names a registered customer, but not the client itself."""
     shop = bills("1", "2", gstin="")
     august = bills("9")[0].replace("-09-2026", "-08-2026")
-    for rows, one in ((shop, False), ([*shop, august], True), (bills("1"), True)):
+    own = august.replace(A, "29ZZZFN4321K1ZH")
+    for rows, one in ((shop, False), ([*shop, august], True), ([*shop, own], False), (bills("1"), True)):
         docs = [register("s", *rows), register("s2", *rows), *ALL[1:]]
         result, _ = draft(settings, docs)
         assert result.missing == (() if one else ("document:s", "document:s2")), rows
         assert result.notes == () and result.documents == (("g", "p", "s") if one else ("g", "p", "s", "s2"))
         assert [f["finding"] for f in result.register_findings] == ([] if one else ["perhaps_one_sale"])
+
+
+def dated(tag: str, *days: date, gstin: str = "") -> list[str]:
+    """One line for each of these days, each for 100.00 more than the one before."""
+    return [
+        f"{gstin},Cash,Invoice,{tag}{n},{day:%d-%m-%Y},29,Taxable,{n}00.00,0.00,{9 * n}.00,{9 * n}.00,0.00,{118 * n}.00"
+        for n, day in enumerate(days, start=1)
+    ]
+
+
+def test_all_days_of_a_file_that_was_uploaded_twice_have_to_be_enough(settings: Settings) -> None:
+    """ISS-0123. The return is for September, and the file has a bill of every Wednesday: four of August and five of September,
+    nine in 57 days, which takes ten; or the last of August and those five, six in 36 days, which takes seven. In one month
+    six are enough. Each time it is the bill of a Thursday that makes the file one that was uploaded twice."""
+    wednesdays = [date(2026, 8, 5) + timedelta(7 * n) for n in range(9)]
+    for days, one in (
+        (wednesdays, False),
+        ([*wednesdays, date(2026, 8, 6)], True),
+        ([*wednesdays[:7], wednesdays[8], date(2026, 8, 6)], False),  # nine again, not all of them Wednesdays
+        (wednesdays[3:], False),
+        ([*wednesdays[3:], date(2026, 8, 27)], True),
+        (wednesdays[4:], False),
+        ([*wednesdays[4:], date(2026, 9, 3)], True),
+    ):
+        rows = dated("W", *days)
+        result, figs = draft(settings, [register("s", *rows), register("s2", *rows), *ALL[1:]])
+        assert result.missing == (() if one else ("document:s", "document:s2")), days
+        taxable = sum(100 * n for n, day in enumerate(days, start=1) if day.month == 9)
+        assert figs["3.1(a).taxable_value"].amount == (f"{taxable}.00" if one else None), days
+
+
+@pytest.mark.parametrize("on_record", ["29ZZZFN4321K1ZH", " 29zzzfn4321k1zh ", None, "29ZZZFN4322L1ZE"])
+def test_the_clients_own_gstin_is_that_on_its_record(settings: Settings, on_record: str | None) -> None:
+    """ISS-0123. Two shops, 600.00 and 1,000.00, which both sold for 100.00 on the 5th and write the client's GSTIN beside every
+    sale. If the client has another one on record, or none, it is a customer's, who has the same twice: no figure."""
+    for written in ("29ZZZFN4321K1ZH", "29zzzfn4321k1zh"):
+        shops = [
+            register(tag, *dated(tag, *(date(2026, 9, day) for day in days), gstin=written))
+            for tag, days in (("s", (5, 6, 7)), ("t", (5, 8, 9, 10)))
+        ]
+        result, figs = draft(settings, [*shops, *ALL[1:]], gstin=on_record)
+        if on_record in ("29ZZZFN4321K1ZH", " 29zzzfn4321k1zh "):
+            assert amounts(figs, "3.1(a)") == ["1600.00", "0.00", "144.00", "144.00", "0.00"]
+            assert result.register_findings == ()
+        else:
+            assert amounts(figs, "3.1(a)") == [None] * 5
+            (finding,) = result.register_findings
+            assert (finding["finding"], [x["locator"] for x in finding["lineage"]]) == (
+                "perhaps_one_sale",
+                ["line:2", "line:2"],
+            )
 
 
 def test_a_file_is_read_once_if_it_can_count_only_once(settings: Settings) -> None:

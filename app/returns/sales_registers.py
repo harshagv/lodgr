@@ -23,10 +23,11 @@ from __future__ import annotations
 
 import re
 from collections import defaultdict
-from collections.abc import Hashable, Iterable, Sequence, Set
+from collections.abc import Collection, Hashable, Iterable, Sequence, Set
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
+from math import ceil
 from typing import Any, Literal
 
 from app.reconcile.gstr2b_documents import MAX_DOCUMENT_NUMBER, REGISTER_TYPES
@@ -52,15 +53,26 @@ def _says(line: SalesLine) -> Hashable:
     return (line.document_type, line.date, line.customer, place, line.supply_type, line.amounts)
 
 
-def prove_one_register(lines: Iterable[SalesLine]) -> bool:
+def _enough_days(days: Collection[date], period: Period) -> int:
+    """How many different totals of these days prove one register (4b): more than there can be of any one weekday in the time
+    that they are from, and DAY_TOTALS at least. That is one month, if they are all in it. Otherwise it is the ``period`` of the
+    return or, if that is longer, the time from the first of them to the last; a week that has begun counts as one."""
+    first, last = min(days), max(days)
+    if (first.year, first.month) == (last.year, last.month):
+        return DAY_TOTALS
+    time = max(last - first, period[1] - period[0]).days + 1
+    return max(DAY_TOTALS, ceil(time / 7) + 1)
+
+
+def prove_one_register(lines: Iterable[SalesLine], period: Period) -> bool:
     """Whether two registers that both have these lines are one (4): a numbered document names a registered customer, or
-    the lines come to enough different totals by day."""
+    the lines come to enough different totals by day. ``period`` is that of the return; the lines may have other dates."""
     by_day: dict[date, Decimal] = defaultdict(Decimal)
     for line in lines:
         if line.compared_number and line.registered_customer:
             return True
         by_day[line.date] += line.amounts.taxable_value
-    return len(set(by_day.values())) >= DAY_TOTALS
+    return bool(by_day) and len(set(by_day.values())) >= _enough_days(by_day, period)
 
 
 class _Register:
@@ -100,14 +112,14 @@ class _Misfit:
 
 
 def _compare(
-    one: _Register, other: _Register, lacking: tuple[Iterable[Document], Iterable[Document]]
+    one: _Register, other: _Register, lacking: tuple[Iterable[Document], Iterable[Document]], period: Period
 ) -> _Misfit:
     """Whether two registers with a document in common fit, as the same or as a part and the whole (5). ``lacking``: the
     documents of each for which they do not (:meth:`Fit.lacking`)."""
     common = one.documents.keys() & other.documents.keys()
     same = [document for document in common if one.said[document] == other.said[document]]
     differing = common.difference(same)
-    if not prove_one_register(one.lines[place] for place in one.places(same)):
+    if not prove_one_register((one.lines[place] for place in one.places(same)), period):
         return _Misfit(differing, doubtful=(one.places(same), other.places(same)))
     return _Misfit(differing, lacking=(one.places(lacking[0]), other.places(lacking[1])))
 
@@ -151,7 +163,7 @@ def combine(registers: Sequence[Sequence[SalesLine]], period: Period) -> Combine
     concerned.update(i for i, _ in doubtful)
     for i, j in fit.pairs():
         only_i, only_j = map(fit.documents, fit.lacking(i, j))
-        if misfit := _compare(held[i], held[j], (only_i, only_j)):
+        if misfit := _compare(held[i], held[j], (only_i, only_j), period):
             concerned |= {i, j}
             differing |= misfit.differing
             for found, places in ((lacking, misfit.lacking), (doubtful, misfit.doubtful)):
