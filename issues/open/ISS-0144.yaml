@@ -34,6 +34,26 @@ notes: |
 
   ALSO DECIDED BY THE USER on 2027-01-01, as one of ten open points ("Yes, accept all"): a BAS gets the flag as well (rule 1b).
 
-  BUILT by fixer-81 (2027-01-01), for GSTR-3B and BAS, in app/returns/red_flags.py (the words for each reason), gstr3b.py and bas.py.
+  FIXER-81 (2027-01-01, branch fix/ISS-0114-files-not-in-the-return, the commit after that of ISS-0142): the flag, by the contract as it stands, for GSTR-3B and BAS. REVISIONS went up with ISS-0114, once for all three.
+  - THE WORDS of every reason are one table, _LEFT_EMPTY in app/returns/red_flags.py, by how an entry of missing begins. Whoever adds an entry to missing adds its words there; until then the flag says "something else is
+    missing". Nothing of an entry is quoted, as it can hold a GSTIN or a text from Xero.
+  - WHERE IT STANDS: _flags() in app/returns/gstr3b.py for a table, _draft() in app/returns/bas.py for a BAS.
+  - THE LINES come with the match: PeriodMatch.lines and MatchUnknown.lines in app/reconcile/gstr2b_itc.py. Of a credit note it is the line in GSTR-2B and every register row with its number, type and supplier, also of
+    another month of the financial year: "not in the books" and "booked in August" are two different things for whoever looks.
+  - README: "Red flags of a draft", its table and "What to do when something else left a table or a BAS empty"; and where it says that amounts are entered by hand, for credit notes, documents that await a ruling and the BAS.
+
+  CHECKED (scripts not committed):
+  - Through the API as in ISS-0142: 610 of the 878 drafts have this flag, with the reasons that missing names in the build without the change, how many credit notes they are, and the lines.
+  - WHAT AN APPROVER NAMES, step by step on a return with all four flags on two figures: 2 figures; 3 once a figure without a flag is entered by hand, and still 3 once the two flagged ones are as well; 2 again when one of
+    these is left; when all are cleared, the version that was drafted. With every amount entered 24, each once: the approval is refused if none is named, if one of the two is not, and if one is named twice. None after the
+    files were put right and the return was drafted again. A unit test has the same steps, with other files.
+  - The longest message that can come up has 395 characters, where 400 are allowed: every ruling at once, and 99,999 credit notes. A unit test has each combination, as a longer one would fail the draft.
+  - 20 wrong builds, each caught by a unit test.
+  SUITES: as in ISS-0142.
+
+  WHAT IS LEFT:
+  - FOR ISS-0038: when credit and debit notes count in Table 3.1, the line "mapping.sales_register:" of _LEFT_EMPTY goes, or gets other words.
+  - Of a document that awaits a ruling only the register rows of the month are cited, as not_matched of a run has them, not those of other months.
+  - The flag does not go when the reason does: a GSTIN that was put on record, or a new register, shows only in the next draft. The contract says so, and so does the message.
   CHECKED BY THE ORCHESTRATOR: 332 random drafts through the API on the build before and after, with registers and statements that are missing, of another month, damaged or that await a ruling, credit notes that are not matched,
   clients without a GSTIN, months without rules: 427 flags, each with every reason that missing has for the table and no other, on the first figure that is unknown, and none where missing has none. Nothing but the flag differs.

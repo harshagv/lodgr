@@ -72,7 +72,7 @@ notes: |
     Lodgr does not know, which is a flag to acknowledge now, so theirs is one that it knows.
 
   CHECKED (scripts not committed):
-  - Through the API, with and without the change, 270 random stories of uploads, withdrawals, drafts, entries by hand, sign-offs and exports: 4,783 steps, 5,168 returns shown, 1,004 drafts.
+  - Through the API, with and without the change, 270 random stories of uploads, withdrawals, drafts, entries by hand, sign-offs and exports: 4,783 steps, 5,168 returns shown, 764 drafts.
     Every amount, status, outcome, missing, note and finding is the same; the flags are where an oracle written from the contracts alone has them (315 drafts with document_not_read, 81 with
     documents_do_not_fit, 36 with both). 18 approvals that did not name a new flag were refused.
   - Eight returns drafted, approved and exported by the code before: opened, dry run and downloaded as before, content and export the same byte for byte. They are results of an older computation, so

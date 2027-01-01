@@ -38,6 +38,37 @@ notes: |
 
   ALSO DECIDED BY THE USER on 2027-01-01, as one of ten open points ("Yes, accept all"): a Total may be up to 1.00 off (rule 1a).
 
-  BUILT by fixer-81 (2027-01-01): app/reconcile/register_totals.py is the one rule for both registers, applied while they are read; the flag is raised in app/returns/gstr3b.py, one for each table.
+  FIXER-81 (2027-01-01, branch fix/ISS-0114-files-not-in-the-return, the commit after that of ISS-0114): the flag, by the contract as it stands. REVISIONS went up with ISS-0114, once for all three.
+  - WHETHER A TOTAL IS OFF is one rule for both registers, app/reconcile/register_totals.py. The two readers show it each line while they read the file, and mark those that are off: total_off of SalesLine and
+    TaxDocument. The mark is not compared, so registers are still compared without their Totals.
+  - WHICH LINES A RETURN TELLS OF, and on which figure: app/returns/gstr3b.py, Sources._look_at_totals() and _flags(), which is the one place for the flags of a table.
+  - NO FILE IS READ A SECOND TIME for it. A draft reads the purchase registers once, before the match, and gives them to it (read_books() in app/reconcile/gstr2b_itc.py); a match on its own does the same.
+  - README: "Red flags of a draft", its table and "What to do about a Total that is not the sum".
+
+  CHECKED (scripts not committed):
+  - The two golden registers broken off at every byte. Of 93 cuts of the sales register that leave a register with a wrong figure 73 are shown, and of 63 of the purchase register 49: the numbers of the contract. A unit
+    test counts them.
+  - Made-up registers as accounting programs write them, none of which is flagged: the Total of each line, exact, rounded to a rupee or rounded down; the Total of the invoice on each of its lines, exact, rounded or
+    without decimals, or only on its first or its last line; no Totals at all. Each of these also as a spreadsheet saves it, in quotation marks, and with a minus on a credit note's Total. They are unit tests.
+  - 197,509 random registers against a second version of the rule, written from the contract alone: no difference.
+  - Through the API, with and without the change, 323 random stories of uploads, withdrawals, drafts, entries by hand, sign-offs and exports: 878 drafts, 229 of them with this flag, 6,342 returns shown. Every amount,
+    status, outcome, missing, note and finding is the same, and the flags of ISS-0114, 0142 and 0144 are where an oracle has them. 24 approvals that did not name one of them were refused. 84 matches on their own
+    say the same to the last word.
+  - A REGISTER OF 20 MiB (about 170,000 lines), processor time: to read it 1.1 to 1.2 s, before 1.0 s; 1.3 s if every line has the Total of its invoice, and 1.6 s if every Total is off. A whole draft
+    with such a sales register takes 6.6 to 7.2 s, before 6.5 to 7.9 s; with such a purchase register 3.1 to 3.3 s, before 2.6 to 2.9 s. If every Total is off 8.9 and 4.1 s, as the flag cites each line.
+  - 29 wrong builds, each caught: 28 by a unit test, one by acceptance cases.
+  SUITES, with ISS-0144: unit 4,154 passed, and the 224 for PostgreSQL. Acceptance 1,347 passed and 10 failed, on SQLite and on PostgreSQL; before the three issues 1,323 and 34. The 10 are of
+  ISS-0038 (2) and ISS-0143 (8). Nothing fails that passed.
+
+  WHAT IS LEFT:
+  - What no file shows, as the contract says: a cut at the end of a line, and a small one in a file without decimals. README says to compare the number of lines with the books.
+  - A register can be whole and have the flag by rule 1c: if its program writes the Total of an invoice only on its first line, and the one invoice with a second line stands at the very end, its one empty Total looks like a
+    cut. A unit test has this, as the contract says it.
+  - By rule 1d a Total in brackets, (11800.00), or with a plus is no number, so it is flagged. Brackets are how some programs write the minus of a credit note. No case has one.
+  - A register without a line of the month, of which only the last line is told of, is not compared with the right one that is uploaded beside it. So that month's return has the flag until the old one is withdrawn, and only
+    README says so; the return of the month that the line is of says more.
+  - In a month without a rule in effect the registers are read now, for their Totals. So one that cannot be read is in the flag document_not_read there too.
+  - A match on its own now reads every purchase register before it decides, as a draft does since ISS-0114. So if one cannot be read and the stored file of a later one is gone, the run fails and is tried again; before, it
+    was unknown for the first. Tried out.
   CHECKED BY THE ORCHESTRATOR with their own version of rule 1, written from the contract: 221,879 random registers (1.2 million lines, a third of them cut short, Totals in nine ways of writing), the same lines every time. Then
   261 drafts through the API on the build before and after: the flag names the lines of rule 2 and no others, and nothing but the flag differs.
