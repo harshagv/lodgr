@@ -318,7 +318,8 @@ Interfaces (defined by Team 1 for M3; Team 3 builds them)
      held now or earlier, with them: 409 until the return is reopened and somebody else has
      approved it (ISS-0151, USER DECISION of 2027-01-01). Never a
      submission: no portal call, no outbound request. ``GET
-     /api/returns/{id}/exports/{export_id}/content`` -> 200 the file (attachment).
+     /api/returns/{id}/exports/{export_id}/content`` -> 200 the file (attachment); 409 if the audit log does not vouch for it
+     (ISS-0132, rule 7 of tests/canaries/test_audit_anchor.py: proposed, for the user to decide).
 
 8. Export file. JSON (``format: json``): the canonical JSON bytes (as for the version hash) of
    ``{"lodgr_export": "return/1", "return_id", "version", "form", "jurisdiction",

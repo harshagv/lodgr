@@ -12,6 +12,7 @@ failing_tests:
 - unit/test_anchors.py::test_a_return_opens_whatever_an_event_of_it_says_on_postgres
 - tests/canaries/test_audit_anchor.py::test_a_return_says_which_export_is_not_what_the_log_says
 - tests/canaries/test_audit_anchor.py::test_a_return_names_an_export_whose_record_is_gone
+- tests/canaries/test_audit_anchor.py::test_a_file_that_the_log_does_not_vouch_for_is_not_given_out
 expected: |
   Whoever changes what the log holds, or what it vouches for, is seen by GET /api/audit/verify or on the return: ok false, never ok true and never 500.
 actual: |
@@ -50,11 +51,12 @@ notes: |
   FIXER-93's report (2027-01-02): verify takes 10 to 25 % less time than before. 15 wrong builds, each caught. test_a_long_log_is_read_in_parts and its PostgreSQL twin measure memory now, as no ORM objects are made any more.
   For rows 3 and 4 its draft of the words is with Team 1, with two changes by the orchestrator: an export that the log does not know is not served either, as every export since the first one has its event.
 
-  TEAM 1 (2027-01-02), rows 3 and 4: the rules are 5 and 6 of tests/canaries/test_audit_anchor.py; the last two ids above are their cases, in place of the one in unit/ that was not written.
+  TEAM 1 (2027-01-02), rows 3 and 4: the rules are 5 to 7 of tests/canaries/test_audit_anchor.py; the last three ids above are their cases, in place of the one in unit/ that was not written.
   - Each export record has matches_log. It is true only if version, approval, dry run, format, hash and exporter are what the event of the export says, and the hash is that of the file as it is
     stored. It is false also if the log has no event of the export that can be read.
   - exports_missing of a return has the exports that the log has an event of and whose record is gone, oldest first.
   - If there are several events of one export, the oldest counts: another one can be added at the end, where it fits into the chain and no anchor shows it.
-  - The download stays as it is until the user has decided whether it is refused for such an export. Team 1 proposes that it is.
+  - The download: PROPOSED, for the user to decide (rule 7). The file of an export whose matches_log is false is refused with 409 and with what to do; every other one is given as before.
+    unit/test_returns_workflow.py::test_a_tampered_export_is_never_served expects 500 today, the fixer changes it. 13 wrong builds of a trial, each caught.
   FOR THE FIXER (route): _audit_hashes() takes the last event, without an order; it has to be the oldest. README.md, "The audit log", needs a line on both keys. 21 wrong builds of a trial, each
   caught.

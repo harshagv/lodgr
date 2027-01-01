@@ -46,6 +46,12 @@ The rule:
    record, oldest first, ``{"export_id", "version", "format", "sha256", "audit_hash"}`` as the event says; ``[]`` if there is none. With the hash a firm can tell which
    of the files that it kept it was. An event that does not say these as Lodgr writes them is not listed: ``verify`` shows that it was changed.
    The return opens whatever an event says.
+7. **The download of such an export is refused** (ISS-0132; proposed by Team 1 on 2027-01-02, for the user to decide). ``GET .../exports/{export_id}/content`` gives the
+   file only if ``matches_log`` is true. What rule 5 shows stands on the return, and not in the file that somebody takes to the portal.
+   Otherwise it is **409**, whatever does not match and also if the log has no event of the export, and never 500. The answer says that the audit log does not vouch
+   for this file; not to upload it; to export the return again, which needs a valid approval of the current version as always; and
+   that ``GET /api/audit/verify`` checks the log. Nothing of the file stands in it. Every other export is given as before, also while
+   the log does not verify.
 
 NOT COVERED by 2 and 3: how long ``verify`` takes. That is about 7 microseconds for each event of any firm (measured on 2027-01-02). So where several
 firms share one Lodgr, a partner or manager who measures it often learns how many events all others have together, to about a hundred,
@@ -64,6 +70,7 @@ import json
 from collections.abc import Iterator, Sequence
 from typing import Any
 
+import httpx
 from sqlalchemy import TextClause, create_engine, text
 
 from tests.acceptance_support import Harness, read_only_connection, without_tables_since_iss_0096
@@ -335,6 +342,31 @@ def test_a_return_says_which_export_is_not_what_the_log_says(harness: Harness) -
             assert (found["ok"], found["anchor_found"]) == (True, True)
         seen.append(what)
     assert len(seen) == 10
+
+
+def test_a_file_that_the_log_does_not_vouch_for_is_not_given_out(harness: Harness) -> None:
+    """Golden: in-gstr3b-2026-09, exported with one approval and, after it was reopened, with another. Source: ISS-0132; rule 7. The first
+    export or its event is changed in the database, each time in another way. Its file is refused each time, with what to do. The second one
+    is given byte for byte, also when the event of the first is gone and the log does not verify."""
+    firm, return_id = india_draft(harness)
+    exports = _exported_twice(harness, firm, return_id)
+
+    def downloads() -> list[httpx.Response]:
+        return [export_content(harness, firm.viewer, return_id, e["export_id"]) for e in exports]
+
+    given = downloads()
+    assert [d.status_code for d in given] == [200, 200]
+    assert [hashlib.sha256(d.content).hexdigest() for d in given] == [e["sha256"] for e in exports]
+    for what, _ in _changed_in_the_database(harness, firm, *exports):
+        refused, sound = downloads()
+        assert (sound.status_code, sound.content) == (200, given[1].content), what
+        assert refused.status_code == 409, what
+        said = refused.json()["detail"]
+        for word in ("audit log", "upload", "export", "approv", "/api/audit/verify"):
+            assert word in said.lower(), (what, word, said)
+        assert "submitted_to_portal" not in refused.text, what
+        assert "content-disposition" not in refused.headers, what
+    assert _verify(harness, firm.partner)["ok"] is False
 
 
 def test_a_return_names_an_export_whose_record_is_gone(harness: Harness) -> None:
