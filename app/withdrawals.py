@@ -42,7 +42,8 @@ for the draft, and close a circle.
 
 - those it names: a ``document_id`` anywhere in its data (lineage, findings), or ``document:<id>`` in
   ``missing`` (:func:`named_documents`). Of a return's content only the sources of its figures count
-  (:func:`sources_of`): a red flag can cite a file just because nothing of it is in the return (ISS-0114);
+  (:func:`sources_of`): a red flag can cite a file just because nothing of it is in the return (ISS-0114).
+  For the same reason the list of files that a reconciliation did not read does not count (``UNREAD``, ISS-0121);
 - those it took without a line to cite, such as a GSTR-2B with no document in it. Only the run knows
   these, so it says so (``AgentResult.documents_used``); when an agent says nothing, every document it
   read counts.
@@ -94,6 +95,7 @@ from app.returns.content import Figure
 
 WITHDRAWING_ROLES = SIGNING_ROLES  # partner and manager (user decision, 2026-12-23)
 _MISSING_DOCUMENT = "document:"  # ``missing`` names an unusable document as ``document:<id>``
+UNREAD = "unread_documents"  # where a reconciliation lists the files it did not read (app.reconcile.unread)
 
 
 # -- the withdrawal -------------------------------------------------------------------------------
@@ -173,8 +175,8 @@ def utc_text(value: datetime) -> str:
 
 
 def named_documents(data: Any, missing: Iterable[str] = ()) -> set[str]:
-    """The ids of the documents a result names: every ``document_id`` in ``data``, however deep, and
-    every ``document:<id>`` in ``missing``."""
+    """The ids of the documents a result names: every ``document_id`` in ``data``, however deep, but for
+    those listed as ``UNREAD``, and every ``document:<id>`` in ``missing``."""
     found = {m.removeprefix(_MISSING_DOCUMENT) for m in missing if m.startswith(_MISSING_DOCUMENT)}
     todo = [data]
     while todo:
@@ -183,7 +185,7 @@ def named_documents(data: Any, missing: Iterable[str] = ()) -> set[str]:
             named = value.get("document_id")
             if isinstance(named, str):
                 found.add(named)
-            todo += value.values()
+            todo += (inner for key, inner in value.items() if key != UNREAD)
         elif isinstance(value, list | tuple):
             todo += value
     return found

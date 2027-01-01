@@ -219,8 +219,9 @@ POST /api/clients/{client_id}/documents/{document_id}/withdraw   {"reason": "...
   twice, withdraw both uploads.
 - **Earlier results are flagged, never changed:** each task, return and export record lists in
   `withdrawn_documents` the documents it used that have been withdrawn since. Redraft a flagged return; the
-  new version is flagged only if it still uses one. A file that only a red flag names was not used (see
-  "Red flags of a draft").
+  new version is flagged only if it still uses one. A file that is only named because it was not read, by a red
+  flag of a return or in the `unread_documents` of a reconciliation, was not used (see "Red flags of a draft" and
+  "Files that a reconciliation did not read").
 - **A flagged return goes no further:** nobody can send it for review, approve it, export it or export it
   again (`409`, with the ids of the documents and what to do). Upload the right file if there is one, then
   redraft. A return in review has to be reopened first; one that was approved or exported has to be
@@ -256,6 +257,29 @@ upgrade all of them are flagged.
   flagged export has already been filed, redraft the return and make a dry run: its report compares the new
   figures with the ones last exported. If they differ, correct the filing through the portal; Lodgr cannot.
 - **A changed rule pack does not set the flag.** Redraft a return yourself if a rule it uses has changed.
+
+**Files that a reconciliation did not read.** A reconciliation can be `ok` and still be wrong because one of the
+client's files was not read: payments that are in it look as if nobody had booked them, or the closing balance is not
+the bank's. So each run of kind `bank`, `gstr2b_itc` or `ledger_vs_feed` that is `ok` or `unknown` lists these files in
+`data.unread_documents`, each with its `document_id`, and its summary says how many there are. `[]` says that there was
+none.
+
+- **What is listed:** every file of the client that Lodgr does not recognise (`doc_type` `unknown`) or had not looked at
+  yet, whatever it is about and whatever the period, because Lodgr cannot tell what is in it. And every file that the run
+  needs and that Lodgr recognises but cannot read: all of them, also where `missing` names only the first.
+- **What is not:** a file that Lodgr recognises and this kind of run does not need, such as a purchase register beside a
+  bank reconciliation; an old upload, if Lodgr recognises the same file on another one; and the Tally exports of a `bank`
+  run that stopped before it read them.
+- **What to do:** open each file (`GET /api/clients/{client_id}/documents/{document_id}/content`), and do so before you
+  book anything that the run calls missing. If it belongs here, upload it in a form that Lodgr reads. Then have a partner
+  or manager withdraw the one that cannot be read (see "Withdrawing a document"), and ask for the reconciliation again. If
+  Lodgr had only not looked at the file yet, just ask again.
+- **What it costs:** a letter or a scanned bill is listed in every reconciliation of the client, of each kind and period,
+  until somebody withdraws it. Withdrawing it flags no earlier result, as none used it.
+- **It is information only.** No figure, no category and not whether a run is `ok` depends on it, and nobody has to
+  acknowledge it.
+- **Results from before this was added (January 2027)** have no such list, so they do not say whether a file was left
+  out. Ask for the reconciliation again to find out.
 
 **Xero bank reconciliation (Australia).** `reconcile.requested` with kind `ledger_vs_feed` reads these
 facts from the client's profile (`PUT /api/clients/{client_id}/profile`, body `{"profile": {...}}`,
@@ -301,9 +325,9 @@ The Tally export is the XML file with the vouchers of the period, as it comes ou
 - **It holds at least one voucher.** Without one (a list of ledgers, or a time without entries) it is not recognised. Nor
   is one in which Tally says that the request failed (its header has a `STATUS` other than 1), as it may be only a part.
 - **How to see that a file was not recognised.** In the list of the client's documents
-  (`GET /api/clients/{client_id}/documents`) its `doc_type` is `unknown`. Nothing in it counts, and a run that has another
-  export does not say so. So look at the list after an upload. A run without any export asks the Tally connector, or is
-  `unknown` and reports `document.ledger_export` if there is no `tally_company`.
+  (`GET /api/clients/{client_id}/documents`) its `doc_type` is `unknown`. Nothing in it counts, and every run says so (see
+  "Files that a reconciliation did not read"). A run without any export asks the Tally connector, or is `unknown` and
+  reports `document.ledger_export` if there is no `tally_company`.
 - **Exports uploaded before this was added (January 2027)** were not recognised with such a character in them. They stay
   `unknown`: upload the same file again, and then ask for the reconciliation again. The old upload does no harm and need
   not be withdrawn. One that was read then although its `STATUS` is not 1 makes a run `unknown` now, which names it: a
@@ -400,8 +424,8 @@ its columns:
   computation").
 - **How to see that a file was not recognised.** In the list of the client's documents
   (`GET /api/clients/{client_id}/documents`) its `doc_type` is `unknown`. Nothing in it counts. A return that is drafted then
-  has a red flag for it, also if there is another register for the month (see "Red flags of a draft"); a
-  `gstr2b_itc` run that has another one does not say so. So look at the list after an upload.
+  has a red flag for it, also if there is another register for the month (see "Red flags of a draft"), and a `gstr2b_itc`
+  run lists it (see "Files that a reconciliation did not read").
 - **Registers uploaded before this was added (January 2027)** were recognised only with their columns written and ordered as
   above. One that was not stays `unknown`: upload the same file again, and then draft the return again. The old upload then
   does no harm and need not be withdrawn.
@@ -664,7 +688,8 @@ that something may not be in it, or what Lodgr had no figure for. The flag chang
   document".
 - **If several registers or GSTR-2Bs cannot be read,** the flag names all of them, and `missing` the first for each table.
 - **Not flagged:** a file that Lodgr recognises and this return does not need, such as a bank statement; and an old upload, if
-  Lodgr recognises the same file on another one. A reconciliation does not have these flags.
+  Lodgr recognises the same file on another one. A reconciliation has no red flags; it lists the files that were not read
+  (see "Files that a reconciliation did not read").
 - **Drafts from before this was added (January 2027)** have none of these flags, GSTR-3B and BAS alike. Lodgr stops them until
   they are redrafted (see "Results of an older computation").
 

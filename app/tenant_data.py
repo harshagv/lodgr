@@ -12,6 +12,7 @@ document (ISS-0062) is left out there too, so to an agent it is as if it had nev
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -20,6 +21,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.documents import DocumentStore
 from app.models import Client, ClientProfile, Document, DocumentWithdrawal
+from app.task_types import NOT_RECOGNISED
 
 
 @dataclass(frozen=True)
@@ -45,6 +47,14 @@ class DocumentInfo:
     sha256: str
     source: str
     doc_type: str | None
+
+
+def files_not_read(uploads: Sequence[DocumentInfo], unread: Iterable[str]) -> tuple[str, ...]:
+    """The client's files that Lodgr could not read, as a return flags them (app.returns.drafting) and a reconciliation lists
+    them (app.reconcile.unread): those of ``uploads``, the list that the run works from, that Intake does not know, unless it
+    knows another one with the same bytes, and ``unread``, those that it knows and the run could not read."""
+    known = {doc.sha256 for doc in uploads if doc.doc_type not in NOT_RECOGNISED}
+    return (*(doc.id for doc in uploads if doc.sha256 not in known), *unread)
 
 
 class TenantReader:
@@ -130,7 +140,8 @@ class TenantReader:
 
     def hold_documents(self, client_id: str) -> list[DocumentInfo]:
         """:meth:`documents` for ``client_id``, and the same list whenever this run asks for them again: what is
-        uploaded, classified or withdrawn from now on is not for it (a draft of a return, ISS-0143)."""
+        uploaded, classified or withdrawn from now on is not for it (a draft of a return, ISS-0143; a reconciliation,
+        ISS-0121)."""
         self._held[client_id] = self.documents(client_id)
         return self.documents(client_id)
 

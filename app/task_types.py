@@ -77,6 +77,8 @@ DocType = Literal[
     "sales_register",
     "unknown",
 ]
+# ``doc_type`` of a file that Intake has not looked at yet, or knows no format for: nobody can tell what is in it.
+NOT_RECOGNISED: tuple[DocType | None, ...] = (None, "unknown")
 
 
 class DocumentClassified(Payload):

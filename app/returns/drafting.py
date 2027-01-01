@@ -29,10 +29,9 @@ from typing import Any
 from app.returns import bas, gstr3b
 from app.returns.computation import Compute, DraftRequest, FormDraft
 from app.returns.content import CURRENCY, Note, ReturnContent, period_text
-from app.returns.later_documents import NOT_RECOGNISED
 from app.returns.red_flags import document_not_read
 from app.schemas import Outcome
-from app.tenant_data import DocumentInfo
+from app.tenant_data import DocumentInfo, files_not_read
 
 __all__ = ["COMPUTATIONS", "Compute", "Draft", "DraftRequest", "FormDraft", "IncompleteDraft", "draft"]
 
@@ -60,13 +59,6 @@ class IncompleteDraft(ValueError):
     """A computation returned an unknown figure without saying what is missing."""
 
 
-def _not_read(uploads: Sequence[DocumentInfo], unread: tuple[str, ...]) -> tuple[str, ...]:
-    """The client's files that Lodgr could not read: those of ``uploads``, the list that the draft works from, that
-    Intake does not know, unless it knows another one with the same bytes, and ``unread``."""
-    known = {doc.sha256 for doc in uploads if doc.doc_type not in NOT_RECOGNISED}
-    return (*(doc.id for doc in uploads if doc.sha256 not in known), *unread)
-
-
 def _told_of(uploads: Sequence[DocumentInfo], flagged: Collection[str]) -> tuple[str, ...]:
     """The files of ``uploads`` that the draft read, flagged, or knows to be of no use to it. That is every one but a copy,
     which Intake has not looked at yet, of a file that it has: the draft did not read it and no red flag names it, so the
@@ -79,7 +71,7 @@ def draft(request: DraftRequest, compute: Compute) -> Draft:
     uploads = request.data.hold_documents(request.client.id)  # before the first of them is read
     result = compute(request)
     figures = result.figures
-    not_read = _not_read(uploads, result.unread)
+    not_read = files_not_read(uploads, result.unread)
     if not_read:
         figures = (figures[0].flagged(document_not_read(not_read)), *figures[1:])
     content = ReturnContent(

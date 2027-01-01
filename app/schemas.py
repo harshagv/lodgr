@@ -32,6 +32,8 @@ class Outcome(StrEnum):
 # When what is in a document is dated: the first and the last day of each month that it has something of, as ISO dates.
 Dates = tuple[tuple[str, str], ...]
 
+LONGEST_SUMMARY = 4000  # characters of a result's summary; one with more fails its task
+
 
 class EmittedTask(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -47,7 +49,7 @@ class AgentResult(BaseModel):
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
 
     outcome: Outcome
-    summary: str = Field(min_length=1, max_length=4000)
+    summary: str = Field(min_length=1, max_length=LONGEST_SUMMARY)
     data: dict[str, Any] = Field(default_factory=dict)
     missing: list[str] = Field(default_factory=list)
     emits: list[EmittedTask] = Field(default_factory=list)

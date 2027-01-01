@@ -1,4 +1,5 @@
-"""Reconcile agent: dispatches each reconciliation kind to its module in app/reconcile/."""
+"""Reconcile agent: dispatches each reconciliation kind to its module in app/reconcile/, and adds to what that gives the
+client's files that were not read (app.reconcile.unread)."""
 
 from app.agents.base import Access, Agent, AgentContext, AgentInfo
 from app.schemas import AgentResult, Outcome
@@ -20,9 +21,12 @@ class ReconcileAgent(Agent):
 
     def handle(self, ctx: AgentContext, payload: Payload) -> AgentResult:
         if isinstance(payload, ReconcileRequested):
-            from app.reconcile import HANDLERS  # imported here: the kind modules import app.agents
+            # Imported here: the kind modules import app.agents.
+            from app.reconcile import HANDLERS
+            from app.reconcile.unread import with_unread
 
-            return HANDLERS[payload.kind](ctx, payload)
+            uploads = ctx.data.hold_documents(payload.client_id)  # before the run reads the first of them
+            return with_unread(ctx, payload, uploads, HANDLERS[payload.kind](ctx, payload))
         if isinstance(payload, DocumentClassified):
             # tests/m2_support.py item 5: accepted; reconciliation runs on reconcile.requested, which
             # reads the client's classified documents itself.
