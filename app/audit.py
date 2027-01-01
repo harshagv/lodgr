@@ -22,11 +22,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import func, select, text
+from sqlalchemy import ColumnElement, LargeBinary, Select, Text, case, cast, func, select, text
 from sqlalchemy.orm import Session
 
 from app.db import is_postgres
@@ -34,6 +35,7 @@ from app.masking import mask_data
 from app.models import AuditEvent
 
 GENESIS = "0" * 64
+_COLUMNS = ("tenant_id", "at", "actor", "action", "subject", "data", "prev_hash", "hash")  # all but ``seq``
 _PG_LOCK_KEY = 7_316_001  # arbitrary, fixed: serialises appends to the chain
 
 
@@ -90,6 +92,48 @@ def append(
     return event
 
 
+def entries(session: Session) -> Select[*tuple[Any, ...]]:
+    """The log as it is stored, for :func:`read_entry`: of each entry its number, then ``_COLUMNS`` as text.
+
+    Somebody with access to the database can write anything into an entry (ISS-0132), so the database is not
+    asked what ``data`` says: PostgreSQL ends the query at half of a character, and of two values under one
+    name it takes the last, SQLite the first. SQLite also keeps anything in any column, and text that is not
+    UTF-8 would end the query too. So its text comes as bytes, and NULL for what is no text."""
+    columns = [getattr(AuditEvent, name) for name in _COLUMNS]
+    texts: list[ColumnElement[Any]]
+    if is_postgres(session):
+        texts = [cast(c, Text) for c in columns]
+    else:
+        texts = [case((func.typeof(c) == "text", cast(c, LargeBinary))) for c in columns]
+    return select(AuditEvent.seq, *texts)
+
+
+def _no_name_twice(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    said = dict(pairs)
+    if len(said) < len(pairs):
+        raise ValueError("a name is given twice")
+    return said
+
+
+def read_entry(stored: Sequence[str | bytes | None]) -> dict[str, Any] | None:
+    """An entry of :func:`entries` (without its number) by column, and ``data`` as what it says.
+
+    None if nobody can say what that is. Lodgr wrote no such entry: one that is no text or no JSON, that has
+    a number of more digits or lists in more lists than can be read, or that gives a name twice. Python would
+    take the last of the two values, but whoever reads the table sees both."""
+    if None in stored:
+        return None
+    try:
+        entry: dict[str, Any] = {
+            name: value.decode() if isinstance(value, bytes) else value
+            for name, value in zip(_COLUMNS, stored, strict=True)
+        }
+        entry["data"] = json.loads(entry["data"], object_pairs_hook=_no_name_twice)
+    except (ValueError, RecursionError):
+        return None
+    return entry
+
+
 @dataclass(frozen=True)
 class ChainReport:
     ok: bool
@@ -100,26 +144,28 @@ class ChainReport:
 
 
 def verify(session: Session) -> ChainReport:
-    """Read the whole log, oldest first and a part at a time, so that a long one does not fill the memory."""
+    """Read the whole log, oldest first and a part at a time, so that a long one does not fill the memory.
+
+    An entry that cannot be read, or that has no canonical form, is content that does not match its hash
+    (ISS-0132). A database that fails says nothing about the log: that error is raised."""
     prev = GENESIS
     count = 0
-    log = select(AuditEvent).order_by(AuditEvent.seq).execution_options(yield_per=1000)
-    for ev in session.scalars(log):
+    log = entries(session).order_by(AuditEvent.seq).execution_options(yield_per=1000)
+    for seq, *stored in session.execute(log):
         count += 1
-        if ev.prev_hash != prev:
-            return ChainReport(False, count, prev, ev.seq, "prev_hash does not match previous event")
-        expected = compute_hash(
-            prev,
-            tenant_id=ev.tenant_id,
-            at=ev.at,
-            actor=ev.actor,
-            action=ev.action,
-            subject=ev.subject,
-            data=ev.data,
-        )
-        if ev.hash != expected:
-            return ChainReport(False, count, prev, ev.seq, "event content does not match its hash")
-        prev = ev.hash
+        entry = read_entry(stored)
+        if entry is None:
+            return ChainReport(False, count, prev, seq, "event content does not match its hash")
+        prev_hash, hash_ = entry.pop("prev_hash"), entry.pop("hash")
+        if prev_hash != prev:
+            return ChainReport(False, count, prev, seq, "prev_hash does not match previous event")
+        try:
+            expected = compute_hash(prev, **entry)
+        except (ValueError, RecursionError):  # half of a character has no bytes; lists in too many lists
+            expected = None
+        if hash_ != expected:
+            return ChainReport(False, count, prev, seq, "event content does not match its hash")
+        prev = hash_
     return ChainReport(True, count, prev)
 
 

@@ -148,7 +148,8 @@ in the record of each export of a return, which covers the entry of that export 
 
 - **Copy it out when you export,** from the answer to the export, and keep every one outside Lodgr, for example beside
   the exported file. Later the return shows under `exports` what the log has by then: a hash copied from there says
-  nothing about the time before, and `null` means that the log has lost that export's entry.
+  nothing about the time before, and `null` means that the log has lost that export's entry, or that somebody changed
+  it so that it cannot be read.
 - **To check,** a partner or manager calls `GET /api/audit/verify?anchor=<audit_hash>`. Check the older ones too: only
   they may show what was changed before a newer one was copied.
 - **`ok` true:** no entry up to that export's was changed or taken out since you copied the hash. Entries after the

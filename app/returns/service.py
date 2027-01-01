@@ -687,13 +687,21 @@ def export_records(
 
 def _audit_hashes(session: Session, ret: Return) -> dict[str, str]:
     """Of each export of ``ret``, by its id: the hash of its event in the audit log, which a firm can keep as an
-    anchor (ISS-0096). It is read there, so an export from before the record had it has it too."""
-    events = select(AuditEvent.data["export_id"].as_string(), AuditEvent.hash).where(
+    anchor (ISS-0096). It is read there, so an export from before the record had it has it too. An event that
+    somebody changed until it cannot be read is like one that is gone: it has none, and the return opens (ISS-0132)."""
+    exported = audit.entries(session).where(
         AuditEvent.tenant_id == ret.tenant_id,
         AuditEvent.subject == ret.id,
         AuditEvent.action == "return.exported",
     )
-    return {export_id: hash_ for export_id, hash_ in session.execute(events)}
+    hashes: dict[str, str] = {}
+    for _seq, *stored in session.execute(exported):
+        entry = audit.read_entry(stored)
+        said = entry["data"] if entry else None
+        export_id = said.get("export_id") if isinstance(said, dict) else None
+        if entry and isinstance(export_id, str):
+            hashes[export_id] = entry["hash"]
+    return hashes
 
 
 def export_record(
