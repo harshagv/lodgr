@@ -1,6 +1,6 @@
 ---
 import { agents, overall } from "../util/data";
-import { STATUS_LABEL } from "../util/format";
+import { STATUS_LABEL, wordsFor } from "../util/format";
 // Which Status row evidences each agent; the badge is computed, never typed.
 const evidence: Record<string, string> = {
   health_check: "health_check",
@@ -22,7 +22,7 @@ const evidence: Record<string, string> = {
         const s = overall(evidence[a.name] ?? a.name);
         return (
           <article class={`card${a.name === "health_check" ? " featured" : ""}`}>
-            <div class="head"><h3>{a.title}</h3><span class={`tag ${s}`}>{STATUS_LABEL[s]}</span></div>
+            <div class="head"><h3>{a.title}</h3><span class={`tag ${s}`}>{wordsFor(STATUS_LABEL, s)}</span></div>
             <p>{a.job}</p>
             <dl>
               <dt>Access</dt><dd>{a.access === "none" ? "None" : a.access[0].toUpperCase() + a.access.slice(1)}</dd>

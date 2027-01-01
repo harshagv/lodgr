@@ -1,6 +1,6 @@
 ---
 import { status, REPO } from "../util/data";
-import { STATUS_LABEL, day } from "../util/format";
+import { STATUS_LABEL, day, wordsFor } from "../util/format";
 const run = status.run;
 const when = run.timestamp ? day(run.timestamp) : "unknown";
 const COUNTRY = { in: "India", au: "Australia" } as const;
@@ -31,7 +31,7 @@ const COUNTRY = { in: "India", au: "Australia" } as const;
                   const cell: any = row.cells[c];
                   return (
                     <td>
-                      <span class={`tag ${cell.status}`}>{STATUS_LABEL[cell.status]}<span class="visually-hidden"> in {COUNTRY[c]}</span></span>
+                      <span class={`tag ${cell.status}`}>{wordsFor(STATUS_LABEL, cell.status)}<span class="visually-hidden"> in {COUNTRY[c]}</span></span>
                       {cell.total > 0 && <span class="detail">{cell.passed}/{cell.total} tests{cell.open_issues?.length ? ` · ${cell.open_issues.join(", ")}` : ""}</span>}
                     </td>
                   );
@@ -49,7 +49,7 @@ const COUNTRY = { in: "India", au: "Australia" } as const;
             {status.connectors.map((c) => (
               <tr>
                 <td class="small">{c.title}</td>
-                <td><span class={`tag ${c.status}`}>{STATUS_LABEL[c.status]}</span></td>
+                <td><span class={`tag ${c.status}`}>{wordsFor(STATUS_LABEL, c.status)}</span></td>
               </tr>
             ))}
           </tbody>

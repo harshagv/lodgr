@@ -26,11 +26,13 @@ make site-dev   # Astro dev server (after make site-data)
 | Trust hosts, connectors | `Settings.outbound_hosts()` in production and `app.connectors.CONNECTORS` |
 | Agents | `AgentInfo` of each agent in `app.agents.AGENTS` |
 | Compliance calendar | `watchdog.build_calendar` over `packs/` for the synthetic golden calendar clients, month of the build |
-| Screens | synthetic golden datasets in `tests/golden/`; audit hashes from `app.audit.compute_hash` |
+| Screens | synthetic golden datasets in `tests/golden/`, with words for red flags and mismatches from `CODE_WORDS` in `scripts/build_site_data.py`; audit hashes from `app.audit.compute_hash` |
 
 `src/data/generated/` is git-ignored and rebuilt on every deploy, so nothing in it can be edited by
 hand. `unit/test_site_data.py` checks the generator, and fails if a connector or model host is typed
-into the site source instead of coming from the data.
+into the site source instead of coming from the data, or if a red flag or a category of mismatch has
+no words. A code without words stops the build too (`CODE_WORDS`, and `wordsFor` in
+`src/util/format.ts`), so the page never shows a code or "undefined".
 
 Hero dashboard rows, the notice reply draft (Notice Desk is not built) and the FAQ are written by
 hand and labelled as illustrations where they show product screens.

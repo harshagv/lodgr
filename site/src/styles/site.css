@@ -245,6 +245,8 @@ caption { text-align: left; color: var(--muted); font-size: 0.85rem; padding-bot
 .screen h3 { margin-bottom: 0.25rem; }
 .screen .src { font-size: 0.8rem; color: var(--muted); margin: 0 0 0.6rem; }
 .screen table { font-size: 0.82rem; }
+.not-prepared summary { cursor: pointer; padding: 0.25rem 0; }
+.not-prepared p { margin: 0.25rem 0 0; }
 .lineage { font-family: var(--mono); font-size: 0.74rem; color: var(--info); }
 .lineage span { display: block; }
 .diff { color: var(--overdue); }

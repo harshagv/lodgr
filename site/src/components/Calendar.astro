@@ -1,6 +1,6 @@
 ---
 import { calendar } from "../util/data";
-import { day } from "../util/format";
+import { day, wordsFor } from "../util/format";
 
 const LABEL: Record<string, string> = { overdue: "Overdue", due_soon: "Due soon", upcoming: "Upcoming", lodged: "Lodged" };
 const monthName = new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric", timeZone: "UTC" }).format(
@@ -82,7 +82,7 @@ const short = (name: string) => name.replace(/\s*\(.*\)$/, "").replace(/ (Pvt Lt
                     <td class="num">{day(e.due_date).replace(/ \d{4}$/, "")}</td>
                     <td>{e.form}</td>
                     <td class="small">{short(e.client)}</td>
-                    <td><span class={`tag ${e.status}`}>{LABEL[e.status] ?? e.status}</span></td>
+                    <td><span class={`tag ${e.status}`}>{wordsFor(LABEL, e.status)}</span></td>
                   </tr>
                 ))}
                 {data.entries.length === 0 && <tr><td colspan="4" class="muted">Nothing falls due this month for these clients.</td></tr>}

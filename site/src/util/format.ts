@@ -28,6 +28,12 @@ export function period(p: string): string {
   return b ? `${day(a)} – ${day(b)}` : day(a);
 }
 
+/** The page's words for a code. Without words the build stops, so the page never shows a code or "undefined". */
+export function wordsFor(words: Record<string, string>, code: string): string {
+  if (words[code] === undefined) throw new Error(`The page has no words for "${code}"`);
+  return words[code];
+}
+
 export const STATUS_LABEL: Record<string, string> = {
   ready: "Ready",
   partial: "Partial",

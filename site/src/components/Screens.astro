@@ -1,16 +1,7 @@
 ---
 import { screens } from "../util/data";
-import { money, period, day, type Country } from "../util/format";
+import { money, period, day, wordsFor, type Country } from "../util/format";
 
-const CATEGORY: Record<string, string> = {
-  amount_mismatch: "Amount differs",
-  gstin_mismatch: "Supplier GSTIN differs",
-  missing_in_gstr2b: "Not in GSTR-2B",
-  missing_in_register: "Not in purchase register",
-  gst_coding_mismatch: "GST code differs from account",
-  uncoded: "Not coded in the ledger",
-  missing_in_feed: "Not in the bank feed",
-};
 const PART: Record<string, string> = {
   taxable_value: "Taxable value",
   integrated_tax: "Integrated tax",
@@ -28,9 +19,9 @@ const TABLE: Record<string, string> = {
 function fieldLabel(field: string): [string, string] {
   const dot = field.lastIndexOf(".");
   const part = dot > 0 ? field.slice(dot + 1) : "";
-  if (!(part in PART)) return [field, TABLE[field] ?? ""];
+  if (!(part in PART)) return [field, wordsFor(TABLE, field)];
   const table = field.slice(0, dot);
-  return [table, `${TABLE[table] ?? ""} · ${PART[part]}`];
+  return [table, `${wordsFor(TABLE, table)} · ${PART[part]}`];
 }
 type Source = { file?: string; connector?: string; locator: string };
 const src = (l: Source) => `${l.file ?? l.connector}:${l.locator}`;
@@ -51,7 +42,12 @@ const by = { in: screens.in, au: screens.au } as const;
 
     {(["in", "au"] as const).map((c: Country) => {
       const s = by[c];
-      const flagged = s.workpaper.figures.filter((f) => f.flags.length).length;
+      const flagged = s.workpaper.figures.filter((f) => f.flags.length);
+      const flags = [...new Set(flagged.flatMap((f) => f.flags))].join("; ");
+      const { not_prepared } = s.workpaper;
+      const shown = not_prepared.length > 20 ? 8 : not_prepared.length; // the rest of a long list opens below the first labels
+      const first = not_prepared.slice(0, shown).join(", ");
+      const rest = not_prepared.slice(shown);
       return (
         <div class="screens" data-only={c}>
           <article class="screen panel wide" data-scroll="view">
@@ -72,7 +68,7 @@ const by = { in: screens.in, au: screens.au } as const;
                           {c === "in" ? <span class="mono small">{m.document_number}</span> : <span class="num small">{day(m.date)}</span>}
                           <span class="lineage">{m.lineage.slice(0, 2).map((l: Source) => <span>{src(l)}</span>)}</span>
                         </td>
-                        <td class="small">{CATEGORY[m.category] ?? m.category}{m.category === "gstin_mismatch" && <span class="lineage"><span>{m.register.gstin} → {m.gstr2b.gstin}</span></span>}</td>
+                        <td class="small">{m.why}{m.register && m.gstr2b && m.register.gstin !== m.gstr2b.gstin && <span class="lineage"><span>{m.register.gstin} → {m.gstr2b.gstin}</span></span>}</td>
                         {c === "in" && (
                           <>
                             <td class="num r">{tax(m.register) === null ? "—" : money(tax(m.register)!, c)}</td>
@@ -103,7 +99,7 @@ const by = { in: screens.in, au: screens.au } as const;
                       const [t, label] = fieldLabel(f.field);
                       return (
                         <tr>
-                          <td><span class="mono small">{t}</span> <span class="small muted">{label}</span>{f.flags.map((fl) => <span class="tag partial">{CATEGORY[fl] ?? fl}</span>)}</td>
+                          <td><span class="mono small">{t}</span> <span class="small muted">{label}</span>{f.flags.map((flag: string) => <>{" "}<span class="tag partial">{flag}</span></>)}</td>
                           <td class="num r">{money(f.amount, c)}</td>
                           <td class="lineage">{f.lineage.slice(0, 2).map((l: Source) => <span>{src(l)}</span>)}{f.lineage.length > 2 && <span class="muted">+{f.lineage.length - 2} more</span>}</td>
                         </tr>
@@ -112,8 +108,13 @@ const by = { in: screens.in, au: screens.au } as const;
                   </tbody>
                 </table>
               </div>
-              {s.workpaper.not_prepared.length > 0 && (
-                <p class="small muted">Not prepared by Lodgr (left for the preparer): <span class="mono">{s.workpaper.not_prepared.join(", ")}</span></p>
+              {rest.length === 0 ? (
+                <p class="small muted">Not prepared by Lodgr (left for the preparer): <span class="mono">{first}</span></p>
+              ) : (
+                <details class="not-prepared small muted">
+                  <summary>Not prepared by Lodgr (left for the preparer): <span class="mono">{first}</span> and {rest.length} more</summary>
+                  <p class="mono">{rest.join(", ")}</p>
+                </details>
               )}
             </div>
             <div class="panel-foot">Golden dataset <span class="mono">{s.workpaper.dataset}</span>. Every figure comes from a rule-pack computation.</div>
@@ -153,7 +154,7 @@ const by = { in: screens.in, au: screens.au } as const;
               <h3>Approve {s.workpaper.form} for {s.workpaper.client.replace(/\s*\(synthetic\)$/, "")}</h3>
               <ul class="checklist">
                 <li><span class="ok" aria-hidden="true">✓</span><span>Dry run: every figure matches the rule-pack computation</span></li>
-                <li>{flagged ? <span class="warn" aria-hidden="true">!</span> : <span class="ok" aria-hidden="true">✓</span>}<span>{flagged ? `${flagged} figure flagged for review: ${CATEGORY[s.workpaper.figures.find((f) => f.flags.length)!.flags[0]]}` : "No figure flagged for review"}</span></li>
+                <li>{flagged.length ? <span class="warn" aria-hidden="true">!</span> : <span class="ok" aria-hidden="true">✓</span>}<span>{flagged.length ? `${flagged.length} figure${flagged.length === 1 ? "" : "s"} flagged for review: ${flags}` : "No figure flagged for review"}</span></li>
                 <li><span class="ok" aria-hidden="true">✓</span><span>Prepared by <code>user:preparer</code>; you are <code>user:partner</code> (four eyes)</span></li>
                 <li><span class="ok" aria-hidden="true">✓</span><span>{c === "in" ? "Signing partner's ICAI membership on record" : "Registered agent's TPB number on record"}</span></li>
               </ul>
@@ -184,7 +185,7 @@ const by = { in: screens.in, au: screens.au } as const;
                 </tbody>
               </table>
             </div>
-            <div class="panel-foot">Hashes computed with <span class="mono">app.audit.compute_hash</span>. Editing or deleting any event breaks every hash after it; <span class="mono">GET /api/audit/verify</span> checks the chain. <span class="js-only">Point at or tab to an event to see which hashes changing it would break.</span></div>
+            <div class="panel-foot">Each entry is linked to the one before it by a hash, computed here with <span class="mono">app.audit.compute_hash</span>. The links show what was changed or taken out in between, unless somebody with access to the database computed the hashes from there on anew; for that, and to see whether the newest entries are gone, keep the <span class="mono">audit_hash</span> of each export outside Lodgr. <span class="mono">GET /api/audit/verify</span> checks the links, and such a hash. <span class="js-only">Point at or tab to an event to see the later hashes that cover it.</span></div>
           </article>
         </div>
       );

@@ -6,16 +6,23 @@ means": the Trust page matches the actual outbound hosts, checked by a test.
 
 from __future__ import annotations
 
+import ast
+import inspect
 import json
 import re
 from datetime import date
 from pathlib import Path
+from typing import get_args
 
 import pytest
 
 from app.agents import AGENTS
 from app.config import ANTHROPIC_API_HOST, load_settings
 from app.connectors import CONNECTORS
+from app.reconcile import HANDLERS, ais_26as, bank, gstr2b_itc, ledger_vs_feed
+from app.returns import bas, gstr3b
+from app.returns.content import FlagCode
+from app.schemas import Outcome
 from scripts import build_site_data as site
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -160,3 +167,51 @@ def test_screens_audit_trail_is_a_valid_chain(generated: Path) -> None:
             assert e["prev"] == prev
             assert re.fullmatch(r"[0-9a-f]{64}", e["hash"])
             prev = e["hash"]
+
+
+def test_the_workpaper_names_every_label_not_prepared(generated: Path) -> None:
+    screens = _load(generated, "screens")
+    for c, not_prepared in (("in", gstr3b.NOT_PREPARED), ("au", bas.NOT_PREPARED)):
+        assert screens[c]["workpaper"]["not_prepared"] == list(not_prepared)  # type: ignore[index]
+
+
+def _categories_of_mismatch() -> set[str]:
+    """Every category that a match can give a mismatch, read from the code of each match."""
+    assert set(HANDLERS) == {"bank", "gstr2b_itc", "ledger_vs_feed", "ais_26as"}, (
+        "a new match: add its categories"
+    )
+    not_built = ais_26as.reconcile(None, None)  # type: ignore[arg-type]
+    assert not_built.outcome is Outcome.NOT_IMPLEMENTED, "AIS / 26AS is built now: add its categories"
+    # Ledger vs feed has no list of them: they are what its flag() is called with.
+    tree = ast.parse(inspect.getsource(ledger_vs_feed.reconcile_lines))
+    calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and ast.unparse(n.func) == "flag"]
+    ledger = {n.value for call in calls for n in ast.walk(call.args[0]) if isinstance(n, ast.Constant)}
+    assert ledger > set(ledger_vs_feed.SUGGESTED_FIX)
+    return {*get_args(gstr2b_itc.Category), *bank.CATEGORIES, *ledger} - {"matched"}
+
+
+def test_every_flag_and_mismatch_has_a_wording() -> None:
+    """Not only those in today's golden data: a code that is added without words fails here."""
+    assert set(site.CODE_WORDS) == {*FlagCode, *_categories_of_mismatch()}
+    for code, words in site.CODE_WORDS.items():
+        assert " " in words and "_" not in words, f"{code}: {words!r} are no words"
+
+
+def _texts(value: object) -> set[str]:
+    """Every text in generated data, however deep."""
+    if isinstance(value, dict | list):
+        return set().union(*map(_texts, value.values() if isinstance(value, dict) else value))
+    return {value} if isinstance(value, str) else set()
+
+
+def test_no_code_of_a_flag_or_mismatch_reaches_the_page(
+    generated: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    shown = _texts(_load(generated, "screens"))
+    assert shown.isdisjoint(site.CODE_WORDS)
+    assert {"GST code differs from account", "Supplier GSTIN differs"} <= shown  # the golden data has some
+
+    # One without words stops the build; it is not shown as it is.
+    monkeypatch.delitem(site.CODE_WORDS, "gst_coding_mismatch")
+    with pytest.raises(KeyError, match="gst_coding_mismatch"):
+        site.build_screens()

@@ -12,8 +12,9 @@ Writes JSON into site/src/data/generated/ (git-ignored; CI regenerates it on eve
 - agents.json   the eight agents' AgentInfo (job, access, pricing) from app.agents.
 - calendar.json one month of obligations from the rule packs, built by the Watchdog for the
                 synthetic golden calendar clients.
-- screens.json  screen mockups filled from the synthetic golden datasets, and an audit trail
-                hashed with app.audit.compute_hash.
+- screens.json  screen mockups filled from the synthetic golden datasets, with words (CODE_WORDS)
+                in place of the codes of red flags and mismatches, and an audit trail hashed with
+                app.audit.compute_hash.
 
 CLAUDE.md M5 gate: the status table is generated from the test results, never written by hand.
 """
@@ -166,6 +167,36 @@ CAPABILITIES: tuple[Capability, ...] = (
 )
 
 OTHER = Capability("other", "Other acceptance checks", {})
+
+# What the page says for a code: for every red flag of a return (FlagCode) and every category of mismatch that a match can
+# give. A code without words stops the build, and unit/test_site_data.py fails before that: the page never shows a code.
+CODE_WORDS: dict[str, str] = {
+    # Red flags
+    "differs_from_computation": "Set by hand: differs from the computation",
+    "untraced": "Entered by hand: no source line",
+    "gst_coding_mismatch": "GST code differs from account",
+    "gst_coding_unchecked": "GST code could not be checked",
+    "document_not_read": "A file could not be read",
+    "documents_do_not_fit": "Files do not fit together",
+    "total_is_not_the_sum": "Total of a line is not its sum",
+    "dates_look_wrong": "Dates in the file look wrong",
+    "drafted_without_figure": "Lodgr had no figure",
+    # GSTR-2B against the purchase register
+    "amount_mismatch": "Amount differs",
+    "gstin_mismatch": "Supplier GSTIN differs",
+    "missing_in_gstr2b": "Not in GSTR-2B",
+    "missing_in_register": "Not in purchase register",
+    # Bank statement against the books (India), which has amount_mismatch too
+    "timing_difference": "Cleared by the bank later",
+    "missing_in_books": "Not in the books",
+    "missing_in_bank": "Not at the bank by the period end",
+    "duplicate": "Entered twice in the books",
+    # Bank statement against the Xero feed and ledger (Australia), which has both gst_coding codes too
+    "missing_in_feed": "Not in the bank feed",
+    "uncoded": "Not coded in the ledger",
+    "not_on_statement": "Not on the bank statement",
+    "unmatched_transaction": "In the ledger, not in the bank feed",
+}
 
 
 @dataclass(frozen=True)
@@ -380,10 +411,17 @@ def build_screens() -> dict[str, Any]:
                 "amount": f["amount"],
                 "rules": [r["id"] for r in f["rules"]],
                 "lineage": f["lineage"],
-                "flags": [fl["code"] for fl in f["flags"]],
+                "flags": [CODE_WORDS[fl["code"]] for fl in f["flags"]],
             }
             for f in draft["figures"]
             if keep is None or f["field"] in keep
+        ]
+
+    def mismatches(found: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Each mismatch with ``why`` in words in place of its category."""
+        return [
+            {"why": CODE_WORDS[m["category"]], **{k: v for k, v in m.items() if k != "category"}}
+            for m in found
         ]
 
     return {
@@ -393,7 +431,7 @@ def build_screens() -> dict[str, Any]:
                 "title": "GSTR-2B vs purchase register",
                 "period": f"{itc['period_start']} to {itc['period_end']}",
                 "matched": len(itc["matched"]),
-                "mismatches": itc["mismatches"],
+                "mismatches": mismatches(itc["mismatches"]),
                 "dataset": "in-reco-2026q2",
             },
             "workpaper": {
@@ -413,7 +451,7 @@ def build_screens() -> dict[str, Any]:
                 "title": "Bank statement vs Xero feed and ledger",
                 "period": f"{lvf['period_start']} to {lvf['period_end']}",
                 "matched": lvf["matched_count"],
-                "mismatches": lvf["mismatches"],
+                "mismatches": mismatches(lvf["mismatches"]),
                 "dataset": "au-reco-2026q1",
             },
             "workpaper": {
@@ -422,7 +460,7 @@ def build_screens() -> dict[str, Any]:
                 "form": bas["form"],
                 "period": bas["period"],
                 "figures": figures(bas, None),
-                "not_prepared": bas.get("not_prepared_includes", []),
+                "not_prepared": bas["not_prepared"],  # not_prepared_includes is a sample there
                 "dataset": "au-bas-2026q1",
             },
             "audit": _audit_trail(au_client, bas),
