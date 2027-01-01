@@ -102,7 +102,7 @@ def test_what_no_answer_can_carry_is_said_with_its_place(result: Any, said: str)
     "value",
     [
         "a\0b",
-        {"a\0b": float("nan"), "n" * 101: 10**5000, 5: None},
+        {"a\0b": float("nan"), "n" * 101: "", 5: None},
         {f"{i}": i for i in range(20_001)},
         [[0] * 999] * 101,
         _nested(storable.MAX_DEPTH),

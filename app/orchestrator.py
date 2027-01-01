@@ -278,8 +278,8 @@ class Orchestrator:
         actor = f"agent:{task.agent}"
         try:
             result = self._precheck(task) or self._run_agent(task)
+            queue.sendable(result, "python")  # before whatever else fails by it, and does not say where it is
             self._check_emits(task, result)
-            queue.sendable(result, "python")  # a draft's writes would fail by it too, and not say where it is
             writes = proposed_writes(task, result)
         except Exception as exc:  # noqa: BLE001 - any agent failure is recorded, never fatal
             self._fail(task, exc, actor=actor)

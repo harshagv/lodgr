@@ -28,7 +28,7 @@ from app.db import Base, init_db, make_engine, make_session_factory
 from app.identity import Role
 from app.models import AuditEvent, Task, Tenant, utcnow
 from app.orchestrator import LEASE, Orchestrator
-from app.schemas import AgentResult, Outcome
+from app.schemas import AgentResult, EmittedTask, Outcome
 from app.task_types import Payload
 
 NOW = datetime(2026, 9, 30, 12, 0)
@@ -225,6 +225,10 @@ NOT_SENDABLE: dict[str, tuple[dict[str, Any], str]] = {
     "missing": ({"missing": ["client", HALF]}, "missing.1: the text holds half of a character"),
     "data": ({"data": {"results": [{"status": HALF}]}}, "data.results.0.status: the text holds half of a"),
     "a text only in JSON": ({"data": {"a": Path(HALF)}}, "data.a: the text holds half of a character"),
+    "emits": (
+        {"emits": [EmittedTask(task_type="document.classified", payload={"doc_type": HALF})]},
+        "emits.0.payload.doc_type: the text holds half of a character",
+    ),
     # So deep that it could be stored, and not be opened.
     "nested": ({"data": _deep(254)}, "data: lists and objects are nested more than 100 deep"),
 }
