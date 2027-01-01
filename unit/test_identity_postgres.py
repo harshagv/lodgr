@@ -5,6 +5,8 @@
 - Gated writes (ISS-0049): a role change or a token revocation racing a request that authorised with
   the old role or token is one of the two serial orders; two changes that each wait for the other
   (two partners demoting each other at once) get 409 for one of them, never 500.
+- A firm keeps a partner (ISS-0036): of two who step down at once one stays, and the lock on the firm
+  that sees to it makes nobody wait in a circle.
 
 Runs only with `-m postgres` and LODGR_TEST_DATABASE_URL set (CI's postgres-queue job).
 """
@@ -51,7 +53,7 @@ from app.models import (
     Tenant,
     User,
 )
-from app.returns import drafting
+from app.returns import drafting, service
 
 pytestmark = pytest.mark.postgres
 
@@ -672,4 +674,84 @@ def test_a_request_changing_its_own_users_token_goes_ahead_of_the_change_waiting
     expected["users"] = sorted((i, "preparer" if i == p1 else r) for i, r in before["users"])
     expected["events"] += [("token.revoked", p1, revoked), ("user.role_changed", p1, p1)]
     assert f.footprint() == expected
+    f.pg.chain_ok()
+
+
+# -- ISS-0036: a firm keeps a partner -------------------------------------------------------------
+
+
+def _patch(f: Firm, who: str, target: str, body: dict[str, Any], race: str | None = None) -> httpx.Response:
+    return f.request(who, "PATCH", f"/api/users/{f.ids[target]}", body, race)
+
+
+def test_two_partners_who_step_down_at_the_same_moment_leave_one(firm: Firm) -> None:
+    """Each locks their own row only, so neither would see the other. The second waits for the first and then gets what
+    a request sent after it gets; nothing of it is written."""
+    f, manager = firm, {"role": "manager"}
+    before = f.footprint()
+    f.gates.add("A:held")
+    first = Racer("A", lambda: _patch(f, "p1", "p1", manager, race="A:held"))
+    second = _race(f.pg, first, "A:held", lambda: _patch(f, "p2", "p2", manager))
+
+    assert first.value.status_code == 200, first.value.text
+    assert second.value.status_code == 409, second.value.text
+    assert "make somebody else a partner first" in second.value.json()["detail"]
+    expected = copy.deepcopy(before)
+    expected["users"] = sorted((i, "manager" if i == f.ids["p1"] else r) for i, r in before["users"])
+    expected["events"].append(("user.role_changed", f.ids["p1"], f.ids["p1"]))
+    assert f.footprint() == expected
+    assert _refusal(_patch(f, "p2", "p2", manager)) == _refusal(second.value)
+    assert f.footprint() == expected
+    f.pg.chain_ok()
+
+
+def test_a_demotion_that_waits_for_its_user_does_not_hold_up_the_firm(firm: Firm) -> None:
+    """p2 has checked their token and is about to demote p3; p1 demotes p2 and waits for that request. It goes on, and
+    both are done, in this order. If the firm were locked before the user, each would wait for the other."""
+    f, manager = firm, {"role": "manager"}
+    f.ids["p3"] = f.pg.user(Role.PARTNER, "990005")
+    before = f.footprint()
+    f.gates.add("A:checked")
+    f.gates.racer_of[f.tokens["p2"]] = "A"
+    first = Racer("A", lambda: _patch(f, "p2", "p3", manager))
+    second = _race(f.pg, first, "A:checked", lambda: _patch(f, "p1", "p2", manager))
+
+    assert [r.value.status_code for r in (first, second)] == [200, 200], (first.value.text, second.value.text)
+    after = f.footprint()
+    demoted = {f.ids["p2"], f.ids["p3"]}
+    assert after["users"] == sorted((i, "manager" if i in demoted else r) for i, r in before["users"])
+    assert after["events"][len(before["events"]) :] == [
+        ("user.role_changed", f.ids["p2"], f.ids["p3"]),
+        ("user.role_changed", f.ids["p1"], f.ids["p2"]),
+    ]
+    f.pg.chain_ok()
+
+
+def test_a_draft_being_recorded_does_not_wait_for_a_demotion_that_waits_for_it(
+    firm: Firm, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The draft has locked its client and is about to add its rows; p1 makes p2 a user of that client, which locks the
+    firm and then waits for the client. The draft's rows belong to the firm too. If they waited for the lock on it, each
+    would wait for the other."""
+    f = firm
+    checked = service._preparer_or_refusal
+
+    def pause_then_check(*args: Any) -> Any:  # the client is locked when record_draft asks
+        f.gates.here("client")
+        return checked(*args)
+
+    monkeypatch.setattr(service, "_preparer_or_refusal", pause_then_check)
+    task_id = f.pg.queue_draft(f.ids["preparer"])
+    f.gates.add("A:compute")
+    drafting_it = Racer("A", lambda: f.pg.run_draft())
+    f.gates.reached("A:compute")  # past the first check, which is not the one meant here
+    f.gates.add("A:client")
+    f.gates.go("A:compute")
+    user = {"role": "client", "client_id": "a-client"}
+    demotion = _race(f.pg, drafting_it, "A:client", lambda: _patch(f, "p1", "p2", user))
+
+    assert demotion.value.status_code == 200, demotion.value.text
+    task = f.pg.task(task_id)
+    assert (task.status, task.attempts) == ("done", 1), task.error
+    assert f.pg.actions("return.drafted", "user.role_changed") == ["return.drafted", "user.role_changed"]
     f.pg.chain_ok()

@@ -769,3 +769,151 @@ def test_a_membership_number_too_long_in_upper_case_is_refused(api: TestClient, 
     for number, method, status in (("\u00df" * 16, "PATCH", 200), ("\u0390" * 10 + "12", "POST", 201)):
         r = give(number, method)
         assert (r.status_code, len(r.json()["membership_number"])) == (status, 32)
+
+
+# -- a firm keeps a partner, and the command line makes only its first one (ISS-0036) ---------------
+
+KEEP_ONE = "make somebody else a partner first"
+
+
+def stored(factory: sessionmaker[Session]) -> list[Any]:
+    """Every user, who holds which membership, every token and every event."""
+    with factory() as s:
+        return [
+            sorted(
+                (u.id, u.role, str(u.membership_body), str(u.membership_number), str(u.client_id))
+                for u in s.scalars(select(User))
+            ),
+            sorted((h.user_id, h.membership_key) for h in s.scalars(select(MembershipHolder))),
+            sorted((t.id, t.revoked_at is None) for t in s.scalars(select(ApiToken))),
+            [(e.action, e.subject, e.data) for e in s.scalars(select(AuditEvent).order_by(AuditEvent.seq))],
+        ]
+
+
+@pytest.mark.parametrize("settings", DATABASES, indirect=True)
+def test_the_last_partner_cannot_be_demoted(
+    api: TestClient, settings: Settings, factory: sessionmaker[Session]
+) -> None:
+    """To no role, whatever else the request says. A manager is no partner, and one of another firm does not count."""
+    partner = boot(settings)
+    boot(settings, "firm-b")
+    add_user(api, partner["token"], "manager", membership_body="ICAI", membership_number="990002")
+    p, url = bearer(partner["token"]), f"/api/users/{partner['user_id']}"
+    own = {"membership_body": "ICAI", "membership_number": "990003"}
+    before = stored(factory)
+    for role in ("manager", "preparer", "article", "client", "viewer"):
+        for more in ({}, own, {"client_id": "a-client"}):
+            r = api.patch(url, headers=p, json={"role": role, **more})
+            assert (r.status_code, KEEP_ONE in str(r.json()["detail"])) == (409, True), (role, more, r.text)
+    assert stored(factory) == before
+    r = api.patch(url, headers=p, json={"role": "partner", **own})  # they stay one
+    assert (r.status_code, r.json()["membership_number"]) == (200, "990003")
+
+
+@pytest.mark.parametrize("settings", DATABASES, indirect=True)
+def test_a_partner_can_be_demoted_once_somebody_else_is_one(api: TestClient, settings: Settings) -> None:
+    """Somebody who was added or who was promoted. Who is left then is the last one."""
+    first = boot(settings)
+    prep = add_user(api, first["token"], "preparer")["user_id"]
+
+    def change(by: str, user_id: str, role: str, **membership: str) -> int:
+        r = api.patch(f"/api/users/{user_id}", headers=bearer(by), json={"role": role, **membership})
+        assert r.status_code != 409 or KEEP_ONE in r.json()["detail"], r.text
+        return r.status_code
+
+    assert change(first["token"], first["user_id"], "manager") == 409
+    new = add_user(api, first["token"], "partner", membership_body="ICAI", membership_number="990002")
+    second = new["user_id"], token_for(api, first["token"], new["user_id"])["token"]
+    assert change(first["token"], first["user_id"], "manager") == 200
+    assert change(second[1], second[0], "manager") == 409
+    assert change(second[1], prep, "partner", membership_body="ICAI", membership_number="990003") == 200
+    # In two steps: the other one first, then themselves.
+    assert change(second[1], prep, "preparer") == 200
+    assert change(second[1], second[0], "preparer") == 409
+
+
+@pytest.mark.parametrize(
+    "steps",
+    [
+        [
+            ("holder", "manager", None, KEEP_ONE),
+            ("twin", "partner", None, " user holder "),
+            ("twin", "partner", "990002", ""),
+            ("holder", "manager", None, ""),
+        ],
+        [
+            ("twin", "manager", None, KEEP_ONE),
+            ("holder", "partner", None, ""),
+            ("twin", "manager", None, " user holder "),
+            ("twin", "manager", "990002", ""),
+        ],
+    ],
+    ids=["the last partner holds it", "the other one holds it"],
+)
+@pytest.mark.parametrize("settings", DATABASES, indirect=True)
+def test_what_the_refusals_say_can_be_done_when_two_users_have_one_membership(
+    settings: Settings, factory: sessionmaker[Session], steps: list[tuple[str, str, str | None, str]]
+) -> None:
+    """From before ISS-0130: who does not hold the number is changed only together with a number of their own. So the
+    last of them who is a partner can still make the other one a partner, and then step down."""
+    tokens = from_before(factory, {"twin": in_script(DEVANAGARI, "990001"), "holder": "990001"})
+    last = steps[0][0]
+    with factory.begin() as s:
+        s.get_one(User, "twin" if last == "holder" else "holder").role = "manager"
+    api = TestClient(create_app(settings), raise_server_exceptions=False)
+    for user_id, role, number, refusal in steps:
+        body = {"role": role} | ({"membership_body": "ICAI", "membership_number": number} if number else {})
+        r = api.patch(f"/api/users/{user_id}", headers=bearer(tokens[last]), json=body)
+        assert r.status_code == (409 if refusal else 200), r.text
+        assert refusal in r.json().get("detail", "")
+    assert api.get("/api/me", headers=bearer(tokens[last])).json()["role"] == "manager"
+
+
+@pytest.mark.parametrize("way", ["command line", "added", "promoted", "an earlier version"])
+@pytest.mark.parametrize("settings", DATABASES, indirect=True)
+def test_a_firm_that_had_a_partner_gets_none_from_the_command_line(
+    settings: Settings, factory: sessionmaker[Session], way: str
+) -> None:
+    """However that one became a partner: of each only one event says so. Until ISS-0036 a firm could lose its last
+    partner, so the role is taken away here without another word."""
+    partner: dict[str, Any] = {"role": identity.Role.PARTNER, "membership_body": identity.MembershipBody.ICAI}
+    nobody: dict[str, Any] = {"membership_body": None, "membership_number": None}
+    if way == "command line":
+        boot(settings)
+    with factory.begin() as s:
+        if way == "added":
+            new = {"tenant_id": "firm-a", "name": "x", "client_id": None, "actor": "test"}
+            identity.create_user(s, **partner, **new, membership_number="990001")
+        elif way == "promoted":
+            new = {"tenant_id": "firm-a", "name": "x", "client_id": None, "actor": "test"}
+            user = identity.create_user(s, role=identity.Role.ARTICLE, **nobody, **new)
+            identity.change_role(s, user, **partner, membership_number="990001", actor="test")
+    if way == "an earlier version":  # stored without an event; one of the two was demoted there
+        from_before(factory, {"first": "990001", "second": "990002"})
+        with factory.begin() as s:
+            first = s.get_one(User, "first")
+            identity.change_role(s, first, role=identity.Role.VIEWER, **nobody, actor="test")
+    with factory.begin() as s:
+        for user in s.scalars(select(User).where(User.role == "partner")):
+            user.role = "manager"
+    before = stored(factory)
+    code, out, err = cli(settings, boot_argv("firm-a", "990005"))
+    assert (code, out) == (1, ""), err
+    assert "bootstrap-partner refused: firm 'firm-a' had a partner" in err
+    assert stored(factory) == before
+
+
+@pytest.mark.parametrize("settings", DATABASES, indirect=True)
+def test_a_firm_that_never_had_a_partner_gets_its_first_from_the_command_line(
+    settings: Settings, factory: sessionmaker[Session]
+) -> None:
+    """Also when it has other users whose roles changed, and another firm had a partner."""
+    boot(settings, "firm-b")
+    new: dict[str, Any] = {"tenant_id": "firm-a", "name": "partner", "client_id": None, "actor": "test"}
+    nobody: dict[str, Any] = {"membership_body": None, "membership_number": None}
+    with factory.begin() as s:
+        user = identity.create_user(s, role=identity.Role.PREPARER, **nobody, **new)
+        identity.change_role(s, user, role=identity.Role.VIEWER, **nobody, actor="partner")
+        for one in s.scalars(select(User).where(User.tenant_id == "firm-b")):
+            one.role = "manager"
+    assert boot(settings)["tenant_id"] == "firm-a"

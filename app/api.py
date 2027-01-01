@@ -18,7 +18,8 @@ user rows for the whole request (app.identity), so a role change or a revocation
 is ordered before or after it, never in between. ``PATCH /api/users/{id}`` and
 ``DELETE /api/tokens/{id}`` answer 409 when they deadlock with another such change made at the same
 time (two partners demoting each other); nothing is written, and sent again the request gets the
-answer the state then gives.
+answer the state then gives. The firm's last partner stays one: 409 too, until somebody else is made a
+partner (ISS-0036).
 
 Commit before answer (ISS-0052): a request's transaction ends before its answer is sent, so a client
 that has a 2xx for a write can read it at once from any request, and a commit that fails is answered
@@ -410,6 +411,7 @@ _UserRefused = (
     identity.MembershipTaken,
     identity.ClientIdInvalid,
     identity.UnknownClient,
+    identity.LastPartner,
     identity.ConcurrentChange,
 )
 
@@ -419,10 +421,11 @@ def _user_error(
     | identity.MembershipTaken
     | identity.ClientIdInvalid
     | identity.UnknownClient
+    | identity.LastPartner
     | identity.ConcurrentChange,
 ) -> HTTPException:
     """The answer to a refused user create or change (nothing has been written)."""
-    if isinstance(exc, identity.MembershipTaken | identity.ConcurrentChange):
+    if isinstance(exc, identity.MembershipTaken | identity.LastPartner | identity.ConcurrentChange):
         return HTTPException(status.HTTP_409_CONFLICT, str(exc))
     if isinstance(exc, identity.UnknownClient):
         return HTTPException(status.HTTP_404_NOT_FOUND, "unknown client")

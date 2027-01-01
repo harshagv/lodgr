@@ -53,6 +53,14 @@ deadlock PostgreSQL breaks by aborting one (SQLSTATE 40P01, for advisory and row
 one is refused with ``ConcurrentChange`` (409), having written nothing, and the other commits. A
 change of the requester's own row or token upgrades the shared lock it holds; PostgreSQL grants that
 ahead of changes queued behind it, so it waits only for the user's other requests in flight.
+
+A firm keeps a partner (ISS-0036). The role of partner is taken from somebody only while the firm has another one, or
+else the change is refused with ``LastPartner`` (409). Two partners who step down at the same moment each lock only
+themselves, so such a change locks the firm's row too before it looks for the other one (``_check_partner_left``): the
+second waits, and then sees what the first has done. It does so once it has the lock and the row of the user it
+changes, and before it writes. So whoever holds the firm's row waits for no user's lock, and FOR NO KEY UPDATE lets the
+foreign keys of the firm's new rows pass: nobody it can wait for waits for it. ``bootstrap_partner`` locks that row
+first of all (FOR UPDATE), and no user.
 """
 
 from __future__ import annotations
@@ -73,7 +81,7 @@ from typing import Annotated, Any
 
 from pydantic import AfterValidator, StringConstraints
 from pydantic_core import PydanticKnownError
-from sqlalchemy import ColumnElement, and_, delete, false, select, text, true
+from sqlalchemy import ColumnElement, and_, delete, false, or_, select, text, true
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import QueryableAttribute, Session
 
@@ -81,6 +89,7 @@ from app import audit
 from app.db import is_postgres
 from app.models import (
     ApiToken,
+    AuditEvent,
     Client,
     MembershipHolder,
     Tenant,
@@ -357,6 +366,10 @@ class UnknownClient(LookupError):
     """The firm has no such client (another firm's client looks the same)."""
 
 
+class LastPartner(RuntimeError):
+    """The change would leave the firm without a partner, and with nobody who can manage its users."""
+
+
 class BootstrapRefused(RuntimeError):
     pass
 
@@ -539,6 +552,36 @@ def check_client(session: Session, tenant_id: str, role: Role, client_id: str | 
         raise UnknownClient("unknown client")
 
 
+def _partner(session: Session, tenant_id: str, *, other_than: str | None = None) -> str | None:
+    """A partner of the firm, if it has one (beside ``other_than``)."""
+    partners = select(User.id).where(User.tenant_id == tenant_id, User.role == Role.PARTNER.value)
+    if other_than is not None:
+        partners = partners.where(User.id != other_than)
+    return session.scalar(partners.limit(1))
+
+
+def _check_partner_left(session: Session, user: User) -> None:
+    """Raise LastPartner unless the firm has a partner beside ``user``, who is to be none any more. The caller has locked
+    ``user`` and written nothing yet; the firm's row stays locked until it ends (module docstring)."""
+    if is_postgres(session):
+        session.execute(select(Tenant.id).where(Tenant.id == user.tenant_id).with_for_update(key_share=True))
+    if _partner(session, user.tenant_id, other_than=user.id) is None:
+        raise LastPartner("this is the last partner of the firm: make somebody else a partner first")
+
+
+def _had_a_partner(session: Session, tenant_id: str) -> bool:
+    """Whether somebody was a partner of the firm once. The audit log knows: every version has recorded there, in the same
+    transaction, the role a user begins with and both roles of a change, and nobody can change what it says."""
+    partner = Role.PARTNER.value
+    begins, before, after = (AuditEvent.data[key].as_string() for key in ("role", "from", "to"))
+    says_so = or_(
+        and_(AuditEvent.action.in_(("user.bootstrapped", "user.created")), begins == partner),
+        and_(AuditEvent.action == "user.role_changed", or_(before == partner, after == partner)),
+    )
+    found = select(AuditEvent.seq).where(AuditEvent.tenant_id == tenant_id, says_so).limit(1)
+    return session.scalar(found) is not None
+
+
 def create_user(
     session: Session,
     *,
@@ -596,9 +639,12 @@ def change_role(
 ) -> User:
     """Set ``user``'s role; membership details not given are kept, and so is a client user's
     client when none is given and they stay a client user. A staff role clears the client.
-    ConcurrentChange when PostgreSQL aborts it to break a lock cycle (module docstring)."""
+    LastPartner when the firm would be left without a partner; ConcurrentChange when PostgreSQL aborts
+    it to break a lock cycle (module docstring)."""
     with _deadlock_refused():
         user = _lock_for_change(session, user)
+        if user.role == Role.PARTNER and role is not Role.PARTNER:
+            _check_partner_left(session, user)
     if membership_body is None and membership_number is None and user.membership_body is not None:
         membership_body = MembershipBody(user.membership_body)
         membership_number = user.membership_number
@@ -677,16 +723,18 @@ def bootstrap_partner(
 ) -> tuple[User, IssuedToken]:
     """Create a firm's first partner and their first token (CLI only; there is no HTTP route).
 
-    Refused, creating nothing, when the firm does not exist or already has a partner.
+    Refused, creating nothing, when the firm does not exist or has ever had a partner, also if it has none
+    now (the user's decision of 2026-12-11, ISS-0036).
     """
     # Lock the firm row (PostgreSQL) so two concurrent bootstraps cannot both find no partner.
     if session.scalar(select(Tenant).where(Tenant.id == tenant_id).with_for_update()) is None:
         raise BootstrapRefused(f"unknown firm {tenant_id!r}")
-    has_partner = session.scalar(
-        select(User.id).where(User.tenant_id == tenant_id, User.role == Role.PARTNER.value).limit(1)
-    )
-    if has_partner is not None:
+    if _partner(session, tenant_id) is not None:
         raise BootstrapRefused(f"firm {tenant_id!r} already has a partner; partners add users over the API")
+    if _had_a_partner(session, tenant_id):
+        raise BootstrapRefused(
+            f"firm {tenant_id!r} had a partner before; this command makes only the first partner of a firm"
+        )
     try:
         user = create_user(
             session,

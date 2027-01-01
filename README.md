@@ -40,7 +40,9 @@ python -m app bootstrap-partner --tenant <firm id> --name "<name>" \
 
 Send it as `Authorization: Bearer <token>`. Partners then add users (`POST /api/users`); tokens are
 issued with `POST /api/users/{id}/tokens` (shown once, stored only as a SHA-256 hash) and revoked
-with `DELETE /api/tokens/{id}`. In the list of the firm's users (`GET /api/users`) partners and
+with `DELETE /api/tokens/{id}`. The last partner of a firm stays one (`409`) until somebody else has
+been made a partner, because the command line creates only the first one, never another, not even for
+a firm that has none left. In the list of the firm's users (`GET /api/users`) partners and
 managers see each user's whole record, membership number included; preparers, articles and viewers
 see each user's id, name and role only, and client users may not see the list. `GET /api/me` shows
 every user their own whole record. Demo and test modes still accept the M0 `X-Lodgr-Tenant` header
