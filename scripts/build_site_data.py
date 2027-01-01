@@ -158,6 +158,7 @@ CAPABILITIES: tuple[Capability, ...] = (
                 "tests/scenarios/in/test_itc_match_in.py",
                 "tests/scenarios/in/test_document_in_several_lines_in.py",
                 "tests/scenarios/in/test_late_invoice_in.py",
+                "tests/scenarios/in/test_quarterly_gstr2b_in.py",
                 "tests/scenarios/in/test_unmatched_credit_note_in.py",
                 "tests/scenarios/test_reconciled_without_a_file.py",
             )
@@ -178,6 +179,7 @@ CAPABILITIES: tuple[Capability, ...] = (
                 "tests/scenarios/in/test_forms_from_april_2027_in.py",
                 "tests/scenarios/in/test_late_invoice_in.py",
                 "tests/scenarios/in/test_made_from_in.py",
+                "tests/scenarios/in/test_quarterly_gstr2b_in.py",
                 "tests/scenarios/in/test_register_columns_in.py",
                 "tests/scenarios/in/test_register_dates_in.py",
                 "tests/scenarios/in/test_register_quotes_in.py",
@@ -257,6 +259,7 @@ CAPABILITIES: tuple[Capability, ...] = (
                 "tests/canaries/test_aadhaar_check_digit.py",
                 "tests/canaries/test_number_spellings.py",
                 "tests/canaries/test_server_log.py",
+                "tests/scenarios/test_what_a_connector_sends.py",
             ),
         },
     ),
