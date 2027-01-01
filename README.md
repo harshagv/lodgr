@@ -553,7 +553,8 @@ them:
 - A row booked under another GSTIN, number or type cannot be recognised as such a document's. It is held as
   `missing_in_gstr2b`, never eligible, and is still in the register's total and the ITC on hold.
 - Table 4(A)(5) of the GSTR-3B draft is `unknown` for the same reasons. The preparer works it out with the
-  CA and enters it by hand; it is then flagged as untraced, and the approver has to acknowledge that.
+  CA and enters it by hand; it is then flagged as untraced, and the approver has to acknowledge that. They also see
+  which documents awaited a ruling, in the red flag `drafted_without_figure` (see "Red flags of a draft").
 - A GSTR-2B with any other kind of document in it, or with an invoice or note that does not say whether it is
   under reverse charge, is not read: the run is `unknown` and names the file.
 - **Results from before this was added (December 2026)** may count a reverse-charge invoice or note as ordinary
@@ -562,15 +563,16 @@ them:
   for a month whose GSTR-2B has an invoice or note with `rev` "Y", check its ITC with the CA.
 
 **Red flags of a draft.** If a client has files that Lodgr could not read, files that contradict each other, or a register
-that may have been cut short, a draft has a red flag for them. The approver has to acknowledge it, so nobody approves the
-return without having been told that something may not be in it. The flag changes nothing else: no amount, and not what
-`missing` says.
+that may have been cut short, a draft has a red flag for them. It also has one if anything else left a table or a BAS without
+a figure. The approver has to acknowledge it, so nobody approves the return without having been told that something may not
+be in it, or what Lodgr had no figure for. The flag changes nothing else: no amount, and not what `missing` says.
 
 | Red flag | It is on | It names |
 |---|---|---|
 | `document_not_read` | the first figure of the return: `3.1(a).taxable_value` of a GSTR-3B, `G1` of a BAS | every file of the client that Lodgr does not recognise (`doc_type` `unknown`) or had not looked at yet, whatever it is about, because Lodgr cannot tell which return it belongs to; and every register and GSTR-2B that this draft had to read and could not |
 | `documents_do_not_fit` (GSTR-3B) | the first figure of a table that is empty for it: one for Table 3.1, one for Table 4(A)(5) | the sales registers, purchase registers or different GSTR-2Bs for one month that contradict each other, the same as `missing` |
 | `total_is_not_the_sum` (GSTR-3B) | the first figure of a table, known or not: one for Table 3.1 and its sales registers, one for Table 4(A)(5) and its purchase registers | the lines whose `Total` is not the sum of the line: those dated in the period, and the last line of the file |
+| `drafted_without_figure` | the first figure of a table of a GSTR-3B, or the first label of a BAS, that is empty for any other reason | in its message each reason that `missing` has for the table or the BAS, in words; and the lines of a supplier's credit note that is not matched, or of a document that awaits a CA's ruling: in GSTR-2B and, if it is there too, in the register |
 
 - **What the approver sees.** `flags` of the figure has the flag. Its `message` says how many files or lines there are and what
   to do, and its `lineage` has the `document_id` of each and, for a line, where it is in the file (`line:3`; the header is
@@ -589,8 +591,12 @@ return without having been told that something may not be in it. The flag change
   the number. What is only in the `Total` is in no figure. The flag is not there for a difference of up to 1.00, for the total
   of a document on each of its lines, for `Total` left empty (but on the last line alone), or for a register with lines of one
   other month only. A file that breaks off at the end of a line does not show it: compare the number of lines with the books.
+- **What to do when something else left a table or a BAS empty.** The message says what: no register or GSTR-2B for the period,
+  no GSTIN or Xero organisation on record, a credit note that is not matched, or whatever it is. Settle it, clear the
+  amounts entered by hand if there are any, and draft again. If that is not possible, because a CA has to rule first or no
+  rule is in effect for the month, enter the amounts by hand. The flag stays then, and says why Lodgr had none.
 - **It stays until the next draft,** whatever is entered by hand, changed or cleared. So whoever approves amounts that were
-  entered for a table still sees that the files for it contradict each other.
+  entered for a table still sees that the files for it contradict each other, or why else Lodgr gave no figure.
 - **Withdrawing a file that was not recognised** stops no return, because none used it. One that `missing` names is why a
   figure is empty, and counts as used until the figure is entered by hand or the return is drafted again: see "Withdrawing a
   document".
@@ -612,7 +618,7 @@ documents of GSTR-2B that are booked in another month (see the next paragraph). 
 - **Each draft sets the notes anew.** Nothing else changes them: no edit, upload, withdrawal, review or reopening.
 - `[]` says that there was nothing to note, as for every BAS today. `null` says that nobody knows: the return was last
   drafted before this was added (December 2026). Draft it again to find out.
-- Why a figure is unknown is never a note; that is in `missing`.
+- Why a figure is unknown is never a note; that is in `missing`, and in a red flag (see "Red flags of a draft").
 
 **An invoice that the supplier reports a month late (India).** An invoice of 28 August is in the August books, but the
 supplier reports it only in September's GSTR-2B. Lodgr compares only register rows dated in the month, so it takes this ITC
@@ -646,8 +652,10 @@ supplier reported it, and there is tax on it in GSTR-2B or in the register, Lodg
 - **Way on 1: book it as reported.** Correct the books so that the register has the note with the supplier GSTIN, number,
   date and amounts of GSTR-2B, and upload the register again. The old one does not fit with it, so a partner or manager
   then withdraws the old one (see "Several purchase registers for a month"). Run or draft again.
-- **Way on 2: enter Table 4(A)(5) by hand.** It is flagged as untraced, and the approver has to acknowledge that. This is
-  the only way for a note dated outside the period, because only register rows dated in the period are compared.
+- **Way on 2: enter Table 4(A)(5) by hand.** It is flagged as untraced, and the approver has to acknowledge that. They also
+  see that a credit note was not matched, and where it is, in the red flag `drafted_without_figure` (see "Red flags of a
+  draft"). This is the only way for a note dated outside the period, because only register rows dated in the period are
+  compared.
 - **Not affected:** a debit note or an invoice that does not match (its ITC is held), a credit note without tax on
   either side, one with `itcavl` "N" and one that only the register has. How the last two count is still a CA's to rule.
 - **For now.** Whether such a note reduces the ITC all the same, and whose amounts count if the two sides differ, is for
@@ -662,6 +670,8 @@ has to fill them in where they apply.
 
 - **The list of labels is not confirmed yet.** It was put together without the ATO's own instructions at
   hand, and a practising CPA still has to check it. Until then compare it with the client's own BAS.
+- **If a label has no figure,** `missing` says why, and so does a red flag on the first such label, also once the amount is
+  entered by hand (see "Red flags of a draft").
 - **Lines whose GST coding could not be checked**, because their account is not in the chart of accounts
   Xero returned or because they name none, are counted as they are coded. Each label they are counted in is
   flagged `gst_coding_unchecked`, with the lines. The approver has to acknowledge the flag, like

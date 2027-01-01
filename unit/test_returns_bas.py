@@ -22,6 +22,7 @@ from app.connectors import Connector, ConnectorNotVerified
 from app.reconcile.ledger_vs_feed_sources import TaxLine, parse_xero
 from app.returns import bas, drafting
 from app.returns.content import ConnectorLine, FigureStatus
+from app.returns.red_flags import drafted_without_figure
 from app.rules_engine import Rule, RulePack, load_pack, schema
 from app.schemas import Outcome
 from app.task_types import ReturnDraftRequested
@@ -471,6 +472,51 @@ def test_a_period_no_rule_version_covers_is_unknown(
     assert set(draft.missing) == {f"rule.{r}" for r in (*LABEL_RULES.values(), bas.WHOLE_DOLLARS)}
     assert all(f.rules == () and f.amount is None for f in draft.figures)
     assert xero[1:] == []
+
+
+NO_CHOICE = {"xero_organisation": "an-org"}
+REFUND = body(txn("r", "2026-07-01", "SPEND", item("310", "INPUT", -11, -1)))  # 1B below zero
+NEGATIVE = "rule.au.gst.bas.whole_dollars:negative"
+
+
+@pytest.mark.parametrize(
+    ("profile", "answer", "label", "missing"),
+    [
+        (PROFILE, body(*SALES_AND_PURCHASES), None, ()),
+        (NO_CHOICE, body(*SALES_AND_PURCHASES), "G1", ("profile.bas_g1_includes_gst",)),
+        ({}, None, "G1", ("profile.bas_g1_includes_gst", "profile.xero_organisation")),
+        (PROFILE, httpx.ConnectError("refused"), "G1", ("connector.xero",)),
+        (PROFILE, REFUND, "1B", (NEGATIVE,)),
+        (NO_CHOICE, REFUND, "G1", ("profile.bas_g1_includes_gst", NEGATIVE)),
+    ],
+    ids=[
+        "all-known",
+        "no-choice",
+        "nothing-on-record",
+        "no-answer",
+        "below-zero",
+        "no-choice-and-below-zero",
+    ],
+)
+def test_the_first_label_without_a_figure_says_why(
+    factory: sessionmaker[Session],
+    settings: Settings,
+    xero: list[Any],
+    profile: dict[str, Any],
+    answer: Any,
+    label: str | None,
+    missing: tuple[str, ...],
+) -> None:
+    """ISS-0144. One flag for the BAS, with every reason."""
+    xero[0] = answer
+    draft = bas.compute(request(factory, settings, profile))
+    assert draft.missing == missing
+    flags = {f.field: f.flags for f in draft.figures if f.amount is None}
+    others = {name: () for name in flags if name != label}
+    assert flags == others | ({label: (drafted_without_figure("this BAS", missing),)} if label else {})
+    assert all(
+        x.code == "gst_coding_mismatch" for f in draft.figures if f.amount is not None for x in f.flags
+    )
 
 
 def with_versions(*versions: Rule) -> RulePack:

@@ -44,6 +44,7 @@ import httpx
 from app.connectors import Connector, ConnectorNotVerified
 from app.returns.computation import DraftRequest, FormDraft
 from app.returns.content import CURRENCY, ConnectorLine, Figure, Flag, FlagCode
+from app.returns.red_flags import drafted_without_figure
 from app.returns.rules import RuleLookup, missing_rule
 from app.rules_engine import schema
 
@@ -359,8 +360,14 @@ def compute(request: DraftRequest) -> FormDraft:
 
 
 def _draft(figures: Mapping[str, Figure | None], missing: list[str]) -> FormDraft:
+    """The first label without a figure has the red flag that says why (ISS-0144). No upload gives a label its figure, so
+    it is never for a file."""
+    drafted = [f for f in figures.values() if f is not None]
+    unknown = next((i for i, f in enumerate(drafted) if f.amount is None), None)
+    if unknown is not None:
+        drafted[unknown] = drafted[unknown].flagged(drafted_without_figure("this BAS", missing))
     return FormDraft(
-        figures=tuple(f for f in figures.values() if f is not None),
+        figures=tuple(drafted),
         not_prepared=NOT_PREPARED,
         missing=tuple(missing),
     )

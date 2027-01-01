@@ -24,10 +24,11 @@ Table 3.1 is unknown and ``missing`` names those that do not. One register is su
 row's result (``Noted``), known or not, and :func:`compute` makes one note of it for all the rows that have it. What
 the draft's task says of a source (``Told``) comes the same way.
 
-**Red flags** (ISS-0114, ISS-0142; app.returns.red_flags). A table has one of a kind, on one of its figures
-(:func:`_flags`): for files that contradict each other (``Gap.do_not_fit``), on the first figure that is unknown for it; and
-for register lines whose Total is not the sum of the line, which the readers mark, on its first figure, whatever the
-table comes to. Files that cannot be read are only named here (``FormDraft.unread``): their flag is one for the whole return.
+**Red flags** (ISS-0114, ISS-0142, ISS-0144; app.returns.red_flags). A table has one of a kind, on one of its figures
+(:func:`_flags`): for files that contradict each other (``Gap.do_not_fit``) and for anything else that leaves it empty, on the
+first figure that is unknown for it; and for register lines whose Total is not the sum of the line, which the readers
+mark, on its first figure, whatever the table comes to. Files that cannot be read are only named here
+(``FormDraft.unread``): their flag is one for the whole return.
 """
 
 from __future__ import annotations
@@ -60,7 +61,7 @@ from app.reconcile.gstr2b_itc import (
 )
 from app.returns.computation import DraftRequest, FormDraft
 from app.returns.content import DocumentLine, Figure, Flag, Note, NotedDocument, RuleRef, money
-from app.returns.red_flags import documents_do_not_fit, total_is_not_the_sum
+from app.returns.red_flags import documents_do_not_fit, drafted_without_figure, total_is_not_the_sum
 from app.returns.rules import missing_rule
 from app.returns.sales_register import SalesLine, read_sales_register
 from app.returns.sales_registers import (
@@ -210,11 +211,12 @@ class Told:
 
 @dataclass(frozen=True)
 class Gap:
-    """Why a row cannot be computed: the ``missing`` entries, the uploads that are the reason, if any are, and the red
-    flag for files that do not fit together, if it is that."""
+    """Why a row cannot be computed: the ``missing`` entries, the uploads that are the reason and the lines it is about, if
+    any are, and the red flag for files that do not fit together, if it is that."""
 
     missing: tuple[str, ...]
     documents: tuple[str, ...] = ()
+    lines: tuple[DocumentLine, ...] = ()
     notes: tuple[Noted, ...] = ()
     told: Told | None = None
     do_not_fit: Flag | None = None
@@ -384,8 +386,12 @@ class Sources:
             flag = None
             if isinstance(unknown, FilesDoNotFit):
                 flag = documents_do_not_fit(unknown.doc_type, unknown.named)
-            return Gap(tuple(unknown.missing), tuple({*unknown.documents, *named}), do_not_fit=flag)
-        return Gap(tuple(found.missing), found.documents, match_notes(found)) if found.missing else found
+            lines = tuple(DocumentLine(**line) for line in unknown.lines)
+            return Gap(tuple(unknown.missing), tuple({*unknown.documents, *named}), lines, do_not_fit=flag)
+        if not found.missing:
+            return found
+        lines = tuple(DocumentLine(**line) for line in found.lines)
+        return Gap(tuple(found.missing), found.documents, lines, match_notes(found))
 
 
 @dataclass(frozen=True)
@@ -408,7 +414,7 @@ class SalesRegisterRows:
         )
         if unmapped:
             missing = tuple(f"mapping.sales_register:{kind}/{supply}" for kind, supply in unmapped)
-            return Gap(missing, sales.documents, sales.notes, sales.told)
+            return Gap(missing, sales.documents, notes=sales.notes, told=sales.told)
         sums = {
             name: sum((getattr(line.amounts, name) for line in selected), Decimal("0.00")) for name in AMOUNTS
         }
@@ -467,6 +473,11 @@ def _figures(row: Row, rules: tuple[RuleRef, ...], total: Total | None) -> list[
     return figures
 
 
+def _without_files(missing: Iterable[str]) -> list[str]:
+    """The entries of ``missing`` but those that name a file, for which there are other red flags."""
+    return [entry for entry in missing if not named_documents(None, [entry])]
+
+
 def _flags(
     table: str, rows: Sequence[tuple[str, Total | Gap]], sources: Sources
 ) -> Iterator[tuple[str, Flag]]:
@@ -475,6 +486,10 @@ def _flags(
     gaps = [(field, result) for field, result in rows if isinstance(result, Gap)]
     do_not_fit = [(field, gap.do_not_fit) for field, gap in gaps if gap.do_not_fit is not None]
     yield from do_not_fit[:1]
+    if empty := [(field, gap) for field, gap in gaps if _without_files(gap.missing)]:
+        reasons = _without_files(entry for _, gap in empty for entry in gap.missing)
+        lines = [line for _, gap in empty for line in gap.lines]
+        yield empty[0][0], drafted_without_figure(f"Table {table}", reasons, lines)
     if off := sources.off_totals(table):
         yield rows[0][0], total_is_not_the_sum(off)
 

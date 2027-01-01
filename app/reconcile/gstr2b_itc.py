@@ -429,6 +429,16 @@ def credit_notes_in_doubt(pairs: Iterable[Pair]) -> list[str]:
     return list(notes.values())
 
 
+def credit_note_lines(pairs: Iterable[Pair], booked: Iterable[TaxDocument]) -> list[Lineage]:
+    """Where credit notes in doubt are: in GSTR-2B, and every row that may be theirs, the one that they are paired with and
+    those of ``booked``, register rows of any month, with the same number."""
+    notes = [(doc, pair.register) for pair in pairs if (doc := pair.credit_note_in_doubt) is not None]
+    wanted = {document_key(doc) for doc, _ in notes}
+    rows = _group((row for row in booked if document_key(row) in wanted), document_key) if wanted else {}
+    found = [side for doc, row in notes for side in (doc, row, *rows.get(document_key(doc), ()))]
+    return [side.lineage() for side in found if side is not None]
+
+
 def credit_note_summary(missing: Iterable[str]) -> str:
     """What the summary of a match or a draft says of the credit notes that its ``missing`` names."""
     count = sum(reason.startswith(CREDIT_NOTE) for reason in missing)
@@ -594,7 +604,7 @@ class MatchUnknown(Exception):
     """A required input is absent, unreadable or contradicted: there is no match, and the run is
     ``unknown`` with ``missing``. ``data`` is what can be said all the same: ``register_findings`` when the
     purchase registers disagree, ``not_matched`` when the GSTR-2B that is there has set-aside documents.
-    ``documents`` are reasons for it that ``missing`` does not name."""
+    ``documents`` are reasons for it that ``missing`` does not name, and ``lines`` what ``missing`` is about, if it is lines."""
 
     def __init__(
         self,
@@ -602,12 +612,14 @@ class MatchUnknown(Exception):
         missing: list[str],
         data: dict[str, Any] | None = None,
         documents: tuple[str, ...] = (),
+        lines: Iterable[Lineage] = (),
     ) -> None:
         super().__init__(summary)
         self.summary = summary
         self.missing = missing
         self.data = data or {}
         self.documents = documents
+        self.lines = tuple(lines)
 
 
 class FilesDoNotFit(MatchUnknown):
@@ -848,6 +860,7 @@ class PeriodMatch:
     written_differently: tuple[WrittenDifferently, ...] = ()  # recognised only because case is ignored
     documents: tuple[str, ...] = ()  # the uploads it rests on: registers, GSTR-2Bs
     not_matched: tuple[NotMatched, ...] = ()  # GSTR-2B documents set aside, with their register rows
+    lines: tuple[Lineage, ...] = ()  # what ``missing`` is about
 
     @property
     def missing(self) -> list[str]:
@@ -918,6 +931,7 @@ def match_period(
         gaps["document.purchase_register"] = "no purchase register row is dated in the period"
     if gstin is not None and found.absent:
         gaps["document.gstr2b"] = f"no GSTR-2B of the client's GSTIN for {', '.join(found.absent)}"
+    awaiting = [line for n in not_matched for line in n.lineage()]
     if gaps:
         raise MatchUnknown(
             _set_aside_note(not_matched)
@@ -925,7 +939,8 @@ def match_period(
             + (_not_own_note(found.not_own) if gstin is not None else ""),
             [*gaps, *rulings(not_matched)],
             {"not_matched": [n.view() for n in not_matched]} if not_matched else {},
-            tuple(sorted({ref["document_id"] for n in not_matched for ref in n.lineage()})),
+            tuple(sorted({line["document_id"] for line in awaiting})),
+            awaiting,
         )
     gstr2b = found.rows
     # The ITC of a document set aside is not out for the month alone, so its rows of other months say nothing.
@@ -940,6 +955,7 @@ def match_period(
         written_differently=written_differently(registers, pairs, not_matched),
         documents=tuple(sorted({*registers.behind, *found.statements})),
         not_matched=not_matched,
+        lines=(*awaiting, *credit_note_lines(pairs, (*register, *outside))),
     )
 
 

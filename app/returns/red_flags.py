@@ -1,11 +1,11 @@
-"""The red flags that a draft raises about files of the client (ISS-0114, ISS-0142): one function for each, with what it
-says. The contracts are tests/scenarios/test_documents_not_read.py, and in tests/scenarios/in/
-test_documents_that_do_not_fit_in.py and test_register_totals_in.py.
+"""The red flags that a draft raises about what it had to work with, files and facts: one function for each, with what it says
+(ISS-0114, ISS-0142, ISS-0144). The contracts are tests/scenarios/test_documents_not_read.py and
+test_drafted_without_figure.py, and in tests/scenarios/in/ test_documents_that_do_not_fit_in.py and test_register_totals_in.py.
 
 Such a flag is about the return or one of its tables, not about the lines of one figure. It stands on one figure, known or
 not (``Figure.flagged``), so that an approver reads it once. Whoever raises it says on which: app.returns.drafting for the
-return as a whole, app.returns.gstr3b for a table. There it stays until the next draft, also when somebody enters the
-amount by hand. So a message says what the draft found, never that a figure is missing now.
+return as a whole, app.returns.gstr3b for a table, app.returns.bas for the BAS. There it stays until the next draft, also when
+somebody enters the amount by hand. So a message says what the draft found, never that a figure is missing now.
 
 A message has no file name and nothing else from a file: a name can be a person's, and who may read the return can open
 the file. That a flag cites a file does not mean that the return used it (app.withdrawals).
@@ -13,7 +13,8 @@ the file. That a flag cites a file does not mean that the return used it (app.wi
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections import Counter
+from collections.abc import Iterable, Sequence
 
 from app.returns.content import DocumentLine, Flag, FlagCode
 from app.task_types import DocType
@@ -25,6 +26,34 @@ _DO_NOT_FIT: dict[DocType, tuple[str, str, str | None]] = {
     "purchase_register": ("purchase registers", "Table 4(A)(5)", "purchase"),
     "gstr2b": ("different GSTR-2Bs for one month", "Table 4(A)(5)", None),
 }
+# Why figures were left empty, by how the entry of ``missing`` begins: the first line that fits. "{}" is how many such entries
+# there are. An entry can hold an identifier or a text from Xero, so it is never quoted.
+_LEFT_EMPTY = (
+    ("document.sales_register", "no sales register for the period"),
+    ("document.purchase_register", "no purchase register for the period"),
+    ("document.gstr2b", "no GSTR-2B for the period"),
+    ("client.registration_id", "the client has no GSTIN on record"),
+    (
+        "match.gstr2b_credit_note:",
+        "{} supplier's credit note(s) in GSTR-2B are not matched with the purchase register",
+    ),
+    ("ruling.gstr2b_reverse_charge", "reverse charge awaits a CA's ruling"),
+    ("ruling.gstr2b_amendments", "amendments await a CA's ruling"),
+    ("ruling.gstr2b_isd", "ISD credits await a CA's ruling"),
+    ("ruling.gstr2b_imports", "imports of goods await a CA's ruling"),
+    ("rule.au.gst.bas.whole_dollars:negative", "a total is below zero, and no rule covers that"),
+    ("rule.", "no rule is in effect for the period"),
+    (
+        "mapping.sales_register:",
+        "the sales register has credit or debit notes, which Lodgr does not add up yet",
+    ),
+    ("mapping.xero:", "Xero has entries that no rule covers"),
+    ("mapping.", "Lodgr cannot compute the rule that is in effect"),
+    ("profile.xero_organisation", "the client's Xero organisation is not on record"),
+    ("profile.bas_g1_includes_gst", "it is not on record whether G1 includes GST"),
+    ("connector.xero", "Xero gave no answer that Lodgr can read"),
+    ("", "something else is missing"),  # what no entry above is about
+)
 _NOT_THE_PORTALS = (
     "The portal makes one for a month, so compare them with the one that is there. A partner or manager can withdraw those "
     "that are not the portal's, with a reason."
@@ -62,6 +91,19 @@ def total_is_not_the_sum(lines: Sequence[DocumentLine]) -> Flag:
         "same. No Total is used for a figure."
     )
     return Flag(code=FlagCode.TOTAL_IS_NOT_THE_SUM, message=message, lineage=tuple(lines))
+
+
+def drafted_without_figure(what: str, missing: Iterable[str], lines: Iterable[DocumentLine] = ()) -> Flag:
+    """Figures of ``what`` were left empty for what ``missing`` names, and that is about ``lines``."""
+    reasons = Counter(
+        next(words for start, words in _LEFT_EMPTY if entry.startswith(start))
+        for entry in dict.fromkeys(missing)
+    )
+    message = (
+        f"Lodgr left figures of {what} empty: {'; '.join(words.format(n) for words, n in reasons.items())}. An amount entered "
+        "by hand is not checked against this. Once it is settled, clear the amounts entered by hand and draft again."
+    )
+    return Flag(code=FlagCode.DRAFTED_WITHOUT_FIGURE, message=message, lineage=tuple(dict.fromkeys(lines)))
 
 
 def _about_files(code: FlagCode, message: str, documents: Sequence[str]) -> Flag:

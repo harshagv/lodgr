@@ -22,6 +22,7 @@ from app.reconcile.gstr2b_documents import UnreadableDocument
 from app.returns import drafting, gstr3b
 from app.returns.computation import DraftRequest, FormDraft
 from app.returns.content import DocumentLine, Figure, FigureStatus, Flag, Note
+from app.returns.red_flags import drafted_without_figure
 from app.returns.sales_register import DOCUMENT_TYPES, SUPPLY_TYPES, read_sales_register
 from app.rules_engine import Rule, RulePack, load_pack, schema
 from app.tenant_data import ClientFacts, DocumentInfo
@@ -1054,3 +1055,124 @@ def test_a_client_without_a_gstin_is_told_of_the_files_that_the_match_reads_all_
         docs = [ALL[0], stored("p", "purchase_register", BAD_BOOKS), stored("g", "gstr2b", raw)]
         result, _ = draft(settings, docs, gstin=None)
         assert (result.missing, result.unread) == (("document:p",), unread)
+
+
+# -- ISS-0144: a table without a figure says why ---------------------------------------------------
+
+C1 = f"{A},ZZZ Steel,Credit Note,C1,06-09-2026,29,100.00,0.00,9.00,9.00,0.00,118.00\n"  # line 3 of PURCHASES
+NOTE, ISD = "g@/data/docdata/cdnr/0/nt/0", "g@/data/docdata/isd/0/doclist/0"  # C1 in GSTR-2B, and X1
+IN_DOUBT = f"match.gstr2b_credit_note:{A}/C1"
+NO_RULES = {row.rule_id: f"rule.{row.rule_id}" for row in gstr3b.ROWS}
+
+
+def booked(*rows: str, raw: bytes | None = None) -> list[Any]:
+    """All files, with ``rows`` in the purchase register in place of C1, and ``raw`` for the GSTR-2B."""
+    books = PURCHASES.replace(C1.encode(), "".join(rows).encode())
+    return [ALL[0], stored("p", "purchase_register", books), stored("g", "gstr2b", raw or statement())]
+
+
+def reasons(figs: dict[str, Figure]) -> dict[str, tuple[str, list[str]]]:
+    """What the flag of a table without a figure says and cites, by the figure it is on."""
+    cited = flagged(figs, "drafted_without_figure")
+    said = {n: f.message for n in cited for f in figs[n].flags if f.code == "drafted_without_figure"}
+    return {name: (said[name], lines) for name, lines in cited.items()}
+
+
+def expected(table: str, missing: str | list[str], lines: str) -> tuple[str, list[str]]:
+    entries = missing.split(" ") if isinstance(missing, str) else missing
+    return drafted_without_figure(f"Table {table}", entries).message, lines.split()
+
+
+@pytest.mark.parametrize(
+    ("docs", "table_3_1", "table_4_a_5"),
+    [
+        (ALL, None, None),
+        ([], ("document.sales_register", ""), ("document.purchase_register document.gstr2b", "")),
+        (ALL[:2], None, ("document.gstr2b", "")),
+        (booked(), None, (IN_DOUBT, NOTE)),
+        (booked(C1.replace("100.00", "90.00")), None, (IN_DOUBT, f"{NOTE} p@line:3")),
+        (booked(C1.replace(A, "27ZZZCM2002B1ZL")), None, (IN_DOUBT, f"{NOTE} p@line:3")),
+        (booked(C1.replace("06-09", "31-08")), None, (IN_DOUBT, f"{NOTE} p@line:3")),
+        (booked(C1.replace("06-09", "31-03")), None, (IN_DOUBT, NOTE)),
+        (
+            booked(C1.replace("100.00", "60.00"), C1.replace("100.00", "40.00")),
+            None,
+            (IN_DOUBT, f"{NOTE} p@line:3 p@line:4"),
+        ),
+        (booked(C1, C1.replace("C1", "X1"), raw=WITH_ISD), None, ("ruling.gstr2b_isd", f"{ISD} p@line:4")),
+        (booked(raw=WITH_ISD), None, (f"ruling.gstr2b_isd {IN_DOUBT}", f"{ISD} {NOTE}")),
+        (
+            [ALL[0], stored("g", "gstr2b", WITH_ISD)],
+            None,
+            ("document.purchase_register ruling.gstr2b_isd", ISD),
+        ),
+        ([*ALL, OTHER_SALES, UNFIT_BOOKS], None, None),
+        ([*ALL, UNFIT_2B], None, None),
+        ([stored("s", "sales_register", BAD_SALES), stored("p", "purchase_register", BAD_BOOKS)], None, None),
+    ],
+    ids=[
+        "all-known",
+        "no-files",
+        "no-gstr2b",
+        "credit-note-not-in-the-books",
+        "credit-note-of-another-amount",
+        "credit-note-of-another-supplier",
+        "credit-note-of-another-month",
+        "credit-note-of-another-year-is-another-one",
+        "credit-note-on-two-lines",
+        "ruling",
+        "ruling-and-credit-note",
+        "ruling-and-no-register",
+        "registers-that-do-not-fit",
+        "gstr2bs-that-do-not-fit",
+        "registers-that-cannot-be-read",
+    ],
+)
+def test_a_table_without_a_figure_says_why_on_its_first_one_and_cites_the_lines_it_is_about(
+    settings: Settings,
+    docs: list[Any],
+    table_3_1: tuple[str, str] | None,
+    table_4_a_5: tuple[str, str] | None,
+) -> None:
+    """Unless the reason is a file that cannot be read or does not fit: that is another flag."""
+    _, figs = draft(settings, docs)
+    tables = {"3.1": table_3_1, "4(A)(5)": table_4_a_5}
+    assert reasons(figs) == {FIRST_OF[t]: expected(t, *why) for t, why in tables.items() if why is not None}
+
+
+def test_every_credit_note_that_is_not_matched_counts(settings: Settings) -> None:
+    body = json.loads(statement())
+    notes = body["data"]["docdata"]["cdnr"][0]["nt"]
+    notes += [notes[0] | {"ntnum": "C2"}, notes[0] | {"ntnum": "C3", "itcavl": "N"}]
+    result, figs = draft(settings, booked(raw=json.dumps(body).encode()))
+    assert len(result.missing) == 2  # the third one gives no credit and takes none away
+    ((message, lines),) = reasons(figs).values()
+    assert ": 2 supplier's credit note(s) in GSTR-2B " in message
+    assert lines == [f"g@/data/docdata/cdnr/0/nt/{n}" for n in (0, 1)]
+
+
+def test_the_reason_is_on_the_first_figure_that_is_unknown_for_it(settings: Settings) -> None:
+    """Of a table that has figures too, and beside the flag of files that do not fit."""
+    credit_note = [stored("s", "sales_register", CREDIT_NOTE), *ALL[1:]]
+    _, figs = draft(settings, credit_note)
+    entry = "mapping.sales_register:Credit Note/Zero Rated"
+    assert reasons(figs) == {"3.1(b).taxable_value": expected("3.1", [entry], "")}
+
+    a = pack_version("in.gst.gstr3b.table_3_1_a")
+    pack = with_versions(revalidated(a, computes=None))
+    _, figs = draft(settings, [*ALL, OTHER_SALES], pack=pack)
+    assert reasons(figs) == {
+        "3.1(a).taxable_value": expected("3.1", "mapping.in.gst.gstr3b.table_3_1_a:2026-04-01", "")
+    }
+    assert list(flagged(figs, "documents_do_not_fit")) == ["3.1(b).taxable_value"]
+
+
+def test_a_month_without_rules_and_a_client_without_a_gstin_are_reasons(settings: Settings) -> None:
+    _, figs = draft(settings, ALL, date(2026, 3, 1), date(2026, 3, 31))
+    of_table = [entry for rule, entry in NO_RULES.items() if "table_3_1" in rule]
+    assert reasons(figs) == {
+        FIRST_OF["3.1"]: expected("3.1", of_table, ""),
+        FIRST_OF["4(A)(5)"]: expected("4(A)(5)", "rule.in.gst.gstr3b.table_4_a_5", ""),
+    }
+    _, figs = draft(settings, ALL, gstin=None)
+    assert reasons(figs) == {FIRST_OF["4(A)(5)"]: expected("4(A)(5)", "client.registration_id", "")}

@@ -74,6 +74,7 @@ class FlagCode(StrEnum):
     DOCUMENT_NOT_READ = "document_not_read"  # files of the client that Lodgr could not read
     DOCUMENTS_DO_NOT_FIT = "documents_do_not_fit"  # files that contradict each other: a table is empty
     TOTAL_IS_NOT_THE_SUM = "total_is_not_the_sum"  # register lines: perhaps the file was cut short
+    DRAFTED_WITHOUT_FIGURE = "drafted_without_figure"  # why a table or a BAS had none, if not for files
 
 
 class _Frozen(BaseModel):

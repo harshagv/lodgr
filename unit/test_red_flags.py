@@ -25,10 +25,11 @@ from test_withdrawals import BANK, Firm, _engine, _flag, before_iss_0062, firm  
 from app.api import create_app
 from app.config import Settings
 from app.models import ReturnDocumentsUsed
+from app.reconcile.gstr2b_itc import CREDIT_NOTE, RULINGS
 from app.reconcile.register_fit import withdrawing
 from app.returns import drafting, gstr3b
 from app.returns.content import ConnectorLine, DocumentLine, Figure, Flag, FlagCode
-from app.returns.red_flags import document_not_read, documents_do_not_fit
+from app.returns.red_flags import document_not_read, documents_do_not_fit, drafted_without_figure
 from app.task_types import DocType
 from app.tenant_data import ClientFacts, DocumentInfo
 from app.withdrawals import sources_of
@@ -108,6 +109,72 @@ def test_what_is_said_of_files_that_do_not_fit_is_right_for_their_kind(
 ) -> None:
     message = documents_do_not_fit(kind, ["a", "b"]).message
     assert [text for text in says if text not in message] == []
+
+
+RULE_45 = "in.gst.gstr3b.table_4_a_5"
+REASONS = {
+    "document.sales_register": "no sales register for the period",
+    "document.purchase_register": "no purchase register for the period",
+    "document.gstr2b": "no GSTR-2B for the period",
+    "client.registration_id": "the client has no GSTIN on record",
+    f"{CREDIT_NOTE}29ZZZCS1001A1ZG/SS/CN/0032": "1 supplier's credit note(s) in GSTR-2B are not matched with the purchase "
+    "register",
+    "ruling.gstr2b_reverse_charge": "reverse charge awaits a CA's ruling",
+    "ruling.gstr2b_amendments": "amendments await a CA's ruling",
+    "ruling.gstr2b_isd": "ISD credits await a CA's ruling",
+    "ruling.gstr2b_imports": "imports of goods await a CA's ruling",
+    f"rule.{RULE_45}": "no rule is in effect for the period",
+    "rule.au.gst.bas.whole_dollars": "no rule is in effect for the period",
+    "rule.au.gst.bas.whole_dollars:negative": "a total is below zero, and no rule covers that",
+    f"mapping.{RULE_45}:2026-04-01": "Lodgr cannot compute the rule that is in effect",
+    "mapping.au.gst.bas.g1@2026-07-01": "Lodgr cannot compute the rule that is in effect",
+    "mapping.sales_register:Credit Note/Taxable": "the sales register has credit or debit notes, which Lodgr does not add up yet",
+    "mapping.xero:SPEND/ZZZ Trading": "Xero has entries that no rule covers",
+    "profile.xero_organisation": "the client's Xero organisation is not on record",
+    "profile.bas_g1_includes_gst": "it is not on record whether G1 includes GST",
+    "connector.xero": "Xero gave no answer that Lodgr can read",
+    "something.new": "something else is missing",
+}
+
+
+@pytest.mark.parametrize(("entry", "says"), REASONS.items(), ids=list(REASONS))
+def test_every_reason_has_words_and_none_is_quoted(entry: str, says: str) -> None:
+    flag = drafted_without_figure("Table 4(A)(5)", [entry, entry])  # several rows can have the same one
+    assert flag.code is FlagCode.DRAFTED_WITHOUT_FIGURE and flag.lineage == ()
+    assert flag.message.startswith(f"Lodgr left figures of Table 4(A)(5) empty: {says}. ")
+    assert flag.message.endswith("draft again.") and "ZZZ" not in flag.message
+
+
+def test_no_ruling_is_without_words_and_reasons_stand_side_by_side_each_once() -> None:
+    assert {ruling for ruling, _ in RULINGS.values()} <= REASONS.keys()
+    missing = [f"{CREDIT_NOTE}A/1", "rule.a", f"{CREDIT_NOTE}B/1", "rule.b", "ruling.gstr2b_isd"]
+    lines = [DocumentLine(document_id="g", locator=f"/nt/{n}") for n in (2, 1)]
+    flag = drafted_without_figure("this BAS", missing, [*lines, lines[0]])
+    assert (
+        "of this BAS empty: 2 supplier's credit note(s) in GSTR-2B are not matched with the purchase register; no rule is in "
+        "effect for the period; ISD credits await a CA's ruling. " in flag.message
+    )
+    assert flag.lineage == tuple(lines)
+
+
+@pytest.mark.parametrize(
+    ("what", "missing"),
+    [
+        ("Table 3.1", ["rule.a", "mapping.a:2026-04-01", "document.sales_register"]),
+        ("Table 3.1", ["rule.a", "mapping.a:2026-04-01", "mapping.sales_register:Credit Note/Taxable"]),
+        (
+            "Table 4(A)(5)",
+            ["document.purchase_register", "document.gstr2b", *(r for r, _ in RULINGS.values())],
+        ),
+        ("Table 4(A)(5)", [*(r for r, _ in RULINGS.values()), *(f"{CREDIT_NOTE}{n}" for n in range(99_999))]),
+        ("this BAS", ["rule.a", "mapping.a@b", "profile.bas_g1_includes_gst", "profile.xero_organisation"]),
+        ("this BAS", ["profile.bas_g1_includes_gst", "mapping.xero:SPEND/X"]),
+        ("this BAS", ["profile.bas_g1_includes_gst", "rule.au.gst.bas.whole_dollars:negative"]),
+    ],
+)
+def test_all_reasons_that_there_can_be_at_once_fit_into_a_message(what: str, missing: list[str]) -> None:
+    """One of more than 400 characters would fail the draft."""
+    assert "something else" not in drafted_without_figure(what, missing).message
 
 
 # -- which files a draft names ---------------------------------------------------------------------
@@ -216,7 +283,7 @@ def test_a_file_that_intake_comes_to_after_the_computation_passed_it_is_still_fl
 
 # -- what an approver has to name ------------------------------------------------------------------
 
-FIRST, SECOND = "3.1(a).taxable_value", "3.1(a).integrated_tax"
+FIRST, SECOND, ITC = "3.1(a).taxable_value", "3.1(a).integrated_tax", "4(A)(5).integrated_tax"
 
 
 def _flags(shown: dict[str, Any]) -> dict[str, list[str]]:
@@ -240,36 +307,43 @@ def test_an_approver_names_a_flagged_figure_from_draft_to_draft(
     firm: Firm,  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Two registers that do not fit and a scan. The flags of the draft are there before, while and after amounts are
-    entered by hand, and an approver names their figure once for all of its flags; only a new draft, once the files are
-    cleared away, has none."""
+    """Two registers that do not fit, a Total in one of them that is not the sum, a scan, and no purchases at all: a return
+    with all four flags. They are there before, while and after amounts are entered by hand, and an approver names each of
+    their figures once for all of its flags. Only a new draft, once the files are cleared away, has none for them; what is
+    still missing is still told."""
     monkeypatch.setitem(drafting.COMPUTATIONS, ("in", "GSTR-3B"), gstr3b.compute)
     firm.upload(SALES)
-    other, scan = firm.upload(sales(line("Taxable", "1.00"))), firm.upload(SCAN)
+    other = firm.upload(sales(line("Taxable", "1.00").removesuffix("1.00") + "9.00"))
+    scan = firm.upload(SCAN)
     firm.draft()
     drafted = firm.ret()
-    both = ["documents_do_not_fit", "document_not_read"]
-    assert _flags(drafted) == {FIRST: both}
-    assert _flags(_set(firm, {SECOND: "1.00"})) == {FIRST: both, SECOND: ["untraced"]}
-    assert _flags(_set(firm, {FIRST: "2.00"})) == {FIRST: [*both, "untraced"], SECOND: ["untraced"]}
-    assert _flags(_set(firm, {SECOND: None})) == {FIRST: [*both, "untraced"]}
-    cleared = _set(firm, {FIRST: None})
-    assert (cleared["version"], _flags(cleared)) == (drafted["version"], {FIRST: both})
+    of_files = ["documents_do_not_fit", "total_is_not_the_sum", "document_not_read"]
+    empty = ["drafted_without_figure"]
+    assert _flags(drafted) == {FIRST: of_files, ITC: empty}
+    entered = _set(firm, {SECOND: "1.00"})
+    assert _flags(entered) == {FIRST: of_files, SECOND: ["untraced"], ITC: empty}
+    entered = _set(firm, {FIRST: "2.00", ITC: "4.00"})
+    both = {FIRST: [*of_files, "untraced"], ITC: [*empty, "untraced"]}
+    assert _flags(entered) == both | {SECOND: ["untraced"]}
+    assert _flags(_set(firm, {SECOND: None})) == both
+    cleared = _set(firm, {FIRST: None, ITC: None})
+    assert (cleared["version"], _flags(cleared)) == (drafted["version"], {FIRST: of_files, ITC: empty})
 
     unknown = [f["field"] for f in drafted["content"]["figures"] if f["status"] == "unknown"]
     entered = _set(firm, dict.fromkeys(unknown, "3.00"))
-    assert _flags(entered) == {name: ["untraced"] for name in unknown} | {FIRST: [*both, "untraced"]}
+    assert _flags(entered) == {name: ["untraced"] for name in unknown} | both
     firm.take_to("in_review")
-    for named in ([], [FIRST], [f for f in unknown if f != FIRST], [*unknown, FIRST]):
+    without = [[f for f in unknown if f != flagged] for flagged in (FIRST, ITC)]
+    for named in ([], [FIRST, ITC], *without, [*unknown, FIRST]):
         firm.step("approve", firm.manager, 409, acknowledged_flags=named)
     firm.step("approve", firm.manager, 201, acknowledged_flags=unknown)
 
     firm.step("reopen", firm.preparer, 200, reason="files cleared away")
     assert [firm.withdraw(document).status_code for document in (other, scan)] == [200, 200]
-    assert _flags(firm.ret())[FIRST] == [*both, "untraced"]  # a version never changes
-    assert _flags(_set(firm, dict.fromkeys(unknown))) == {FIRST: both}
+    assert _flags(firm.ret()) == _flags(entered)  # a version never changes
+    assert _flags(_set(firm, dict.fromkeys(unknown))) == {FIRST: of_files, ITC: empty}
     firm.draft()
-    assert _flags(firm.ret()) == {}
+    assert _flags(firm.ret()) == {ITC: empty}
 
 
 # -- a file is not used because a flag cites it ----------------------------------------------------
