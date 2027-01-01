@@ -3,7 +3,7 @@ title: 'A client user or a viewer learns whether a return id exists: approve and
 kind: bug
 milestone: M3
 failing_tests:
-- unit/test_returns_workflow.py::test_a_role_that_may_not_sign_or_export_learns_nothing_of_a_return
+- unit/test_refusal_events.py::test_a_role_that_may_not_sign_or_export_learns_nothing_of_a_return
 expected: |
   403, whether the return exists or not, as the five other routes answer (tests/m3_support.py items 1 and 7).
 actual: |
