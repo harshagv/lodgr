@@ -57,7 +57,7 @@ fixer starts ahead of you.
   does that after testing against a live account.
 - **Libraries over hand-rolled code** for OCR, PDF parsing, XBRL and bank-statement parsing. A new
   dependency needs the security reviewer's sign-off (`agents/reviewers/security.md`): pin it in
-  `requirements.txt` and say why in the PR.
+  `requirements.in`, write the files that are installed from with `make lock`, and say why in the PR.
 - **No secrets or real identifiers** in code, fixtures, logs or commit messages.
 
 ## Done

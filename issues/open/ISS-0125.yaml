@@ -3,7 +3,9 @@ title: 'Nineteen of the 31 Python packages in Lodgr''s Docker image come in what
 kind: bug
 milestone: M6
 failing_tests:
-- unit/test_gate_collection.py::test_the_installed_packages_are_those_of_the_lock_file
+- unit/test_lock_requirements.py::test_the_installed_packages_are_those_of_the_lock_files
+- unit/test_lock_requirements.py::test_every_package_has_hashes
+- unit/test_lock_requirements.py::test_nothing_else_is_installed
 expected: |
   An image that is built from a commit has the packages that the gate tested on that commit, whenever it is built, and pip-audit looks at exactly these.
 actual: |
@@ -19,7 +21,7 @@ related:
 - ISS-0070
 severity: medium
 needs_human: false
-claimed_by: null
+claimed_by: orchestrator
 attempts: []
 notes: |
   Found by the orchestrator (2027-01-01); the packages counted by Team 2 from what is installed (2027-01-01). Not a duplicate.
@@ -28,9 +30,17 @@ notes: |
   FOR THE USER, one word is enough: "May the versions of all packages be written into a file that the image and the gate install from?" RECOMMENDED: yes, with the hashes of the files as well
   (pip install --require-hashes). No new package comes in. Cost: making the file is an install, and so is renewing it, each time with the user's approval; an update of security reaches Lodgr only when
   somebody renews the file. pip-audit in the gate says when that is due.
-  THEN: a fixer; Dockerfile, workflows, Makefile and scripts/gate.py are not Team 1's. The id above is NOT YET WRITTEN.
   With Starlette fixed at 1.11 or newer, the answer "the name of the file cannot be read in the charset the request names" (app/api.py) can go: the library never fails there any more. Keep it while 1.10 can be
   installed (ISS-0070).
 
   DECIDED BY THE USER. The user was asked "Accept all ten open points as I recommend them?" on 2027-01-01, of which this is one, and answered: "Yes, accept all". They had been shown: "Fixed versions for all Python packages", with the hashes of the files as recommended above.
-  ROUTE: a fixer for the Dockerfile and the Makefile; the workflows and scripts/gate.py are the orchestrator's. Whatever has to be installed for it still needs the user's approval each time.
+
+  BUILT by the orchestrator (2027-01-01, branch orchestrator/0125-fixed-versions).
+  - requirements.in and requirements-dev.in have the packages that were chosen, with the notes on their approval. requirements.txt (31 packages) and requirements-dev.txt (37 more) are written from them by `make lock`
+    (scripts/lock_requirements.py), with the hashes of all files. The image, the workflows and the gate's audit install from or read these two names already, so nothing of theirs had to change; GitHub's alerts
+    read them as well and now see all packages, not only ten. The Makefile no longer fetches the newest pip first: pip is one of the 37.
+  - The versions are those that are installed on the developer's machine and that the gate has tested. Nothing was installed for this, and nobody needs a new tool: to change a version, install it (with the user's
+    approval), run the tests, `make lock`.
+  - Checked with a second program that shares nothing with the script: what PyPI itself says each package needs, for Linux on x86_64 and arm64 and for macOS, gives exactly the same lists; the file that pip takes on
+    each of them is listed; all 1,675 hashes are PyPI's. pip itself reads the files and asks for nothing else. pip-audit knows of no vulnerability in any of the 68.
+  - Not covered: the image starts from python:3.12-slim and postgres:17, which are whatever these names stand for on the day. Starlette stays at 1.10, so the answer on the name of a file (above) stays as well.

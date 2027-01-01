@@ -5,7 +5,7 @@ BIN    := $(VENV)/bin
 BASE   ?=
 
 .PHONY: help install env check-config dev up down test test-unit test-acceptance test-postgres acceptance-postgres \
-        lint typecheck rules-check issues-lint gate site-data site site-dev clean
+        lint typecheck rules-check issues-lint gate lock site-data site site-dev clean
 
 help:
 	@echo "make dev             demo mode: API :8000, simulators :8100, worker (SQLite, no accounts)"
@@ -18,12 +18,12 @@ help:
 	@echo "make test-postgres   queue tests against LODGR_TEST_DATABASE_URL (PostgreSQL)"
 	@echo "make gate [BASE=main] the deterministic merge gate"
 	@echo "make issues-lint     check issue YAML files"
+	@echo "make lock            write requirements*.txt from requirements*.in and what is installed"
 	@echo "make site            marketing site: acceptance run -> site data -> static build in site/dist"
 	@echo "make site-dev        Astro dev server for site/ (run make site-data first)"
 
 $(BIN)/python: requirements.txt requirements-dev.txt
 	$(PYTHON) -m venv $(VENV)
-	$(BIN)/pip install -q --upgrade pip
 	$(BIN)/pip install -q -r requirements-dev.txt
 	@touch $(BIN)/python
 
@@ -79,6 +79,10 @@ issues-lint: install
 
 gate: install
 	$(BIN)/python scripts/gate.py $(if $(BASE),--base $(BASE)) $(GATE_FLAGS)
+
+# ISS-0125: every package in one version and with hashes. Installs nothing (scripts/lock_requirements.py).
+lock: install
+	$(BIN)/python scripts/lock_requirements.py
 
 # Marketing site (M5). Its Status table comes from this acceptance run, so known failures must not
 # stop the build; a run that writes no junit file still does.

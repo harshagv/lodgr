@@ -1,0 +1,14 @@
+# The packages that Lodgr runs with (Python 3.12), pinned. New ones need the security reviewer's sign-off.
+# What is installed is requirements.txt, with the packages that these need: after a change here, `make lock` writes it.
+fastapi==0.165.0
+uvicorn[standard]==0.55.0
+pydantic==2.14.4
+sqlalchemy==2.1.9
+psycopg[binary]==3.3.9
+httpx==0.29.0
+pyyaml==6.0.4
+# Approved 2026-12-01 (CLAUDE.md "Approved dependencies"): upload parsing, documents encrypted at rest.
+python-multipart==0.0.34
+cryptography==50.0.2
+# Approved 2026-12-01 (CLAUDE.md "Approved dependencies"): untrusted XML (Tally exports) in Intake.
+defusedxml==0.7.1
