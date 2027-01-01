@@ -44,7 +44,7 @@ MOST_REGISTERS = 60
 _CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")  # control characters, and all that ends a line
 
 
-def _document(line: SalesLine) -> Document:
+def document_key(line: SalesLine) -> Document:
     return (line.document_type, line.compared_number)
 
 
@@ -87,7 +87,7 @@ class _Register:
         self.says = [known.setdefault(_says(line), len(known)) for line in lines]
         self.documents: dict[Document, list[int]] = defaultdict(list)
         for place, line in enumerate(lines):
-            self.documents[_document(line)].append(place)
+            self.documents[document_key(line)].append(place)
         self.said = {
             document: sorted(self.says[place] for place in places)
             for document, places in self.documents.items()
@@ -154,7 +154,7 @@ class CombinedRegisters:
     @property
     def counted_once(self) -> int:
         """How many documents are on more than one register."""
-        return len({_document(line) for line in self.repeated})
+        return len({document_key(line) for line in self.repeated})
 
 
 def combine(registers: Sequence[Sequence[SalesLine]], period: Period) -> CombinedRegisters:
@@ -195,7 +195,7 @@ def combine(registers: Sequence[Sequence[SalesLine]], period: Period) -> Combine
     repeated: list[SalesLine] = []
     for i, register in enumerate(held):
         for line in register.lines:
-            earlier = fit.holders[_document(line)] & ((1 << i) - 1)
+            earlier = fit.holders[document_key(line)] & ((1 << i) - 1)
             (repeated if earlier else lines).append(line)
     several = [document for document, holders in fit.holders.items() if holders.bit_count() > 1]
     return CombinedRegisters(

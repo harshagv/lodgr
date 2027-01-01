@@ -509,6 +509,19 @@ class ReturnDocumentsTold(Base):
     document_ids: Mapped[list[str]] = mapped_column(JSON)
 
 
+class ReturnMadeFrom(Base):
+    """What a draft of a return was made from, and what it left out (append-only; app.returns.made_from): one row for each
+    draft, without the times of the uploads. No row for a draft from before ISS-0126."""
+
+    __tablename__ = "return_made_from"
+
+    seq: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("tenants.id"), index=True)
+    return_id: Mapped[str] = mapped_column(ForeignKey("returns.id"), index=True)
+    task_id: Mapped[str] = mapped_column(ForeignKey("tasks.id"))  # the draft's
+    made_from: Mapped[dict[str, Any]] = mapped_column(JSON)
+
+
 class ReturnMissing(Base):
     """What a return lacked (its ``missing``) each time a version became its current one, by a draft or an edit
     (append-only; app.returns.service). The last row of a version counts: unknown figures look the same whatever

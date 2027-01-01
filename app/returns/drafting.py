@@ -53,6 +53,7 @@ class Draft:
     notes: tuple[Note, ...]  # ``FormDraft.notes``; not part of the content
     register_findings: tuple[dict[str, Any], ...]  # ``FormDraft.register_findings``; not part of the content
     documents_told: tuple[str, ...]  # the files of the client it was told of; not part of the content
+    made_from: dict[str, Any] | None  # ``FormDraft.made_from``; not part of the content
 
 
 class IncompleteDraft(ValueError):
@@ -106,4 +107,5 @@ def draft(request: DraftRequest, compute: Compute) -> Draft:
         notes=result.notes,
         register_findings=result.register_findings,
         documents_told=_told_of(uploads, set(not_read)),
+        made_from=result.made_from,
     )

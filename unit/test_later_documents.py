@@ -29,6 +29,7 @@ from app.models import (
     DocumentDates,
     Return,
     ReturnDocumentsTold,
+    ReturnMadeFrom,
     ReturnMissing,
     Task,
 )
@@ -201,7 +202,7 @@ def _untyped(name: str) -> dict[str, Agent]:
             typed = AGENTS[name].handle(ctx, payload)
             beside = {"documents_told": typed.documents_told, "document_dates": typed.document_dates}
             assert any(said is not None for said in beside.values())
-            answer: Any = typed.model_dump() | beside
+            answer: Any = typed.model_dump() | beside | {"made_from": {}}
             return answer  # type: ignore[no-any-return]
 
     return {**AGENTS, name: Untyped()}
@@ -439,7 +440,7 @@ def test_what_is_said_of_a_version_that_was_read_stays_true_after_a_redraft(firm
         s.rollback()  # another transaction, as each statement has its own view on PostgreSQL
         gaps.lacking = {OTHER: "document:other"}
         firm.draft()
-        listed = service.later_documents_of(s, ret, current)
+        listed, _ = service.files_of(s, ret, current)
         assert listed is not None and [entry["document_id"] for entry in listed] == [late]
     assert _listed(firm.ret()) == []
 
@@ -460,7 +461,8 @@ def test_the_records_are_append_only(firm: Firm, table: type[Any]) -> None:  # n
 def test_the_list_is_no_part_of_the_task_or_the_content_and_an_untyped_answer_says_nothing(
     firm: Firm,  # noqa: F811
 ) -> None:
-    """After an answer that is no AgentResult nobody knows what the draft was told of: null, and not that nothing came."""
+    """After an answer that is no AgentResult nobody knows what the draft was told of: null, and not that nothing came. Nor
+    what it was made from, although it said so."""
     document = firm.upload(LETTER)
     task, ret = firm.draft(), firm.ret()
     assert [told for _, told in _told(firm)] == [[document]]
@@ -473,7 +475,7 @@ def test_the_list_is_no_part_of_the_task_or_the_content_and_an_untyped_answer_sa
     assert Orchestrator(firm.factory, firm.settings, agents=agents, worker_id="w").run_once() == task_id
     with firm.factory() as s:
         assert s.get_one(Task, task_id).status == "done"
-    assert _listed(firm.ret()) is None and len(_told(firm)) == 1
+    assert _listed(firm.ret()) is firm.ret()["made_from"] is None and len(_told(firm)) == 1
 
 
 # -- returns and files from before ----------------------------------------------------------------
@@ -553,5 +555,6 @@ def test_a_record_of_another_firm_or_return_says_nothing_of_this_one(firm: Firm,
         s.flush()
         other = {"tenant_id": "firm-b", "return_id": "another"}[theirs]
         s.add(ReturnDocumentsTold(**whose | {theirs: other}, document_ids=[]))
+        s.add(ReturnMadeFrom(**whose | {theirs: other}, made_from={}))
     shown = firm.api.get(f"/api/returns/{whose['return_id']}", headers=firm.preparer).json()
-    assert _listed(shown) is None
+    assert _listed(shown) is shown["made_from"] is None

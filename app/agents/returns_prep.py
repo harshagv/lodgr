@@ -102,4 +102,5 @@ class ReturnsPrepAgent(Agent):
             documents_by_figure=draft.documents_by_figure,
             notes=draft.notes,
             documents_told=draft.documents_told,
+            made_from=draft.made_from,
         )

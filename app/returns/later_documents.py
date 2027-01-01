@@ -14,7 +14,6 @@ to leave it out would say that nothing came.
 
 from __future__ import annotations
 
-from calendar import monthrange
 from collections.abc import Collection
 from itertools import groupby
 from operator import attrgetter
@@ -69,11 +68,7 @@ def dates_of(content: bytes, doc_type: DocType) -> Dates | None:
     lines: list[SalesLine] | list[TaxDocument]
     try:
         if doc_type == "gstr2b":
-            statement = read_gstr2b(content)
-            month = (
-                f"{statement.year:04d}-{statement.month:02d}"  # text: its year can be 0000, which no date has
-            )
-            return ((f"{month}-01", f"{month}-{monthrange(statement.year, statement.month)[1]}"),)
+            return (read_gstr2b(content).days,)
         if doc_type == "sales_register":
             lines = read_sales_register(content, "")
         elif doc_type == "purchase_register":

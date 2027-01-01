@@ -54,7 +54,9 @@ class FormDraft:
     ``register_findings`` is what the draft's task says of the registers its own tables are made from, as a match does of
     purchase registers: ``{finding, lineage, suggested_fix, ...}`` each. No figure rests on a line only cited there.
     ``unread`` has every upload that it had to read and could not; ``missing`` may name only the first of them. They get a
-    red flag with the files that Intake does not know (app.returns.drafting)."""
+    red flag with the files that Intake does not know (app.returns.drafting). ``made_from`` is what the return says of the
+    uploads it was made from and those left out (app.returns.made_from), ``{}`` for a form that takes no figure from an
+    upload; None is not said."""
 
     figures: tuple[Figure, ...]
     not_prepared: tuple[str, ...]
@@ -65,6 +67,7 @@ class FormDraft:
     notes: tuple[Note, ...] = ()
     register_findings: tuple[dict[str, Any], ...] = ()
     unread: tuple[str, ...] = ()
+    made_from: dict[str, Any] | None = None
 
 
 Compute = Callable[[DraftRequest], FormDraft]

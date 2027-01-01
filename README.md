@@ -422,7 +422,8 @@ or inner spaces is another document. Every two registers must fit in one of the 
 - **The order of the uploads never changes the result,** only which copy of a document is cited: the first. A shorter file
   can be an old export, or a new one after a purchase was taken out. So a fuller register that comes later in the month does
   not replace the earlier one by itself: withdraw the earlier one.
-- **The same file uploaded twice** counts once and is not mentioned. If it is wrong, both uploads have to be withdrawn.
+- **The same file uploaded twice** counts once. The run does not mention it; a return lists the second one as left out (see
+  "What a return was made from"). If it is wrong, both uploads have to be withdrawn.
 - **Within one register nothing is merged:** if it books a document twice, one row is matched and the other stays on hold.
 - **If a register is withdrawn after the draft,** the return is flagged when it rests on that register: a row of it was
   counted, or it has the purchases that another part of the month lacks. A copy that was left out flags nothing.
@@ -533,16 +534,15 @@ A partner or manager can withdraw a register, with a reason. Once a register is 
 month. So withdraw one only if every sale on it that is right is also on a register that stays. If not, correct it and upload
 it again first, and then withdraw the old one. Then draft the return again. See also "Withdrawing a document".
 
-**What the files do not show.** The summary of the draft's task says how many registers Table 3.1 was put together from, also
-if it is only one: compare that with what the client sent. A register that is missing altogether is not noticed. Two kinds of
-upload are not counted there and not mentioned: a register without a line dated in the month, and the same file as another
-one, if it counts once. A register that came after the draft is in the return's `later_documents`. Two shops whose bills to
-consumers are alike in every line, on enough days to prove one register, count as one; so do two registers alike in every
-line, if one invoice number to a registered customer on them stands for two supplies (rule 46(b) does not allow that). A
-register whose documents were all cancelled or issued again since is added to the newer one. A practising CA still has to
-confirm these rules. GSTR-3B drafts from before this was added (December 2026) are flagged (see "Results of an older
-computation"): two different registers left their Table 3.1 empty. So are those from before January 2027: the client's own GSTIN
-was a customer's then and six days were always enough, so two shops could count as one.
+**What the files do not show.** A register that is missing altogether is not noticed. So compare the registers that the return
+was made from, and those it left out, with what the client sent (see "What a return was made from"). A register that came
+after the draft is in the return's `later_documents`. Two shops whose bills to consumers are alike in every line, on enough
+days to prove one register, count as one; so do two registers alike in every line, if one invoice number to a registered
+customer on them stands for two supplies (rule 46(b) does not allow that). A register whose documents were all cancelled or
+issued again since is added to the newer one. A practising CA still has to confirm these rules. GSTR-3B drafts from before
+this was added (December 2026) are flagged (see "Results of an older computation"): two different registers left their Table
+3.1 empty. So are those from before January 2027: the client's own GSTIN was a customer's then and six days were always
+enough, so two shops could count as one.
 
 Some sales count twice, and nothing says so:
 
@@ -667,6 +667,30 @@ of them is in the return. So look at this list before you request a review, appr
 - **A file stays on the list** until it is withdrawn or the return is drafted again, also once the return is exported.
 - `[]` says that nothing came. `null` says that nobody knows: the return was last drafted before this was added. Draft it
   again to find out.
+
+**What a return was made from (India).** `made_from` of a GSTR-3B (`GET /api/returns/{return_id}`) lists the sales registers,
+purchase registers and GSTR-2Bs that its last draft read: in `files` those with something dated in the period, in `left_out`
+the others. Of a register in `files` it has the first and last date, the number of documents and lines, and what they come to,
+less credit notes: the `taxable_value`, or for purchases the `credit`, all taxes together. Look at three things before you
+approve:
+
+- **Is every branch there?** If the register of one never came, the tax is too low, and Lodgr cannot know that.
+- **Do the dates reach the end of the month?** A register that ends on the 18th may have been exported too early.
+- **What was left out?** In `left_out` each upload has a `reason`: nothing in it is dated in the period (`outside_period`), it
+  is the same file as another one (`same_file`), or a GSTR-2B is not of the client's GSTIN (`other_gstin`). Only the ten
+  uploaded last are there, and `not_listed` is the number of the others. Of a register in `files`, `outside_period` is what it
+  has of other months, and `counted_on_another` what is on a register uploaded earlier too, and was counted there. For Table
+  4(A)(5), `held` is what the purchase registers have and the figure has not, and `not_booked` the invoices and debit notes of
+  GSTR-2B that the registers lack. The `gstr2b_itc` run for the month names these documents and says what to do.
+
+Two sums have to come out. The `taxable_value` of all sales registers, less what was counted on another, is that of Table 3.1(a),
+(b), (c) and (e) together. The `credit` of all purchase registers, less what was counted on another and what is held, is Table
+4(A)(5). While a table has no figure its files are listed all the same, and nothing is said of what was counted on another,
+held or not booked (`null`).
+
+The list is no red flag: nobody has to acknowledge it, and it is in no version, dry run, approval or export. Only a draft
+changes it. A file that cannot be read is not in it; a red flag names that. `null` in place of the list says that nobody
+knows: the return was last drafted before this was added (January 2027). A BAS has `{}`, as its figures come from Xero.
 
 **An invoice that the supplier reports a month late (India).** An invoice of 28 August is in the August books, but the
 supplier reports it only in September's GSTR-2B. Lodgr compares only register rows dated in the month, so it takes this ITC

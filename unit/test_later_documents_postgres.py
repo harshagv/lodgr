@@ -27,8 +27,8 @@ from test_returns_workflow import _auth
 from test_withdrawals_postgres import _store
 
 from app.api import create_app
-from app.models import Document, DocumentDates, Return, ReturnDocumentsTold
-from app.returns import service
+from app.models import Document, DocumentDates, Return, ReturnDocumentsTold, ReturnMadeFrom
+from app.returns import drafting, gstr3b, service
 
 pytestmark = pytest.mark.postgres
 
@@ -118,27 +118,33 @@ def test_of_two_drafts_at_once_the_return_goes_by_the_list_of_the_last_one(
 def test_a_postgresql_installation_upgrades_by_starting_and_the_records_are_append_only(
     pg: PG,  # noqa: F811
     team: dict[str, str],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """And what a return was made from (ISS-0126), which only the real computation says."""
+    monkeypatch.setitem(drafting.COMPUTATIONS, ("in", "GSTR-3B"), gstr3b.compute)
     with pg.engine.begin() as conn:
-        for table in ("return_documents_told", "document_dates"):
+        for table in ("return_documents_told", "document_dates", "return_made_from"):
             conn.execute(text(f"DROP TABLE {table}"))
     url, auth = f"/api/returns/{team['return']}", _auth(pg.factory, team["manager"])
     files = {"file": ("s.csv", sales(line("Taxable", "100.00", when="01-10-2026")), "text/csv")}
     with TestClient(create_app(pg.settings)) as api:
-        assert api.get(url, headers=auth).json()["later_documents"] is None
+        before = api.get(url, headers=auth).json()
+        assert before["later_documents"] is before["made_from"] is None
         uploaded = api.post("/api/clients/a-client/documents", headers=auth, files=files)
         assert uploaded.status_code == 201, uploaded.text
         while pg.run_draft() is not None:  # Intake's task, and the one after it
             pass
         assert api.get(url, headers=auth).json()["later_documents"] is None
         pg.draft(team["preparer"])
-        assert api.get(url, headers=auth).json()["later_documents"] == []
+        after = api.get(url, headers=auth).json()
     document = uploaded.json()["document_id"]
+    left_out = [(x["document_id"], x["reason"]) for x in after["made_from"]["sales_register"]["left_out"]]
+    assert (after["later_documents"], left_out) == ([], [(document, "outside_period")])
     with pg.factory() as s:
         told, dates = s.scalars(select(ReturnDocumentsTold)).one(), s.scalars(select(DocumentDates)).one()
     assert (told.document_ids, dates.document_id) == ([document], document)
     assert dates.dates == [["2026-10-01", "2026-10-01"]]
-    for table in (ReturnDocumentsTold, DocumentDates):
+    for table in (ReturnDocumentsTold, DocumentDates, ReturnMadeFrom):
         for change in (update(table).values(tenant_id="firm-c"), delete(table)):
             with (
                 pytest.raises(DatabaseError, match=f"{table.__tablename__} is append-only"),

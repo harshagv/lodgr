@@ -370,4 +370,5 @@ def _draft(figures: Mapping[str, Figure | None], missing: list[str]) -> FormDraf
         figures=tuple(drafted),
         not_prepared=NOT_PREPARED,
         missing=tuple(missing),
+        made_from={},  # its figures come from Xero
     )

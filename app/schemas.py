@@ -63,6 +63,9 @@ class AgentResult(BaseModel):
     # Of a return draft: the files of the client that it was told of (ISS-0143). None: the agent does not say. Never
     # part of the stored result either.
     documents_told: tuple[str, ...] | None = Field(default=None, exclude=True)
+    # Of a return draft: what it was made from, and what it left out (ISS-0126). None: the agent does not say. Never part of
+    # the stored result either.
+    made_from: dict[str, Any] | None = Field(default=None, exclude=True)
     # Of Intake: when what is in the document is dated (ISS-0143). None: that cannot be told. Never part of the stored
     # result either.
     document_dates: Dates | None = Field(default=None, exclude=True)
@@ -106,6 +109,9 @@ class DraftReturn(ProposedWrite):
     documents_by_figure: dict[str, tuple[str, ...]] | None = None  # the same for each figure; None: not said
     notes: tuple[Note, ...] | None = None  # recorded beside ``content``; None: not said
     documents_told: tuple[str, ...] | None = None  # the client's files it was told of; None: not said
+    made_from: dict[str, Any] | None = (
+        None  # recorded beside ``content`` (app.returns.made_from); None: not said
+    )
 
 
 class TaskCreate(BaseModel):
@@ -362,14 +368,16 @@ class ReturnSummary(ResultSources):
 
 class ReturnView(ReturnSummary):
     """``GET /api/returns/{return_id}``. ``content`` is exactly what ``version`` hashes. ``notes`` is what the last
-    draft noted (app.returns.content.Note), and ``later_documents`` are the files of the client that came after it
-    (app.returns.later_documents); null when it was made before Lodgr kept that."""
+    draft noted (app.returns.content.Note), ``later_documents`` are the files of the client that came after it
+    (app.returns.later_documents), and ``made_from`` is what it was made from and what it left out
+    (app.returns.made_from); null when it was made before Lodgr kept that."""
 
     jurisdiction: str
     outcome: str
     missing: list[str]
     notes: list[dict[str, Any]] | None
     later_documents: list[dict[str, Any]] | None
+    made_from: dict[str, Any] | None
     content: dict[str, Any]
     prepared_by: list[str]
     dry_runs: list[dict[str, Any]]

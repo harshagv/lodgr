@@ -31,12 +31,15 @@ first figure that is unknown for it; and for register lines whose Total is not t
 mark, on its first figure, whatever the table comes to. Files that cannot be read are only named here
 (``FormDraft.unread``): their flag is one for the whole return. What is wrong in them, and on which line, the draft's
 task says (:func:`not_read`, ISS-0122).
+
+**What it was made from** (ISS-0126): the uploads that the sources read, and what the figures did with them, as
+app.returns.made_from tells it.
 """
 
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Collection, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from functools import cached_property
@@ -51,6 +54,7 @@ from app.reconcile.gstr2b_itc import (
     FilesDoNotFit,
     MatchUnknown,
     PeriodMatch,
+    Statements,
     Unread,
     credit_note_summary,
     document_bytes,
@@ -65,6 +69,7 @@ from app.reconcile.gstr2b_itc import (
 from app.reconcile.register_fit import withdrawing
 from app.returns.computation import DraftRequest, FormDraft
 from app.returns.content import DocumentLine, Figure, Flag, Note, NotedDocument, RuleRef, money
+from app.returns.made_from import SALES, Registers, held, not_booked, purchases_view, statements_view
 from app.returns.red_flags import documents_do_not_fit, drafted_without_figure, total_is_not_the_sum
 from app.returns.rules import missing_rule
 from app.returns.sales_register import SalesLine, read_sales_register
@@ -246,6 +251,7 @@ class Sales:
     """The sales register lines of the period that count, and what there is to say of the registers they are from."""
 
     lines: Sequence[SalesLine]
+    repeated: Sequence[SalesLine]  # of documents that an earlier register has too: not counted again
     documents: tuple[str, ...]  # the registers behind them
     notes: tuple[Noted, ...] = ()
     told: Told | None = None
@@ -323,12 +329,14 @@ def not_read(table: str, files: Sequence[Unread]) -> str:
 class Sources:
     """The client's period data, each source read at most once. What there is to say of the files themselves is collected
     while they are read, by the table they are for: ``unread``, the uploads that could not be read, all of them, though a
-    source's ``missing`` names only the first; and the register lines whose Total is off (:meth:`off_totals`)."""
+    source's ``missing`` names only the first; the register lines whose Total is off (:meth:`off_totals`); and what the
+    return is made from (:meth:`made_from`)."""
 
     def __init__(self, request: DraftRequest) -> None:
         self._request = request
         self.unread: dict[str, list[Unread]] = {TABLE_3_1: [], TABLE_4A5: []}
         self._off_totals: dict[str, list[DocumentLine]] = {TABLE_3_1: [], TABLE_4A5: []}
+        self._sales_registers = Registers(SALES, request.period_start, request.period_end)
 
     def off_totals(self, table: str) -> list[DocumentLine]:
         """The lines to tell of in the registers that ``table`` is made of. These are read for it if no row asked for them,
@@ -364,7 +372,10 @@ class Sources:
         seen: set[str] = set()  # files that were read
         settled: set[str] = set()  # those of them that count once at most, however often they were uploaded
         for doc in r.data.documents(r.client.id):
-            if doc.doc_type != "sales_register" or doc.sha256 in settled:
+            if doc.doc_type != "sales_register":
+                continue
+            if doc.sha256 in settled:
+                self._sales_registers.add_copy(doc.id, doc.sha256)
                 continue
             try:
                 lines = read_sales_register(document_bytes(r.data, doc), doc.id, own)
@@ -374,6 +385,7 @@ class Sources:
             if doc.sha256 not in seen:
                 seen.add(doc.sha256)
                 self._look_at_totals(TABLE_3_1, lines)
+            self._sales_registers.add(doc.id, doc.sha256, lines)
             in_period = [line for line in lines if r.period_start <= line.date <= r.period_end]
             if in_period:
                 registers.append(in_period)
@@ -396,7 +408,7 @@ class Sources:
                 tuple(f"document:{document_id}" for document_id in named), named, told=told, do_not_fit=flag
             )
         behind = tuple(registers[i][0].document_id for i in found.behind)
-        return Sales(found.lines, behind, sales_notes(found, findings), told)
+        return Sales(found.lines, found.repeated, behind, sales_notes(found, findings), told)
 
     @cached_property
     def books(self) -> Books:
@@ -408,19 +420,23 @@ class Sources:
         return found
 
     @cached_property
+    def statements(self) -> Statements:
+        """The client's GSTR-2Bs, for the ITC match."""
+        r = self._request
+        return Statements(r.data, r.client, r.period_start, r.period_end)
+
+    @cached_property
     def itc_match(self) -> PeriodMatch | Gap:
         """The M2 GSTR-2B ITC match for the period (app.reconcile.gstr2b_itc), unchanged; a gap when it is
         unknown, also when it is so only because documents of the GSTR-2B await a CA's ruling (ISS-0013) or a
         supplier's credit note is not matched (ISS-0104)."""
         r = self._request
         try:
-            found = match_period(r.data, r.client, self.books, r.period_start, r.period_end)
+            found = match_period(self.books, self.statements, r.period_start, r.period_end)
         except MatchUnknown as unknown:
             named = named_documents(None, unknown.missing)
             if named:  # files stopped it, perhaps before it came to a GSTR-2B that cannot be read
-                self.unread[TABLE_4A5] += unreadable_statements(
-                    r.data, r.client, r.period_start, r.period_end
-                )
+                self.unread[TABLE_4A5] += unreadable_statements(self.statements)
             flag = None
             if isinstance(unknown, FilesDoNotFit):
                 flag = documents_do_not_fit(unknown.doc_type, unknown.named)
@@ -430,6 +446,26 @@ class Sources:
             return found
         lines = tuple(DocumentLine(**line) for line in found.lines)
         return Gap(tuple(found.missing), found.documents, lines, match_notes(found))
+
+    def made_from(self, tables: Collection[str]) -> dict[str, Any]:
+        """What the return is made from, and what was left out (app.returns.made_from). ``tables`` are those with a figure.
+        The files of one without are there all the same, as they may be the reason."""
+        r, sales = self._request, self.sales
+        counted = sales.repeated if TABLE_3_1 in tables and isinstance(sales, Sales) else ()
+        found = self.itc_match if TABLE_4A5 in tables else None
+        match = found if isinstance(found, PeriodMatch) else None
+        unread = {file.document_id for file in self.unread[TABLE_4A5]}
+        return {
+            "sales_register": self._sales_registers.view(counted),
+            "purchase_register": {
+                **purchases_view(self.books, r.period_start, r.period_end, match.repeated if match else ()),
+                "held": held(match) if match else None,
+            },
+            "gstr2b": {
+                **statements_view(self.statements, unread),
+                "not_booked": not_booked(match) if match else None,
+            },
+        }
 
 
 @dataclass(frozen=True)
@@ -594,4 +630,7 @@ def compute(request: DraftRequest) -> FormDraft:
         ),
         register_findings=tuple(finding for source in told for finding in source.findings),
         unread=tuple(file.document_id for files in sources.unread.values() for file in files),
+        made_from=sources.made_from(
+            {table for table, rows in tables.items() if any(isinstance(total, Total) for _, total in rows)}
+        ),
     )

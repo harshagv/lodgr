@@ -31,6 +31,7 @@ import csv
 import io
 import json
 import re
+from calendar import monthrange
 from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
 from datetime import date
@@ -307,6 +308,12 @@ class Gstr2b:
     @property
     def rtnprd(self) -> str:
         return f"{self.month:02d}{self.year}"
+
+    @property
+    def days(self) -> tuple[str, str]:
+        """The first and the last day of its month. Text, as its year can be 0000, which no date has."""
+        month = f"{self.year:04d}-{self.month:02d}"
+        return f"{month}-01", f"{month}-{monthrange(self.year, self.month)[1]}"
 
 
 def read_gstr2b(raw: bytes) -> Gstr2b:

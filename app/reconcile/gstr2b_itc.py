@@ -243,6 +243,11 @@ class Pair:
         return self.document.signed_itc
 
     @property
+    def eligible(self) -> bool:
+        """Whether its ITC is eligible: matched exactly, with an ``itcavl`` "Y" GSTR-2B document."""
+        return self.category == "matched" and self.gstr2b is not None and self.gstr2b.itc_available
+
+    @property
     def credit_note_in_doubt(self) -> TaxDocument | None:
         """The GSTR-2B document if it is a credit note with ``itcavl`` "Y" that is not matched, and there is tax on
         it or on the register row beside it: without it the eligible ITC is too high. Else None."""
@@ -564,8 +569,8 @@ def _booked_elsewhere_view(pair: Pair) -> dict[str, Any]:
 
 
 def eligible_pairs(pairs: Iterable[Pair]) -> list[Pair]:
-    """The pairs whose ITC is eligible: matched exactly, with an ``itcavl`` "Y" GSTR-2B document."""
-    return [p for p in pairs if p.category == "matched" and p.gstr2b is not None and p.gstr2b.itc_available]
+    """The pairs whose ITC is eligible."""
+    return [pair for pair in pairs if pair.eligible]
 
 
 def itc_total(docs: Iterable[TaxDocument]) -> dict[str, Decimal]:
@@ -660,18 +665,6 @@ def months(start: date, end: date) -> list[tuple[int, int]]:
 
 def month_of(day: date) -> tuple[int, int]:
     return day.year, day.month
-
-
-def classified_documents(data: TenantReader, client_id: str, doc_type: str) -> list[DocumentInfo]:
-    """The client's documents classified as ``doc_type``, in upload order; a re-upload of the same
-    bytes is the same document."""
-    seen: set[str] = set()
-    found: list[DocumentInfo] = []
-    for doc in data.documents(client_id):
-        if doc.doc_type == doc_type and doc.sha256 not in seen:
-            seen.add(doc.sha256)
-            found.append(doc)
-    return found
 
 
 def document_bytes(data: TenantReader, doc: DocumentInfo) -> bytes:
@@ -799,6 +792,41 @@ def _register_rows(books: Books, start: date, end: date) -> tuple[CombinedRegist
     return found, [row for rows in books.rows for row in rows if not first <= month_of(row.date) <= last]
 
 
+NotUsed = Literal["outside_period", "other_gstin"]
+
+
+class Statements:
+    """The client's GSTR-2Bs as a match of ``start``..``end`` takes them. ``seen`` has, by the hash of each file that was read,
+    the first and the last day of its month, and why the match does not use it, if it does not. So a draft can tell of all of
+    them, whatever the match comes to (ISS-0126). What is in them is not kept: a client has one for every month."""
+
+    def __init__(self, data: TenantReader, client: ClientFacts, start: date, end: date) -> None:
+        self.gstin = own_gstin(client.registration_id)
+        self.months = months(start, end)
+        self.uploads = [doc for doc in data.documents(client.id) if doc.doc_type == "gstr2b"]
+        self.seen: dict[str, tuple[tuple[str, str], NotUsed | None]] = {}
+        self._data = data
+
+    def files(self) -> list[DocumentInfo]:
+        """Each different file, by its first upload: a re-upload of the same bytes is the same document."""
+        first: dict[str, DocumentInfo] = {}
+        for doc in self.uploads:
+            first.setdefault(doc.sha256, doc)
+        return list(first.values())
+
+    def read(self, doc: DocumentInfo) -> tuple[Gstr2b, NotUsed | None]:
+        """The statement, and why the match does not use it: it is for another month, or not of the client's GSTIN (none is, if
+        the client has no GSTIN on record: a statement naming none never matches such a client)."""
+        statement = read_gstr2b(document_bytes(self._data, doc))
+        not_used: NotUsed | None = None
+        if (statement.year, statement.month) not in self.months:
+            not_used = "outside_period"
+        elif self.gstin is None or statement.gstin != self.gstin:
+            not_used = "other_gstin"
+        self.seen[doc.sha256] = statement.days, not_used
+        return statement, not_used
+
+
 @dataclass(frozen=True)
 class Gstr2bRows:
     """The documents of the client's own GSTR-2B statements for the period, those to match and those set
@@ -813,25 +841,21 @@ class Gstr2bRows:
     not_own: int
 
 
-def _gstr2b_rows(data: TenantReader, client_id: str, gstin: str | None, start: date, end: date) -> Gstr2bRows:
+def _gstr2b_rows(statements: Statements) -> Gstr2bRows:
     """Read every GSTR-2B of the client (an unreadable one makes the run unknown, as its month and
-    GSTIN cannot be known), then keep only the statements of ``gstin`` for the period's months
-    (none when ``gstin`` is None: a statement naming no GSTIN never matches a client without one)."""
-    wanted = months(start, end)
-    statements: dict[tuple[int, int], list[tuple[DocumentInfo, Gstr2b]]] = defaultdict(list)
+    GSTIN cannot be known), then keep only the statements that the match uses."""
+    own: dict[tuple[int, int], list[tuple[DocumentInfo, Gstr2b]]] = defaultdict(list)
     not_own = 0
-    for doc in classified_documents(data, client_id, "gstr2b"):
+    for doc in statements.files():
         with _readable(doc, "GSTR-2B"):
-            statement = read_gstr2b(document_bytes(data, doc))
-        if (statement.year, statement.month) not in wanted:
-            continue
-        if gstin is None or statement.gstin != gstin:
+            statement, not_used = statements.read(doc)
+        if not_used is None:
+            own[(statement.year, statement.month)].append((doc, statement))
+        elif not_used == "other_gstin":
             not_own += 1  # another registration's statement: no figure, no lineage, not a duplicate
-            continue
-        statements[(statement.year, statement.month)].append((doc, statement))
     rows: list[TaxDocument] = []
     set_aside: list[SetAside] = []
-    for (year, month), found in sorted(statements.items()):
+    for (year, month), found in sorted(own.items()):
         if len(found) > 1:
             raise FilesDoNotFit(
                 f"More than one different GSTR-2B for {month:02d}/{year} was uploaded; a person must "
@@ -845,23 +869,19 @@ def _gstr2b_rows(data: TenantReader, client_id: str, gstin: str | None, start: d
             documents = gstr2b_documents(statement, doc.id)
         rows += documents.to_match
         set_aside += documents.set_aside
-    absent = [f"{month:02d}/{year}" for year, month in wanted if (year, month) not in statements]
-    taken = tuple(doc.id for found in statements.values() for doc, _ in found)
+    absent = [f"{month:02d}/{year}" for year, month in statements.months if (year, month) not in own]
+    taken = tuple(doc.id for found in own.values() for doc, _ in found)
     return Gstr2bRows(rows=rows, set_aside=set_aside, statements=taken, absent=absent, not_own=not_own)
 
 
-def unreadable_statements(data: TenantReader, client: ClientFacts, start: date, end: date) -> list[Unread]:
+def unreadable_statements(statements: Statements) -> list[Unread]:
     """Every GSTR-2B that a match of the period has to read and cannot, in upload order. :func:`match_period` stops at the
     first of them, or before it at registers; a return tells of them all (ISS-0114)."""
-    gstin, wanted = own_gstin(client.registration_id), months(start, end)
     found = []
-    for doc in data.documents(client.id):
-        if doc.doc_type != "gstr2b":
-            continue
+    for doc in statements.uploads:
         try:
-            statement = read_gstr2b(document_bytes(data, doc))
-            own = gstin is not None and statement.gstin == gstin
-            if own and (statement.year, statement.month) in wanted:
+            statement, not_used = statements.read(doc)
+            if not_used is None:
                 gstr2b_documents(statement, doc.id)
         except UnreadableDocument as why:
             found.append(Unread("gstr2b", doc.id, str(why)))
@@ -932,17 +952,15 @@ def _booked_elsewhere_note(count: int) -> str:
     )
 
 
-def match_period(
-    data: TenantReader, client: ClientFacts, books: Books, start: date, end: date
-) -> PeriodMatch:
-    """Read the client's own GSTR-2B documents for ``start``..``end`` through the firm-scoped ``data`` and match them with
+def match_period(books: Books, statements: Statements, start: date, end: date) -> PeriodMatch:
+    """Read the client's own GSTR-2B documents for ``start``..``end``, among its ``statements``, and match them with
     the rows of its purchase registers, ``books``. Raises :class:`MatchUnknown` when a side is
     absent or unreadable, the purchase registers disagree, or the client has no GSTIN on record. Shared
     by the Reconcile kind below and the GSTR-3B draft (Table 4(A)(5))."""
     registers, outside = _register_rows(books, start, end)
-    gstin = own_gstin(client.registration_id)
+    gstin = statements.gstin
     # Read the statements even without a GSTIN, so an unreadable one is still reported.
-    found = _gstr2b_rows(data, client.id, gstin, start, end)
+    found = _gstr2b_rows(statements)
     register, not_matched = leave_out(registers.rows, found.set_aside)
     gaps: dict[str, str] = {}
     if gstin is None:
@@ -1005,7 +1023,8 @@ def _prepare(ctx: AgentContext, payload: ReconcileRequested) -> AgentResult:
     if client is None:
         raise MatchUnknown("This firm has no client with that id, so nothing was reconciled.", ["client"])
     first, last = payload.period_start, payload.period_end
-    found = match_period(ctx.data, client, read_books(ctx.data, client.id), first, last)
+    statements = Statements(ctx.data, client, first, last)
+    found = match_period(read_books(ctx.data, client.id), statements, first, last)
     register, gstr2b, pairs = found.register, found.gstr2b, found.pairs
     not_matched = [n.view() for n in found.not_matched]
     set_aside_numbers = {n.document.compared_number for n in found.not_matched}

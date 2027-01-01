@@ -471,12 +471,14 @@ def test_each_source_is_read_once(settings: Settings) -> None:
 # -- ISS-0063: several purchase registers ----------------------------------------------------------
 
 
-def test_a_repeated_purchase_register_changes_nothing_in_the_draft_but_its_notes(settings: Settings) -> None:
+def test_a_repeated_purchase_register_changes_only_the_notes_and_the_list_of_files(
+    settings: Settings,
+) -> None:
     again = stored("p2", "purchase_register", PURCHASES.replace(b"\n", b"\r\n"))
     result, figs = draft(settings, [*ALL, again])
     plain, same = draft(settings, ALL)
     assert (codes(result), plain.notes) == (["repeated_documents"], ())
-    assert (dataclasses.replace(result, notes=()), figs) == (plain, same)
+    assert (dataclasses.replace(result, notes=(), made_from=plain.made_from), figs) == (plain, same)
 
 
 def test_purchase_registers_that_disagree_leave_only_table_4a5_unknown(settings: Settings) -> None:

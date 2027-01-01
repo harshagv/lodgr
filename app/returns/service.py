@@ -27,8 +27,9 @@ canonical JSON text whose SHA-256 is the version, so an approval can name exactl
 What a return lacks is not part of that: it is recorded beside the version each time one becomes the
 current one (``ReturnMissing``, ISS-0066), and read with ``missing_of``. Nor is what a draft noted for whoever
 signs: it is recorded with each draft and with nothing else (``ReturnNotes``, ISS-0106), and read with ``notes_of``.
-Which files of the client a draft was told of is recorded in the same way (``ReturnDocumentsTold``, ISS-0143);
-``later_documents_of`` reads which came after.
+Which files of the client a draft was told of is recorded in the same way (``ReturnDocumentsTold``, ISS-0143), and so is
+what it was made from and what it left out (``ReturnMadeFrom``, ISS-0126). ``files_of`` reads both, and which files came
+after.
 """
 
 from __future__ import annotations
@@ -37,10 +38,11 @@ import json
 from collections.abc import Collection, Mapping
 from datetime import UTC
 from enum import StrEnum
+from itertools import batched
 from typing import Any
 
 from pydantic import ValidationError
-from sqlalchemy import ScalarSelect, func, select
+from sqlalchemy import ColumnElement, ScalarSelect, and_, func, select
 from sqlalchemy.orm import Session
 
 from app import audit, computations, withdrawals
@@ -50,12 +52,14 @@ from app.masking import mask_text
 from app.models import (
     AuditEvent,
     Client,
+    Document,
     Return,
     ReturnApproval,
     ReturnApprovalInvalidation,
     ReturnDocumentsTold,
     ReturnDryRun,
     ReturnExportRecord,
+    ReturnMadeFrom,
     ReturnMissing,
     ReturnNotes,
     ReturnPreparer,
@@ -190,6 +194,7 @@ def pending_draft(task: Task, result: AgentResult) -> DraftReturn | None:
         documents_by_figure=result.documents_by_figure,
         notes=result.notes,
         documents_told=result.documents_told,
+        made_from=result.made_from,
     )
     check_draft(task, draft)
     return draft
@@ -267,6 +272,10 @@ def record_draft(session: Session, task: Task, draft: DraftReturn) -> AgentResul
         told = list(draft.documents_told)
         session.add(
             ReturnDocumentsTold(tenant_id=tenant_id, return_id=ret.id, task_id=task_id, document_ids=told)
+        )
+    if draft.made_from is not None:
+        session.add(
+            ReturnMadeFrom(tenant_id=tenant_id, return_id=ret.id, task_id=task_id, made_from=draft.made_from)
         )
     audit.append(
         session,
@@ -403,30 +412,71 @@ def _last_draft(current: ReturnVersion) -> ScalarSelect[str | None]:
     )
 
 
+def _of_last_draft(
+    recorded: type[ReturnNotes] | type[ReturnDocumentsTold] | type[ReturnMadeFrom], current: ReturnVersion
+) -> ColumnElement[bool]:
+    """Which row of ``recorded`` is that of the return's last draft. There is none when that draft was made before Lodgr kept
+    it, or by a worker that does not."""
+    return and_(
+        recorded.return_id == current.return_id,
+        recorded.tenant_id == current.tenant_id,
+        recorded.task_id == _last_draft(current),
+    )
+
+
 def notes_of(session: Session, current: ReturnVersion) -> list[dict[str, Any]] | None:
-    """What the last draft of the return noted; None when that draft was made before notes were kept, or by a worker
-    that keeps none: whether there was something to note is not known then."""
-    return session.scalar(
-        select(ReturnNotes.notes).where(
-            ReturnNotes.return_id == current.return_id,
-            ReturnNotes.tenant_id == current.tenant_id,
-            ReturnNotes.task_id == _last_draft(current),
-        )
-    )
+    """What the last draft of the return noted; None when it has no record of that: whether there was something to note is not
+    known then."""
+    return session.scalar(select(ReturnNotes.notes).where(_of_last_draft(ReturnNotes, current)))
 
 
-def later_documents_of(session: Session, ret: Return, current: ReturnVersion) -> list[dict[str, Any]] | None:
+def files_of(
+    session: Session, ret: Return, current: ReturnVersion
+) -> tuple[list[dict[str, Any]] | None, dict[str, Any] | None]:
     """The files of the client that came after the last draft of the return and may belong to it
-    (app.returns.later_documents); None when that draft was made before Lodgr kept which files it was told of, or by a
-    worker that does not: whether something came is not known then."""
-    told = session.scalar(
-        select(ReturnDocumentsTold.document_ids).where(
-            ReturnDocumentsTold.return_id == current.return_id,
-            ReturnDocumentsTold.tenant_id == current.tenant_id,
-            ReturnDocumentsTold.task_id == _last_draft(current),
+    (app.returns.later_documents), and those that this draft was made from or left out (app.returns.made_from), with the
+    time of each upload. Either is None when the draft has no record for it: it is not known then. Both records are read at
+    once: another draft can be recorded between two queries, and a file would be in both places or in neither."""
+    told: list[str] | None
+    made_from: dict[str, Any] | None
+    told, made_from = session.execute(
+        select(
+            select(ReturnDocumentsTold.document_ids)
+            .where(_of_last_draft(ReturnDocumentsTold, current))
+            .scalar_subquery(),
+            select(ReturnMadeFrom.made_from).where(_of_last_draft(ReturnMadeFrom, current)).scalar_subquery(),
         )
+    ).one()
+    return (
+        None if told is None else later_documents(session, ret, told),
+        None if made_from is None else _with_times(session, ret.tenant_id, made_from),
     )
-    return None if told is None else later_documents(session, ret, told)
+
+
+def _with_times(session: Session, tenant_id: str, made_from: dict[str, Any]) -> dict[str, Any]:
+    """``made_from`` as a draft recorded it, with the time of each upload after its id."""
+    uploads = [
+        entry["document_id"] for kind in made_from.values() for entry in kind["files"] + kind["left_out"]
+    ]
+    times: dict[str, str] = {}
+    for some in batched(uploads, 500):  # a query takes only so many ids
+        rows = session.execute(
+            select(Document.id, Document.created_at).where(
+                Document.tenant_id == tenant_id, Document.id.in_(some)
+            )
+        )
+        times |= {document_id: withdrawals.utc_text(created_at) for document_id, created_at in rows}
+
+    def timed(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return [
+            {"document_id": e["document_id"], "uploaded_at": times.get(e["document_id"]), **e}
+            for e in entries
+        ]
+
+    return {
+        name: {**kind, "files": timed(kind["files"]), "left_out": timed(kind["left_out"])}
+        for name, kind in made_from.items()
+    }
 
 
 def drafted_missing(session: Session, ret: Return, unknown: Collection[str]) -> tuple[str, ...]:
@@ -671,6 +721,7 @@ def return_view(session: Session, ret: Return) -> ReturnView:
     if current is None:  # written in the same transaction as the return; never absent
         raise LookupError(f"return {ret.id} has no row for its current version")
     content: dict[str, Any] = json.loads(current.content)
+    came_later, made_from = files_of(session, ret, current)
     return ReturnView(
         return_id=ret.id,
         client_id=ret.client_id,
@@ -682,7 +733,8 @@ def return_view(session: Session, ret: Return) -> ReturnView:
         outcome=current.outcome,
         missing=list(missing_of(session, current)),
         notes=notes_of(session, current),
-        later_documents=later_documents_of(session, ret, current),
+        later_documents=came_later,
+        made_from=made_from,
         content=content,
         prepared_by=prepared_by(session, ret),
         dry_runs=dry_runs(session, ret),
