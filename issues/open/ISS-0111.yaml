@@ -4,6 +4,7 @@ kind: bug
 milestone: M2
 failing_tests:
 - unit/test_statement_run.py::test_thousands_of_small_statements_stay_cheap
+- unit/test_statement_run.py::test_random_accounts_say_what_they_say_with_each_two_statements_compared
 expected: |
   A run takes little more memory than its files, and no number of files keeps the only worker busy for minutes or ends it for want of memory.
 actual: |
@@ -44,3 +45,8 @@ notes: |
 
   TEAM 2 (2027-01-01, main 8b0525d): measured again, the module alone: 1,000 files 1.0 s and 0.20 GB, 3,000 files 9.6 s and 1.09 GB, as before. The line reference is updated. READY. ISS-0124 is the same question for sales
   registers, where 60 are enough.
+
+  BUILT by fixer-86 (78d525a, 2027-01-01). Two statements are compared only if they have a line of the same date and amount and, where the balances of both run on, a balance in common; what stays open is kept for each
+  statement. 6,000 files of one line: 45 s and 4.2 GB before, 1.5 s and 0.1 GB now. No result changes, and no number in REVISIONS.
+  CHECKED: fixer-86 compared old and new on 300,000 random accounts of both countries, the orchestrator on 198,000 of their own kind: every line, balance and finding is the same.
+  WHAT IS LEFT: thousands of files of one day that all have a line in common, like one fee without a balance, still take a time that grows with the square: 3,000 files 21 s, as before, with 0.1 GB instead of 0.9.

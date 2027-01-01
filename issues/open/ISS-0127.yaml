@@ -3,8 +3,11 @@ title: 'GSTR-2B: half of a character, a NUL or a number with a huge exponent in 
 kind: bug
 milestone: M2
 failing_tests:
-- unit/test_reconcile_gstr2b_itc.py::test_a_gstr2b_that_cannot_be_stored_or_counted_is_unreadable
+- unit/test_damaged_gstr2b.py::test_half_of_a_character_in_any_documents_number_makes_the_file_unreadable
+- unit/test_damaged_gstr2b.py::test_a_nul_in_a_credit_notes_number_makes_the_file_unreadable
+- unit/test_damaged_gstr2b.py::test_a_number_that_no_decimal_can_be_makes_the_file_unreadable
 - unit/test_queue_state.py::test_a_result_that_no_answer_can_carry_fails_with_its_place
+- unit/test_proposed_writes.py::test_a_draft_that_nobody_could_open_fails_before_it_is_written_down
 expected: |
   The file cannot be read: match and draft are unknown with document:<id>, as with 1e999 in the same place today. And whatever an agent brings: a result that no answer can carry is never stored as done.
 actual: |
@@ -36,3 +39,9 @@ notes: |
   FOR THE FIXER, tried by the reviewers: storable.unfit() in _number(), then UnreadableDocument; ArithmeticError in read_gstr2b(). In complete(), half of a character in a result makes the task fail with its
   place ("data.results.0.registration_status: ..."). A NUL is not refused there: results are JSON, where it is escaped, and today nothing breaks by it.
   Shares app/reconcile/gstr2b_documents.py with ISS-0113 and ISS-0122: after them.
+
+  BUILT by fixer-88 (89480eb, 2027-01-01). A GSTR-2B with half of a character in a document's number, or with a number that no Decimal can be, cannot be read: match and draft are unknown and name the file. So is one with a
+  NUL in the number of a credit note, as missing can name that number. In the missing of a BAS draft U+FFFD stands in place of a NUL that Xero sent. And whatever an agent brings: a result with half of a character in it, or
+  nested more than 100 deep, is never stored as done; the task fails, its error says where, and a draft with it is not written down either.
+  No number in REVISIONS is raised: no figure was wrong. The orchestrator has read all of it.
+  WHAT IS LEFT: a result that was stored before and cannot be opened stays so; the match run again names the file.

@@ -86,3 +86,5 @@ notes: |
   - Two different GSTR-2Bs for one month, one of them also of a kind that Lodgr does not read: that file is in both flags. Both are true.
   - To name every file that cannot be read, a draft now reads on after the first. So if a stored file further on is damaged or gone, the draft fails, where it stopped earlier before.
   - A reconciliation has no such flags: a gstr2b_itc run that has another register for the month still does not say that a file was not recognised. README says so.
+  CHECKED by the orchestrator (2027-01-01) with their own version of the rules, 424 random sets of one to seven files through the API: which files each flag names, and that amounts, outcome, missing and notes are those of the
+  build before. No difference.
