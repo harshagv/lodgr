@@ -30,3 +30,12 @@ notes: |
   reports it for and the books date it in another, the entry, the finding and the note say first to compare the date, then how a wrong one is put right, and only then name the CA. So does an entry with
   other amounts. Not where the right date would not bring the credit: an invoice of 28 August in September's GSTR-2B. The same from the side of the books is a case of ISS-0149.
   ROUTE: fixer, texts only, no number in REVISIONS. Best together with ISS-0149. It can be built alone.
+
+  FIXER-91 (2027-01-02): 4c6236d.
+  WHAT IT MEANS: where the right date in the books would bring the credit by itself, the entry, the finding and the note say first to compare the date with the supplier's document, correct it, upload the register again and then
+  withdraw the old one. Only after that come the CA and the entry by hand. It is not said where the right date brings nothing. For a run or a return over a quarter, any date in the quarter counts as right on the side of GSTR-2B
+  (booked_in_another_month).
+  CHECKED: the failing_tests on both databases. 33,000 made-up clients agree with a second reading of rule 11. For 20,000 clients that follow the advice the credit came for all 1,470 documents whose text says so and for none of the
+  1,308 others. Nothing but the texts changes (60,000 clients). 20 wrong builds are caught.
+  LEFT: for a client who files by the quarter, reported_in_another_month still goes by single months.
+  CHECKED BY THE ORCHESTRATOR: read; with the date corrected in the books the credit came for all 9,295 documents whose entry says to compare the date first, and for none of 13,149 booked late whose entry does not say so.

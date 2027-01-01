@@ -1,0 +1,34 @@
+id: ISS-0177
+title: 'Status on the site: a new test file is in no row until somebody puts it there, so a row can say "Ready" while its tests fail'
+kind: feature
+milestone: M5
+failing_tests:
+- unit/test_site_data.py::test_every_acceptance_test_file_names_its_rows
+expected: |
+  The status table comes from the test results (CLAUDE.md, gate of M5). A known failure shows in the row that it is about.
+actual: |
+  Which file belongs to which row stands in CAPABILITIES in scripts/build_site_data.py. Team 1 writes the files and may not change
+  that script (ROLE_ALLOWED in scripts/gate.py), and nothing tells anybody. On main a47325e 22 files were in no row, with 23 of the
+  25 known failures: they counted under "Other acceptance checks", while Intake, Bank reconciliation and the GSTR-2B match said
+  "Ready". ISS-0088 has put them into their rows. Eight more are written: seven in tests/2027-01-02-gstr1, one in
+  tests/2027-01-02-small-rules.
+  The other way round, a listed file that Team 1 renames fails unit/test_site_data.py::test_every_mapped_test_file_exists on
+  their branch, where they may not change the list. That has not happened yet.
+suspected_root_cause: |
+  Two lists of the same thing, kept by two teams.
+related:
+- ISS-0088
+severity: low
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  Proposed by fixer-96 (2027-01-02); the orchestrator agrees. ROUTE: Team 1 writes the lines, the orchestrator changes the script with them. The failing_tests id is NOT YET WRITTEN.
+  PROPOSAL: each file under tests/ names its rows itself, in one line at its top that the generator reads without importing the file.
+  The list in the script goes, and a unit test fails for a file without the line. That is one line in each of the 62 files (Team 1).
+  UNTIL THEN whoever merges new test files puts them into CAPABILITIES in the same push. For the eight (fixer-96's proposal):
+  - row "gstr1", country "in": tests/canaries/test_gstr1_rows.py and tests/scenarios/in/test_gstr1_draft_in.py, test_gstr1_flags_in.py,
+    test_gstr1_made_up_firms_in.py and test_gstr1_sign_off_in.py;
+  - row "return_drafts", country "in": tests/scenarios/in/test_forms_from_april_2027_in.py;
+  - row "pii", both countries: tests/canaries/test_task_details.py and tests/scenarios/test_what_a_connector_sends.py.
+  Whoever builds the GSTR-1 also changes the card of Returns Prep (AGENT_TODAY, same file): no test notices that it is missing there.

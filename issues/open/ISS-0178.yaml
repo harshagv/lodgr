@@ -1,0 +1,36 @@
+id: ISS-0178
+title: 'GSTR-2B ITC match: one number in many lines of a register for another month is compared anew with each GSTR-2B for that month, so many small uploads keep the worker for minutes'
+kind: bug
+milestone: M3
+failing_tests:
+- unit/test_other_months.py::test_many_statements_for_one_month_take_no_product
+expected: |
+  The time of a match and of a draft grows with the size of all files together, as since ISS-0158 within one period.
+actual: |
+  Since ISS-0149 (6d93531). CPU time of a match for September; August has one number in 20,000 lines of one register (1.5 MB), each line with other amounts, and one document of the number in each GSTR-2B:
+                          before     with ISS-0149
+      1 GSTR-2B           0.17 s       0.34 s
+     10 GSTR-2Bs          0.18 s       1.5 s
+    100 GSTR-2Bs          0.18 s      13.6 s
+    400 GSTR-2Bs                      54 s
+  The other way round, 100 registers for August with one line each and one GSTR-2B with 20,000 documents of the number: 0.02 s before, 2.7 s now. 200,000 lines and 300 documents in 21 GSTR-2Bs: 36 s (fixer-91).
+  No figure is wrong. An ordinary client has one or two GSTR-2Bs for a month and a few lines of a number.
+suspected_root_cause: |
+  OtherMonths.__init__ in app/reconcile/other_months.py pairs each register of another month with each GSTR-2B for it by itself, and same_documents() in app/reconcile/document_lines.py goes through all lines
+  and documents of the number each time.
+related:
+- ISS-0149
+- ISS-0158
+- ISS-0161
+severity: medium
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  Found by fixer-91 itself (2027-01-02); the orchestrator measured the table above on 353e310. SEVERITY medium, as ISS-0124 and ISS-0158: a client user may upload, and nothing limits how many GSTR-2Bs a client has.
+  It takes one upload for each GSTR-2B, and a file made for it.
+
+  ROUTE: a fixer. What the lines of one number in one register come to can be found out once and not for each GSTR-2B (bookings() does that within the period). FIXER-91: to look first whether any amounts fit is not enough, as a
+  GSTR-2B with one document that fits and one that does not still goes through all lines. If it takes a second way to pair lines beside same_documents(), say so first: then a limit on the files for one month is the other way, and
+  that is for Team 1 and the user (ISS-0161, part 2). With 12 GSTR-2Bs and 60 registers the worst is about 25 s.
+  The id above is NOT YET WRITTEN (unit/, rename freely).

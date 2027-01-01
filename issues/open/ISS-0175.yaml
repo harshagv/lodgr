@@ -1,0 +1,30 @@
+id: ISS-0175
+title: 'Watchdog: the calendar of an Australian employer does not say that super guarantee and STP dates are missing from it'
+kind: bug
+milestone: M1
+failing_tests:
+- tests/scenarios/au/test_calendar_au.py::test_an_employer_is_told_that_payday_dates_are_not_listed
+expected: |
+  Unknown means unknown (CLAUDE.md, non-negotiable 5): a calendar that cannot give dates which the law gives this client
+  says so.
+actual: |
+  Main a47325e, golden client au-cal-banksia ("employer": true), calendar.build_requested as_of 2026-10-26 for 90 days:
+  outcome ok, missing [], "1 obligations due between 26 Sep 2026 and 24 Jan 2027: ...". The one entry is a BAS. By the pack's
+  own rules each payday has two dates: STP on the day (au.stp.pay_event.due) and super within 7 business days
+  (au.super.payday.due). Neither the calendar nor the digest says that they are left out. Until the quarter to June 2026 super
+  was listed, so it looks as if nothing were due any more.
+suspected_root_cause: |
+  A rule that counts from an event has no period to ask for, because the profile records no paydays. That such rules give no
+  entry is known (tests/scenarios/au/test_calendar_au.py:12, ISS-0004). That the answer is silent about it is not written down.
+related:
+- ISS-0004
+- ISS-0088
+severity: medium
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  Found by fixer-96 (2027-01-02) while it compared the page with the code; seen again by the orchestrator. SEVERITY medium, not high: Lodgr never listed a date of these two rules (only the quarterly super of before July 2026), the contract says so, and the page does too. The failing_tests id is NOT YET WRITTEN.
+  ROUTE: Team 1 (one sentence and one case), then a fixer. No date and no figure changes. CHEAPEST: if a rule of the client's pack that applies to them counts from an event, the summary names its form and says that
+  its dates are not in the calendar. Listing the dates themselves needs paydays in the profile: a later step.
+  The page says it since ISS-0088 (site/src/components/Calendar.astro, Australia): take that sentence out when the dates are in.

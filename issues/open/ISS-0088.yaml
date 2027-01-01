@@ -5,6 +5,12 @@ milestone: M5
 failing_tests:
 - unit/test_site_data.py::test_the_workpaper_names_every_label_not_prepared
 - unit/test_site_data.py::test_every_flag_and_mismatch_has_a_wording
+- unit/test_site_data.py::test_no_code_of_a_flag_or_mismatch_reaches_the_page
+- unit/test_site_data.py::test_a_card_says_what_its_agent_does_today
+- unit/test_site_data.py::test_what_the_cards_name_is_what_the_code_has
+- unit/test_site_data.py::test_which_connectors_are_shown_as_not_built
+- unit/test_site_data.py::test_the_health_check_example_has_numbers_that_demo_mode_knows
+- unit/test_site_data.py::test_the_audit_trail_has_the_steps_and_fields_that_lodgr_records
 expected: |
   What the page says about Lodgr is true and generated from the code (CLAUDE.md "Marketing site (M5)"; docstring of
   unit/test_site_data.py).
@@ -44,3 +50,16 @@ notes: |
   3 was found by the review of ISS-0096 (2027-01-01), checked by Team 2. FOR THE FIXER: the same words as README, "The audit log", in one sentence; a test is not worth it.
   TEAM 2 (2027-01-01, main 8b0525d): 1 and 2 are as described; the line references in actual are right. ISS-0114 adds two flag codes (document_not_read, documents_do_not_fit) that need a wording as well, so the test
   over all codes comes best with it or after it.
+
+  FIXER-96 (2027-01-02, a73aee7 and 2c312a2): the three points are built, and then every sentence of the page was read against README and the code.
+  1: the Australian workpaper names all 41 labels, 8 in the line and the rest behind "and 33 more" (a <details>). 2: the words are in CODE_WORDS (scripts/build_site_data.py) for all 9 flag codes and all 14 categories of
+  mismatch (1 and 7 before); a code without words fails a unit test and stops the build of the page. 3: the sentence on the audit log says what README says.
+  THE REST OF THE PAGE: 22 test files were in no row of Status, with 23 of the 25 known failures, so Intake, Bank reconciliation and the GSTR-2B match said "Ready"; they say "Partial" now. The request of the Health Check
+  gave only "unknown" in demo mode and gives real answers now. Cards, How it works, Trust, FAQ and the audit trail say what is built today: no language model, no production mode, no file for a portal, three of the
+  five connectors for accounting software not built.
+  CHECKED: gate passed (1,401 passed and the same 25 failures on both sides). 30 wrong builds: 28 fail a test, one stops the build of the page, one is not noticed (the page falls back to the code when there are no words:
+  harmless while every code has words). The page was looked at in both countries, with and without JavaScript, at 375, 768 and 1440 pixels; its Health Check request was sent to the API in demo mode.
+  LEFT: without JavaScript the page shows India only (site/README.md says so), so nobody without it gets to the Australian list. No real screen reader was used, only the tree that one reads; no second browser;
+  `astro check` is not installed. older_computation is a field and no flag, and is nowhere on the page.
+  CHECKED BY THE ORCHESTRATOR: every changed sentence read, the claims compared with the code, and the built page looked at in both countries at 375, 768, 1000 and 1440 pixels. The number of tests did not fit its card
+  any more (1401 / 1426); the card is wider now.

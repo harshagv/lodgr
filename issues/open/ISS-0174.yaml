@@ -1,0 +1,33 @@
+id: ISS-0174
+title: 'Watchdog: what is overdue for more than 30 days drops out of the calendar and the digest, and the digest does not say so'
+kind: bug
+milestone: M1
+failing_tests:
+- tests/scenarios/au/test_digest_au.py::test_what_is_overdue_for_longer_is_not_dropped_without_a_word
+expected: |
+  CLAUDE.md, Compliance Watchdog: "urgent alerts for anything due within 3 days or overdue". What nobody has lodged is
+  not forgotten, or the digest says how far back it looks.
+actual: |
+  Main a47325e, through POST /api/tasks in demo mode. The BAS of the golden client au-cal-wattle for July to September was
+  due on 28 October and is not lodged:
+    digest.requested as_of 2026-11-27   ok, "1 urgent items across 1 of 1 clients ...: 1 overdue, 0 due within 3 days."
+    digest.requested as_of 2026-11-28   ok, "0 urgent items across 0 of 1 clients ...: 0 overdue, 0 due within 3 days."
+  The calendar drops it on the same day; its summary at least names the first day it looks at.
+suspected_root_cause: |
+  LOOKBACK, 30 days, in app/agents/watchdog.py (:35). It follows the interface (tests/scenarios/in/test_calendar_in.py:15),
+  so Team 1 rules first.
+related:
+- ISS-0004
+- ISS-0088
+severity: medium
+needs_human: true
+claimed_by: null
+attempts: []
+notes: |
+  Found by fixer-96 (2027-01-02) while it compared the page with the code; seen again by the orchestrator: as of 2 January 2027 the digest of the golden firm has 2 urgent items, both of 21 December. Wattle's BAS of
+  28 October, Ironbark's income tax return of 2 November and Banksia's BAS of 25 November are not lodged either and are not mentioned. SEVERITY medium, not high: each was listed as overdue for 30 days before. The failing_tests id is NOT YET WRITTEN.
+  RECOMMENDED: the list stays as it is, and the summary of the digest counts what is older and not marked as lodged, up to a
+  year back ("3 more have been overdue for longer than 30 days"). To list all of it would bury a firm that does not keep
+  `lodged` up to date.
+  ROUTE: Team 1 (one sentence and one case, both countries), the user decides, then a fixer. When the rule changes, the card of the Watchdog on the page changes with it: AGENT_TODAY in scripts/build_site_data.py. A
+  unit test compares its words with LOOKBACK.

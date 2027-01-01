@@ -57,3 +57,15 @@ notes: |
   ROUTE: fixer, best together with ISS-0150, as they share texts. TO KNOW: Note.message (app/returns/content.py) allows 1,000 characters, and a trial build needed 1,200. unit/test_late_invoice.py and
   unit/test_purchase_register_advice.py import the advice or list every finding. The rules say "the document by rule 2" and not how it is found, so the sum of ISS-0137 has to find the
   document here too. The last id needs ISS-0137 as well: build that one first, or both together. A trial build of both passes this file and test_document_in_several_lines_in.py.
+
+  FIXER-91 (2027-01-02): 9adecb6.
+  WHAT IT MEANS: an invoice that is booked in September and is in August's GSTR-2B is named in September's match and return (reported_in_another_month), with the month and the credit that is not in the figure. A credit that any
+  month has on both sides is named nowhere as missing. What an entry advises goes by all GSTR-2Bs of the client, so nobody is sent to a supplier who has reported it.
+  - Each register and each GSTR-2B of another month is compared by itself. A document that is set aside there wins over an ordinary one of that number, as in that month's own match. Only the same amounts are "one like it" of another
+    year. In a run over several months a month of it counts too, never the document's own.
+  - One number booked twice in the month with other amounts, and reported in two other months with just these amounts, is one document with both months and the credit of the first GSTR-2B, as rule 9 is written.
+  CHECKED: 150,000 made-up clients agree with a second reading of rules 1 to 12, and for 150,000 nothing but the two findings, their notes and the advice differs from before. 46 wrong builds are caught. With 24 months of both files
+  and 10,000 documents a month a match takes 3.0 s instead of 2.0 s, and 707 MB instead of 494 MB. No file is read twice.
+  LEFT: the other GSTR-2Bs are kept until the match is made (ISS-0161, part 1). One number in many lines and many GSTR-2Bs for one other month takes long (ISS-0178). The note has no room for a longer text: 999 of 1,000 characters
+  with 30,000 documents of the largest amounts, and 1,001 from somewhat over 250,000 of them, which one register of 25 MB cannot have. With INR 1 crore for each tax it has 994 with a million documents.
+  CHECKED BY THE ORCHESTRATOR: read; 607,154 made-up months against a reading of the rules of its own: 21 differ, all of them the one odd case that rule 9 settles as built.

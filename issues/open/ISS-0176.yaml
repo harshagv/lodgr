@@ -1,0 +1,31 @@
+id: ISS-0176
+title: 'Words older than the code: GET /api/agents lists work that is not built, the refusal of production mode says that sign-in and sign-off are not built, and README calls the golden data hand-checked'
+kind: bug
+milestone: M3
+failing_tests:
+- unit/test_api.py::test_the_list_of_agents_says_what_each_one_does_today
+expected: |
+  What Lodgr says of itself is true, as on the page since ISS-0088.
+actual: |
+  Lines as on 353e310:
+  1. GET /api/agents (app/api.py:823) answers with AgentInfo.job, which says what an agent is for. Not built of it: email, WhatsApp,
+     OCR and reminders (Intake); AIS/26AS (Reconcile); GSTR-1, 24Q/26Q, ITR, IAS, tax return workpapers, STP and super checks
+     (Returns Prep); rule changes, a digest each day and alerts (Watchdog); the one-page report for each client (Health Check).
+  2. app/config.py (:3, :346): "production mode is not available at M0: authentication, roles and sign-off gates are not built
+     yet." All three are built (M3).
+  3. README (:830): "hand-checked golden datasets". Team 1 worked the results out by hand, and checked_by is null in all seven:
+     no CA or CPA has checked them.
+  4. README (:3) names notice replies among what the agents do. Notice Desk is not built, as the status block below it says.
+suspected_root_cause: |
+  Written at M0 and not read since.
+related:
+- ISS-0088
+severity: low
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  Found by fixer-96 (2027-01-02), seen again by the orchestrator. fixer-96 might change only site/, scripts/build_site_data.py and its test. The failing_tests id is NOT YET WRITTEN.
+  For 1 the words exist: AGENT_TODAY in scripts/build_site_data.py, which unit/test_site_data.py compares with the code. Move them
+  into AgentInfo (none for an agent that is not built), give both in the route, and let the generator read them there.
+  For 2 say what is really missing. For 3: "golden datasets whose results were worked out by hand; no CA or CPA has checked them yet".

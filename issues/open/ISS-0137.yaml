@@ -63,3 +63,11 @@ notes: |
   FOR A CA (neither holds the fix up): whether GSTR-2B's taxable value includes exempt goods on a taxed invoice, both are accepted now; and whether a small difference may be accepted, and which amount is then claimed. GSTN's
   own tool lets the taxpayer choose 0 to 10 for each tax. Until somebody answers it stays exact.
   NOT VERIFIED: no real register and no real GSTR-2B was seen.
+
+  FIXER-91 (2027-01-02): On main as 51f259f.
+  WHAT IT MEANS: an invoice that the books have in several lines, say one for each tax rate, is matched with its one GSTR-2B document by the sum of its lines, and its ITC is in the figure. Where the rules are open: of two equal
+  lines under a wrong GSTIN one is the gstin_mismatch and the other is what is left; what is left and equals another GSTR-2B document of the number is matched with it; of equal lines with different dates the first is taken.
+  CHECKED: the failing_tests on both databases. 78,000 made-up clients, each in two line orders, agree with a second reading of the rules. Before and after on 36,000: 26,513 have the same figures, 2,199 none before and after, 7,288
+  other ones. Of these, 2,668 have a figure for the first time, and 569 have none any more: GSTR-2B has a credit note without tax that has tax in the books (rule 4). Nothing that was matched is lost. 39 wrong builds are caught. A
+  match of 120,000 documents in 3 lines each takes 5.9 s instead of 2.4 s.
+  LEFT: in 2 clients the order of the lines decides which line without any amount is cited, but no figure.

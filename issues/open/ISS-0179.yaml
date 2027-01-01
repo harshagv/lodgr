@@ -1,0 +1,24 @@
+id: ISS-0179
+title: 'GSTR-2B ITC match: where a supplier''s numbers begin again each year with the same amounts, the advice for this year''s document does not say to ask the supplier'
+kind: bug
+milestone: M3
+failing_tests:
+- tests/scenarios/in/test_late_invoice_in.py::test_a_number_that_comes_back_each_year_is_still_one_to_ask_the_supplier_for
+expected: |
+  Where the document of the other year is matched in its own month, the advice goes on as if it were not there: look at the month before first, or ask the supplier to report it.
+actual: |
+  A landlord's L1 of September 2025 is booked and in GSTR-2B for that month. L1 of September 2026, with the same amounts, is booked and in no GSTR-2B. The match for September 2026 says that GSTR-2B for September 2025 has one
+  like it that counts as another document, that the books have that one too, to compare the date, and that otherwise "it is in no GSTR-2B that Lodgr has". It does not say what to do then. Without last year's GSTR-2B it says
+  to ask the supplier.
+suspected_root_cause: |
+  Line 5 of the table in rule 10 of tests/scenarios/in/test_late_invoice_in.py, built as it is written: ONLY_BOOKED_FIX["another_year_booked"] in app/reconcile/gstr2b_itc.py.
+related:
+- ISS-0149
+- ISS-0150
+severity: low
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  Found by fixer-91 (2027-01-02); the orchestrator read the rule and the text. SEVERITY low: wording. No figure, and the credit is listed as missing as before.
+  ROUTE: Team 1 (one line of the table and one case; the id above is NOT YET WRITTEN), then a fixer. PROPOSED by fixer-91: where the document of the other year is on both sides in its own month, go on with the last two lines of rule 10.
