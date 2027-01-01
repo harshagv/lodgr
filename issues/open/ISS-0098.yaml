@@ -49,3 +49,5 @@ notes: |
 
   FIXER-85 (2027-01-01, branch fix/ISS-0130-small-ones): built as advised. A worker's id is cut to 64 characters at the end of the host name, and the process id stays. The length of a membership number that counts is that
   of the number as it is stored: 422 on both databases, through the API and from bootstrap-partner. A number of 32 characters is taken as before. A longer one that SQLite holds from before stays readable.
+
+  CHECKED by fixer-85 with a real worker on PostgreSQL and host names of 63 and 200 characters: before, the task still waits after 10 s with no attempt. After, it is done in 0.6 s. 8 wrong builds, each caught by a test.

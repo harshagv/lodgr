@@ -1,0 +1,25 @@
+id: ISS-0152
+title: 'Two users of a firm with one membership are named in the server''s log only: through the API a partner learns it when something is refused, not before'
+kind: feature
+milestone: M3
+failing_tests:
+- unit/test_identity.py::test_the_list_of_users_names_who_has_the_same_membership
+expected: |
+  GET /api/users shows partners and managers, who see whole records there, which other user of the firm has the same membership.
+actual: |
+  backfill_membership_holders (app/identity.py) logs a warning with both ids at every start. Through the API a partner learns it from a 409 (POST or PATCH /api/users, which names the user who has the number) or from
+  a 403 (approval).
+suspected_root_cause: |
+  UserView (app/schemas.py :289) has no field for it. _holder() (app/identity.py) gives the answer.
+related:
+- ISS-0035
+- ISS-0130
+severity: low
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  Named by fixer-85 (2027-01-01) in ISS-0130, whose brief kept app/api.py and app/schemas.py for another fixer.
+  Only firms that bring such users from before ISS-0130 or ISS-0035 have them; no new ones can be made.
+  ALSO: a membership cannot be taken away from a user (PATCH with null keeps it). If a partner only revokes the second account's tokens, the log goes on naming the two at every start.
+  The id in failing_tests is NOT YET WRITTEN.

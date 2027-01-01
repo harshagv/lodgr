@@ -4,6 +4,9 @@ kind: bug
 milestone: M3
 failing_tests:
 - unit/test_serve.py::test_a_start_that_waits_for_the_database_can_be_stopped
+- unit/test_serve.py::test_a_start_that_waits_for_a_locked_file_can_be_stopped
+- unit/test_serve.py::test_a_server_that_is_told_to_stop_during_its_start_does_not_start
+- unit/test_serve.py::test_a_start_that_will_be_refused_leaves_the_database_untouched
 expected: |
   Lodgr can be stopped at any time, also while it starts, as the worker can.
 actual: |
@@ -55,3 +58,9 @@ notes: |
   before anything else, and the main thread hears SIGTERM and Ctrl-C. The app is still built by uvicorn, so the server's log stays masked. What create_app refuses leaves the database untouched, as before. README says what
   a start waits for.
   CHECKED by the orchestrator on PostgreSQL with a table that somebody else holds: both commands end 2.1 seconds after either signal. Before, they had to be killed after 12 seconds.
+
+  LEFT (fixer-85's report):
+  - Docker itself was not tried. The first process of a container was imitated by starting both commands with SIGTERM ignored: before, still there after 10 s, now over in 2.1 s.
+  - In the first half second, while Python loads Lodgr, the first process of a container still hears no SIGTERM.
+  - Outside a container SIGTERM ended a waiting worker at once. It now takes up to 2 s.
+  14 wrong builds, each caught by a test.

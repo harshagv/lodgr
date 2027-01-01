@@ -4,6 +4,7 @@ kind: bug
 milestone: M3
 failing_tests:
 - unit/test_worker_outage.py::test_a_lost_task_is_given_back_while_other_tasks_wait
+- unit/test_worker_outage.py::test_a_worker_whose_database_is_away_looks_for_no_lost_task
 expected: |
   README, "When the database is away": the task that a worker was working on "runs again, about ten minutes later at the latest". Its lease is ten minutes, and it is older than whatever came in since, so it is
   the next one once the lease has ended (and the 30 seconds of a second try have passed).
@@ -34,3 +35,6 @@ notes: |
 
   FIXER-85 (2027-01-01, branch fix/ISS-0130-small-ones): built as advised. The worker looks for tasks whose lease has ended between two tasks as well, at most every 5 seconds; one look takes less than a millisecond, also among
   100,000 tasks. It never looks while it has a task in its hands, so one worker still never ends a lease of its own (ISS-0101). With nothing to do it looks as often as before. README says when such a task runs again.
+
+  CHECKED by fixer-85 with a real worker and 240 tasks of a quarter of a second behind one lost task: before, the lost one is number 241 of 241, 95 s after the start, on both databases. After, it is number 131 on SQLite and
+  129 on PostgreSQL, 36 s after the start; 30 s of that are the wait before a second try. 10 wrong builds, each caught by a test.

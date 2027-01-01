@@ -1,0 +1,27 @@
+id: ISS-0151
+title: 'Four-eyes: an approval that a preparer''s second account gave before ISS-0130 still counts, so the return can be exported after the update'
+kind: bug
+milestone: M3
+failing_tests:
+- unit/test_returns_workflow.py::test_an_approval_by_a_preparers_second_account_lets_nothing_be_exported
+expected: |
+  "The same body and number is the same person, however formatted" (CLAUDE.md, approval policy). What would be refused as an approval today does not let a return be exported.
+actual: |
+  A database made through the API by 7c516e1 (SQLite), opened by the code with ISS-0130. The partner, ICAI 990001, prepared a return, and their second account (the same number in full width) approved it before the
+  update: 201. After the update a new approval by that account is 403, but the earlier one still counts: dry run 201, export 201 as JSON and as CSV.
+suspected_root_cause: |
+  app/returns/workflow.py export() (:563) asks service.valid_approval(), which looks at the state and the version, not at who approved. four_eyes_refusal() (:421) is asked in approve() only.
+related:
+- ISS-0035
+- ISS-0130
+severity: low
+needs_human: true
+claimed_by: null
+attempts: []
+notes: |
+  Found by fixer-85 (2027-01-01) while checking ISS-0130. Read in the code, not tried: an approval from before ISS-0035 (99-0001 beside 990001) is the same case.
+  SEVERITY low: only a partner can make such an account, and the log names both users at every start.
+  A DECISION IS NEEDED. Recommended: export() asks four_eyes_refusal() for the user who approved too, and answers 409: reopen the return and have another person approve it. A small change in workflow.py and a test.
+  COST: a firm with such an approval needs a new one. And as the rule looks at every membership a person ever held, a right approval stops counting if its approver is later given a number that a preparer once had.
+  The other way is to leave it, and to tell a firm whose log names two users to look through the approvals of both. What is exported already stays either way.
+  The id in failing_tests is NOT YET WRITTEN.

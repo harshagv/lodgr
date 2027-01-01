@@ -4,6 +4,13 @@ kind: bug
 milestone: M3
 failing_tests:
 - unit/test_identity.py::test_a_membership_number_is_the_same_in_every_script
+- unit/test_identity.py::test_every_way_to_write_a_letter_or_digit_is_the_same
+- unit/test_identity.py::test_a_number_is_compared_in_plain_letters_and_digits
+- unit/test_identity.py::test_a_number_that_is_long_in_plain_letters_is_taken
+- unit/test_identity.py::test_a_number_without_letter_or_digit_is_compared_as_entered
+- unit/test_identity.py::test_a_start_puts_the_keys_of_an_earlier_version_right_and_nobody_loses_access
+- unit/test_identity.py::test_a_membership_that_two_users_had_belongs_to_the_one_who_is_left
+- unit/test_returns_workflow.py::test_a_second_account_with_the_preparers_membership_is_refused
 expected: |
   "The same body and number is the same person, however formatted" (CLAUDE.md, approval policy). 409 for the account, 403 for the approval.
 actual: |
@@ -36,3 +43,11 @@ notes: |
   - If the one of the two who has the row is given another number, the old one belongs to the other user at once, and not only from the next start on. Before, a third user could be given it until then.
   CHECKED by the orchestrator: the key of every character that Unicode has (1,112,064) and of 60,000 random numbers; the start's repair on 400 random firms on both databases, and beside 3,800 changes by requests on
   PostgreSQL: each firm was right at the end.
+
+  LEFT (fixer-85's report):
+  - An approval that a second account gave before the update still lets the return be exported: ISS-0151.
+  - The two users are named in the log only: ISS-0152.
+  - Letters that only look alike (Latin A, Cyrillic A) are still two.
+  - É1 and E1 are one number now. An accent typed as a sign of its own was left out before already, so the other way would split people who count as one.
+  - The role of a second account can be changed only together with its number (409 otherwise), as with the twins of ISS-0035. Its tokens can be revoked.
+  Also tried through the API on both databases: the digits of all 68 scripts in Unicode 15.0. 27 wrong builds, each caught by a test. On PostgreSQL only: unit/test_startup.py::test_a_start_that_puts_a_membership_key_right_and_a_request_take_turns.
