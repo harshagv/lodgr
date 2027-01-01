@@ -4,6 +4,7 @@ kind: bug
 milestone: M3
 failing_tests:
 - unit/test_api.py::test_the_list_of_agents_says_what_each_one_does_today
+- unit/test_config_connectors_sim.py::test_the_refusal_of_production_mode_names_what_is_missing
 expected: |
   What Lodgr says of itself is true, as on the page since ISS-0088.
 actual: |
@@ -25,7 +26,18 @@ needs_human: false
 claimed_by: null
 attempts: []
 notes: |
-  Found by fixer-96 (2027-01-02), seen again by the orchestrator. fixer-96 might change only site/, scripts/build_site_data.py and its test. The failing_tests id is NOT YET WRITTEN.
+  Found by fixer-96 (2027-01-02), seen again by the orchestrator. fixer-96 might change only site/, scripts/build_site_data.py and its test.
   For 1 the words exist: AGENT_TODAY in scripts/build_site_data.py, which unit/test_site_data.py compares with the code. Move them
   into AgentInfo (none for an agent that is not built), give both in the route, and let the generator read them there.
   For 2 say what is really missing. For 3: "golden datasets whose results were worked out by hand; no CA or CPA has checked them yet".
+
+  FIXER-96 (2027-01-02):
+  - GET /api/agents gives today beside job: what an agent does now, null for the three that are not built. The five texts moved as they were from scripts/build_site_data.py into AgentInfo.
+  - Production mode is refused as before, and the reason is true: the rules in packs/ are not verified, no connector works outside the simulator, and nothing adds a firm or a client.
+  - README: notice replies are gone from the first paragraph, and no CA or CPA has checked the golden data yet. "Run it" names demo-firm and says that no route or command adds a firm or a client.
+  - Read against the code and found true: the rest of README, the texts of /api/docs, the help of python -m app.
+  CHECKED: the page is the same byte for byte but for the commit that it names. 14 wrong builds, each caught.
+  Changed unit tests: test_production_is_refused_at_m0 wanted "not available at M0", which was the fault; two in unit/test_site_data.py read the new place, and one of them wants every form that Lodgr drafts in the
+  words of Returns Prep: whoever builds the GSTR-1 adds it there.
+  LEFT, for the user: CLAUDE.md still gives the old reason ("Build and run commands"), and docstrings of Team 1 quote it (tests/scenarios/test_contract.py, tests/canaries/test_auth_tokens.py).
+  CHECKED BY THE ORCHESTRATOR: read, and the five texts compared with the old ones.
