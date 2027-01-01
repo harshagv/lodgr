@@ -3,7 +3,23 @@ title: 'Rule packs: a folder of rule files that Lodgr may not read counts as emp
 kind: bug
 milestone: M1
 failing_tests:
-- unit/test_rules_engine.py::test_a_folder_that_cannot_be_listed_is_named
+- unit/test_rules_engine.py::test_a_folder_that_cannot_be_listed_is_named[in]
+- unit/test_rules_engine.py::test_a_folder_that_cannot_be_listed_is_named[in/gst]
+- unit/test_rules_engine.py::test_a_folder_that_cannot_be_listed_is_named[in/gst/tables]
+- unit/test_rules_engine.py::test_a_pack_is_loaded_whole_or_not_at_all[closed]
+- unit/test_rules_engine.py::test_a_pack_is_loaded_whole_or_not_at_all[not listed]
+- unit/test_rules_engine.py::test_a_pack_is_loaded_whole_or_not_at_all[not entered]
+- unit/test_rules_engine.py::test_a_link_to_a_folder_is_refused_and_not_followed[elsewhere]
+- unit/test_rules_engine.py::test_a_link_to_a_folder_is_refused_and_not_followed[in a circle]
+- unit/test_rules_engine.py::test_a_link_to_a_folder_is_refused_and_not_followed[the same rules twice]
+- unit/test_rules_engine.py::test_a_link_to_a_folder_is_refused_and_not_followed[named like a file]
+- unit/test_rules_engine.py::test_a_link_that_leads_to_nothing_is_named[nowhere]
+- unit/test_rules_engine.py::test_a_link_that_leads_to_nothing_is_named[in/gst]
+- unit/test_config_connectors_sim.py::test_a_closed_folder_of_rule_files_is_a_problem_of_the_start[above]
+- unit/test_config_connectors_sim.py::test_a_closed_folder_of_rule_files_is_a_problem_of_the_start[the one it names]
+- unit/test_config_connectors_sim.py::test_a_closed_folder_of_rule_files_is_a_problem_of_the_start[a country]
+- unit/test_config_connectors_sim.py::test_a_closed_folder_of_rule_files_is_a_problem_of_the_start[in a country]
+- unit/test_config_connectors_sim.py::test_a_country_whose_folder_is_a_link_to_nothing_is_a_problem_of_the_start
 expected: |
   Lodgr does not start and names the folder, as it does for a file that it cannot read (ISS-0162).
 actual: |
@@ -24,6 +40,16 @@ notes: |
   Found by fixer-93 with ISS-0162, seen again by the orchestrator (2027-01-02): 17 of 29, 0 and 17 rules, and no problem named. SEVERITY medium, not high: a deadline is missing without a word, but it
   takes a folder with the wrong permissions, for example packs copied with umask 077 by another user; the image of docker-compose.yml has its own packs.
 
-  ROUTE: a fixer. The id is NOT YET WRITTEN (unit/, rename freely).
+  ROUTE: a fixer.
   FOR THE FIXER: Path.walk() has on_error, which can raise a PackError with the folder's name; since ISS-0162 check() reports it. Follow links to folders or refuse them. app/rules_engine needs 100 %
   branch coverage. Beside it: if the folder ABOVE LODGR_PACKS_DIR may not be entered, check() still ends with a PermissionError traceback (packs_dir.is_dir()).
+
+  FIXER-93 (2027-01-02):
+  - A pack is loaded whole or not at all. load_pack() lists the folders itself (_files() in app/rules_engine/loader.py). One that cannot be listed or entered, a link to a folder and a link that leads to nothing end in a
+    PackError with the name, so check-config, the API, the worker and make dev name it and do not start, and a task says it if it happens while Lodgr runs.
+  - in/, au/ and LODGR_PACKS_DIR may be links, as Kubernetes makes them of a ConfigMap. If in/ or au/ is a link to nothing, Lodgr does not start; before, that was the same as no folder.
+  - pack_problems() in app/config.py names the folder that is closed, also if it is LODGR_PACKS_DIR or one above it.
+  CHECKED: the version of both packs is unchanged, and the files and their order are the same for 1,500 random trees. Lodgr as processes beside 13 kinds of folders and links, before and after. 20 wrong builds, each caught.
+  LEFT: a rule file whose name is not UTF-8 still ends the start with a traceback that does not name it (only Linux can have one). A folder that is closed while Lodgr runs makes PUT /api/clients/{id}/profile 500 without a
+  reason, as a broken file does; before, it was 200 with rules missing.
+  CHECKED BY THE ORCHESTRATOR: read; closed and linked folders tried with the old and the new code.
