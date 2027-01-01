@@ -425,6 +425,45 @@ def test_an_export_racing_a_reopen_is_one_of_the_serial_orders(
     pg.chain_ok()
 
 
+def test_an_export_does_not_wait_for_a_change_of_whoever_approved(
+    pg: PG, team: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It only reads what they hold (ISS-0151). If it waited, three could wait in a circle: the change for a client, a
+    draft that holds the client for the return, and the export, which holds the return, for the change."""
+    return_id, preparer, manager = team["return"], team["preparer"], team["manager"]
+    version, run = pg.approved(return_id, preparer, manager)
+    record = identity._record_membership
+
+    def record_then_pause(
+        session: Session, user: User
+    ) -> None:  # the user is locked, the audit chain not yet
+        record(session, user)
+        pg.pauses.here("changed")
+
+    def change() -> str:
+        return pg.act(
+            manager,
+            lambda s, u: (
+                identity.change_role(
+                    s, u, role=Role.VIEWER, membership_body=None, membership_number=None, actor="test"
+                ).id
+            ),
+        )
+
+    monkeypatch.setattr(identity, "_record_membership", record_then_pause)
+    pg.pauses.add("A:changed")
+    changing = Racer("A", change)
+    pg.pauses.reached("A:changed")
+    exporting = Racer(
+        "B",
+        lambda: pg.act(preparer, lambda s, u: workflow.export(s, u, return_id, version, run, "json").id),
+    )
+    waited = _overlap(pg, "A:changed", exporting)
+    assert (changing.done().error, exporting.done().error, waited) == (None, None, False)
+    assert pg.actions("return.exported", "user.role_changed") == ["return.exported", "user.role_changed"]
+    pg.chain_ok()
+
+
 # -- the approver's user row (workflow._user_now, FOR SHARE) --------------------------------------
 
 

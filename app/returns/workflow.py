@@ -56,16 +56,17 @@ prepare -> **dry run** -> **review** -> **approve** -> **execute = export**.
   this order: another firm's return is not found; the caller is read again from the database and
   must hold a preparing role now; the return must be ``approved`` or ``exported``; the version named
   must be the current one; an approval of exactly that version must still be valid
-  (``service.valid_approval``); no document that version used may be withdrawn, and no older computation
+  (``service.valid_approval``), and whoever gave it must still count as none of the preparers
+  (``four_eyes_refusal``); no document that version used may be withdrawn, and no older computation
   may have made it; the dry run named must be of this return, this firm and exactly that version; and the
   export built now from the stored version (``build_export``, the dry run's own builder) must hash to the
   dry run's ``export_sha256``, so the file is byte for byte what the dry run showed. Any refusal writes
   nothing. On success an append-only ``ReturnExportRecord`` keeps the bytes served, their SHA-256
   and the approval and dry run it relied on, and the return is ``exported``. Exporting again
-  (another format, or the same) needs all of the same, so a document withdrawn or a computation corrected
-  since the last export stops it; what was exported stays and can be downloaded. After a reopen the old
-  approval is invalidated, so a re-export needs a fresh review, dry run and approval of the version then
-  current.
+  (another format, or the same) needs all of the same, so a document withdrawn, a computation corrected or a
+  preparer's membership given to the approver since the last export stops it; what was exported stays and can
+  be downloaded. After a reopen the old approval is invalidated, so a re-export needs a fresh review, dry run
+  and approval of the version then current.
 
 Audit: ``return.edited``, ``return.dry_run``, ``return.review_requested``, ``return.approved``,
 ``return.reopened``, ``return.exported``; the actor is the user id; the data names versions, fields,
@@ -418,17 +419,19 @@ def preparers(session: Session, ret: Return) -> list[str]:
     return sorted({*service.prepared_by(session, ret), *authors})
 
 
-def four_eyes_refusal(session: Session, ret: Return, approver: User) -> str | None:
-    """Why ``approver`` (read in this transaction) is barred from approving ``ret`` as one of its
-    preparers, or None.
+def four_eyes_refusal(session: Session, ret: Return, approver_id: str) -> str | None:
+    """Why the user ``approver_id`` is barred from approving ``ret`` as one of its preparers, or None.
 
     Decided on user ids and memberships, never on tokens: a second token is the same user id, a
     promotion does not remove anyone from ``prepared_by``, and a membership is compared across
-    everything each person holds or ever held, so moving a number to a new account does not help."""
+    everything each person holds or ever held, so moving a number to a new account does not help.
+
+    An export asks it again of whoever approved (ISS-0151): a membership may have come to belong to both
+    since, or an earlier version took two spellings of it for two memberships."""
     prepared = preparers(session, ret)
-    if approver.id in prepared:
+    if approver_id in prepared:
         return "you prepared this return, so you cannot approve it (four-eyes rule)"
-    held = identity.memberships_held(session, ret.tenant_id, [approver.id])
+    held = identity.memberships_held(session, ret.tenant_id, [approver_id])
     if held & identity.memberships_held(session, ret.tenant_id, prepared):
         return "a preparer of this return holds or held your membership number (four-eyes rule)"
     return None
@@ -457,7 +460,7 @@ def approve(
     body, number = approver.membership_body, approver.membership_number
     if body is None or number is None or identity.membership_key(body, number) is None:
         raise Forbidden("an approver needs a membership body and number on record")
-    refusal = four_eyes_refusal(session, ret, approver)
+    refusal = four_eyes_refusal(session, ret, approver.id)
     if refusal is not None:
         raise Forbidden(refusal)
     if ret.state != ReturnState.IN_REVIEW.value:
@@ -580,6 +583,14 @@ def export(
     approval = service.valid_approval(session, ret, version)
     if approval is None:
         raise Conflict("export needs a valid approval of exactly this version; it has none")
+    # Read without a lock on the approver. A change of their role can wait for a client, and a draft that holds the
+    # client waits for this return: if the export waited for the change, the three would wait in a circle.
+    if four_eyes_refusal(session, ret, approval.approved_by) is not None:
+        raise Conflict(
+            f"this return cannot be {_NEXT_STEP[ReturnState(ret.state)][0]}: whoever approved it shares a membership"
+            " number, held now or earlier, with one of its preparers, and so counts as the same person (four-eyes"
+            " rule); reopen it, send it for review again and have another partner or manager approve it"
+        )
     _require_no_redraft_due(session, ret)
     run = find_dry_run(session, ret, dry_run_id)
     if run is None or run.version != version:

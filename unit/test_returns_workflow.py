@@ -33,6 +33,7 @@ from app.models import (
     ReturnApprovalInvalidation,
     ReturnDryRun,
     ReturnExportRecord,
+    ReturnPreparer,
     ReturnReopening,
     ReturnVersion,
     Task,
@@ -1358,6 +1359,127 @@ def test_an_invalidated_approval_or_one_of_another_version_never_exports(
         s.get_one(Return, flow.return_id).version = approved.draft_version  # a stored, unapproved version
     assert _export(flow, approved.manager, approved.draft_version, approved.draft_run).status_code == 409
     _assert_nothing_exported(flow, factory)
+
+
+DEVANAGARI = "\u096f\u096f\u0966\u0966\u0966\u0968"  # 990002
+
+
+@pytest.mark.parametrize("exported_before", [False, True], ids=["first export", "exported before"])
+@pytest.mark.parametrize(
+    ("preparers", "approvers"),
+    [("990002", DEVANAGARI), ("99-0002", "990002"), ("990002", None)],
+    ids=["another script", "a hyphen", "one account"],
+)
+def test_an_approval_that_a_preparer_gave_before_an_update_lets_nothing_be_exported(
+    flow: Flow,
+    factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    preparers: str,
+    approvers: str | None,
+    exported_before: bool,
+) -> None:
+    """ISS-0151. An earlier version took the two numbers for two people (the digits of another script until ISS-0130, a
+    hyphen until ISS-0035), and no route can make such an approval any more. The export asks the rule as it is now."""
+    editor = _raw_user(factory, Role.MANAGER, "ICAI", preparers)
+    approver = editor if approvers is None else _raw_user(factory, Role.PARTNER, "ICAI", approvers)
+    cess = [{"field": OTHER, "amount": "12.00", "note": "x"}]
+    version = flow.edit(flow.get()["version"], cess, _auth(factory, editor)).json()["version"]
+    run = flow.dry_run(version)["dry_run_id"]
+    review = {"version": version, "dry_run_id": run}
+    assert flow.post("request-review", review).status_code == 200
+    with monkeypatch.context() as earlier:
+        earlier.setattr(workflow, "four_eyes_refusal", lambda *_: None)
+        assert _approve(flow, _auth(factory, approver), version).status_code == 201
+        if exported_before:
+            assert _export(flow, flow.auth, version, run).status_code == 201
+    before = flow.get()
+
+    for named, fmt in ((run, "json"), (run, "csv"), ("no-such-run", "json")):  # asked before the dry run
+        r = _export(flow, flow.auth, version, named, fmt)
+        assert r.status_code == 409, r.text
+        said = r.json()["detail"]
+        assert said.startswith(
+            f"this return cannot be {'exported again' if exported_before else 'exported'}: "
+        )
+        assert "four-eyes rule" in said and "reopen it" in said and "another partner or manager" in said
+        assert not [part for part in (preparers, approvers, "synthetic") if part and part in said]
+    assert flow.get() == before and len(before["exports"]) == exported_before
+    for earlier_export in before["exports"]:
+        file = _content(flow, earlier_export["export_id"])
+        assert hashlib.sha256(file.content).hexdigest() == earlier_export["sha256"]
+    refusals = [(e.actor, e.subject, e.data["version"]) for e in _audit(factory, "return.export_refused")]
+    assert refusals == [(flow.preparer, flow.return_id, version)] * 3
+
+    assert flow.post("reopen", {"reason": "the approver counts as a preparer"}).status_code == 200
+    assert flow.post("request-review", review).status_code == 200
+    assert _approve(flow, _auth(factory, approver), version).status_code == 403
+    somebody_else = _auth(factory, _user(factory, Role.MANAGER, number="990003"))
+    assert _approve(flow, somebody_else, version).status_code == 201
+    assert _export(flow, flow.auth, version, run).status_code == 201
+
+
+def _give(factory: sessionmaker[Session], user_id: str, role: Role, number: str | None = None) -> None:
+    with factory.begin() as s:
+        body = MembershipBody.ICAI if number else None
+        user = s.get_one(User, user_id)
+        identity.change_role(s, user, role=role, membership_body=body, membership_number=number, actor="t")
+
+
+def _approver(factory: sessionmaker[Session]) -> str:
+    with factory() as s:
+        return s.scalars(select(ReturnApproval.approved_by)).one()
+
+
+@pytest.mark.parametrize("given_to", ["the approver", "a preparer"])
+def test_an_approval_stops_counting_once_one_membership_was_both_theirs(
+    flow: Flow, factory: sessionmaker[Session], approved: Approved, given_to: str
+) -> None:
+    """Every step is allowed, and the two never have the number at the same time (ISS-0151)."""
+    approver, preparer = _approver(factory), flow.preparer
+    _give(factory, preparer, Role.MANAGER, "990001")
+    _give(factory, preparer, Role.MANAGER, "990011")
+    _give(factory, approver, Role.MANAGER, "990012")
+    assert _export(flow, flow.auth, approved.version, approved.run).status_code == 201
+    if given_to == "the approver":
+        _give(factory, approver, Role.MANAGER, "990001")
+    else:
+        _give(factory, preparer, Role.MANAGER, "990002")  # with which the approver signed
+    assert _export(flow, flow.auth, approved.version, approved.run).status_code == 409
+
+
+@pytest.mark.parametrize(
+    "since", ["lowered", "new number", "no preparer's number", "another firm's preparer"]
+)
+def test_an_approval_counts_while_its_approver_is_none_of_the_preparers(
+    flow: Flow, factory: sessionmaker[Session], approved: Approved, since: str
+) -> None:
+    """Only the person is compared, and only with who prepared this return: not the role they have now, and nobody else
+    who has or had the number."""
+    if since == "lowered":
+        _give(factory, _approver(factory), Role.VIEWER)
+    elif since == "new number":
+        _give(factory, _approver(factory), Role.MANAGER, "990012")
+    elif since == "no preparer's number":
+        _raw_user(factory, Role.MANAGER, "ICAI", DEVANAGARI)
+    else:
+        theirs = _raw_user(factory, Role.MANAGER, "ICAI", "990002", tenant="firm-b")
+        with factory.begin() as s:
+            ret = Return(
+                tenant_id="firm-b",
+                client_id="b-client",
+                jurisdiction="in",
+                form="GSTR-3B",
+                period_start=date(2026, 9, 1),
+                period_end=date(2026, 9, 30),
+                state="approved",
+                version=approved.version,
+            )
+            s.add(ret)
+            s.flush()
+            s.add(ReturnPreparer(return_id=ret.id, tenant_id="firm-b", user_id=theirs))
+    for fmt in ("json", "csv"):  # a first export and a second one
+        r = _export(flow, flow.auth, approved.version, approved.run, fmt)
+        assert (r.status_code, r.json().get("approval_id")) == (201, approved.approval_id), r.text
 
 
 def test_an_export_that_no_longer_matches_its_dry_run_is_refused(

@@ -55,7 +55,9 @@ the user who has it, and nobody can approve a return that was prepared under the
 January 2027 the digits of another script made another number. If two users of a firm have one membership from
 that time, both keep their access, but neither can approve what the other prepared, and the log names the two
 at every start ("holds the same membership"). A partner then gives one of them their own number
-(`PATCH /api/users/{id}`) or, if both are one person, revokes the tokens of one.
+(`PATCH /api/users/{id}`) or, if both are one person, revokes the tokens of one. An export looks again at who
+approved the return: if they share a membership with somebody who prepared it, held now or earlier, it gets `409`
+until the return has been reopened and somebody else has approved it. What was exported before stays.
 
 **Capacity.** The API serves at most `LODGR_API_MAX_REQUESTS` (20) requests at once, at most
 `LODGR_API_MAX_REQUESTS_PER_USER` (8) of them one user's. A user's request beyond their share gets
