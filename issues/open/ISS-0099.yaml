@@ -31,7 +31,7 @@ notes: |
   SEVERITY low: it takes a stop within a start that waits, and make down and make dev kill after 10 s. A worker and Ctrl-C with a busy SQLite file is no part of
   this: SQLite waits outside Python, for 30 s at most.
 
-  ROUTE: fixer. The failing_tests id is NOT YET WRITTEN: the fixer adds it in unit/ (rename freely, then update this list). A server that never answers needs no
+  ROUTE: fixer. The failing_tests id above is written. A server that never answers needs no
   PostgreSQL: a socket of the test's own that listens is enough.
   FOR THE FIXER, both tried on a throwaway copy (not committed):
   - DO NOT build the app first and give it to uvicorn (uvicorn.run(create_app(), ...)). It cures this and UNMASKS THE SERVER'S LOG: uvicorn then sets up its
@@ -50,3 +50,8 @@ notes: |
   Lodgr, a psql session, a backup); Lodgr goes on by itself once it is closed.
 
   TEAM 2 (2027-01-01, main 8b0525d): the line of init_db updated; app/__main__.py and the start are as they were. READY. app/__main__.py is on nobody else's list.
+
+  FIXER-85 (2027-01-01, branch fix/ISS-0130-small-ones): built as advised, and for the worker too, which as the first process of a container got no SIGTERM either. serve and worker set up the tables in a thread of their own
+  before anything else, and the main thread hears SIGTERM and Ctrl-C. The app is still built by uvicorn, so the server's log stays masked. What create_app refuses leaves the database untouched, as before. README says what
+  a start waits for.
+  CHECKED by the orchestrator on PostgreSQL with a table that somebody else holds: both commands end 2.1 seconds after either signal. Before, they had to be killed after 12 seconds.

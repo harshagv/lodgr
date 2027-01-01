@@ -24,6 +24,15 @@ notes: |
   SEVERITY low, although it passes the four-eyes rule: only a partner can make such an account, and as no format is checked (tests/m3_support.py item 1) a partner can type an invented number just as well. What
   it adds is a record that looks right to a reader, as full-width digits look the same. ISS-0035 was low for the same reason.
 
-  ROUTE: a fixer. READY, Team 1 need write nothing; the id is NOT YET WRITTEN (unit/, rename freely, then update this list). Best together with ISS-0098: same file, same function.
+  ROUTE: a fixer. READY, Team 1 need write nothing; the id above is written. Best together with ISS-0098: same file, same function.
   FOR THE FIXER, tried by the reviewer: NFKC, then the value of each digit, in membership_key(). The four-eyes check works its keys out from the history, so it is right at once. The keys that are stored in
   membership_holders have to be worked out again; say what happens if two users of a firm then have the same one.
+
+  FIXER-85 (2027-01-01, branch fix/ISS-0130-small-ones): built, with ISS-0098.
+  - membership_key writes every letter and digit plainly before it compares: the digits of every script and of every kind that Unicode has, letters in full width, letters with an accent. Two numbers that were one
+    stay one, and what could be used as a number still can. The number itself is kept as it was entered.
+  - The four-eyes rule works its keys out each time, so it is right at once. The keys in membership_holders are put right at the start, on both databases. If two users of a firm then have one membership, both keep their access:
+    whoever had the right key keeps it, else the older user gets it. The log names the two at every start, as since ISS-0035, and a 409 names the user who has the number.
+  - If the one of the two who has the row is given another number, the old one belongs to the other user at once, and not only from the next start on. Before, a third user could be given it until then.
+  CHECKED by the orchestrator: the key of every character that Unicode has (1,112,064) and of 60,000 random numbers; the start's repair on 400 random firms on both databases, and beside 3,800 changes by requests on
+  PostgreSQL: each firm was right at the end.

@@ -37,8 +37,7 @@ notes: |
   LOOKED AT every column with a length in app/models.py that takes a value from outside; at its limit and one above: names (200), labels (100), file names after
   masking (255), content types (100), forms (32), client ids and task types (64), the firm in the header. All others are checked before they are stored.
 
-  ROUTE: fixer. No rule of Team 1 is needed. The failing_tests ids are NOT YET WRITTEN: the fixer adds them in unit/, marked postgres where only that shows it
-  (rename freely, then update this list).
+  ROUTE: fixer. No rule of Team 1 is needed. The failing_tests ids above are written, in unit/.
   FOR THE FIXER, both tried on a throwaway copy (not committed):
   - 1: cut the host name, not the whole id, so that the process id stays: socket.gethostname()[: 64 - len(pid)] + pid. queue.held compares locked_by with what
     claim stored, so one place is enough, and attempts tells two equal names apart. With 200 characters the task is done.
@@ -47,3 +46,6 @@ notes: |
 
   TEAM 2 (2027-01-01, main 8b0525d): ISS-0070 is on main and changed no length, so nothing stands in the way: READY. Tried again on PostgreSQL through the API: 17 "ß" as a membership number are 500, 33 digits are 422. The
   line reference of the worker is updated. ISS-0130 (a number in other digits) is the same type in app/identity.py and comes best in the same change.
+
+  FIXER-85 (2027-01-01, branch fix/ISS-0130-small-ones): built as advised. A worker's id is cut to 64 characters at the end of the host name, and the process id stays. The length of a membership number that counts is that
+  of the number as it is stored: 422 on both databases, through the API and from bootstrap-partner. A number of 32 characters is taken as before. A longer one that SQLite holds from before stays readable.

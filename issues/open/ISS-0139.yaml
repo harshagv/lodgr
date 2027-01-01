@@ -28,6 +28,9 @@ notes: |
 
   IT BECOMES MORE SERIOUS with the first digest or alert that is sent without being asked for (ISS-0079 says the same of a worker that does not run): a lost one would then come hours late, and a date with it.
 
-  ROUTE: fixer. READY, Team 1 need write nothing. The id is NOT YET WRITTEN: the fixer adds it in unit/ (rename freely, then update this list).
+  ROUTE: fixer. READY, Team 1 need write nothing. The id above is written.
   FOR THE FIXER: look for ended leases between two tasks as well, not more often than every few seconds, so that a long queue of short tasks does not pay for it each time. Tried on a throwaway copy with five
   seconds: number 138 of 241, 35 seconds after the start. A worker holds no task between two, so one worker still never ends a lease of its own (ISS-0101). app/orchestrator.py only.
+
+  FIXER-85 (2027-01-01, branch fix/ISS-0130-small-ones): built as advised. The worker looks for tasks whose lease has ended between two tasks as well, at most every 5 seconds; one look takes less than a millisecond, also among
+  100,000 tasks. It never looks while it has a task in its hands, so one worker still never ends a lease of its own (ISS-0101). With nothing to do it looks as often as before. README says when such a task runs again.

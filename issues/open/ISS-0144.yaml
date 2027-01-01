@@ -21,7 +21,7 @@ related:
 - ISS-0142
 severity: medium
 needs_human: false
-claimed_by: null
+claimed_by: fixer-81
 attempts: []
 notes: |
   Found by Team 1 with the rules for ISS-0114 (2027-01-01). Filed by the orchestrator from Team 1's text. Not a duplicate: ISS-0114 is about files that are not read or do not fit.
