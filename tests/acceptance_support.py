@@ -114,10 +114,11 @@ def empty_database(database_url: str) -> None:
     """An empty database with the schema of ``app.db.init_db``. A shared database outlives each test's tmp_path, so
     every test that builds an app on it starts from here (conftest.py ``harness_factory``).
 
-    Every table is dropped and created again, as unit/'s PostgreSQL tests do. On PostgreSQL that is needed only
-    the first time, and after a test that changed the schema itself (a column renamed, a guard switched off): as long
-    as the schema is the one that this process created, down to the last trigger, the tables are only emptied and their
-    sequences started again, which is three times as fast (ISS-0097)."""
+    Everything is dropped and the tables are created again: on PostgreSQL the whole schema, as another branch may have left
+    tables there that this one does not know, and they may point at ours. That is needed only the first time, and after a
+    test that changed the schema itself (a column renamed, a guard switched off): as long as the schema is the one that this
+    process created, down to the last trigger, the tables are only emptied and their sequences started again, which is three
+    times as fast (ISS-0097)."""
     engine = make_engine(database_url)
     try:
         with engine.begin() as conn:
@@ -129,7 +130,11 @@ def empty_database(database_url: str) -> None:
                     tables = ", ".join(Base.metadata.tables)
                     conn.execute(text(f"TRUNCATE {tables} RESTART IDENTITY"))
                     return
-            Base.metadata.drop_all(conn)
+                schema = conn.execute(text("SELECT quote_ident(current_schema())")).scalar_one()
+                conn.execute(text(f"DROP SCHEMA {schema} CASCADE"))
+                conn.execute(text(f"CREATE SCHEMA {schema}"))
+            else:
+                Base.metadata.drop_all(conn)
         init_db(engine)
         with engine.begin() as conn:
             if conn.dialect.name == "postgresql":

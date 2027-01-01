@@ -106,9 +106,9 @@ a test run: `app.config.load_settings({"LODGR_MODE": "test", "DATABASE_URL": "sq
 
 - By default every test has its own SQLite file in its tmp_path. With `LODGR_TEST_DATABASE_URL`
   set (e.g. `postgresql+psycopg://lodgr@localhost:5432/lodgr_test`), `make_settings` points the
-  app at that database instead and `harness_factory` empties it (`Base.metadata.drop_all`, then
+  app at that database instead and `harness_factory` empties it (the whole schema is dropped, then
   `init_db`) before each test's first app, because a shared database outlives tmp_path. Use a
-  scratch database: the run drops every table in it.
+  scratch database: the run drops everything in it, also what another branch left there.
 - Tests read the database only through SQLAlchemy (`acceptance_support.read_only_connection`):
   `m3_support.audit_rows` on either database; `m3_support.database_bytes` (the at-rest canaries)
   is the SQLite file and its WAL byte for byte, or on PostgreSQL the live value of every column of

@@ -32,7 +32,7 @@ Rules
    with any register that cannot be read: ``missing`` names it, and its table has no figure, also when there are other registers. If the
    file were ``unknown``, the others would give a figure without it. Nothing is repaired: which marks are text would be a guess.
 4. **What a firm is told.** The ``summary`` of the draft's task names the line on which the cell begins (``line 3``; the header is line
-   1), for a purchase register too. In a spreadsheet nobody can see what is wrong with it.
+   1, and an address over three lines takes three), for a purchase register too. In a spreadsheet nobody can see what is wrong with it.
 
 NOT COVERED: hidden lines of which neither the Document Type nor the Supply Type is one that Lodgr knows. If they were not hidden, the
 register could not be read because of them. Nor lines of which each type is alone in a cell of another column or has a mark in its place.
@@ -288,13 +288,19 @@ def test_ditto_marks_for_a_supplier_hide_no_purchase(clients: Clients) -> None:
 def test_firm_is_told_on_which_line_the_mark_is(clients: Clients) -> None:
     """Golden: in-gstr3b-2026-09 README 32 and 33. A ditto mark looks right in a spreadsheet, so the summary of the draft's task
     names the line where the cell begins: line 3 of the sales register; line 4 when the marks are on lines 4 and 5; line 3
-    of the purchase register. Source: rule 4."""
+    of the purchase register. With an address over the lines 3 to 5 and the mark for the place behind it, that is line 5: on line
+    3 there is nothing wrong. Source: rule 4."""
     for first in (3, 4):
         marks = {(first, "Customer Name"): DITTO, (first + 1, "Customer Name"): DITTO}
         for eol in ("\n", "\r\n", "\r"):
             raw = _as_typed(SALES_HEADER, _typed(SOLD, SALES_HEADER, marks), eol)
             said = clients.draft({"hosur.csv": raw}).task["summary"]
             assert re.search(rf"\bline {first}\b", said), said
+    places = {(3, "Place of Supply"): DITTO, (4, "Place of Supply"): DITTO}
+    rows = _typed(SOLD, SALES_HEADER, {(3, "Customer Name"): f'"{ADDRESS.format(chr(10))}"', **places})
+    d = clients.draft({"hosur.csv": _as_typed(SALES_HEADER, rows)})
+    _is_unread(d, ["hosur.csv"], "a mark behind an address")
+    assert re.search(r"\bline 5\b", d.task["summary"]), d.task["summary"]
     books = _as_typed(BOOKS_HEADER, _marked_books(3, 5))
     said = clients.draft({"books.csv": books, GSTR2B: in_document(GSTR2B)}).task["summary"]
     assert re.search(r"\bline 3\b", said), said
@@ -313,8 +319,12 @@ def test_names_and_addresses_over_several_lines_are_read(clients: Clients) -> No
     """Golden: in-gstr3b-2026-09 README 34. The same registers as they should be written. The customer's name with an address
     over three lines, seventeen commas, two dates and the words Invoice and Credit Note in it, whatever the line breaks in the cell and
     after the line; two numbers in one cell; a State on a line of its own; and the ditto marks, written twice, as a
-    spreadsheet writes them. Every line counts: 5,10,000.00, CGST = SGST 45,900.00. The golden purchase register with such an
-    address and such marks gives the golden 4(A)(5). This is so today. Source: rule 2."""
+    spreadsheet writes them. Every line counts: 5,10,000.00, CGST = SGST 45,900.00, and 4,500.00 of exempt goods in 3.1(c), sold to a
+    customer with such an address: beside it Exempted is a cell of its own. The golden purchase register with such an address and such
+    marks gives the golden 4(A)(5). This is so today. Source: rule 2."""
+    exempt = f"{','.join(KABINI)},Invoice,HSR/0105,20-09-2026,29,Exempted,4500.00,0.00,0.00,0.00,0.00,4500.00".split(
+        ","
+    )
     for inside, eol in (("\n", "\r\n"), ("\r\n", "\n"), ("\r", "\r")):
         address = ADDRESS.format(inside)
         cells = {
@@ -324,10 +334,12 @@ def test_names_and_addresses_over_several_lines_are_read(clients: Clients) -> No
             (4, "Document Number"): f"HSR/0103,{inside}HSR/0103-A",
             (5, "Customer Name"): f'ZZZ Kabini, "Pipes"{inside}and more',
             (5, "Place of Supply"): f"29,{inside}Karnataka",
+            (6, "Customer Name"): address,
         }
         d = clients.draft(
-            {"hosur.csv": _as_it_should_be(SALES_HEADER, _typed(SOLD, SALES_HEADER, cells), eol)}
+            {"hosur.csv": _as_it_should_be(SALES_HEADER, _typed([*SOLD, exempt], SALES_HEADER, cells), eol)}
         )
+        assert figures(d.ret)["3.1(c).taxable_value"]["amount"] == "4500.00", repr((inside, eol))
         assert (d.amounts("3.1(a)"), d.missing()) == (ALL_SOLD, NO_ITC), repr((inside, eol))
         names = {(2, "Supplier Name"): address, (3, "Supplier Name"): DITTO, (5, "Supplier Name"): DITTO}
         books = _as_it_should_be(BOOKS_HEADER, _typed(BY_SUPPLIER, BOOKS_HEADER, names), eol)

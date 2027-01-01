@@ -35,6 +35,7 @@ ON_POSTGRESQL = {
     "constraint-dropped": "ALTER TABLE clients DROP CONSTRAINT clients_tenant_id_fkey",
     "column-may-be-null": "ALTER TABLE clients ALTER COLUMN name DROP NOT NULL",
     "column-wider": "ALTER TABLE clients ALTER COLUMN name TYPE VARCHAR(999)",
+    "table-of-another-branch": "CREATE TABLE of_another_branch (client_id VARCHAR(64) REFERENCES clients (id))",
 }
 
 
@@ -67,6 +68,7 @@ def _first_event(engine: Engine) -> int:
 def test_a_database_whose_shape_a_test_changed_is_made_anew(harness: Harness) -> None:
     """Source: ISS-0097, A.2 ("TRUNCATE keeps a changed table"). A test leaves rows, and the schema changed in one of several
     ways. The next one finds no row and the schema as it was; a test that changed nothing leaves the tables themselves in place.
+    On PostgreSQL a database is shared, so there may also be a table of another branch that points at one of ours.
     Events are counted from 1 again, and the guard of the audit log refuses to change one."""
     url = harness.settings.database_url
     engine = create_engine(url)

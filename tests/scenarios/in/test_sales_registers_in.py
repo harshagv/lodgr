@@ -450,10 +450,16 @@ class Clients:
     def __init__(self, h: Harness) -> None:
         self.h, self.firm, self.count = h, seed_firm(h, IN_DATASET, PEOPLE_IN), 0
 
-    def draft(self, files: dict[str, bytes], period: tuple[str, str] = SEPTEMBER) -> Drafted:
+    def draft(
+        self,
+        files: dict[str, bytes],
+        period: tuple[str, str] = SEPTEMBER,
+        gstin: str | None = "29ZZZFN4321K1ZH",
+    ) -> Drafted:
+        """The return of a new client, who has this GSTIN on record."""
         self.count += 1
         client_id = f"in-ret-branches-{self.count}"
-        self.h.seed_client(self.firm.tenant_id, client_id, "ZZZ Narmada", "in", "29ZZZFN4321K1ZH")
+        self.h.seed_client(self.firm.tenant_id, client_id, "ZZZ Narmada", "in", gstin)
         firm = replace(self.firm, client_id=client_id, files={})
         for part in batched(files.items(), 90):  # each makes two tasks, and ``drain`` runs 200 at a time
             put_documents(self.h, firm, dict(part))
@@ -1966,13 +1972,26 @@ OWN = "29ZZZFN4321K1ZH"  # the client's own GSTIN, the one that the return is fo
 def test_clients_own_gstin_proves_no_register(clients: Clients) -> None:
     """Golden: README 35. Two shops each have one line CASH/09 of 20,000.00, and where a customer's GSTIN belongs both write the
     client's own. That names no customer, so these may be two shops, or one register twice: taken for one, 3,600.00 of tax
-    could be missing. No figure, both named; so too in small letters with a space, and when the two files are the same byte
-    for byte. Source: item 4a."""
-    for entry in (OWN, f"{OWN.lower()} "):
+    could be missing. No figure, both named; so too in small letters with a space, in the register or on the client's record, and
+    when the two files are the same byte for byte. Source: item 4a."""
+    for entry, on_record in ((OWN, OWN), (f"{OWN.lower()} ", OWN), (OWN, f"{OWN.lower()} ")):
         line = entry + _cash("CASH/09", 30, 20000)
         for again in (_file([line], "\r\n"), _file([line])):
-            d = clients.draft({"shop-1.csv": _file([line]), "peenya.csv": _file(PEENYA), "shop-2.csv": again})
+            files = {"shop-1.csv": _file([line]), "peenya.csv": _file(PEENYA), "shop-2.csv": again}
+            d = clients.draft(files, gstin=on_record)
             _perhaps_one_sale(d, {"shop-1.csv": [2], "shop-2.csv": [2]})
+
+
+def test_client_without_a_gstin_on_record_has_its_sales_compared(clients: Clients) -> None:
+    """Golden: README 2 and 37. No GSTIN is on the client's record. An invoice for 40,000.00 to a registered customer still proves
+    that two files are one register, and it counts once beside Peenya's: 92,345.60 + 40,000.00 = 1,32,345.60, CGST = SGST
+    8,311.10 + 3,600.00 = 11,911.10. This is so today. Source: item 4a."""
+    sale = [_to(BUILDERS, "HSR/0207", 12, 40000)]
+    files = {"one.csv": _file(sale), "peenya.csv": _file(PEENYA), "two.csv": _file(sale, "\r\n")}
+    d = clients.draft(files, gstin=None)
+    assert d.findings() == [_finding("repeated_documents", _at("two.csv", 2))], d.task["summary"]
+    row_a = _amounts(d.ret)["3.1(a)"]
+    assert row_a == ["132345.60", "0.00", "11911.10", "11911.10", "0.00"], d.task["summary"]
 
 
 def test_equal_bills_with_the_clients_own_gstin_are_added(clients: Clients) -> None:
