@@ -20,10 +20,11 @@ import pytest
 from conftest import make_settings
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import func, select, text, update
 from sqlalchemy.orm import Session, sessionmaker
+from test_anchors import NOT_BY_LODGR, _unlock, _write
 
-from app import identity
+from app import audit, identity
 from app.__main__ import main
 from app.api import _resolve_caller, create_app
 from app.config import Settings
@@ -917,3 +918,85 @@ def test_a_firm_that_never_had_a_partner_gets_its_first_from_the_command_line(
         for one in s.scalars(select(User).where(User.tenant_id == "firm-b")):
             one.role = "manager"
     assert boot(settings)["tenant_id"] == "firm-a"
+
+
+UNSURE = (
+    "bootstrap-partner refused: the audit log of firm 'firm-a' has an entry that cannot be read, so nobody can say"
+    " whether the firm had a partner before; see GET /api/audit/verify\n"
+)
+
+
+def _no_partner_left(settings: Settings, factory: sessionmaker[Session], tenant: str) -> int:
+    """The firm had one, as it could be before ISS-0036. The number of the only entry that says so."""
+    partner = boot(settings, tenant)["user_id"]
+    with factory.begin() as s:
+        s.get_one(User, partner).role = "manager"
+        return s.scalars(select(AuditEvent.seq).where(AuditEvent.subject == partner)).one()
+
+
+def _somebody_writes(factory: sessionmaker[Session], changes: dict[int, str]) -> None:
+    """Somebody with access to the database, into these entries. Each start of Lodgr puts the guard of the log back."""
+    with factory.begin() as s:
+        _unlock(s)
+        for seq, data in changes.items():
+            _write(s, seq, data)
+
+
+def _refusal(settings: Settings, factory: sessionmaker[Session]) -> str:
+    """What the command says instead of making a partner for firm-a. Nor does it make anything else."""
+
+    def rows() -> list[int | None]:
+        with factory() as s:
+            return [s.scalar(select(func.count()).select_from(kind)) for kind in (User, ApiToken, AuditEvent)]
+
+    before = rows()
+    code, out, err = cli(settings, boot_argv("firm-a", "990005"))
+    assert (code, out, rows()) == (1, "", before), err
+    return err
+
+
+@pytest.mark.parametrize("settings", DATABASES, indirect=True)
+def test_a_firm_whose_log_cannot_be_read_is_refused_and_told_why(
+    settings: Settings, factory: sessionmaker[Session]
+) -> None:
+    """ISS-0163: the one entry that says the firm had a partner is now one that Lodgr cannot have written. If there is
+    another that says so, that is the better reason, whichever is older."""
+    seq = _no_partner_left(settings, factory, "firm-a")
+    for data in (*NOT_BY_LODGR.values(), r'{"role": "\ud800"}', "[]", "null", '"partner"'):
+        _somebody_writes(factory, {seq: data})
+        assert _refusal(settings, factory) == UNSURE, data[:80]
+    with factory.begin() as s:
+        roles = {"from": "partner", "to": "manager"}
+        audit.append(s, tenant_id="firm-a", actor="u", action="user.role_changed", subject="u", data=roles)
+    assert "firm 'firm-a' had a partner before" in _refusal(settings, factory)
+
+
+@pytest.mark.parametrize("settings", DATABASES, indirect=True)
+def test_only_the_firms_own_entries_have_to_be_readable(
+    settings: Settings, factory: sessionmaker[Session]
+) -> None:
+    """All of them: whoever changed one can have changed what kind of entry it is as well. Nothing is said of another
+    firm's."""
+    others = _no_partner_left(settings, factory, "firm-b")
+    with factory.begin() as s:
+        own = audit.append(s, tenant_id="firm-a", actor="u", action="document.uploaded", subject="d").seq
+    _somebody_writes(factory, dict.fromkeys((others, own), NOT_BY_LODGR["half of a character"]))
+    assert _refusal(settings, factory) == UNSURE
+    _somebody_writes(factory, {own: "{}"})
+    assert boot(settings)["tenant_id"] == "firm-a"
+
+
+def test_no_column_of_an_entry_may_be_unreadable(settings: Settings, factory: sessionmaker[Session]) -> None:
+    """SQLite keeps anything in any column, also in the one that says what kind of entry it is."""
+    seq = _no_partner_left(settings, factory, "firm-a")
+    entry = select(AuditEvent.__table__).where(AuditEvent.seq == seq)
+    with factory() as s:
+        written = dict(s.execute(entry).mappings().one())
+    for column in written.keys() - {"seq", "tenant_id"}:
+        for value in (f"CAST({column} AS BLOB)", "CAST(X'ff' AS TEXT)"):
+            change = f"UPDATE audit_events SET {column} = {value} WHERE seq = {seq}"  # noqa: S608
+            with factory.begin() as s:
+                _unlock(s)
+                s.execute(update(AuditEvent).where(AuditEvent.seq == seq).values(written))
+                s.execute(text(change))
+            assert _refusal(settings, factory) == UNSURE, change

@@ -134,6 +134,16 @@ def read_entry(stored: Sequence[str | bytes | None]) -> dict[str, Any] | None:
     return entry
 
 
+def has_canonical_form(entry: dict[str, Any]) -> bool:
+    """Whether an entry of :func:`read_entry` can have a hash at all. Lodgr wrote no other: half of a character has
+    no bytes, and lists can be in too many lists."""
+    try:
+        _canonical(entry)
+    except (ValueError, RecursionError):
+        return False
+    return True
+
+
 @dataclass(frozen=True)
 class ChainReport:
     ok: bool

@@ -81,7 +81,7 @@ from typing import Annotated, Any
 
 from pydantic import AfterValidator, StringConstraints
 from pydantic_core import PydanticKnownError
-from sqlalchemy import ColumnElement, and_, delete, false, or_, select, text, true
+from sqlalchemy import ColumnElement, and_, delete, false, select, text, true
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import QueryableAttribute, Session
 
@@ -569,17 +569,30 @@ def _check_partner_left(session: Session, user: User) -> None:
         raise LastPartner("this is the last partner of the firm: make somebody else a partner first")
 
 
+# Where an entry of the audit log about a user has the roles they had, by its action.
+_ROLES_SAID = {"user.bootstrapped": ("role",), "user.created": ("role",), "user.role_changed": ("from", "to")}
+
+
 def _had_a_partner(session: Session, tenant_id: str) -> bool:
     """Whether somebody was a partner of the firm once. The audit log knows: every version has recorded there, in the same
-    transaction, the role a user begins with and both roles of a change, and nobody can change what it says."""
-    partner = Role.PARTNER.value
-    begins, before, after = (AuditEvent.data[key].as_string() for key in ("role", "from", "to"))
-    says_so = or_(
-        and_(AuditEvent.action.in_(("user.bootstrapped", "user.created")), begins == partner),
-        and_(AuditEvent.action == "user.role_changed", or_(before == partner, after == partner)),
-    )
-    found = select(AuditEvent.seq).where(AuditEvent.tenant_id == tenant_id, says_so).limit(1)
-    return session.scalar(found) is not None
+    transaction, the role a user begins with and both roles of a change, and nobody can change what it says.
+
+    Somebody with access to the database can. An entry of the firm that cannot be read since may be the one that said so,
+    whatever kind of entry it is now, so nobody can say: that is BootstrapRefused (ISS-0163)."""
+    own = audit.entries(session).where(AuditEvent.tenant_id == tenant_id).order_by(AuditEvent.seq)
+    readable = True
+    for _seq, *stored in session.execute(own.execution_options(yield_per=1000)):
+        entry = audit.read_entry(stored)
+        if entry is None or not isinstance(entry["data"], dict) or not audit.has_canonical_form(entry):
+            readable = False
+        elif Role.PARTNER in [entry["data"].get(key) for key in _ROLES_SAID.get(entry["action"], ())]:
+            return True
+    if not readable:
+        raise BootstrapRefused(
+            f"the audit log of firm {tenant_id!r} has an entry that cannot be read, so nobody can say whether the firm"
+            " had a partner before; see GET /api/audit/verify"
+        )
+    return False
 
 
 def create_user(
@@ -724,7 +737,7 @@ def bootstrap_partner(
     """Create a firm's first partner and their first token (CLI only; there is no HTTP route).
 
     Refused, creating nothing, when the firm does not exist or has ever had a partner, also if it has none
-    now (the user's decision of 2026-12-11, ISS-0036).
+    now (the user's decision of 2026-12-11, ISS-0036), or when its entries in the audit log cannot tell.
     """
     # Lock the firm row (PostgreSQL) so two concurrent bootstraps cannot both find no partner.
     if session.scalar(select(Tenant).where(Tenant.id == tenant_id).with_for_update()) is None:
