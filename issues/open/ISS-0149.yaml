@@ -9,6 +9,7 @@ failing_tests:
 - tests/scenarios/in/test_late_invoice_in.py::test_what_is_reported_in_another_month_without_a_credit_to_claim_is_not_named
 - tests/scenarios/in/test_late_invoice_in.py::test_the_supplier_is_asked_only_for_what_no_gstr2b_has
 - tests/scenarios/in/test_late_invoice_in.py::test_the_day_of_booking_in_the_books_is_to_be_corrected
+- tests/scenarios/in/test_late_invoice_in.py::test_an_invoice_in_several_lines_that_is_booked_a_month_late_is_named
 expected: |
   As for an invoice that the supplier reports a month late (ISS-0116): the run and the GSTR-3B draft of the month it is booked in name it, with the month whose GSTR-2B has it and the credit that is not in the
   figure. What a mismatch tells the preparer is true.
@@ -26,6 +27,7 @@ suspected_root_cause: |
 related:
 - ISS-0020
 - ISS-0116
+- ISS-0137
 - ISS-0143
 severity: medium
 needs_human: false
@@ -51,5 +53,5 @@ notes: |
   - "Ask the supplier to report it" only where no GSTR-2B that Lodgr has has the document. Credit notes are not named (ISS-0104).
   - No figure, outcome, missing, flag or number in REVISIONS changes.
   ROUTE: fixer, best together with ISS-0150, as they share texts. TO KNOW: Note.message (app/returns/content.py) allows 1,000 characters, and a trial build needed 1,200. unit/test_late_invoice.py and
-  unit/test_purchase_register_advice.py import the advice or list every finding. The rules say "the document by rule 2" and not how it is found. If the user accepts ISS-0137, its sum has to find the document
-  here too: ::test_an_invoice_in_several_lines_that_is_booked_a_month_late_is_named fails until then, is in no list, and goes if they do not.
+  unit/test_purchase_register_advice.py import the advice or list every finding. The rules say "the document by rule 2" and not how it is found, so the sum of ISS-0137 has to find the
+  document here too. The last id needs ISS-0137 as well: build that one first, or both together. A trial build of both passes this file and test_document_in_several_lines_in.py.
