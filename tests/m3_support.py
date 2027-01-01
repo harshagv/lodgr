@@ -349,7 +349,7 @@ Interfaces (defined by Team 1 for M3; Team 3 builds them)
     is defined in tests/scenarios/test_results_of_older_logic.py. Its item 4 adds one more check to item 7: 409
     for a review request, an approval or an export of a version made by an older computation.
 
-12. GSTR-1 of a monthly filer (proposed by Team 1 on 2027-01-01). All of items 1 to 11 holds for it. What is its own is defined
+12. GSTR-1 of a monthly filer (the user's decision of 2027-01-02). All of items 1 to 11 holds for it. What is its own is defined
     in two files, which have the rules, the sources and the cases:
     - tests/scenarios/in/test_gstr1_draft_in.py: what is drafted from the sales registers, and what is not. ``content`` has one key more,
       ``rows``: one for a document and a rate, or for a State and a rate, each with its lines in ``lineage``. ``figures`` are

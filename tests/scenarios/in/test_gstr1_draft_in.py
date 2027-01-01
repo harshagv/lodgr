@@ -1,6 +1,21 @@
 """The draft of a GSTR-1 for a client in India who files monthly, first pass: what is made from the sales registers.
 
-TODO-USER: the user has not decided on these rules yet. Team 1 proposes them (2027-01-01).
+Decided by the user on 2027-01-02. They were shown twelve rules in short (who gets a draft; the same sales as in the GSTR-3B; a table is
+complete or empty; a wrong GSTIN is never taken for a consumer; the rate is read from the tax; large sales to consumers in other States;
+State and tax have to fit; invoice numbers; credit and debit notes; nothing is typed in by hand; what the approver sees; the export), the
+worked example, and seven points with their cost:
+
+(1) "One unclear line empties its whole table, and Lodgr names the line."
+(2) "Twelve-digit invoice numbers that begin with the invoice's year are accepted (about 1 in 8,000 real Aadhaar numbers would slip
+    through)."
+(3) "The ZIP for GSTN's Windows offline tool waits until somebody has imported the six example files on a Windows computer."
+(4) "Extra columns (rate, reverse charge, HSN, unit, quantity, "29-Karnataka") come later, once the new form is official."
+(5) "Identity numbers used as invoice numbers are also hidden in the details of a task."
+(6) "From the April 2027 return on there is no GSTR-1 or GSTR-3B draft until the new forms are in the rules."
+(7) "The limit is 200 sales registers for a period in place of 60 (two shops with one file a day have 62 in a month of 31 days)."
+
+Asked "Accept the twelve GSTR-1 rules and the seven points, with 200 registers as the limit?", they answered: "Yes, accept all". What is
+written below in more detail than that is Team 1's.
 
 Golden: in-gstr1-2026-09 (README: every line of the register, where it goes, and all sums worked out).
 Rules: packs/in/gst/gstr1_tables/, each with its official source. Also read, on 2027-01-01:

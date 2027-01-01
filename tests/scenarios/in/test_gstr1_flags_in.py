@@ -1,7 +1,9 @@
 """A GSTR-1 says of the client's files what the GSTR-3B of the same month says: which could not be read, which do not fit
 together, which lines have a Total that is not their sum, and which came after the draft.
 
-TODO-USER: the user has not decided yet that a GSTR-1 has them too. Team 1 proposes it (2027-01-01).
+Decided by the user on 2027-01-02, with the rules of test_gstr1_draft_in.py, which has what they were shown; one of them is that a GSTR-1 has
+the red flags that they accepted for the GSTR-3B. Asked "Accept the twelve GSTR-1 rules and the seven points, with 200 registers as the
+limit?", they answered: "Yes, accept all".
 
 The user accepted these rules for the GSTR-3B on 2027-01-01. They are in tests/scenarios/test_documents_not_read.py and
 test_documents_after_the_draft.py, and in test_documents_that_do_not_fit_in.py and test_register_totals_in.py beside this

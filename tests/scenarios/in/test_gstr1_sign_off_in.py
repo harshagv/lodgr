@@ -1,6 +1,10 @@
 """A GSTR-1 from its draft to the exported file: nothing by hand, dry run, review, approval by another person, export.
 
-TODO-USER: the user has not decided on these rules yet. Team 1 proposes them (2027-01-01).
+Decided by the user on 2027-01-02, with the rules of test_gstr1_draft_in.py, which has what they were shown. Asked "Accept the twelve GSTR-1
+rules and the seven points, with 200 registers as the limit?", they answered: "Yes, accept all". Here are the rules on typing in by hand
+(1, 3), on what the approver sees (2, 4) and on the export (5). One of the seven points is about the export: "The ZIP for GSTN's Windows
+offline tool waits until somebody has imported the six example files on a Windows computer." So there is none yet. What is written below
+in more detail than they were shown is Team 1's.
 
 Golden: in-gstr1-2026-09 with notes. Sources: CLAUDE.md non-negotiables 1, 2 and 6 and "Human-in-the-loop and safety".
 
