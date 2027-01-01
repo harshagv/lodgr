@@ -364,6 +364,28 @@ Rulings and reasons:
   changed. The statement that settles it is the one that `line_order_not_settled` asks for.
 - **The outcome stays** where it was. (bj) is ok at the end of the period and unknown at its start, because the break is named after the day.
 
+## ISS-0136 variants (added 2027-01-02, awaiting CPA sign-off)
+
+`checked_by` stays null for these too. The balance rows of a file of one day against what other files make of that day. A line in *italics*
+leaves its balance out. Synthetic data; the Xero organisation is unchanged, so its feed has none of these lines. Period July. More of
+(bk) is in README section 5 of `in-reco-2026q2`, 5x.
+
+| Variant | Statements | Expected |
+|---|---|---|
+| (bk) another file against a row | 6 Jul +500.00 2,800.00, -500.00 2,300.00, row of 6 Jul 2,300.00; row of 8 Jul 2,800.00, 10 Jul -500.00 2,300.00, +500.00 2,800.00 | 6 July ends with 2,300.00. From there 10 July ends with 2,300.00, by its own row with 2,800.00: opening **2,300.00**, closing **null**, net **0.00**, `line_order_not_settled`: the two lines of 10 July. Before: closing 2,300.00, no finding |
+| (bl) rows at both ends, lines in either order | row of 1 Jul 1,000.00; 20 Jul *+500.00*, *-200.00*; row of 31 Jul 1,300.00. Alone; with the two lines in another file, the other way round; with -200.00 800.00, +500.00 1,300.00 in another file | 1,000.00 + 500.00 - 200.00 = 1,300.00 in either order: **1,000.00** and **1,300.00**, net **300.00** each time; alone no finding, else `repeated_lines`: the later upload. Before: alone both null with `balance_not_stated`, the other two **unknown**, `repeat_not_settled` |
+| (bm) a gap beside them | row of 2 Jul 800.00; *+300.00*, *-200.00*; row of 2 Jul 900.00. Row of 5 Jul 800.00; +300.00 1,100.00 | **unknown**: 2 July ends with 900.00, 5 July begins with 1,100.00 - 300.00 = 800.00, difference **-100.00**; `balances_do_not_run_on`. Before: ok, net 400.00, closing 1,100.00, and only `balance_not_stated`: the two lines |
+
+Rulings and reasons:
+
+- **No balance that a file of the client contradicts.** The row may be the balance of another time, so it is no break; but then nobody knows that
+  either. The statement that `line_order_not_settled` asks for settles it.
+- **Rows at both ends agree with each other.** What they say of the beginning and the end of the day does not depend on the order of the lines
+  between them. Before, a file listed newest first had both balances and the same file listed oldest first had none.
+- **What it gives and costs.** Counted by Team 1 in 40,000 made-up accounts of files of one day, half of which state no balance on their lines: 1,752
+  balances that were null are given now, all of them right, and 14 right ones are null. Of the 20,000 with a file missing 86 that were ok are
+  unknown, with the gap named.
+
 ## ISS-0121 variants (added 2027-01-01)
 
 Rules and cases: `tests/scenarios/test_reconciled_without_a_file.py`. No figure of this dataset is another one.

@@ -512,6 +512,8 @@ RULED_CHANGES: dict[str, dict[str, int]] = {
     # for those that come in one merge. Whoever builds one of them in a later merge asks Team 1 to raise its line first.
     # ISS-0157: no balance from a day that lacks a statement beside it, or that lies between two days that contradict each other.
     "balance-beside-a-missing-statement": {"bank": 5, "ledger_vs_feed": 8},
+    # ISS-0136: no balance that a row of the day's own file contradicts, and both where rows stand at both ends of a day.
+    "rows-of-a-day-against-another-file": {"bank": 5, "ledger_vs_feed": 8},
 }
 
 

@@ -65,7 +65,8 @@ golden au-reco-2026q1 README "ISS-0016 variants"):
   converted and never labelled AUD when the account is not in AUD.
 
 The bank statements (Team 1 rulings for ISS-0056, 2026-12-22, ISS-0058, 2026-12-25, ISS-0061,
-2026-12-26, ISS-0091 and ISS-0093, 2026-12-30, ISS-0107, 2026-12-31, ISS-0157, 2027-01-02; golden au-reco-2026q1 README, the "variants" of each). The lines of all
+2026-12-26, ISS-0091 and ISS-0093, 2026-12-30, ISS-0107, 2026-12-31, ISS-0157 and
+ISS-0136, 2027-01-02; golden au-reco-2026q1 README, the "variants" of each). The lines of all
 the client's statements must form **one run** of one account: each stated Balance is the stated balance before it
 plus the lines between them.
 
@@ -150,9 +151,10 @@ plus the lines between them.
     first line is the row's before it plus that line, the Balance of its last line is the row's after it. It is
     then as good as stated on the line: the opening or closing balance is given, and the lines from there to
     the next stated Balance are checked, so they are not ``balance_not_stated``. A row that has no other stated
-    Balance in its statement to agree with gives none, as it may be the balance of another time; nor do rows
-    that fit both orders of a one-day statement. What the rows of one copy of the same lines state holds for
-    every copy, so a copy saved without the rows is still a copy (``repeated_lines``).
+    Balance in its statement to agree with gives none, as it may be the balance of another time. Rows at both
+    ends of the lines of one day agree with each other, also where the lines run on with them in both orders
+    (ISS-0136; README "ISS-0136 variants"). What the rows of one copy of the same lines state holds for
+    every copy, so a copy saved without the rows, or listed from the other end, is still a copy (``repeated_lines``).
   - A row of 0.00 with a blank Balance says nothing. A row with neither an amount nor a Balance makes the
     statement unreadable, as before: it may be a payment whose amount is lost.
 - **``data.statement_findings``** says what was found, as ``{finding, lineage, suggested_fix, ...}``
@@ -2652,6 +2654,80 @@ def test_balance_rows_settle_the_order_of_their_own_day(run_orders: Callable[...
         assert _findings(task, ids) == as_sorted([_finding(f, _at(name, *at)) for f, at in notes.items()]), (
             name
         )
+
+
+# -- ISS-0136 variants: the rows of a day against what other files make of it ------------------------
+
+
+def test_another_file_does_not_overrule_the_balance_rows_of_a_day(
+    run_orders: Callable[..., list[Ordered]],
+) -> None:
+    """Golden: au-reco-2026q1 README "ISS-0136 variants" (bk), July, in either upload order. Source: CLAUDE.md
+    non-negotiable 5. 6 July comes back to 2,300.00 and says so. The file of 10 July has -500.00 (2,300.00) and +500.00
+    (2,800.00), and begins with a row of 8 July, 2,800.00. From 2,300.00 its lines would run on the other way round and end
+    there; by its own row they end at 2,800.00. The closing balance is not given, and the lines are named."""
+    statements = {
+        "6-jul.csv": [*_july("2300.00", (6, "500.00"), (6, "-500.00")), _balance(6, "2300.00")],
+        "10-jul.csv": [_balance(8, "2800.00"), *_july("2800.00", (10, "-500.00"), (10, "500.00"))],
+    }
+    for order, task, files in run_orders(statements):
+        _assert_totals(task, dict(zip(_TOTALS, ("2300.00", None, "0.00", "0.00"), strict=True)))
+        assert _findings(task, files) == [_finding("line_order_not_settled", _at("10-jul.csv", 3, 4))], order
+
+
+def test_rows_at_both_ends_of_a_day_give_its_balances_in_either_order(
+    run_orders: Callable[..., list[Ordered]],
+) -> None:
+    """Golden: au-reco-2026q1 README "ISS-0136 variants" (bl), July. +500.00 and -200.00 of 20 July, without a Balance,
+    between rows of 1 July, 1,000.00, and 31 July, 1,300.00. In whichever order they ran, the day began with 1,000.00 and
+    ended with 1,300.00: both are given and nothing is left unchecked. The same two lines in another file are a copy, listed
+    the other way round or with balances that show the other order."""
+    day = _no_balance((20, "500.00"), (20, "-200.00"))
+    statements = {
+        "rows.csv": [_balance(1, "1000.00"), *day, _balance(31, "1300.00")],
+        "other-way.csv": day[::-1],
+        "stated.csv": _july("1000.00", (20, "-200.00"), (20, "500.00")),
+    }
+    orders = [
+        ["rows.csv"],
+        ["rows.csv", "other-way.csv"],
+        ["other-way.csv", "rows.csv"],
+        ["rows.csv", "stated.csv"],
+    ]
+    for order, task, files in run_orders(statements, orders):
+        _assert_totals(task, dict(zip(_TOTALS, ("1000.00", "1300.00", "300.00", "0.00"), strict=True)))
+        copy = _at(order[-1], 3, 4) if order[-1] == "rows.csv" else _at(order[-1], 2, 3)
+        want = [_finding("repeated_lines", copy)] if len(order) > 1 else []
+        assert _findings(task, files) == want, order
+
+
+def test_a_gap_after_a_day_with_rows_at_both_ends_is_named(run_orders: Callable[..., list[Ordered]]) -> None:
+    """Golden: au-reco-2026q1 README "ISS-0136 variants" (bm), July. Source: CLAUDE.md non-negotiable 5. 2 July has +300.00
+    and -200.00, without a Balance, between rows of 800.00 and 900.00; the file of 5 July begins with a row of 800.00.
+    -100.00 is on no file. Unknown, and both days are named, as if 2 July had one line of +100.00."""
+    statements = {
+        "2-jul.csv": [
+            _balance(2, "800.00"),
+            *_no_balance((2, "300.00"), (2, "-200.00")),
+            _balance(2, "900.00"),
+        ],
+        "5-jul.csv": [_balance(5, "800.00"), *_july("800.00", (5, "300.00"))],
+    }
+    gap = {
+        "date_before": "2026-07-02",
+        "date_after": "2026-07-05",
+        "balance_before": "900.00",
+        "balance_after": "800.00",
+        "difference": "-100.00",
+    }
+    for order, task, files in run_orders(statements):
+        _assert_unknown(task)
+        # Either of the two lines of 2 July may be its last one.
+        either = [
+            [_finding("balances_do_not_run_on", [*_at("2-jul.csv", line), *_at("5-jul.csv", 3)], **gap)]
+            for line in (3, 4)
+        ]
+        assert _findings(task, files) in either, order
 
 
 # -- ISS-0157 variants: what the days around show of the order of a day -----------------------------

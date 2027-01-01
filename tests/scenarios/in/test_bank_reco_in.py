@@ -39,7 +39,8 @@ rules, lineage and money format in tests/m2_support.py item 5):
   voucher or it cannot be read, makes the run ``unknown`` with ``missing: ["connector.tally"]``. It is never taken for books
   without an entry: that would make every line of the bank statements ``missing_in_books``.
 
-The bank statements (Team 1 rulings for ISS-0057 and ISS-0108, 2026-12-31, and ISS-0157, 2027-01-02; golden in-reco-2026q2 README section 5).
+The bank statements (Team 1 rulings for ISS-0057 and ISS-0108, 2026-12-31,
+ISS-0157 and ISS-0136, 2027-01-02; golden in-reco-2026q2 README section 5).
 The rules of tests/scenarios/au/test_ledger_vs_feed_au.py, "The bank statements", hold for India as they
 stand there: order, a line on two statements, a day that comes back to a balance it had, breaks, ``unknown``
 and "Not detectable, so not promised", with ``data.statement_findings`` under the same names, keys and
@@ -93,14 +94,24 @@ Where India differs:
   |---|---|
   | one at each end of the lines, of whatever days | settled |
   | only at one end, of the same day or of the day before | settled |
-  | only at one end, of any other day | not settled by it. It may be the balance of another time: a file can end with the balance of the day on which it was made, and a payment that came back can have been taken again by then |
+  | only at one end, of any other day | not settled by it. It may be the balance of another time: a file can end with the balance of the day on which it was made, and a payment that came back can have been taken again by then. But no other statement settles it against this row (below) |
   | between two lines | not settled by it: it may repeat a balance at the top of a page |
   | they run on with neither order | a break: lines are missing from that file |
-  | they run on with both orders | not settled |
+  | they run on with both orders | not settled. One at each end gives both balances all the same (below) |
 
   A balance row never settles the order of another statement. Copies of the same lines are one set of lines
   (``repeated_lines``), so what the rows of one copy settle is settled, whichever copy was uploaded first. In a
   statement with lines of several days the dates show the order, not these rows.
+
+  What a statement says of its own day goes before what another one makes of it (rulings for ISS-0136, 2027-01-02):
+
+  - Where another statement leads to the one order, and a row at one end of the lines runs on with the other only, nothing
+    settles it: the balance that depends on it is null, with ``line_order_not_settled``. No break is named for it, as the
+    row may be the balance of another time. A statement that has the same lines and shows their order settles it.
+  - One row at each end of the lines says with what the day begins and ends, also where the lines run on with them in both
+    orders (which takes lines that state no balance, so it is Australia's). Both balances are the same in either order:
+    they are given, without a finding, and other statements have to run on with them. Another statement with the same
+    lines, listed from either end, is a copy (``repeated_lines``).
 """
 
 from __future__ import annotations
@@ -957,6 +968,66 @@ def test_missing_month_beside_a_day_that_its_balance_rows_settle_is_named(run_st
     for _, task, files in run_statements(statements, period=("2026-06-01", "2026-08-31")):
         _assert_unknown(task)
         _assert_findings(task, files, gap)
+
+
+def test_another_file_does_not_overrule_the_balance_rows_of_a_day(run_statements: Runner) -> None:
+    """Golden: in-reco-2026q2 README 5x, 6 to 20 July 2026. Source: CLAUDE.md non-negotiable 5. A file of one day has
+    +500.00 (1,500.00) and -500.00 (1,000.00), and ends with a row of 21 July, 1,000.00. (1) The file of 10 July ends with
+    1,500.00, from which the lines run on the other way round: then the day ends with 1,500.00, but the file's own row says
+    1,000.00. Neither is given. (2) The same with a file of the same day that begins with 1,500.00. (3) A file that has the
+    two lines and the days around them shows their order, and that the row was the balance of another time: 1,500.00.
+    (4) A row before the lines says 2,800.00, and the file of 6 July leads to 2,300.00. (5) A row between the two lines
+    may only repeat the one above it: it speaks against no order, and the file of 10 July settles the day, as before."""
+    lines = [_row("20/07/2026", "500.00", "1500.00"), _row("20/07/2026", "-500.00", "1000.00")]
+    statements = {
+        "10-jul.csv": [_row("10/07/2026", "100.00", "1500.00")],
+        "20-jul.csv": [*lines, _balance("21/07/2026", "1000.00")],
+        "more.csv": [_row("20/07/2026", "70.00", "1570.00")],
+        "around.csv": [
+            _row("10/07/2026", "100.00", "1500.00"),
+            *lines[::-1],
+            _row("21/07/2026", "-500.00", "1000.00"),
+        ],
+        "6-jul.csv": [
+            _row("06/07/2026", "500.00", "2800.00"),
+            _row("06/07/2026", "-500.00", "2300.00"),
+            _balance("06/07/2026", "2300.00"),
+        ],
+        "row-before.csv": [
+            _balance("08/07/2026", "2800.00"),
+            _row("10/07/2026", "-500.00", "2300.00"),
+            _row("10/07/2026", "500.00", "2800.00"),
+        ],
+        "row-between.csv": [lines[0], _balance("20/07/2026", "1500.00"), lines[1]],
+    }
+
+    def doubt(*refs: dict[str, str]) -> list[dict[str, Any]]:
+        return [_finding("line_order_not_settled", list(refs))]
+
+    day = _at("20-jul.csv", 2, 3)
+    again = [_finding("repeated_lines", _at("around.csv", 2, 3, 4))]
+    cases: dict[tuple[str, ...], tuple[str, str | None, str, list[dict[str, Any]]]] = {
+        ("10-jul.csv", "20-jul.csv"): ("1400.00", None, "100.00", doubt(*day)),
+        ("more.csv", "20-jul.csv", "10-jul.csv"): (
+            "1400.00",
+            None,
+            "170.00",
+            doubt(*day, *_at("more.csv", 2)),
+        ),
+        ("10-jul.csv", "20-jul.csv", "around.csv"): ("1400.00", "1500.00", "100.00", again),
+        ("row-before.csv", "6-jul.csv"): ("2300.00", None, "0.00", doubt(*_at("row-before.csv", 3, 4))),
+        ("10-jul.csv", "row-between.csv"): ("1400.00", "1500.00", "100.00", []),
+    }
+    for order, task, files in run_statements(statements, cases, ("2026-07-06", "2026-07-20")):
+        opening, closing, net, findings = cases[order]
+        _assert_totals(
+            task,
+            opening_balance_per_bank=opening,
+            closing_balance_per_bank=closing,
+            bank_net_movement=net,
+            unexplained_difference="0.00",
+        )
+        _assert_findings(task, files, *findings)
 
 
 # -- what the days around show of the order of a day (ISS-0157) --------------------------------------

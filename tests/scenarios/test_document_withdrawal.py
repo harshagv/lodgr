@@ -75,7 +75,8 @@ Interface (Team 1, 2026-12-23)
    statement with lines of other periods only was used by a reconciliation when the opening or the closing
    balance rests on it: its balance shows in which order a day of the period ran, and without it that
    balance would be null. That is so too when it shows this only by way of days between. Where several
-   statements would each do alone, at least one of them is on record. A statement that merely runs on with the
+   statements would each do alone, at least one of them is on record. So is one without which the run would be
+   ``unknown`` (ISS-0136, 2027-01-02): there is no result without it. A statement that merely runs on with the
    period was not used, nor was one that only checks lines which state no balance (``balance_not_stated``):
    a flag that is always there tells nobody anything, and no figure of the result rests on these.
 
@@ -805,7 +806,8 @@ def test_statement_that_only_settled_a_balance_flags_the_result(
     (1) 30 June closes at 1,500.00: July is 1,500.00 to 1,500.00, and rests on June's statement alone; May's,
     which June runs on from, was not used. (2) 30 June comes back to its balance too, and only 29 June, closing at
     1,500.00, settles it. (3) June closes and August starts at 1,500.00; either would do. (4) July runs one way
-    only, 1,000.00 to 1,300.00: June's statement merely runs on. The result itself never changes."""
+    only, 1,000.00 to 1,300.00: June's statement merely runs on. (5) Without 30 June, whose -500.00 leads from
+    1,000.00 to 500.00, there would be a gap between 1 and 2 July, and no result. The result itself never changes."""
     both_ways = [("02/07", "500.00", "1500.00"), ("02/07", "-500.00", "1000.00")]
     june = [("30/06", "10.00", "1500.00")]
     # name: the statements, the opening and closing balance, and those on which these rest
@@ -837,6 +839,16 @@ def test_statement_that_only_settled_a_balance_flags_the_result(
             ("1000.00", "1300.00"),
             set(),
         ),
+        "no-result-without-it": (
+            {
+                "29-june.csv": [("29/06", "10.00", "1000.00")],
+                "30-june.csv": [("30/06", "-500.00", "500.00")],
+                "july.csv": [("01/07", "-500.00", "500.00"), ("01/07", "500.00", "1000.00")],
+                "2-july.csv": [("02/07", "-200.00", "300.00"), ("02/07", "200.00", "500.00")],
+            },
+            ("500.00", "500.00"),
+            {"30-june.csv"},
+        ),
     }
     h, first = _firm_for(dataset, harness_factory, start_simulator)
     country, kind = ("au", "ledger_vs_feed") if dataset == AU_RECO else ("in", "bank")
@@ -855,7 +867,7 @@ def test_statement_that_only_settled_a_balance_flags_the_result(
         totals = task["result"]["data"]["totals"]
         assert (totals["opening_balance_per_bank"], totals["closing_balance_per_bank"]) == balances, name
         assert (task["sources_recorded"], withdrawn_ids(task)) == (True, []), name
-        for other in [n for n in statements if n != "july.csv"]:
+        for other in [n for n in statements if "july" not in n]:
             withdraw_ok(h, firm.manager, firm.client_id, ids[other], "Wrong account")
         after = task_as(h, firm.preparer, task["id"])
         assert _unflagged(after) == _unflagged(task), name

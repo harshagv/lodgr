@@ -269,12 +269,21 @@ Rows added (date, signed amount, Closing Balance):
 | 5u a day that lacks a file, after the period | 31 July +10.00 110.00, -10.00 100.00 (newest first); 1 August +10.00 120.00, *-20.00 100.00*, +5.00 105.00, a file for each; period July | without the file in italics 1 August begins with 120.00 - 10.00 = 110.00 or with 105.00 - 5.00 = 100.00, and 31 July can end with either: opening and closing **null**, `line_order_not_settled`. With it 1 August begins with 110.00: **110.00** and **110.00**. Net **0.00** both times |
 | 5v the same before the period | 30 June -1.00 102.00, +1.00 104.00, a file for each (between them the bank has +1.00 103.00); 1 July -2.00 102.00, +2.00 104.00; 2 July +2.00 106.00, -1.00 105.00; period July | nothing is missing in July: 2 July begins with 106.00 - 2.00 = 104.00, so 1 July ends with it and began with it. **104.00** and 104.00 - 2.00 + 2.00 + 2.00 - 1.00 = **105.00**, net **1.00**, no finding |
 | 5w two days that contradict each other | 30 July -5.00 80.00; 31 July -20.00 80.00, +20.00 100.00; 1 August +10.00 110.00; period July | 30 July ends with 80.00, so the +20.00 came first and 31 July ends with 80.00; 1 August begins with 100.00, so it came last and 31 July ends with 100.00. Opening 80.00 + 5.00 = **85.00**, closing **null**, net **-5.00**; the break 80.00 to 100.00, **20.00**, and `line_order_not_settled`. With 510.00 on 1 August, which begins with 500.00 then, no order of 31 July leads there: closing **80.00** as 30 July shows, and only the break, 80.00 to 500.00, **420.00** |
+| 5x the rows of a day against another file | period 6 to 20 July. 10 July +100.00 1,500.00. 20 July +500.00 1,500.00, -500.00 1,000.00, then a row of 21 July, 1,000.00 | (1) 10 July ends with 1,500.00, so the -500.00 came first and the day ends with 1,500.00; but the row says 1,000.00. Opening 1,500.00 - 100.00 = **1,400.00**, closing **null**, net **100.00**, `line_order_not_settled` |
+| | (2) and a file of 20 July, +70.00 1,570.00 | it begins with 1,500.00, against the row as well: closing **null**, net **170.00**, the three lines of the day named |
+| | (3) and a file of 10 July +100.00 1,500.00; 20 July -500.00 1,000.00, +500.00 1,500.00; 21 July -500.00 1,000.00 | it has the two lines and shows their order, and that the row is the balance after the -500.00 of 21 July: **1,400.00** and **1,500.00**, net **100.00**, three lines set aside |
+| | (4) 6 July +500.00 2,800.00, -500.00 2,300.00, then a row of 6 July, 2,300.00; 10 July, after a row of 8 July, 2,800.00: -500.00 2,300.00, +500.00 2,800.00 | 6 July ends with 2,300.00, by its own row; from there the lines of 10 July end with 2,300.00, after their own row with 2,800.00. Opening **2,300.00**, closing **null**, net **0.00** |
+| | (5) (1) with a row of 1,500.00 between the two lines in place of the one after them | the row may only repeat the balance of the line above it, in a file that is listed newest first: **1,400.00** and **1,500.00**, no finding |
 
 5p-5t follow the user's decision of 2026-12-31 on ISS-0108: the balance rows of a one-day statement say which way
 it runs. 5q is Team 1's ruling: what may be the balance of another time settles nothing.
 
 5u-5w were added on 2027-01-02 (ISS-0157, Team 1's ruling). Before, 5u had 100.00 at both ends and no finding, 5v was unknown,
 and 5w closed at 80.00: the day before was believed.
+
+5x was added on 2027-01-02 (ISS-0136, Team 1's ruling). Before, (1) and (2) closed at 1,500.00 and 1,570.00 and (4) at 2,300.00, without a
+finding. Counted by Team 1 in 20,000 made-up accounts of files of one day, half of their closing rows of a later time: 18 of 30,638 right balances
+(0.06 %) are null now, and with a file missing 16 of 26,431, and 2 of 3 wrong ones. None had amounts to the cent.
 
 For a CA to confirm: that a run with a break beside the period is still a result (5i), with the finding, and
 not refused.
