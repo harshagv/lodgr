@@ -3,7 +3,9 @@ title: 'Sales and purchase registers: two stray quotation marks, such as ditto m
 kind: bug
 milestone: M3
 failing_tests:
-- tests/scenarios/in/test_register_quotes_in.py::test_ditto_marks_for_a_customer_hide_no_line
+- tests/scenarios/in/test_register_quotes_in.py::test_ditto_marks_for_a_customer_hide_no_line[lf]
+- tests/scenarios/in/test_register_quotes_in.py::test_ditto_marks_for_a_customer_hide_no_line[crlf]
+- tests/scenarios/in/test_register_quotes_in.py::test_ditto_marks_for_a_customer_hide_no_line[cr]
 - tests/scenarios/in/test_register_quotes_in.py::test_marks_in_any_cell_hide_no_line
 - tests/scenarios/in/test_register_quotes_in.py::test_other_registers_give_no_figure_without_the_one_with_the_marks
 - tests/scenarios/in/test_register_quotes_in.py::test_marks_hide_no_line_whatever_the_order_of_the_columns
@@ -50,3 +52,19 @@ notes: |
   lost in silence. With four marks it was 40 of 1.4 million: the type of the hidden line is then in a cell without a line break, beside the one that has it. In plain ditto marks: for the GSTIN, CGST and SGST on one line and for
   the name on the next, and 72,000.00 of tax is missing again. Rule 1 now looks at every cell of a row that has a line break somewhere; test_marks_in_any_cell_hide_no_line has the case. A trial of it loses none of 1.4 million with
   four, none of 2.6 million with five or six, and refuses none of 120,000 right registers with names over several lines. The user was told "no figure, and the line is named": this is the same for files that the first wording missed.
+
+  FIXER-89 (2027-01-01, branch fix/ISS-0122-register-gaps, b2c777f on f214ea3).
+  BUILT. One function for both readers, refuse_hidden_lines() in app/reconcile/gstr2b_documents.py. It looks only at a row that takes more than one line of the file, before anything of the row is used, and refuses
+  the file if in any cell of that row one of the eight types stands by itself between commas or line breaks. A cell that is nothing but the type, also with a line break after it, is the row's own. The line told is
+  the one on which the cell with the type begins.
+  The summary of the draft's task says of every register and GSTR-2B that could not be read what is wrong and where: up to five for each table, then how many more (NAMED in app/returns/gstr3b.py). missing names the
+  first one for each table, as before, and the flag document_not_read (ISS-0114) names them all. A match by itself names the first. REVISIONS: gstr2b_itc 5 and GSTR-3B 5, for ISS-0123 too.
+  CHECKED. Every way to put four marks into two lines beside each other, usual column order: 1,210,950 sales registers (the rule as first worded lost a line in 104) and 860,706 purchase registers, no line lost; nor in
+  1.5 million random sales registers each with five and six marks. 52,955 random registers of 5 to 60 lines: the 5,875 without a stray mark are all read rightly, 2,512 are refused for a hidden line, each with the right
+  line, and none is read with a line missing (832ceeb: 240 of 7,982). Gate on f214ea3 with both issues: 1,366 passed, 27 failed, all of other open issues; the same on PostgreSQL.
+  TIME. 360,000 lines are read in 1.8 s as before, in 2.2 s if every name stands over two lines.
+  WRONG BUILDS: 34, each caught by a unit test.
+  LEFT:
+  - Four marks or more with the columns in an unusual order can still hide a line: 10 of 2.4 million sales registers and 57 of 1.6 million purchase registers with four marks. Nearly all have the red flag of ISS-0142, as
+    the Total is not the sum then; 3 of the 57 have not. Counting the words of a row would refuse registers that are right.
+  - Two marks more than 131,072 characters apart, about 1,100 lines: Intake does not recognise the file, and only the red flag names it. An issue of its own.

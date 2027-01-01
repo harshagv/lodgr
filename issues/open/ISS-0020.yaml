@@ -67,3 +67,8 @@ notes: |
   invoice and the credit that is not in its figure.
     4. In which month does Table 4(A)(5) take this credit? RECOMMENDED by Team 2: in the month whose GSTR-2B has it, once the books have it with any earlier date, as rule 36(4)(b) of the CGST Rules allows no
        credit before that. COST if it stays open: the credit is in no return unless somebody enters it by hand, so the figure is too low, never too high.
+  FROM ISS-0149, the same from the side of the books: an invoice of 28 August is in August's GSTR-2B, and the firm books it in September. Until then, the user's decision of 2027-01-01: no figure changes, and the
+  return of each of the two months names the invoice and the credit that is not in its figure.
+    5. Does Table 4(A)(5) take this credit in August or in September, and does it matter whether the goods came in September (section 16(2)(b) of the CGST Act)? Background: paragraph 4.3 of CBIC Circular
+       170/02/2022-GST has credit that waits for such a condition reversed in 4(B)(2), later taken again in 4(A)(5) and shown in 4(D)(1): https://cbic-gst.gov.in/pdf/Circular-170-02-2022-GST.pdf
+    6. A firm that books under the day of booking is advised to put the supplier's date into its register. August's figure then has the credit. Is that right if the goods came in September?

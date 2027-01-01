@@ -1,0 +1,26 @@
+id: ISS-0154
+title: 'Draft of a return: in about one of 3,500 the summary shows "Recorded as a new return" with eight dots and four digits in place of the version, as twelve digits of a random id pass for an Aadhaar number'
+kind: bug
+milestone: M3
+failing_tests:
+- unit/test_returns_prep.py::test_the_short_version_in_the_summary_is_never_masked
+expected: |
+  The twelve characters of the version stand in the summary of every draft, so that a person can compare them with the return.
+actual: |
+  On f1684b8: "Recorded as a new return (••••••••0966)." for a version that begins with twelve digits which pass the check of an Aadhaar number. Of 60,000 random ids 16 do, and two of 8,000 drafts did.
+  data.version and data.return_id are whole.
+suspected_root_cause: |
+  app/returns/service.py, the summary with version[:12], goes through the masker like any text. A version is the beginning of a hash: one in 281 begins with
+  twelve digits, four in five of those not with 0 or 1, and one in ten of these passes the check digit.
+related:
+- ISS-0007
+- ISS-0082
+severity: low
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  Found by fixer-88 (2027-01-01) while trying ISS-0127, tried again by the orchestrator. SEVERITY low: wording, nothing is hidden that the data do not have.
+
+  ROUTE: a fixer, Team 1 need write nothing. The id is NOT YET WRITTEN (unit/, rename freely, then update this list). NOT A WAY OUT: to let the masker pass twelve digits behind certain words, as a real number could
+  stand there. For example: show the version so that it cannot be twelve digits in one piece, or leave it out of the sentence, as data has it.

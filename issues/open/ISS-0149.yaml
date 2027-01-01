@@ -32,7 +32,7 @@ related:
 - ISS-0143
 severity: medium
 needs_human: false
-claimed_by: null
+claimed_by: fixer-91
 attempts: []
 notes: |
   Found by fixer-82 with ISS-0116 (2027-01-01), reproduced by the orchestrator. Not a duplicate: the contract of ISS-0116 has only the invoice that is reported late. Its rule 5 gives this advice to all, "as

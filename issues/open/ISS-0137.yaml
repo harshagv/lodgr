@@ -35,7 +35,7 @@ related:
 - ISS-0149
 severity: high
 needs_human: false
-claimed_by: null
+claimed_by: fixer-91
 attempts: []
 notes: |
   Found by Team 2 (2027-01-01). As old as the match (ISS-0011); the credit note's case is new with ISS-0104. Not a duplicate: ISS-0063 is about several registers, ISS-0116 about the month.

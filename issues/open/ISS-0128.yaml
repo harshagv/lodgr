@@ -30,3 +30,6 @@ notes: |
   ROUTE: Team 1 first, for one sentence: what an id of Xero may be. RECOMMENDED: a GUID for BankTransactionID, as all 31 of the golden data are; anything else is a malformed source. StatementLineID needs a
   shape of its own, as the golden ones are sl-0001 and so on. Cost: unit tests with short ids have to change. Then a fixer. Both ids of failing_tests are NOT YET WRITTEN. The half of a character also falls
   to the check in queue.complete() of ISS-0127.
+
+  FIXER-88 (2027-01-01, with ISS-0127): point 3 of actual cannot happen any more. A task whose result has half of a character in it is not done but fails, and its error says where. What is left of it: with
+  half of a character in Xero's BankTransactionID a BAS fails with an error that quotes the id.

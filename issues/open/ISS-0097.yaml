@@ -5,6 +5,7 @@ milestone: M3
 failing_tests:
 - unit/test_gate_collection.py::test_a_case_that_ran_in_no_part_fails_the_gate
 - unit/test_rules_engine.py::test_a_pack_is_the_same_with_either_yaml_loader
+- unit/test_rules_engine.py::test_a_broken_file_is_refused_by_either_yaml_loader
 expected: |
   The same cases (1,135 when this was measured, 1,325 on 8b0525d) with the same orders and the same outcomes on both databases, in a good deal less time.
 actual: |
@@ -91,3 +92,11 @@ notes: |
   fixers at a time each wait for a gate, so B is worth more than it was. C is READY for a fixer (app/rules_engine/loader.py :162) and on nobody else's files.
 
   CLAIMED (2027-01-01): part C only, by fixer-88. Part B stays open.
+
+  FIXER-88 (2027-01-01), PART C IS DONE, d3e5504: app/rules_engine/loader.py parses with yaml.CSafeLoader where PyYAML has it, and with the loader of before where it has not.
+  - All 45 files of both packs give the same data, types and order included, so REVISIONS are not raised. Parsing: 15.6 -> 1.6 ms (in, 29 files) and 11.0 -> 1.1 ms (au, 16). A pack as a whole: 21.4 -> 4.0 and
+    15.0 -> 2.7 ms, about five times as fast, as the rest of the time is not the parser's.
+  - A broken file is a PackError with its name as before; only the words behind the name differ. 63,230 pack files damaged at random: 39,540 are read by both with the same data, 23,161 refused by both; 507 are read by
+    the C loader only (most have a tab where YAML allows one), 22 by the Python one only. Nested too deep is a PackError now, where it was a RecursionError.
+  - 9 wrong builds, each caught.
+  NOT TRIED: whether PyYAML in the Linux image has libyaml. If not, packs are read as before, only slower. The time that the acceptance suite saves was not measured.

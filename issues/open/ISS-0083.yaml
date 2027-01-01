@@ -5,6 +5,9 @@ milestone: M1
 failing_tests:
 - unit/test_identifiers.py::test_an_abn_does_not_begin_with_zero
 - unit/test_identifiers.py::test_a_gstin_does_not_begin_with_00
+- unit/test_health_check.py::test_invalid_identifiers_are_never_looked_up
+- unit/test_masking_side_by_side.py::test_eleven_digits_that_begin_with_0_are_no_abn
+- unit/test_masking_side_by_side.py::test_a_tfn_behind_a_pair_that_begins_with_0_is_masked
 expected: |
   Eleven digits that begin with 0 are no ABN: the Health Check says "invalid" and asks nobody, and the masker does not
   leave them readable as one. A GSTIN begins with the code of a State, and 00 is none: "invalid" as well.
@@ -54,3 +57,15 @@ notes: |
   register; app/returns/sales_register.py registered_customer (:67) asks it by itself. FOR THE FIXER: ask it in gstin_is_valid(), then that second question can go. Whether other codes that no State has (45, say) are
   refused too needs a list with a source, so not here.
   TEAM 2 (2027-01-01, main 8b0525d): the ABN is as described, and the line references are right. READY for a fixer. Not side by side with ISS-0113 (app/returns/sales_register.py).
+
+  FIXER-88 (2027-01-01), 822dad4.
+  - app/identifiers.py: abn_is_valid() refuses a 0 in front, gstin_is_valid() the code 00. Through the API the Health Check calls 00 900 000 022, 000000000000000 and 00ZZZCH2101A1Z8 invalid and looks none of them
+    up; 89 900 000 022 is looked up as before. The sales register need not ask about 00 by itself; whose customer has a GSTIN is the same.
+  - app/masking.py: a TFN in such eleven digits is masked, and so is one that begins in them ("01 100 100 876 543 202"). That is a second look: in the first they are out of the way as before, so that no number
+    behind them loses its first digits. Eleven digits in one piece stay readable without a word before them, as with any other first digit.
+  CHECKED, old build against new, digit by digit, 720,000 texts and facts of the audit log: nothing that was masked can be read now. What is masked in addition lies in such eleven digits; in 15 of 200,000 random
+  texts a few digits directly behind them are hidden too, where a TFN begins in them and ends behind. A masker that keeps to the eleven digits was tried: 339 of 30,000 texts change when they are masked a second
+  time, and none may. 16 wrong builds, each caught.
+  No figure uses the two checks in another way than before, so REVISIONS are not raised.
+  LEFT: a person still has to open the two official pages under SOURCES. That no ABN needs a 0 in front is worked out from the method. A GSTIN with another code that no State has (45, say) is still looked up: that
+  needs a list with a source. tests/canaries/test_number_spellings.py (:149) says that an ABN is "eleven digits with the check digits of one"; Team 1 could add that the first is no 0.

@@ -1,0 +1,29 @@
+id: ISS-0156
+title: 'Sales and purchase registers: if two stray quotation marks are more than 131,072 characters apart (1,100 to 1,400 lines), Lodgr does not recognise the file, and beside another register the return has a figure without it'
+kind: bug
+milestone: M3
+failing_tests:
+- unit/test_register_quotes.py::test_marks_that_are_far_apart_leave_the_file_a_register
+expected: |
+  The file is a register that cannot be read, with the line named, as when the marks are nearer to each other (ISS-0122).
+actual: |
+  On 4141058 through the API, September 2026. 1,300 bills of 1,000.00 at 9% + 9%, a quotation mark as the customer's name on the lines 3 and 1203.
+  1. Alone: Intake says unknown. No figure; missing has document.sales_register. The red flag document_not_read names the file, nothing names the line.
+  2. Beside another register with one bill of 20,000.00: 3.1(a) is 20,000.00 with CGST and SGST of 1,800.00 each, in place of 13,20,000.00 with 1,18,800.00 each. Only the red flag names the file.
+  With the marks on the lines 3 and 1003 there is no figure, and the file and the line are named.
+suspected_root_cause: |
+  Python's csv module takes no cell of more than 131,072 characters (csv.field_size_limit()). Content.csv_header in app/document_formats.py then takes the file for no CSV.
+related:
+- ISS-0114
+- ISS-0122
+- ISS-0146
+severity: low
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  Found by fixer-89 (2027-01-01) with ISS-0122, tried again by the orchestrator on the function: 125,057 characters between the marks is a sales register, 134,757 is none.
+  SEVERITY low: nobody can approve the return without acknowledging the flag (ISS-0114).
+
+  ROUTE: a fixer, Team 1 need write nothing. The id is NOT YET WRITTEN (unit/, rename freely, then update this list). A WAY: raise the limit to MAX_DOCUMENT_BYTES, after measuring time and memory with a file of
+  25 MB that is one cell. The limit holds for the whole process, so bank statements are concerned as well: not side by side with ISS-0146.

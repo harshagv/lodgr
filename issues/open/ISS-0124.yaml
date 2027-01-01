@@ -28,7 +28,7 @@ related:
 - ISS-0144
 severity: medium
 needs_human: false
-claimed_by: null
+claimed_by: fixer-92
 attempts: []
 notes: |
   Found by a reviewer of ISS-0105 and measured by fixer-78 (2026-12-31 and 2027-01-01), measured again by Team 2 (2027-01-01). New with ISS-0105. Not a duplicate: ISS-0111 is the same for bank statements,

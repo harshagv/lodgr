@@ -20,7 +20,7 @@ related:
 - ISS-0149
 severity: low
 needs_human: false
-claimed_by: null
+claimed_by: fixer-91
 attempts: []
 notes: |
   Found by fixer-82 with ISS-0116 (2027-01-01), reproduced by the orchestrator. SEVERITY low, wording: who follows the advice gets the right figure too, with a red flag to acknowledge and a question to a CA that

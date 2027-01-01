@@ -34,7 +34,7 @@ related:
 - ISS-0150
 severity: high
 needs_human: false
-claimed_by: null
+claimed_by: fixer-92
 attempts: []
 notes: |
   Found by Team 1 while it wrote the rules of ISS-0122 and ISS-0123 (2027-01-01), reproduced by the orchestrator. Not a duplicate: ISS-0126 would list on the return what was left out, for who reads the list;

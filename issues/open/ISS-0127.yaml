@@ -4,10 +4,12 @@ kind: bug
 milestone: M2
 failing_tests:
 - unit/test_damaged_gstr2b.py::test_half_of_a_character_in_any_documents_number_makes_the_file_unreadable
-- unit/test_damaged_gstr2b.py::test_a_nul_in_a_credit_notes_number_makes_the_file_unreadable
 - unit/test_damaged_gstr2b.py::test_a_number_that_no_decimal_can_be_makes_the_file_unreadable
+- unit/test_damaged_gstr2b.py::test_a_credit_note_is_named_without_the_nul_in_its_number
+- unit/test_damaged_gstr2b.py::test_a_nul_in_a_number_changes_no_figure
 - unit/test_queue_state.py::test_a_result_that_no_answer_can_carry_fails_with_its_place
 - unit/test_proposed_writes.py::test_a_draft_that_nobody_could_open_fails_before_it_is_written_down
+- unit/test_returns_bas.py::test_a_gap_is_named_without_the_nul_that_xero_sent
 expected: |
   The file cannot be read: match and draft are unknown with document:<id>, as with 1e999 in the same place today. And whatever an agent brings: a result that no answer can carry is never stored as done.
 actual: |
@@ -40,8 +42,21 @@ notes: |
   place ("data.results.0.registration_status: ..."). A NUL is not refused there: results are JSON, where it is escaped, and today nothing breaks by it.
   Shares app/reconcile/gstr2b_documents.py with ISS-0113 and ISS-0122: after them.
 
-  BUILT by fixer-88 (89480eb, 2027-01-01). A GSTR-2B with half of a character in a document's number, or with a number that no Decimal can be, cannot be read: match and draft are unknown and name the file. So is one with a
-  NUL in the number of a credit note, as missing can name that number. In the missing of a BAS draft U+FFFD stands in place of a NUL that Xero sent. And whatever an agent brings: a result with half of a character in it, or
-  nested more than 100 deep, is never stored as done; the task fails, its error says where, and a draft with it is not written down either.
-  No number in REVISIONS is raised: no figure was wrong. The orchestrator has read all of it.
-  WHAT IS LEFT: a result that was stored before and cannot be opened stays so; the match run again names the file.
+  FIXER-88 (2027-01-01): 89480eb, 66d92a5 and 010d021.
+  - THE FILE. Half of a character in the number of any document of a GSTR-2B, also of one that is set aside, or a number that no Decimal can be (1e1000000000000000000, also where nobody reads it): the file
+    cannot be read, match and draft are unknown and name it, and the summary says why.
+  - A NUL. 89480eb refused a file with one in the number of a credit note. But where the books have the note with the same NUL, the match was ok and the draft had its ITC, and both were gone. 010d021 takes that
+    back: the file is read as before, and missing names the credit note with U+FFFD in place of the NUL. So the fifth row of "actual" still names the number and not the file. A NUL in any other number of
+    GSTR-2B or of a register is not refused either.
+  - WHERE ELSE a NUL could get into missing, and so into the audit log: from Xero only (Type, TaxType, CurrencyCode, LineAmountTypes, through unmapped() in app/returns/bas.py). U+FFFD there too. By reading the
+    code, not from bank statements, Tally exports, file names, the registries' answers or requests. Nothing guards agents that are still to come: app/storable.py says what each has to see to.
+  - THE QUEUE. A result with half of a character in it, or nested more than 100 deep, is never stored as done. The task fails; its error says where and does not quote it. The worker looks before a draft is written
+    down, and before the tasks that a result emits are checked.
+  REVISIONS are not raised: no figure was wrong. With half of a character in an invoice's number the draft had the other invoices' ITC and now has none, as this issue asks. The portal writes no such file, and a
+  higher number would flag every stored match and GSTR-3B draft.
+  CHECKED, old build against new: 60,000 damaged files through the match: 58,079 the same in the whole result; 1,836 failed or could not be opened and are unknown now; 85 the same but for the NUL in missing.
+  12,000 files with a NUL in GSTR-2B, the register or both: match and draft the same; a NUL in missing in 547 before, in none now. Through the API (upload, Intake, match, draft, their pages), 2,000 files on each
+  database: 80 failed or answered 500 before, all unknown and named now; the rest the same but for the NUL. On PostgreSQL a query by hand on the audit log was refused before and works now. 27 wrong builds, each
+  caught by a unit test.
+  LEFT: a result that was stored before and cannot be opened stays so; the match run again names the file. Half of a character in Xero's BankTransactionID still makes a BAS fail with an error that quotes it:
+  ISS-0128. Its point 3 (GST status, StatementLineID, BankTransactionID, TaxType, AccountCode: done, but opening it is 500) cannot happen any more: such a task fails and says where.

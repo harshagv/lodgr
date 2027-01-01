@@ -1,0 +1,22 @@
+id: ISS-0155
+title: 'Rule packs: a date that cannot be, such as 2026-13-45 without quotes, ends in "month must be in 1..12" and does not say in which file'
+kind: bug
+milestone: M1
+failing_tests:
+- unit/test_rules_engine.py::test_a_date_that_cannot_be_names_the_file
+expected: |
+  A PackError that names the file, as for every other fault in a rule file. `make rules-check` and the start of Lodgr say which file to correct.
+actual: |
+  On f1684b8, with checked_on: 2026-13-45 in packs/in/gst/gstr3b_monthly.yaml, load_pack() ends in "ValueError: month must be in 1..12". There are 45 files.
+suspected_root_cause: |
+  The YAML loader makes a date of it by itself and raises ValueError; app/rules_engine/loader.py catches YAMLError and ValidationError only. With both loaders, and before ISS-0097 as well.
+related:
+- ISS-0097
+severity: low
+needs_human: false
+claimed_by: null
+attempts: []
+notes: |
+  Found by fixer-88 (2027-01-01) with ISS-0097, tried again by the orchestrator. SEVERITY low: no pack with such a date gets in, as the check fails; who wrote it has to look for it.
+
+  ROUTE: a fixer, Team 1 need write nothing. The id is NOT YET WRITTEN (unit/, rename freely, then update this list).

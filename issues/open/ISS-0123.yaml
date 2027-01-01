@@ -42,3 +42,18 @@ notes: |
   withdrawn.
   TEAM 1 (2027-01-01): items 4a, 4b and 6 of tests/scenarios/in/test_sales_registers_in.py, amounts in the README of in-gstr3b-2026-09, 35 to 40.
   ROUTE: a fixer, together with ISS-0122 (see there).
+
+  FIXER-89 (2027-01-01, branch fix/ISS-0122-register-gaps, 4141058 on b2c777f).
+  BUILT. read_sales_register() gets the client's own GSTIN from its record, in capitals or not, and SalesLine.registered_customer is false for it. The proof (4a) and all signs (6) ask there, so sales_signs.py did not
+  change. Lines are compared word for word as before (3). Another registration of the firm is a customer, and a client without a GSTIN on record has none of its own.
+  _enough_days() in app/returns/sales_registers.py is item 4b: six different totals if the days are all in one calendar month; otherwise one more than the weeks, a begun one counted, of the return's period or from the
+  first of these days to the last, whichever is longer. For two registers these are the days of what they have in common; for one file uploaded twice, those of all its lines. REVISIONS went up with ISS-0122.
+  CHECKED. 40,000 made-up firms, a month and a quarter, shops alike on purpose, copies, parts and wholes, the build before against this one. No figure became another figure. 1,256 right ones are gone (copies that no
+  longer prove one register), 455 that were too low are gone, and 49 have the right figure where there was none (like example 36). 1,045 are too low as before: two shops with the same numbered bill to the same customer,
+  or the same bills on enough days, which the contract accepts. Each difference goes back to 4a, 4b or item 6.
+  TIME. 180 registers: the same work as before; 4.0 s in place of 1.2 s if all their sales have the own GSTIN, as they are compared in full now.
+  WRONG BUILDS: 30, each caught by a unit test.
+  LEFT:
+  - Item 8 and an export of several months uploaded twice, which as a whole does not prove one register while its lines in the return's month do: it counts once, like any two registers. That is the
+    user's own rule, "a month stays six", and what Lodgr did before; item 8 says so now.
+  - By the letter of 4b one more day in common can undo the proof: six days of July are enough, and with a bill of August in common too it takes 15 in a quarter. Nothing to do.
