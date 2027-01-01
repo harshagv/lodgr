@@ -3,8 +3,9 @@
 // the acceptance run that built the page, hosts from Settings.outbound_hosts() in production.
 import { agents, calendar, status, trust } from "../util/data";
 const run = status.run;
+const unbuilt = agents.filter((a) => a.today === null).length;
 const stats: { n: number; of?: number; label: string }[] = [
-  { n: agents.length, label: "agents, one job each" },
+  { n: agents.length, label: `agents, one job each${unbuilt ? ` (${unbuilt} not built yet)` : ""}` },
   { n: Object.keys(calendar.countries).length, label: "countries, each with its own versioned rule pack" },
   { n: run.passed, of: run.total, label: "acceptance tests pass in the run that built this page" },
   { n: trust.production_hosts.length, label: "outbound hosts in production by default" },

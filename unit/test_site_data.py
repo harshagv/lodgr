@@ -15,15 +15,34 @@ from pathlib import Path
 from typing import get_args
 
 import pytest
+from fastapi import FastAPI
+from fastapi.routing import APIRoute
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.orm import Session, sessionmaker
+from test_returns_workflow import (  # noqa: F401 - ``approved``, ``flow`` and ``form`` are fixtures
+    Approved,
+    Flow,
+    _export,
+    approved,
+    flow,
+    form,
+)
 
 from app.agents import AGENTS
-from app.config import ANTHROPIC_API_HOST, load_settings
+from app.agents.base import NotImplementedAgent
+from app.agents.watchdog import DUE_SOON, LOOKBACK
+from app.config import ANTHROPIC_API_HOST, check, load_settings
 from app.connectors import CONNECTORS
+from app.document_formats import FORMATS
+from app.models import AuditEvent
 from app.reconcile import HANDLERS, ais_26as, bank, gstr2b_itc, ledger_vs_feed
 from app.returns import bas, gstr3b
 from app.returns.content import FlagCode
 from app.schemas import Outcome
+from app.task_types import HealthCheckRequested
 from scripts import build_site_data as site
+from sim.server import create_sim_app
 
 ROOT = Path(__file__).resolve().parent.parent
 SITE_SRC = ROOT / "site" / "src"
@@ -147,6 +166,67 @@ def test_agents_come_from_the_registry(generated: Path) -> None:
         assert (a["title"], a["access"], a["pricing"]) == (info.title, str(info.access), info.pricing)
 
 
+def test_a_card_says_what_its_agent_does_today(generated: Path) -> None:
+    """The words of AgentInfo.job are what an agent is for. Of one that is built the card has words of its own, and its
+    rows under Status give its badge and what is not there yet."""
+    agents = json.loads((generated / "agents.json").read_text(encoding="utf-8"))
+    built = {name for name, agent in AGENTS.items() if not isinstance(agent, NotImplementedAgent)}
+    assert {a["name"] for a in agents if a["today"]} == built == set(site.AGENT_TODAY)
+    assert {cap.agent for cap in site.CAPABILITIES} - {None} == set(AGENTS)
+
+
+def test_which_connectors_are_shown_as_not_built(generated: Path) -> None:
+    """Those that not even the simulator of demo mode serves. The FAQ names the three for accounting software."""
+    connectors = _load(generated, "status")["connectors"]
+    assert isinstance(connectors, list)
+    not_built = {c["name"] for c in connectors if not c["simulated"]}
+    assert not_built == {"zoho_books", "myob", "quickbooks", "email", "whatsapp"}
+
+
+def test_the_health_check_example_has_numbers_that_demo_mode_knows(generated: Path) -> None:
+    """Whoever runs the request of the page sees registrations that are active and cancelled, not only "unknown"."""
+    example = _load(generated, "example")
+    api = TestClient(create_sim_app())
+    for country, path, status in (("in", "/gst/taxpayers/", "status"), ("au", "/abn/", "abn_status")):
+        numbers = example[country]
+        assert isinstance(numbers, list)
+        assert {api.get(path + n).json()[status] for n in numbers} == {"Active", "Cancelled"}
+
+
+def test_what_the_cards_name_is_what_the_code_has() -> None:
+    """Rows, labels, limits and formats are typed there, some of them also in "How it works", Firms, Run it and Status."""
+    today = site.AGENT_TODAY
+    assert [row.row for row in gstr3b.ROWS] == ["3.1(a)", "3.1(b)", "3.1(c)", "3.1(e)", "4(A)(5)"]
+    assert "Tables 3.1(a), (b), (c), (e) and 4(A)(5) of GSTR-3B" in today["returns_prep"]
+    assert [label.field for label in bas.LABELS] == ["G1", "1A", "1B"]
+    assert "labels G1, 1A and 1B of the BAS" in today["returns_prep"]
+    window = f"due within {DUE_SOON.days} days or has been overdue for up to {LOOKBACK.days} days"
+    assert window in today["watchdog"]
+    most = HealthCheckRequested.model_json_schema()["properties"]["identifiers"]["maxItems"]
+    assert f"up to {most:,} GSTINs or ABNs" in today["health_check"]
+    assert {f.name for f in FORMATS} == {
+        "bank_csv",
+        "sales_register_csv",
+        "purchase_register_csv",
+        "gstr2b_json",
+        "xero_bank_transactions_json",
+        "tally_xml",
+    }, "the card of Intake"
+
+
+def test_what_the_page_says_is_not_there_is_not_there(api: TestClient) -> None:
+    """Sentences that no data stands behind. When one of these fails, the sentences change with it."""
+    for env, where in (
+        ({"LODGR_MODE": "production"}, "Run it, Calendar, FAQ: Lodgr refuses to start in production mode"),
+        ({"LODGR_MODEL_PROVIDER": "anthropic"}, "Trust, FAQ: no agent calls a language model"),
+    ):
+        assert any("not available" in problem for problem in check(load_settings(env))), where
+    assert not any(c.verified_live for c in CONNECTORS.values()), "FAQ: no connector has been verified"
+    assert isinstance(api.app, FastAPI)
+    audit = [route.path for route in api.app.routes if isinstance(route, APIRoute) and "audit" in route.path]
+    assert audit == ["/api/audit/verify"], "Screens: nothing in Lodgr lists the entries of the audit log"
+
+
 def test_calendar_month_is_built_by_the_watchdog(generated: Path) -> None:
     cal = _load(generated, "calendar")
     assert (cal["year"], cal["month"], cal["days"], cal["first_weekday"]) == (2026, 12, 31, 1)
@@ -167,6 +247,29 @@ def test_screens_audit_trail_is_a_valid_chain(generated: Path) -> None:
             assert e["prev"] == prev
             assert re.fullmatch(r"[0-9a-f]{64}", e["hash"])
             prev = e["hash"]
+
+
+def test_the_audit_trail_has_the_steps_and_fields_that_lodgr_records(
+    generated: Path,
+    factory: sessionmaker[Session],
+    flow: Flow,  # noqa: F811
+    approved: Approved,  # noqa: F811
+) -> None:
+    assert _export(flow, approved.manager, approved.version, approved.run).status_code == 201
+    with factory() as s:
+        events = s.scalars(
+            select(AuditEvent).where(AuditEvent.subject == flow.return_id).order_by(AuditEvent.seq)
+        )
+        recorded = {e.action: e for e in events}  # of two dry runs the last
+    del recorded["return.edited"]  # nobody has changed a figure of the return on the page
+    screens = _load(generated, "screens")
+    for c in ("in", "au"):
+        trail = screens[c]["audit"]  # type: ignore[index]
+        assert [e["action"] for e in trail] == sorted(recorded, key=lambda a: recorded[a].seq)
+        for e in trail:
+            event = recorded[e["action"]]
+            assert e["data"].keys() <= event.data.keys(), e["action"]
+            assert (e["actor"] == "user:preparer") == (event.actor == flow.preparer), e["action"]
 
 
 def test_the_workpaper_names_every_label_not_prepared(generated: Path) -> None:

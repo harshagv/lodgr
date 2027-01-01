@@ -1,6 +1,7 @@
 // Formatting shared by every section. Figures are rendered at build time, per country.
 export type Country = "in" | "au";
 export const COUNTRIES: Country[] = ["in", "au"];
+export const COUNTRY: Record<Country, string> = { in: "India", au: "Australia" };
 
 const groupers: Record<Country, Intl.NumberFormat> = {
   in: new Intl.NumberFormat("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }),

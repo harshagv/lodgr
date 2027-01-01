@@ -35,9 +35,9 @@ const by = { in: screens.in, au: screens.au } as const;
   <div class="wrap">
     <h2 id="screens-title">Screens</h2>
     <p class="lead">
-      What a preparer and a partner look at. The reconciliation, workpaper and audit trail below are filled at build time from the
-      synthetic golden datasets the acceptance tests check against; the audit hashes are computed by Lodgr's own audit code.
-      The screens are design mockups; the product today is an API.
+      What a preparer and a partner look at. The reconciliation and the workpaper below are filled at build time from the
+      synthetic golden datasets the acceptance tests check against. The audit trail is an example: its steps and fields are those
+      that Lodgr records, and its hashes are computed by Lodgr's own audit code. The screens are design mockups; the product today is an API.
     </p>
 
     {(["in", "au"] as const).map((c: Country) => {
@@ -82,7 +82,7 @@ const by = { in: screens.in, au: screens.au } as const;
                 </table>
               </div>
             </div>
-            <div class="panel-foot">Golden dataset <span class="mono">{s.reco.dataset}</span>. Each row links to the line it came from.</div>
+            <div class="panel-foot">Golden dataset <span class="mono">{s.reco.dataset}</span>. Each row names the line it came from.</div>
           </article>
 
           <article class="screen panel wide" data-scroll="view">
@@ -114,6 +114,7 @@ const by = { in: screens.in, au: screens.au } as const;
                 <details class="not-prepared small muted">
                   <summary>Not prepared by Lodgr (left for the preparer): <span class="mono">{first}</span> and {rest.length} more</summary>
                   <p class="mono">{rest.join(", ")}</p>
+                  {c === "au" && <p>A practising CPA has yet to check this list.</p>}
                 </details>
               )}
             </div>
@@ -153,7 +154,7 @@ const by = { in: screens.in, au: screens.au } as const;
             <div class="panel-body">
               <h3>Approve {s.workpaper.form} for {s.workpaper.client.replace(/\s*\(synthetic\)$/, "")}</h3>
               <ul class="checklist">
-                <li><span class="ok" aria-hidden="true">✓</span><span>Dry run: every figure matches the rule-pack computation</span></li>
+                <li><span class="ok" aria-hidden="true">✓</span><span>Dry run made of exactly this version: the file that would be exported</span></li>
                 <li>{flagged.length ? <span class="warn" aria-hidden="true">!</span> : <span class="ok" aria-hidden="true">✓</span>}<span>{flagged.length ? `${flagged.length} figure${flagged.length === 1 ? "" : "s"} flagged for review: ${flags}` : "No figure flagged for review"}</span></li>
                 <li><span class="ok" aria-hidden="true">✓</span><span>Prepared by <code>user:preparer</code>; you are <code>user:partner</code> (four eyes)</span></li>
                 <li><span class="ok" aria-hidden="true">✓</span><span>{c === "in" ? "Signing partner's ICAI membership on record" : "Registered agent's TPB number on record"}</span></li>
@@ -185,7 +186,7 @@ const by = { in: screens.in, au: screens.au } as const;
                 </tbody>
               </table>
             </div>
-            <div class="panel-foot">Each entry is linked to the one before it by a hash, computed here with <span class="mono">app.audit.compute_hash</span>. The links show what was changed or taken out in between, unless somebody with access to the database computed the hashes from there on anew; for that, and to see whether the newest entries are gone, keep the <span class="mono">audit_hash</span> of each export outside Lodgr. <span class="mono">GET /api/audit/verify</span> checks the links, and such a hash. <span class="js-only">Point at or tab to an event to see the later hashes that cover it.</span></div>
+            <div class="panel-foot">Each entry is linked to the one before it by a hash, computed here with <span class="mono">app.audit.compute_hash</span>. The links show what was changed or taken out in between, unless somebody with access to the database computed the hashes from there on anew; for that, and to see whether the newest entries are gone, keep the <span class="mono">audit_hash</span> of each export outside Lodgr. <span class="mono">GET /api/audit/verify</span> checks the links, and such a hash. Nothing in Lodgr lists the entries yet. <span class="js-only">Point at or tab to an event to see the later hashes that cover it.</span></div>
           </article>
         </div>
       );

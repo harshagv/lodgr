@@ -1,8 +1,6 @@
 ---
 import { trust } from "../util/data";
 const modelHosts = trust.production_hosts_with_model.filter((h) => !trust.production_hosts.includes(h));
-const KIND: Record<string, string> = { lookup: "Public registers", accounting: "Accounting software", messaging: "Client messaging" };
-const kinds = Object.keys(KIND).map((k) => ({ k, label: KIND[k], items: trust.connectors.filter((c) => c.kind === k) }));
 ---
 <section id="trust" aria-labelledby="trust-title">
   <div class="wrap">
@@ -14,14 +12,14 @@ const kinds = Object.keys(KIND).map((k) => ({ k, label: KIND[k], items: trust.co
         <div class="panel-body">
           <svg class="flowmap" viewBox="0 0 720 400" role="img" aria-labelledby="flow-t flow-d" data-animate data-replay>
             <title id="flow-t">Lodgr data-flow map</title>
-            <desc id="flow-d">Staff browsers talk to the firm's own Lodgr deployment, which holds the database, the encrypted documents and the audit chain. Outbound calls go only to public registers, accounting software and, if switched on, one model endpoint; each connector refuses in production until verified. Tax portals are not connected: a person lodges.</desc>
+            <desc id="flow-d">The firm's staff use the firm's own Lodgr deployment, which holds the database, the encrypted documents and the audit chain. Arrows lead from it to public registers and to accounting software, where each connector refuses in production until verified, and to a model endpoint, which is not built yet. Tax portals are not connected: a person lodges.</desc>
             <defs>
               <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path class="m-plain" d="M0 0L10 5L0 10z" /></marker>
               <marker id="arr-blocked" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path class="m-blocked" d="M0 0L10 5L0 10z" /></marker>
               <marker id="arr-opt" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path class="m-opt" d="M0 0L10 5L0 10z" /></marker>
             </defs>
             <rect class="box" x="8" y="165" width="124" height="70" rx="8" />
-            <text x="70" y="195" text-anchor="middle">Staff browsers</text>
+            <text x="70" y="195" text-anchor="middle">Your staff</text>
             <text class="sub" x="70" y="213" text-anchor="middle">preparer · partner</text>
 
             <rect class="firm" x="182" y="60" width="230" height="280" rx="10" />
@@ -43,7 +41,7 @@ const kinds = Object.keys(KIND).map((k) => ({ k, label: KIND[k], items: trust.co
             <text class="sub" x="601" y="154" text-anchor="middle">read-only, refuses until verified</text>
             <rect class="box" x="490" y="202" width="222" height="58" rx="8" />
             <text x="601" y="226" text-anchor="middle">Model endpoint</text>
-            <text class="sub" x="601" y="244" text-anchor="middle">off unless switched on</text>
+            <text class="sub" x="601" y="244" text-anchor="middle">not built yet</text>
             <rect class="box off" x="490" y="292" width="222" height="58" rx="8" />
             <text x="601" y="316" text-anchor="middle">Tax portals</text>
             <text class="sub" x="601" y="334" text-anchor="middle">not connected: you lodge</text>
@@ -75,7 +73,7 @@ const kinds = Object.keys(KIND).map((k) => ({ k, label: KIND[k], items: trust.co
             </g>
             <g class="key" aria-hidden="true">
               <path class="line blocked" d="M150 384 H184" /><text class="sub" x="192" y="388">blocked in production until verified</text>
-              <path class="line opt" d="M430 384 H464" /><text class="sub" x="472" y="388">optional</text>
+              <path class="line opt" d="M430 384 H464" /><text class="sub" x="472" y="388">not built yet</text>
               <path class="cross" d="M560 378 l10 10 M570 378 l-10 10" /><text class="sub" x="580" y="388">no connection</text>
             </g>
           </svg>
@@ -84,13 +82,13 @@ const kinds = Object.keys(KIND).map((k) => ({ k, label: KIND[k], items: trust.co
       <div>
         <h3>Outbound hosts in production</h3>
         <ul class="hosts">
-          {trust.production_hosts.length === 0 && <li><span>None.</span><span class="muted small">No connector is verified and the model provider is off by default.</span></li>}
+          {trust.production_hosts.length === 0 && <li><span>None.</span><span class="muted small">No connector is verified, and no live model is built.</span></li>}
           {trust.production_hosts.map((h) => <li><span class="mono">{h}</span><span class="tag ready">Allowed</span></li>)}
-          {modelHosts.map((h) => <li><span class="mono">{h}</span><span class="small muted">only if the firm sets <code>LODGR_MODEL_PROVIDER=anthropic</code></span></li>)}
+          {modelHosts.map((h) => <li><span class="mono">{h}</span><span class="small muted">not built yet: with <code>LODGR_MODEL_PROVIDER=anthropic</code> Lodgr refuses to start</span></li>)}
         </ul>
         <h3 class="small muted">Connector hosts, blocked until verified</h3>
         <ul class="hosts">
-          {kinds.flatMap(({ items }) => items).map((c) => (
+          {trust.connectors.map((c) => (
             <li>
               <span>{c.title}<br /><span class="mono small muted">{c.hosts.length ? c.hosts.join(", ") : "no internet host"}</span></span>
               <span class={`tag ${c.verified_live ? "ready" : "unverified"}`}>{c.verified_live ? "Verified" : "Refuses in production"}</span>
@@ -104,20 +102,23 @@ const kinds = Object.keys(KIND).map((k) => ({ k, label: KIND[k], items: trust.co
     <div class="callout">
       <h3>No AI decides a tax number</h3>
       <p>
-        Deadlines, thresholds and every figure in a return come from deterministic rule packs with effective dates and source links.
-        Language models may read, classify, extract and draft text. Any number in a draft that does not match the rule-pack computation is flagged red.
-        Unknown stays unknown: a missing document or profile fact is reported, never guessed.
+        Deadlines, thresholds and every figure that Lodgr drafts come from deterministic rule packs with effective dates and source links.
+        A figure that a person sets by hand is flagged red if it does not match the computation, or if there is none.
+        No agent calls a language model today. If one is added, it may read, classify, extract and draft text, and no more.
+        Unknown stays unknown: if a document or profile fact that a figure or a date needs is missing, Lodgr says so and never guesses.
+        But it cannot know of everything that never came, such as the register of one branch among several: compare what it read with
+        what the client sent.
       </p>
     </div>
 
     <div class="notes" data-animate data-stagger>
       <article class="card">
         <h3>India: DPDP Act 2023</h3>
-        <p>Client data stays in the firm's deployment, separated per firm. PAN, Aadhaar and bank numbers are masked on screen and kept out of logs, alerts and model prompts; canary tests fail the build if seeded fake numbers leak. The firm remains the data fiduciary; Lodgr is software it runs.</p>
+        <p>Client data stays in the firm's deployment, separated per firm. PAN, Aadhaar and bank account numbers are masked in Lodgr's logs, in the audit log and in the summaries its agents write, a bank account number only directly after a word such as "account" or "a/c". Canary tests fail the build if seeded fake numbers leak there. The firm remains the data fiduciary; Lodgr is software it runs.</p>
       </article>
       <article class="card">
         <h3>Australia: Privacy Act 1988</h3>
-        <p>The same controls apply to TFNs and bank details, with tax agent obligations under the Tax Agent Services Act in mind: a named registered agent approves every lodgment. The practice remains responsible under the Australian Privacy Principles.</p>
+        <p>The same controls apply to TFNs and bank details. With tax agent obligations under the Tax Agent Services Act in mind, a named person with a membership on record approves every return before it is exported, and Lodgr lodges nothing. The practice remains responsible under the Australian Privacy Principles.</p>
       </article>
       <article class="card">
         <h3>Professional disclaimer</h3>

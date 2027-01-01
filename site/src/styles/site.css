@@ -460,6 +460,7 @@ html.motion h2.rv { filter: blur(calc((1 - var(--p, 1)) * 10px)); }
 html.motion .statement .w { opacity: clamp(.42, calc(var(--p, 1) * (var(--n, 10) * 1.45 + 2) - var(--i, 0)), 1); }
 
 /* Screens: each mockup tilts up and flattens as it comes in. */
+html.motion #screens { overflow-x: clip; } /* a tilted screen is wider than a phone until it comes to rest */
 html.motion .screen {
   transform-origin: 50% 0;
   transform: perspective(1400px) rotateX(calc((1 - var(--p, 1)) * 22deg)) translateY(calc((1 - var(--p, 1)) * 90px)) scale(calc(.9 + .1 * var(--p, 1)));

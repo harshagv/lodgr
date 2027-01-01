@@ -94,7 +94,8 @@ const short = (name: string) => name.replace(/\s*\(.*\)$/, "").replace(/ (Pvt Lt
         <p class="small muted">
           As of {day(calendar.as_of)}. {verified === data.entries.length
             ? "Every rule shown has been verified by a practising professional."
-            : `${data.entries.length - verified} of ${data.entries.length} entries come from rules not yet verified by a practising ${c === "in" ? "CA" : "CPA or registered tax agent"}; production mode leaves unverified rules out.`}
+            : `${data.entries.length - verified} of ${data.entries.length} entries come from rules not yet verified by a practising ${c === "in" ? "CA" : "CPA or registered tax agent"}; in production mode Lodgr refuses to build a calendar from them.`}
+          {c === "au" && "Dates that depend on paydays, for super guarantee and STP, are not in it yet."}
         </p>
       </div>
     ))}

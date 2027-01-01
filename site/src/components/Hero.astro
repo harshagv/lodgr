@@ -6,14 +6,14 @@ const rows: Record<"in" | "au", Row[]> = {
     { client: "ZZZ Narmada Hardware Supplies", work: "GSTR-2B ITC match · Nov 2026", due: "20 Dec", tag: "reconciling", label: "Reconciling" },
     { client: "Godavari Golden Engineering Pvt Ltd", work: "Bank statement · Nov 2026", due: "—", tag: "missing", label: "Docs missing" },
     { client: "Sahyadri Golden Textiles", work: "TDS deposit · Nov 2026", due: "7 Dec", tag: "overdue", label: "Overdue" },
-    { client: "Yamuna Golden Foods", work: "GSTR-1 · Nov 2026", due: "11 Dec", tag: "approved", label: "Approved" },
+    { client: "Yamuna Golden Foods", work: "GSTR-3B · Jul–Sep 2026", due: "24 Oct", tag: "approved", label: "Approved" },
   ],
   au: [
     { client: "Jarrah Golden Logistics Pty Ltd", work: "BAS · Nov 2026", due: "21 Dec", tag: "review", label: "Ready for review" },
     { client: "Karri Joinery Pty Ltd", work: "Bank feed vs ledger · Q1 FY27", due: "—", tag: "reconciling", label: "Reconciling" },
     { client: "Waratah Golden Studio Pty Ltd", work: "Xero bank transactions · Nov", due: "—", tag: "missing", label: "Docs missing" },
-    { client: "Wattle Golden Plumbing Trust", work: "BAS · Oct 2026", due: "21 Nov", tag: "overdue", label: "Overdue" },
-    { client: "Banksia Golden Cafe Pty Ltd", work: "BAS · Nov 2026", due: "21 Dec", tag: "approved", label: "Approved" },
+    { client: "Banksia Golden Cafe Pty Ltd", work: "BAS · Jul–Sep 2026", due: "25 Nov", tag: "overdue", label: "Overdue" },
+    { client: "Wattle Golden Plumbing Trust", work: "BAS · Jul–Sep 2026", due: "28 Oct", tag: "approved", label: "Approved" },
   ],
 };
 ---
@@ -25,15 +25,15 @@ const rows: Record<"in" | "au", Row[]> = {
       <h1 id="hero-title">Agents prepare. <em>You sign.</em></h1>
       <p class="pitch">
         Self-hosted agents for <span data-only="in">Chartered Accountant firms</span><span data-only="au">CPA and registered tax agent practices</span>
-        that collect documents, reconcile books, draft
-        <span data-only="in">GSTR-3B and track GST, TDS and ITR deadlines</span><span data-only="au">BAS and track BAS, IAS, super and income tax deadlines</span>,
+        that sort uploaded documents, reconcile books, draft
+        <span data-only="in">GSTR-3B and track GST, TDS and ITR deadlines</span><span data-only="au">BAS and track BAS, IAS, FBT and TPAR deadlines</span>,
         and hand every draft to a qualified person to review and approve.
       </p>
       <div class="actions">
         <a class="btn btn-primary" href="#health-check">Run the free Health Check</a>
         <a class="btn" href="#status">See what works today</a>
       </div>
-      <p class="pill-note">Runs on your server. Nothing is filed, paid or sent without a named human approving it.</p>
+      <p class="pill-note">Runs on your server. Lodgr files, pays and sends nothing. A named person approves every return it exports.</p>
     </div>
     <div class="wrap hero-shot">
       <div class="hero-stage">

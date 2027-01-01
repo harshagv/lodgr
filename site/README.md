@@ -22,11 +22,12 @@ make site-dev   # Astro dev server (after make site-data)
 
 | Section | Source |
 |---|---|
-| Status | `results/acceptance.xml` from the acceptance run, mapped to capabilities in `scripts/build_site_data.py`; open issues' `failing_tests` name the gaps |
+| Status | `results/acceptance.xml` from the acceptance run, mapped to capabilities in `scripts/build_site_data.py`; open issues' `failing_tests` name the gaps. Put a new test file into its rows there: until then it counts under "Other acceptance checks", and its row can say "Ready" while it fails |
 | Trust hosts, connectors | `Settings.outbound_hosts()` in production and `app.connectors.CONNECTORS` |
-| Agents | `AgentInfo` of each agent in `app.agents.AGENTS` |
+| Agents | `AgentInfo` of each agent in `app.agents.AGENTS`; for one that is built, what it does today (`AGENT_TODAY` in `scripts/build_site_data.py`); the badge and "Not yet" from its rows under Status |
 | Compliance calendar | `watchdog.build_calendar` over `packs/` for the synthetic golden calendar clients, month of the build |
 | Screens | synthetic golden datasets in `tests/golden/`, with words for red flags and mismatches from `CODE_WORDS` in `scripts/build_site_data.py`; audit hashes from `app.audit.compute_hash` |
+| Health Check request in "Run it" | the numbers in `sim/data/`, which are all that the simulator of demo mode knows |
 
 `src/data/generated/` is git-ignored and rebuilt on every deploy, so nothing in it can be edited by
 hand. `unit/test_site_data.py` checks the generator, and fails if a connector or model host is typed
@@ -35,7 +36,9 @@ no words. A code without words stops the build too (`CODE_WORDS`, and `wordsFor`
 `src/util/format.ts`), so the page never shows a code or "undefined".
 
 Hero dashboard rows, the notice reply draft (Notice Desk is not built) and the FAQ are written by
-hand and labelled as illustrations where they show product screens.
+hand and labelled as illustrations where they show product screens. What the page says by hand of
+production mode, language models and unverified connectors, and the rows, labels, limits and file
+formats on the agents' cards, fails a test once the code says otherwise.
 
 ## Rules
 
