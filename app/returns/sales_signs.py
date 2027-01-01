@@ -22,14 +22,14 @@ import re
 from bisect import bisect_left
 from calendar import monthrange
 from collections import Counter, defaultdict
-from collections.abc import Collection, Hashable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Hashable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
-from functools import cached_property
+from functools import cached_property, reduce
 from itertools import combinations, repeat
 from math import inf
-from operator import attrgetter
+from operator import attrgetter, or_, sub
 from typing import Literal
 
 from app.returns.sales_register import SalesLine, without_first_zeros
@@ -38,7 +38,7 @@ Period = tuple[date, date]  # its first day and its last
 Place = tuple[int, int]  # a line: its register, and its place there
 # Which lines of a register are added up: all, or those without a customer's GSTIN; of which supply type, "" for every one.
 Added = tuple[Literal["all", "no GSTIN"], str]
-# Lines of a register that were added up: which register, which lines, and of which date, None for every one.
+# Lines that were added up: of which registers, which lines of theirs, and of which date, None for every one.
 Part = tuple[int, Added, date | None]
 # What d and e find: lines that are totals, and the lines that were added up.
 Found = tuple[list[Place], list[Part]]
@@ -254,16 +254,18 @@ def signs(registers: Sequence[Sequence[SalesLine]], apart: Sequence[int], period
         if apart[i] >> j & 1:
             for register, places in zip((i, j), _same_lines(held[i], held[j]), strict=True):
                 found.update((register, place) for place in places)
-    parts: set[Part] = set()
+    parts: dict[tuple[Added, date | None], int] = defaultdict(int)  # the registers whose lines were added up
     for i, one in enumerate(held):
         if one.apart:
             for look in (_same_totals, _totals_of_all, _totals_of_days):
                 for totals, added_up in look(i, held):
                     found.update(totals)
-                    parts.update(added_up)
-    for i, added, day in parts:
-        lines = held[i].days[added][day] if day else held[i].totals[added]
-        found.update((i, place) for place in lines.places)
+                    for several, added, day in added_up:
+                        parts[added, day] |= several
+    for (added, day), several in parts.items():
+        for i in _each(several):
+            if lines := held[i].days[added].get(day) if day else held[i].totals[added]:
+                found.update((i, place) for place in lines.places)
     return found
 
 
@@ -305,19 +307,19 @@ def _together(amounts: Iterable[Sequence[int]]) -> tuple[int, ...]:
     return tuple(map(sum, zip(*amounts, strict=True)))
 
 
-def _sets(others: Mapping[int, _Sum | None]) -> list[tuple[int, int, int]]:
-    """The sets of ``others`` that are looked at (d7): each with its taxable value and how many lines it has."""
-    each = [(1 << i, x.amounts[0], len(x.places)) if x else (1 << i, 0, 0) for i, x in others.items()]
+def _sets(others: Mapping[int, _Sum | None]) -> list[tuple[int, ...]]:
+    """The sets of ``others`` that are looked at (d7): each with how many lines it has and the five amounts of these. They are
+    worked out from one another: to add up so many registers for each set takes too long if there are many (ISS-0124)."""
+    each = [
+        (1 << i, len(x.places), *x.amounts) if x else (1 << i, 0, 0, 0, 0, 0, 0) for i, x in others.items()
+    ]
     if len(each) > EVERY_SET:
-        registers, value, lines = map(sum, zip(*each, strict=True))
-        return [
-            *each,
-            (registers, value, lines),
-            *((registers - i, value - x, lines - n) for i, x, n in each),
-        ]
-    sets = [(0, 0, 0)]
-    for i, x, n in each:
-        sets += [(registers | i, value + x, lines + n) for registers, value, lines in sets]
+        every = _together(each)
+        return [*each, every, *(tuple(map(sub, every, one)) for one in each)]
+    # Written out, as it is done for each date of each register, and takes half the time like this.
+    sets: list[tuple[int, ...]] = [(0, 0, 0, 0, 0, 0, 0)]
+    for i, n, t, u, v, w, x in each:
+        sets += [(j + i, m + n, a + t, b + u, c + v, d + w, e + x) for j, m, a, b, c, d, e in sets]
     return sets[1:]
 
 
@@ -341,7 +343,7 @@ class _Smallest:
         return not any(registers & x == x for x in self._found) and _are_apart(registers, self._held)
 
 
-def _by_size(found: tuple[int, int, int]) -> int:
+def _by_size(found: tuple[int, ...]) -> int:
     return found[0].bit_count()
 
 
@@ -360,25 +362,23 @@ def _same_totals(i: int, held: Sequence[_Register]) -> Iterator[Found]:
                 if (x := held[j].totals.get(theirs)) and total.has_a_day_in_common_with(x)
             }
             mine = len(total.places)
-            near = [x for x in _sets(others) if abs(x[1] - total.amounts[0]) <= _rounding(mine, x[2])]
+            same = [x for x in _sets(others) if _is_same(total.amounts, x[2:], _rounding(mine, x[1]))]
             smallest = _Smallest(held)
-            for registers, _, _ in sorted(near, key=_by_size):
+            for registers, *_ in sorted(same, key=_by_size):
                 if smallest.can_have(registers) and _is_total_of(one, ours, registers, theirs, held):
                     smallest.add(registers)
-                    yield [], [(i, ours, None), *((j, theirs, None) for j in _each(registers))]
+                    yield [], [(1 << i, ours, None), (registers, theirs, None)]
 
 
 def _is_total_of(
     one: _Register, ours: Added, registers: int, theirs: Added, held: Sequence[_Register]
 ) -> bool:
-    """Whether a total of one register is that of others together."""
+    """Whether a total of one register is that of others together, which come to the same."""
     others = [held[j] for j in _each(registers)]
     total, totals = one.totals[ours], [other.totals[theirs] for other in others]
     mine, count = len(total.places), sum(len(x.places) for x in totals)
     rounding = _rounding(mine, count)
     if not all(total.has_a_day_in_common_with(x, count) for x in totals):
-        return False
-    if not _is_same(total.amounts, _together(x.amounts for x in totals), rounding):
         return False
     supply = ours[1]
     if supply and supply not in _largest(theirs, others):
@@ -422,9 +422,9 @@ class _Lines:
         rounding = _rounding(1, lines)
         return self._lines[0][0] - rounding, self._lines[-1][0] + rounding
 
-    def that_come_to(self, sums: Collection[_Sum]) -> list[int]:
-        """The places of those that are the total of ``sums``."""
-        total, rounding = _together(x.amounts for x in sums), _rounding(1, sum(len(x.places) for x in sums))
+    def that_come_to(self, total: Sequence[int], lines: int) -> list[int]:
+        """The places of those that are the ``total`` of so many lines."""
+        rounding = _rounding(1, lines)
         first, end = (
             bisect_left(self._lines, (x, -1)) for x in (total[0] - rounding, total[0] + rounding + 1)
         )
@@ -455,22 +455,21 @@ def _totals_of_all(i: int, held: Sequence[_Register]) -> Iterator[Found]:
                 if day not in latest and not _ends_a_month(day):
                     continue
                 not_later = {j: x for j, x in others.items() if x.latest <= day}
+                # One of a set at least has a line on that date, but at the end of a month.
+                there = sum(1 << j for j, x in not_later.items() if x.latest == day or _ends_a_month(day))
                 least, most = lines.reach(sum(len(x.places) for x in not_later.values()))
                 # The sets that were found so far, and the lines that each of them was found for (d5).
                 found: list[tuple[int, list[int]]] = []
-                for registers, value, count in sorted(_sets(not_later), key=_by_size):
-                    if count < A_TOTAL_OF or not least <= value <= most:
+                for registers, count, *total in sorted(_sets(not_later), key=_by_size):
+                    if count < A_TOTAL_OF or not least <= total[0] <= most or not registers & there:
                         continue
-                    several = {j: not_later[j] for j in _each(registers)}
-                    if not _ends_a_month(day) and all(x.latest < day for x in several.values()):
-                        continue
-                    same = set(lines.that_come_to(several.values()))
+                    same = set(lines.that_come_to(total, count))
                     for smaller, places in found:
                         if registers & smaller == smaller:
                             same.difference_update(places)
                     if same and _are_apart(registers, held):
                         found.append((registers, list(same)))
-                        yield [(i, place) for place in same], [(j, theirs, None) for j in several]
+                        yield [(i, place) for place in same], [(registers, theirs, None)]
 
 
 def _totals_of_days(i: int, held: Sequence[_Register]) -> Iterator[Found]:
@@ -486,26 +485,28 @@ def _totals_of_days(i: int, held: Sequence[_Register]) -> Iterator[Found]:
                 days = held[j].days.get(theirs, {})
                 if any(any(days[day].amounts) for day in days.keys() & dates.keys()):
                     others[j] = days
-            near: dict[int, list[date]] = defaultdict(list)  # for each set the dates on which it can be so
+            # For each set the dates on which it can be so, and what it is there (_sets).
+            near: dict[int, list[tuple[date, tuple[int, ...]]]] = defaultdict(list)
+            adding: dict[date, int] = {}  # the registers that add something on a date
             for day, lines in dates.items():
                 there = {j: days.get(day) for j, days in others.items()}
+                adding[day] = sum(1 << j for j, x in there.items() if x and any(x.amounts))
                 least, most = lines.reach(sum(len(x.places) for x in there.values() if x))
-                for registers, value, count in _sets(there):
+                for one_set in _sets(there):
+                    registers, count, value = one_set[:3]
                     if count > len(lines) and least <= value <= most:
-                        near[registers].append(day)
+                        near[registers].append((day, one_set))
             smallest = _Smallest(held)
             for registers in sorted(near, key=int.bit_count):
                 if len(near[registers]) < DATES or not smallest.can_have(registers):
                     continue
-                totals: list[Place] = []
-                parts: dict[Part, _Sum] = {}
-                these = [(j, others[j]) for j in _each(registers)]
-                for day in near[registers]:
-                    several = {j: x for j, days in these if (x := days.get(day))}
-                    if same := dates[day].that_come_to(several.values()):
-                        totals += [(i, place) for place in same]
-                        parts |= {(j, theirs, day): x for j, x in several.items()}
-                add_something = {j for (j, _, _), x in parts.items() if any(x.amounts)}
-                if len({day for _, _, day in parts}) >= DATES and add_something == set(_each(registers)):
+                same = {
+                    day: places
+                    for day, (_, count, *total) in near[registers]
+                    if (places := dates[day].that_come_to(total, count))
+                }
+                add_something = reduce(or_, (adding[day] for day in same), 0)
+                if len(same) >= DATES and registers & add_something == registers:
                     smallest.add(registers)
-                    yield totals, list(parts)
+                    totals = [(i, place) for places in same.values() for place in places]
+                    yield totals, [(registers, theirs, day) for day in same]

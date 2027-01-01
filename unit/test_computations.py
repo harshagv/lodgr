@@ -27,7 +27,7 @@ from app.returns import drafting
 from app.schemas import AgentResult, Outcome
 from app.task_types import Payload
 
-BOTH = {"GSTR-3B": 5, "gstr2b_itc": 5}
+BOTH = {"GSTR-3B": 6, "gstr2b_itc": 5}
 MATCH = {k: v for k, v in PAYLOAD.items() if k not in ("form", "jurisdiction")} | {"kind": "gstr2b_itc"}
 
 

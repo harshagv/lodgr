@@ -18,7 +18,8 @@ is applied, so ``amount`` = ``computed_amount`` = ``exact_amount``. A source tha
 unreadable makes its rows unknown (never 0.00) with ``missing`` naming it. No model is involved.
 
 **Several sales registers** (ISS-0105). They are put together by app.returns.sales_registers, or, where they do not fit,
-Table 3.1 is unknown and ``missing`` names those that do not. One register is summed as it is.
+Table 3.1 is unknown and ``missing`` names those that do not. One register is summed as it is. If there are too many
+(ISS-0124), none is compared, and ``missing`` names none of them.
 
 **Notes** (ISS-0106). What a source found that changes no figure, but that whoever signs should know, comes with the
 row's result (``Noted``), known or not, and :func:`compute` makes one note of it for all the rows that have it. What
@@ -216,7 +217,8 @@ class Told:
 @dataclass(frozen=True)
 class Gap:
     """Why a row cannot be computed: the ``missing`` entries, the uploads that are the reason and the lines it is about, if
-    any are, and the red flag for files that do not fit together, if it is that."""
+    any are, the red flag for files that do not fit together, if it is that, and how many sales registers there are, if they
+    are too many."""
 
     missing: tuple[str, ...]
     documents: tuple[str, ...] = ()
@@ -224,6 +226,7 @@ class Gap:
     notes: tuple[Noted, ...] = ()
     told: Told | None = None
     do_not_fit: Flag | None = None
+    too_many: int = 0
 
 
 @dataclass(frozen=True)
@@ -352,8 +355,8 @@ class Sources:
     @cached_property
     def sales(self) -> Sales | Gap:
         """The lines dated in the period of the client's sales registers, each document once; a gap when a register is
-        unreadable, whatever its period, or when those with lines in the period do not fit together. A file uploaded
-        again is not read again, unless two shops could have the same one."""
+        unreadable, whatever its period, or when those with lines in the period are too many or do not fit together. A file
+        uploaded again is not read again, unless two shops could have the same one."""
         r = self._request
         period, own = (r.period_start, r.period_end), own_gstin(r.client.registration_id)
         registers: list[list[SalesLine]] = []
@@ -384,6 +387,8 @@ class Sources:
         found = combine(registers, period)
         findings = sales_register_findings(found)
         told = Told(findings, sales_registers_remark(found))
+        if found.too_many:
+            return Gap(("limit.sales_registers",), told=told, too_many=found.registers)
         if found.concerned:
             named = tuple(registers[i][0].document_id for i in found.concerned)
             flag = documents_do_not_fit("sales_register", named)
@@ -522,7 +527,8 @@ def _flags(
     if empty := [(field, gap) for field, gap in gaps if _without_files(gap.missing)]:
         reasons = _without_files(entry for _, gap in empty for entry in gap.missing)
         lines = [line for _, gap in empty for line in gap.lines]
-        yield empty[0][0], drafted_without_figure(f"Table {table}", reasons, lines)
+        registers = max(gap.too_many for _, gap in empty)
+        yield empty[0][0], drafted_without_figure(f"Table {table}", reasons, lines, registers)
     if off := sources.off_totals(table):
         yield rows[0][0], total_is_not_the_sum(off)
 

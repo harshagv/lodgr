@@ -27,9 +27,11 @@ _DO_NOT_FIT: dict[DocType, tuple[str, str, str | None]] = {
     "gstr2b": ("different GSTR-2Bs for one month", "Table 4(A)(5)", None),
 }
 # Why figures were left empty, by how the entry of ``missing`` begins: the first line that fits. "{}" is how many such entries
-# there are. An entry can hold an identifier or a text from Xero, so it is never quoted.
+# there are, "{1}" how many sales registers, and "{2}" how many there may be. An entry can hold an identifier or a text from Xero,
+# so it is never quoted.
 _LEFT_EMPTY = (
     ("document.sales_register", "no sales register for the period"),
+    ("limit.sales_registers", "{1} sales registers (limit {2})"),
     ("document.purchase_register", "no purchase register for the period"),
     ("document.gstr2b", "no GSTR-2B for the period"),
     ("client.registration_id", "the client has no GSTIN on record"),
@@ -93,16 +95,30 @@ def total_is_not_the_sum(lines: Sequence[DocumentLine]) -> Flag:
     return Flag(code=FlagCode.TOTAL_IS_NOT_THE_SUM, message=message, lineage=tuple(lines))
 
 
-def drafted_without_figure(what: str, missing: Iterable[str], lines: Iterable[DocumentLine] = ()) -> Flag:
-    """Figures of ``what`` were left empty for what ``missing`` names, and that is about ``lines``."""
+def drafted_without_figure(
+    what: str, missing: Iterable[str], lines: Iterable[DocumentLine] = (), too_many: int = 0
+) -> Flag:
+    """Figures of ``what`` were left empty for what ``missing`` names, and that is about ``lines``. ``too_many``: how many sales
+    registers there are, if that is a reason. What to do about them takes nearly all of a message, so it is only told where
+    that is the one reason; the summary of the draft's task has it in any case."""
+    # Imported here: as in documents_do_not_fit.
+    from app.reconcile.register_fit import withdrawing
+    from app.returns.sales_registers import MOST_REGISTERS
+
     reasons = Counter(
         next(words for start, words in _LEFT_EMPTY if entry.startswith(start))
         for entry in dict.fromkeys(missing)
     )
-    message = (
-        f"Lodgr left figures of {what} empty: {'; '.join(words.format(n) for words, n in reasons.items())}. An amount entered "
-        "by hand is not checked against this. Once it is settled, clear the amounts entered by hand and draft again."
-    )
+    why = "; ".join(words.format(n, too_many, MOST_REGISTERS) for words, n in reasons.items())
+    if too_many and len(reasons) == 1:
+        message = (
+            f"{what} is empty: {why}. Merge some, each sale once. {withdrawing('sale')} Then draft again."
+        )
+    else:
+        message = (
+            f"Lodgr left figures of {what} empty: {why}. An amount entered by hand is not checked against this. Once it is "
+            "settled, clear the amounts entered by hand and draft again."
+        )
     return Flag(code=FlagCode.DRAFTED_WITHOUT_FIGURE, message=message, lineage=tuple(dict.fromkeys(lines)))
 
 

@@ -506,6 +506,9 @@ supply type and amounts. Every two registers must fit in one of the first three 
   months too, or with those of the period alone. If not, because it has only a few bills to consumers, or one a week for three
   months, Lodgr cannot tell a second upload from a second shop, and the table is empty.
 - **Within one register nothing is merged:** all its lines count, also two that are alike.
+- **No more than 60 registers.** If more have lines dated in the period of the return, none is compared with another, and
+  Table 3.1 is empty: to compare hundreds of them can take minutes, and no other firm's work is done in that time. 21 branches
+  with a register for each month have 63 in a quarter, and two shops with one for each day have 62 in a month of 31 days.
 - **The order of the uploads decides nothing.** A shorter file can be an old export, or a new one after a cancellation.
 - **If a register is withdrawn after the draft,** the return is flagged when it rests on that register: a line of it was
   counted, or it has the sales that another part of the month lacks. A copy that was left out flags nothing.
@@ -522,6 +525,9 @@ those, and so does a red flag (see "Red flags of a draft"). The summary of the d
 - **Only some sales of a register are on another one too:** take them out of one of the two, so that they stay on the other.
 - **These are different sales:** upload one register that has each sale of these registers once, and then withdraw those it
   replaces: all lines of one register are counted.
+- **There are more than 60:** first upload registers that have the sales of several of these, each sale once, and then
+  withdraw those they replace; or withdraw those that are not needed. `missing` has `limit.sales_registers` then and names no
+  register, and there are no findings.
 
 A partner or manager can withdraw a register, with a reason. Once a register is withdrawn, none of its sales count, in any
 month. So withdraw one only if every sale on it that is right is also on a register that stays. If not, correct it and upload
@@ -613,9 +619,9 @@ be in it, or what Lodgr had no figure for. The flag changes nothing else: no amo
   of a document on each of its lines, for `Total` left empty (but on the last line alone), or for a register with lines of one
   other month only. A file that breaks off at the end of a line does not show it: compare the number of lines with the books.
 - **What to do when something else left a table or a BAS empty.** The message says what: no register or GSTR-2B for the period,
-  no GSTIN or Xero organisation on record, a credit note that is not matched, or whatever it is. Settle it, clear the
-  amounts entered by hand if there are any, and draft again. If that is not possible, because a CA has to rule first or no
-  rule is in effect for the month, enter the amounts by hand. The flag stays then, and says why Lodgr had none.
+  more than 60 sales registers, no GSTIN or Xero organisation on record, a credit note that is not matched, or whatever it is.
+  Settle it, clear the amounts entered by hand if there are any, and draft again. If that is not possible, because a CA has to
+  rule first or no rule is in effect for the month, enter the amounts by hand. The flag stays then, and says why Lodgr had none.
 - **It stays until the next draft,** whatever is entered by hand, changed or cleared. So whoever approves amounts that were
   entered for a table still sees that the files for it contradict each other, or why else Lodgr gave no figure.
 - **Withdrawing a file that was not recognised** stops no return, because none used it. One that `missing` names is why a

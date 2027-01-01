@@ -18,7 +18,7 @@ import pytest
 from test_gstr3b import amounts, draft, register
 
 from app.config import Settings
-from app.returns.sales_registers import FIX, NOTES, CombinedRegisters, Finding, remark
+from app.returns.sales_registers import FIX, MOST_REGISTERS, NOTES, CombinedRegisters, Finding, remark
 
 A, B = "29ZZZCS1001A1ZG", "29ZZZCM2002B1ZH"
 
@@ -60,7 +60,12 @@ ADVICE: dict[Finding, tuple[Advice, ...]] = {
     "not_on_every_register": (PART, OLDER, BY_MISTAKE, OVERLAP, ONE_NUMBER),
     "perhaps_one_sale": (ON_ONE_THAT_STAYS, SOME, DIFFERENT),
 }
-IN_README = (PART, ON_ONE_THAT_STAYS, OLDER, SOME, DIFFERENT)
+TOO_MANY = (
+    f"there are more than {MOST_REGISTERS}",
+    "first upload registers that have the sales of several of these, each sale once, and then withdraw those they replace; or "
+    "withdraw those that are not needed.",
+)
+IN_README = (PART, ON_ONE_THAT_STAYS, OLDER, SOME, DIFFERENT, TOO_MANY)
 # Stands in every text, whatever the reason: a corrected register comes first, and only then the old one goes.
 WITHDRAWING = (
     "A partner or manager can withdraw a register, with a reason. Once a register is withdrawn, none of its sales count, in "
@@ -316,6 +321,30 @@ def test_a_firm_that_does_what_it_is_told_gets_the_sales_there_were(
         assert [table_3_1(settings, at_once, m) for m in months] != [right(firm.sold, m) for m in months]
 
 
+def test_a_firm_with_too_many_registers_that_does_what_it_is_told_gets_the_sales_there_were(
+    settings: Settings,
+) -> None:
+    """TOO_MANY, which no finding tells. The shops have as many registers as there may be, and a stall has one more. Its sale goes
+    into one register with those of the last two shops, and then those three are withdrawn. Or there is a register of the last
+    two shops beside theirs: it is not needed, or theirs are not."""
+    sold = [sale(f"S{n}/1", n % 30 + 1, 100 * n + 70) for n in range(MOST_REGISTERS)]
+    shops, stall = {f"S{n}": [line] for n, line in enumerate(sold)}, [sale("X/1", 30, 7000)]
+    assert table_3_1(settings, shops, 9) == right(sold, 9)
+
+    too_many, all_three = {**shops, "stall": stall}, {"all three": [*sold[-2:], *stall]}
+    for registers in (too_many, too_many | all_three):  # until the three are withdrawn
+        assert table_3_1(settings, registers, 9) == [None] * 5
+    left = dict([*shops.items()][:-2])
+    assert table_3_1(settings, left | all_three, 9) == right([*sold, *stall], 9)
+    assert table_3_1(settings, left, 9) == right(sold[:-2], 9)  # withdrawn first: too low
+
+    both = {"both": sold[-2:]}
+    assert table_3_1(settings, shops | both, 9) == [None] * 5
+    assert table_3_1(settings, left | both, 9) == right(
+        sold, 9
+    )  # and without it there are the shops' from above
+
+
 def test_the_whole_month_is_never_withdrawn_while_a_part_is_missing(settings: Settings) -> None:
     """Why PART says so, and why it says "if" of the part: the tax is too low."""
     assert table_3_1(settings, {"h": H}, 9) == ["120000.00", "0.00", "10800.00", "10800.00", "0.00"]
@@ -359,9 +388,11 @@ def test_a_finding_and_its_note_advise_only_what_is_followed_here(name: Finding)
 def test_readme_and_the_summary_advise_only_what_is_followed_here() -> None:
     says_only(words_of_the_readme(), [*map(bullet, IN_README), WITHDRAWING])
     says_only(remark(CombinedRegisters(registers=3, concerned=(0, 2))), [WITHDRAWING])
+    too_many = TOO_MANY[1].capitalize()
+    says_only(remark(CombinedRegisters(registers=MOST_REGISTERS + 1)), [too_many, WITHDRAWING])
 
 
 def test_every_advice_is_followed() -> None:
     followed = {(firm.finding, firm.advice) for firm in FIRMS.values()}
     assert followed == {(name, advice) for name, ways in ADVICE.items() for advice in ways}
-    assert {advice for _, advice in followed} >= set(IN_README)
+    assert {TOO_MANY, *(advice for _, advice in followed)} >= set(IN_README)

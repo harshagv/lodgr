@@ -30,6 +30,7 @@ from app.reconcile.register_fit import withdrawing
 from app.returns import drafting, gstr3b
 from app.returns.content import ConnectorLine, DocumentLine, Figure, Flag, FlagCode
 from app.returns.red_flags import document_not_read, documents_do_not_fit, drafted_without_figure
+from app.returns.sales_registers import MOST_REGISTERS
 from app.task_types import DocType
 from app.tenant_data import ClientFacts, DocumentInfo
 from app.withdrawals import sources_of
@@ -155,6 +156,20 @@ def test_no_ruling_is_without_words_and_reasons_stand_side_by_side_each_once() -
         "effect for the period; ISD credits await a CA's ruling. " in flag.message
     )
     assert flag.lineage == tuple(lines)
+
+
+def test_too_many_registers_are_told_of_with_what_to_do_unless_there_is_another_reason_too() -> None:
+    """Both do not fit into 400 characters (ISS-0124)."""
+    entry = "limit.sales_registers"
+    for count in (61, 99_999):  # several rows have the same entry
+        message = drafted_without_figure("Table 3.1", [entry, entry], (), count).message
+        assert message.startswith(f"Table 3.1 is empty: {count} sales registers (limit {MOST_REGISTERS}). ")
+        assert withdrawing("sale") in message and message.endswith("raft again.")
+    message = drafted_without_figure("Table 3.1", ["rule.a", entry], (), 61).message
+    assert message.startswith(
+        "Lodgr left figures of Table 3.1 empty: no rule is in effect for the period; 61 sales registers (limit "
+        f"{MOST_REGISTERS}). An amount entered by hand "
+    )
 
 
 @pytest.mark.parametrize(

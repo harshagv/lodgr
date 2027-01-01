@@ -1,6 +1,6 @@
 """One set of sales register lines out of a client's uploaded registers (ISS-0105), and what a firm is told of it.
 
-The contract, with its reasons, is tests/scenarios/in/test_sales_registers_in.py, items 1 to 12; the numbers below are
+The contract, with its reasons, is tests/scenarios/in/test_sales_registers_in.py, items 1 to 13; the numbers below are
 its items. This module reads no file: it is given the lines dated in the period, a list for each register.
 
 **What it guards against.** First a tax that is too low, because two sales are taken for one; then one that is too high,
@@ -38,6 +38,9 @@ from app.returns.sales_signs import Period, Place, signs
 Document = tuple[str, str]  # its type, and its number as numbers are compared, "" for none (2)
 
 DAY_TOTALS = 6  # a month has no more than five of any weekday, so what comes once a week proves nothing (4b)
+# More registers than this for a period are not compared, and Table 3.1 has no figure (13). The time that it takes grows with the
+# square of their number, and until it is over no other firm's work is done.
+MOST_REGISTERS = 60
 _CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")  # control characters, and all that ends a line
 
 
@@ -130,7 +133,7 @@ Lines = tuple[SalesLine, ...]
 @dataclass(frozen=True)
 class CombinedRegisters:
     """What the registers come to, all lines in upload order. Where they fit, ``lines`` to ``recased`` are filled; where
-    they do not, only the rest, which is the reason."""
+    they do not, only the rest, which is the reason; and if they are too many, neither."""
 
     registers: int  # how many there are
     lines: Lines = ()  # each document once, from the first register that has it
@@ -145,6 +148,10 @@ class CombinedRegisters:
     doubtful: Lines = ()  # perhaps one sale, perhaps two
 
     @property
+    def too_many(self) -> bool:
+        return self.registers > MOST_REGISTERS
+
+    @property
     def counted_once(self) -> int:
         """How many documents are on more than one register."""
         return len({_document(line) for line in self.repeated})
@@ -152,6 +159,8 @@ class CombinedRegisters:
 
 def combine(registers: Sequence[Sequence[SalesLine]], period: Period) -> CombinedRegisters:
     """The lines of ``registers`` put together, given in upload order, each with at least one line, all dated in ``period``."""
+    if len(registers) > MOST_REGISTERS:
+        return CombinedRegisters(len(registers))
     known: dict[Hashable, int] = {}
     held = [_Register(lines, known) for lines in registers]
     fit = Fit([register.documents for register in held])
@@ -319,6 +328,12 @@ def register_findings(found: CombinedRegisters) -> tuple[dict[str, Any], ...]:
 def remark(found: CombinedRegisters) -> str:
     """What the summary of the draft's task says of the registers, with a space before it. It says how many there were, also
     of one: only the firm knows how many the client sent."""
+    if found.too_many:
+        return (
+            f" Table 3.1 has no figure: there are {found.registers} sales registers for the period, and {MOST_REGISTERS} is the "
+            "most that Lodgr compares. First upload registers that have the sales of several of these, each sale once, and then "
+            f"withdraw those they replace; or withdraw those that are not needed. {WITHDRAWING} {_UNTIL_THEN}"
+        )
     if found.concerned:
         return (
             f" Table 3.1 has no figure: {len(found.concerned)} sales registers for the period do not fit together. See "

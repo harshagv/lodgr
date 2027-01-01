@@ -21,11 +21,12 @@ import pytest
 from test_withdrawals import Firm, _flag, firm  # noqa: F401 - ``firm`` is a fixture
 
 from app.reconcile.gstr2b_documents import Amounts
-from app.returns import drafting, gstr3b
+from app.returns import drafting, gstr3b, sales_registers
 from app.returns.content import Note
 from app.returns.sales_register import SalesLine, read_sales_register
 from app.returns.sales_registers import (
     FIX,
+    MOST_REGISTERS,
     NOTES,
     CombinedRegisters,
     combine,
@@ -501,8 +502,6 @@ def test_the_order_of_the_uploads_decides_only_which_copy_counts() -> None:
 
 def test_no_two_registers_are_compared_line_by_line_more_than_once(monkeypatch: pytest.MonkeyPatch) -> None:
     """60 registers of 20 lines, three of each: what a line says is worked out once, whatever it is compared with."""
-    from app.returns import sales_registers
-
     calls = 0
     says = sales_registers._says
 
@@ -515,6 +514,24 @@ def test_no_two_registers_are_compared_line_by_line_more_than_once(monkeypatch: 
     registers = [[sale(f"{r % 20}/{n}", f"{r % 20}{n:02d}.00") for n in range(20)] for r in range(60)]
     found = of(*registers)
     assert (found.concerned, len(found.lines), len(found.repeated), calls) == ((), 400, 800, 1200)
+
+
+def test_too_many_registers_are_not_compared(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Item 13 (ISS-0124). Nothing is said of them but how many they are, also if two of them contradict each other."""
+    most, differs = MOST_REGISTERS, [sale("0/1", "5.00")]
+    shops = [[sale(f"{n}/1", f"{n + 1}7.00", n % 30 + 1)] for n in range(most + 1)]
+    found = of(*shops[:most])
+    assert (len(found.lines), found.concerned, found.too_many) == (most, (), False)
+    assert of(*shops[: most - 1], differs).concerned == (0, most - 1)
+
+    monkeypatch.setattr(sales_registers, "_Register", None)  # without it none can be compared
+    for registers in (shops, [*shops[:most], differs], shops * 7):
+        found = of(*registers)
+        assert found == CombinedRegisters(registers=len(registers)) and found.too_many
+        assert register_findings(found) == ()
+        assert remark(found).startswith(
+            f" Table 3.1 has no figure: there are {len(registers)} sales registers for the period, and {most} is the most "
+        )
 
 
 # -- What a firm is told -----------------------------------------------------------------------------

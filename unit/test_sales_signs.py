@@ -3,12 +3,13 @@ contract in tests/scenarios/in/test_sales_registers_in.py, whose letters and num
 
 from __future__ import annotations
 
+import time
 from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import replace
 from datetime import date
 from decimal import Decimal
-from itertools import groupby, permutations
+from itertools import combinations, groupby, permutations
 from operator import attrgetter
 from typing import Any
 
@@ -17,6 +18,7 @@ from test_sales_registers import FAR, HEADER, QUARTER, SEPTEMBER, A, B, bill, of
 
 from app.identifiers import gstin_check_char
 from app.reconcile.gstr2b_documents import Amounts
+from app.returns import sales_signs
 from app.returns.sales_register import SalesLine, read_sales_register
 
 C, D = "33ZZZCS3003C1ZH", "29ZZZCM2002B1ZH"
@@ -419,6 +421,34 @@ def test_up_to_eight_others_are_looked_at_in_every_set(count: int) -> None:
         books = into(2, [x for lines in several for x in lines], "B/", 4)
         looked_at = count == 8 or some in (1, count - 1, count)
         assert signs(*TILLS[:count], books) == (numbers(*several, books) if looked_at else []), some
+
+
+@pytest.mark.parametrize("count", [0, 1, 2, 7, 8, 9, 12])
+def test_every_set_has_what_its_registers_come_to(count: int) -> None:
+    """The sets are worked out from one another (ISS-0124), and here each is added up. One of the others has nothing there."""
+    others = {
+        3 * n + 1: None if n == 1 else sales_signs._Sum((n, -7 * n, n**2, 5 - n, 2**n), tuple(range(n)))
+        for n in range(count)
+    }
+    expected = []
+    for size in range(1, count + 1) if count <= 8 else (1, count - 1, count):
+        for some in combinations(others, size):
+            sums = [x for i in some if (x := others[i])]
+            columns = [sum(x.amounts[n] for x in sums) for n in range(5)]
+            expected.append((sum(1 << i for i in some), sum(len(x.places) for x in sums), *columns))
+    assert sorted(sales_signs._sets(others)) == sorted(expected)
+
+
+def test_the_time_does_not_grow_with_the_cube_of_the_registers() -> None:
+    """Two hundred shops with two bills of 0.01 on one day, whose IGST fits no other's. Counted is the time this process
+    computes: some 0.4 seconds, and 18 if all registers of each set are added up (ISS-0124)."""
+    registers = [
+        [bill(f"{x}{n}", amounts=amounts("0.01", f"{n}000", *"000")) for x in "ab"] for n in range(1, 201)
+    ]
+    others = [((1 << 200) - 1) ^ (1 << n) for n in range(200)]
+    began = time.process_time()
+    assert sales_signs.signs(registers, others, SEPTEMBER) == set()
+    assert time.process_time() - began < 5.0
 
 
 def test_only_the_others_that_can_be_meant_are_counted() -> None:

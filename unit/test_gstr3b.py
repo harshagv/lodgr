@@ -24,6 +24,7 @@ from app.returns.computation import DraftRequest, FormDraft
 from app.returns.content import DocumentLine, Figure, FigureStatus, Flag, Note
 from app.returns.red_flags import drafted_without_figure
 from app.returns.sales_register import DOCUMENT_TYPES, SUPPLY_TYPES, read_sales_register
+from app.returns.sales_registers import MOST_REGISTERS
 from app.rules_engine import Rule, RulePack, load_pack, schema
 from app.tenant_data import ClientFacts, DocumentInfo
 
@@ -658,6 +659,40 @@ def test_registers_that_do_not_fit_leave_table_3_1_unknown_and_have_no_note(sett
     assert " 2 sales registers " in result.remark
     none, _ = draft(settings, docs, date(2017, 7, 1), date(2017, 7, 31))
     assert (none.register_findings, none.remark) == ((), "")
+
+
+def test_too_many_registers_leave_table_3_1_unknown_and_none_of_them_is_the_reason(
+    settings: Settings,
+) -> None:
+    """ISS-0124. Two of them contradict each other, which nobody is told, and one of the two has a Total that is off, which has
+    its flag all the same."""
+    sold = dated("S", *(date(2026, 9, n % 30 + 1) for n in range(MOST_REGISTERS)), gstin=A)
+    shops = [register(f"s{n}", row) for n, row in enumerate(sold)]
+    old = register("old", sold[0].replace(",100.00,", ",70.00,"))
+    result, _ = draft(settings, [*shops[:-1], old, *ALL[1:]])
+    assert result.missing == ("document:s0", "document:old")
+    docs = [*shops, old, *ALL[1:]]
+    result, figs = draft(settings, docs)
+    assert result.missing == ("limit.sales_registers",) and unknown_rows(figs) == set(TABLE_3_1)
+    assert (result.notes, result.register_findings, result.documents) == ((), (), ("g", "p"))
+    assert f" there are {len(shops) + 1} sales registers for the period, " in result.remark
+    first = figs[FIRST_OF["3.1"]]
+    assert [flag.code for flag in first.flags] == ["drafted_without_figure", "total_is_not_the_sum"]
+    assert first.flags[0] == drafted_without_figure("Table 3.1", result.missing, (), len(shops) + 1)
+    assert locators(first.flags[1]) == ["old@line:2"]
+    # Only registers with a line in the period count, and a copy does not, as the file names a customer.
+    others = [register("s2, copy", sold[2]), register("august", sold[6].replace("-09-2026", "-08-2026"))]
+    result, _ = draft(settings, [*shops, *others, *ALL[1:]])
+    assert result.missing == () and f" {len(shops)} sales registers." in result.remark
+
+    # A file that cannot be read is the reason if there is one, and another reason stands beside the limit.
+    result, _ = draft(settings, [*docs, stored("bad", "sales_register", BAD_SALES)])
+    assert result.missing == ("document:bad",)
+    a = pack_version("in.gst.gstr3b.table_3_1_a")
+    _, figs = draft(settings, docs, pack=with_versions(revalidated(a, computes=None)))
+    both = ["mapping.in.gst.gstr3b.table_3_1_a:2026-04-01", "limit.sales_registers"]
+    message = drafted_without_figure("Table 3.1", both, (), len(shops) + 1).message
+    assert reasons(figs) == {FIRST_OF["3.1"]: (message, [])}
 
 
 def test_a_row_without_a_mapping_keeps_what_there_is_to_say_of_the_registers(settings: Settings) -> None:
