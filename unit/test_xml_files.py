@@ -233,10 +233,8 @@ def test_a_million_elements_and_attributes_are_read_and_not_one_more() -> None:
         ("<b><b/></b><b/>", 3),
         ("<b c='d'/>", 2),
         ("<b c='d' e='f'/><b c='d'/>", 5),
-        (
-            "<b xmlns='c'/>",
-            2,
-        ),  # written as an attribute, and counted as one in README section 6 of in-reco-2026q2
+        # A namespace is declared as an attribute, and README section 6 of in-reco-2026q2 counts it as one.
+        ("<b xmlns='c'/>", 2),
         ("<b xmlns:c='d' c:e='f'/>", 3),
     ],
 )
