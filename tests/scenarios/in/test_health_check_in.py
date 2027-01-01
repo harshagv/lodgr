@@ -9,7 +9,8 @@ Interface (``health_check.requested`` {jurisdiction: "in", identifiers} -> Agent
   ``{identifier (as given), status, late_filings}``.
 - ``status``: ``invalid`` when the GSTIN fails its format or check character (no lookup needed);
   ``unknown`` when the lookup finds no record or fails (never assumed active); ``inactive`` for a
-  Cancelled or Suspended registration; ``active`` for Active.
+  Cancelled or Suspended registration; ``active`` for Active. ``registration_status`` is the register's own word, or null
+  if that is none that it has (ISS-0128; rule 3 of tests/scenarios/test_what_a_connector_sends.py).
 - ``late_filings``: for a found GSTIN, every filing whose ``filed_on`` is after its due date under
   the monthly-filer pack rules (GSTR-1: in.gst.gstr1.monthly.due, GSTR-3B: in.gst.gstr3b.monthly.due),
   as ``{return, period, due_date, filed_on, days_late}``; ``[]`` when none; ``null`` when the

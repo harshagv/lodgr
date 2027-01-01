@@ -189,7 +189,8 @@ Interfaces (defined by Team 1 for M2; Team 3 builds them):
    whole file (only in ``unread_documents`` and in the two red flags of a return that are about files:
    tests/scenarios/test_documents_not_read.py, tests/scenarios/in/test_documents_that_do_not_fit_in.py); for Xero,
    ``StatementLines/<StatementLineID>``, ``BankTransactions/<BankTransactionID>`` or
-   ``BankTransactions/<id>/LineItems/<index>``. Every source line in scope appears exactly once.
+   ``BankTransactions/<id>/LineItems/<index>``, and what those ids may be: tests/scenarios/test_what_a_connector_sends.py (ISS-0128).
+   Every source line in scope appears exactly once.
    (``bank`` and ``ledger_vs_feed``: a bank statement line repeated on a later upload is cited in
    ``data.statement_findings`` instead of a second time in a pair or mismatch; ISS-0056, ISS-0057.
    ``gstr2b_itc``: likewise a purchase register row counted once, in ``data.register_findings``;
@@ -201,7 +202,7 @@ Interfaces (defined by Team 1 for M2; Team 3 builds them):
    the account, ISS-0056, ISS-0057),
    ``profile.<key>``, ``client.<field>`` for a fact of the client record itself (e.g.
    ``client.registration_id``), ``connector.<name>`` when the connector cannot be reached or, with ``tally``, its answer is
-   no export (item 4), or
+   no export (item 4), or, with ``xero``, it has an id that is none of Xero's (ISS-0128), or
    ``ruling.<topic>`` when the input is present but its treatment awaits a practising CA's or
    CPA's ruling that Lodgr does not make (e.g. ``ruling.gstr2b_reverse_charge``; ISS-0013), or
    ``match.gstr2b_credit_note:<supplier GSTIN>/<number>`` when GSTR-2B has a credit note that the
