@@ -145,7 +145,8 @@ Interfaces (defined by Team 1 for M3; Team 3 builds them)
      {"return_id", "client_id", "form", "jurisdiction", "period": "<start>/<end>",
       "state": "draft" | "in_review" | "approved" | "exported",
       "version": "<64 hex>", "outcome": "ok" | "unknown", "missing": [...], "notes": [note, ...] | null,
-      "later_documents": [entry, ...] | null, "made_from": {...} | null, "content": {...}, "prepared_by": [user_id, ...],
+      "later_documents": [entry, ...] | null, "made_from": {...} | null, "draft_task_id": "<task id>" | null,
+      "content": {...}, "prepared_by": [user_id, ...],
       "dry_runs": [{"dry_run_id", "version", "export_sha256"}],
       "approvals": [approval record], "exports": [export record]}
 
@@ -259,6 +260,12 @@ Interfaces (defined by Team 1 for M3; Team 3 builds them)
    files that the last draft was made from, each with its documents, its dates and what they come to, and those that it left out, with the
    reason. It stands beside ``content`` as ``notes`` does, and nobody has to acknowledge it. A BAS has ``{}``. null: the last draft was made
    before this was kept.
+
+   ``draft_task_id`` (ISS-0135; Team 1, 2027-01-02) is the task that made the last draft: who has to act on the return opens it
+   (``GET /api/tasks/{id}``) and reads what the draft found and what to do. It gives nobody a task or a return that they may not open today. It goes
+   with the draft as ``notes`` does: each draft sets it, also one that gives the version the return had; an edit, a clear, a step of the
+   workflow and a refused redraft leave it. It stands beside ``content``. null: the last draft was made before Lodgr kept which
+   task made it (ISS-0066); it is not guessed from anything else.
 
 7. Workflow: prepare -> dry run -> review -> approve -> execute (all with a bearer token; roles that
    may prepare = partner, manager, preparer, article; ``viewer`` may only read; ``client`` users
@@ -1057,9 +1064,9 @@ def but_made_from(ret: dict[str, Any]) -> dict[str, Any]:
 
 
 def but_notes(ret: dict[str, Any]) -> dict[str, Any]:
-    """The return without ``notes``, ``later_documents`` and ``made_from``, to compare it across an upgrade: an older installation
-    kept none of them (ISS-0106; tests/scenarios/test_documents_after_the_draft.py)."""
-    return {k: v for k, v in but_later(but_made_from(ret)).items() if k != "notes"}
+    """The return without ``notes``, ``later_documents``, ``made_from`` and ``draft_task_id``, to compare it across an upgrade: an older
+    installation kept none of them (ISS-0106, ISS-0135; tests/scenarios/test_documents_after_the_draft.py)."""
+    return {k: v for k, v in but_later(but_made_from(ret)).items() if k not in ("notes", "draft_task_id")}
 
 
 class September:

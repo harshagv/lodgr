@@ -14,7 +14,7 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Any
 
-from tests.acceptance_support import Harness
+from tests.acceptance_support import Harness, upgraded_from_before_iss_0066
 from tests.m3_support import (
     GSTR2B,
     IN_DATASET,
@@ -35,6 +35,8 @@ from tests.m3_support import (
     post,
     request_draft,
     request_review,
+    return_id_of,
+    task_as,
     upload_as,
 )
 
@@ -276,3 +278,50 @@ def test_clearing_is_refused_outside_draft_and_for_a_computed_figure(harness: Ha
     r = edit(harness, firm.preparer, return_id, version, _clear(["3.1(e).taxable_value"]))
     assert r.status_code == 409, r.text[:300]
     assert get_return(harness, firm.preparer, return_id)["version"] == version
+
+
+# -- ISS-0135: the task that drafted the return ----------------------------------------------------
+
+
+def test_a_return_names_the_task_that_drafted_it(harness: Harness) -> None:
+    """Golden: in-gstr3b-2026-09, with a second sales register that has another amount for one document. Source: tests/m3_support.py item 6,
+    ``draft_task_id`` (ISS-0135); CLAUDE.md non-negotiable 4. Table 3.1 has no figure. The manager, who did not ask for the
+    draft, opens the return and from it the task, which says what the registers disagree on. A second draft changes nothing, and the
+    return names its task. An amount entered by hand leaves it, and so does the draft that is refused because of that
+    amount. A return that an older Lodgr drafted, which did not keep the task, says null."""
+    september = ("GSTR-3B", "2026-09-01", "2026-09-30")
+    firm, _ = india_draft(harness)
+    line = (
+        b"240000.00,0.00,21600.00,21600.00,0.00,283200.00",
+        b"250000.00,0.00,22500.00,22500.00,0.00,295000.00",
+    )
+    wrong = in_document(SALES_REGISTER).replace(*line)
+    assert wrong != in_document(SALES_REGISTER)
+    firm.files[upload_as(harness, firm.preparer, firm.client_id, "sales-again.csv", wrong)] = (
+        "sales-again.csv"
+    )
+    harness.drain()
+
+    first = request_draft(harness, firm.preparer, firm, *september)
+    ret = get_return(harness, firm.manager, return_id_of(first))
+    assert ret.get("draft_task_id") == first["id"]
+    opened = task_as(harness, firm.manager, ret["draft_task_id"])
+    cited = {
+        firm.files[ref["document_id"]]
+        for finding in opened["result"]["data"]["register_findings"]
+        for ref in finding["lineage"]
+    }
+    assert cited == {SALES_REGISTER, "sales-again.csv"}
+
+    second = request_draft(harness, firm.preparer, firm, *september)
+    again = get_return(harness, firm.manager, ret["return_id"])
+    assert (again["version"], again["draft_task_id"]) == (ret["version"], second["id"])
+    by_hand = [{"field": "3.1(a).taxable_value", "amount": "1.00", "note": "As per books"}]
+    edited = ok(edit(harness, firm.preparer, ret["return_id"], again["version"], by_hand), 200, "edit")
+    refused = request_draft(harness, firm.preparer, firm, *september)
+    assert refused["outcome"] == "refused", refused["summary"]
+    now = get_return(harness, firm.manager, ret["return_id"])
+    assert (edited["draft_task_id"], now["draft_task_id"]) == (second["id"], second["id"])
+
+    upgraded_from_before_iss_0066(harness)
+    assert get_return(harness, firm.manager, ret["return_id"]).get("draft_task_id", "no key") is None
